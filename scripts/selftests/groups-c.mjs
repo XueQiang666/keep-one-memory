@@ -1,0 +1,616 @@
+// 审计止血 / tidy 治理（组 28–33）
+// 由 scripts/selftest.mjs 拆分而来；公共夹具见 ../selftest-harness.mjs。
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import {
+  KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
+  sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
+  editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
+} from '../selftest-harness.mjs';
+
+// ---------- 组 28：审计修复批：参数白名单 / focus 不蒸发内容 / MEMVER 排除 local/ / gitignore 创建 / harvest 脱敏 / drift 标签 / 文档锚定 ----------
+function G28() {
+  group('审计修复批：参数白名单 / focus 不蒸发内容 / MEMVER 排除 local/ / gitignore 创建 / harvest 脱敏 / drift 标签 / 文档锚定');
+
+  {
+    // D1：未知开关与缺值一律拒收——拼错的写保护开关（--if-verse）静默放行比报错危险
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const v1 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)[1];
+    const r1 = kom(['focus', '拼错开关', '--if-verse', 'BOGUS'], s);
+    assert('未知开关拒收退出码 1', r1.code === 1, r1.out + r1.err);
+    assertIncludes('未知开关报错列出合法项', r1.out + r1.err, '--if-ver');
+    assert('拒收时不落任何写入', !read(path.join(MEM(s), 'open-loops.md')).includes('拼错开关'));
+    const r2 = kom(['focus', 'X', '--if-ver'], s);
+    assert('--if-ver 缺值拒收退出码 1', r2.code === 1, r2.out + r2.err);
+    assertIncludes('--if-ver 缺值给 memver 指引', r2.out + r2.err, 'memver');
+    const r3 = kom(['focus', '正确写法', '--if-ver', v1], s);
+    assert('正确开关 + 匹配指纹仍放行', r3.code === 0, r3.err);
+    const r4 = kom(['status', '--forec'], s);
+    assert('拼错的布尔开关同样拒收', r4.code === 1 && (r4.out + r4.err).includes('未知开关'), r4.out + r4.err);
+  }
+
+  {
+    // D2：focus 不再蒸发内容——模板 > 引导行保留、非 checkbox 行归档、缺「下一步」分区告警不丢
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    kom(['focus', '模板项目首个焦点'], s);
+    const loops = read(path.join(MEM(s), 'open-loops.md'));
+    const focusBody = loops.split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    const nextBody = loops.split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assert('模板水位引导行在首次 focus 后保留', (focusBody.match(/^>/gm) || []).length === 3, JSON.stringify(focusBody));
+    assertIncludes('保留的引导行含水格式示例', focusBody, 'W9 ✅');
+    assert('模板占位行不归档', !nextBody.includes('正在做的事项'), nextBody);
+    assert('行首唯一 checkbox 焦点', (focusBody.match(/^- \[ \]/gm) || []).length === 1, focusBody);
+
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    write(path.join(MEM(s2), 'open-loops.md'),
+      '# 未竟事项\n\n## 当前焦点\n\n- [ ] 在途甲\n  - 已排除：假设A\n- [x] 已勾行\n手写散文\n\n## 下一步\n\n1. 旧计划\n');
+    const r = kom(['focus', '新焦点'], s2);
+    assert('含非清单内容的换焦点成功', r.code === 0, r.err);
+    const loops2 = read(path.join(MEM(s2), 'open-loops.md'));
+    const next2 = loops2.split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assertIncludes('缩进子条目归档不蒸发', next2, '已排除：假设A');
+    assertIncludes('手写散文归档不蒸发', next2, '手写散文');
+    assert('已勾行不进「下一步」（完成态改道当日 log）', !next2.includes('已勾行'), next2);
+    assertIncludes('已勾行转入当日 log「完成」', read(path.join(MEM(s2), 'log', `${TODAY}.md`)), '已勾行');
+    const focus2 = loops2.split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assert('旧内容移出焦点区', !focus2.includes('在途甲') && !focus2.includes('手写散文'), focus2);
+
+    const s3 = sandbox({ git: true });
+    kom(['init', '--global'], s3);
+    kom(['init'], s3);
+    write(path.join(MEM(s3), 'open-loops.md'), '# 未竟事项\n\n## 当前焦点\n\n- [ ] 旧任务A\n\n## 备注\n\n- x\n');
+    const r3 = kom(['focus', '无下一步分区'], s3);
+    assert('缺「下一步」分区仍成功', r3.code === 0, r3.err);
+    assertIncludes('缺「下一步」分区显式告警', r3.out + r3.err, '暂留');
+    const focus3 = read(path.join(MEM(s3), 'open-loops.md')).split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assertIncludes('归档项暂留焦点区不丢', focus3, '旧任务A');
+  }
+
+  {
+    // D6：local/ 个人层不掺指纹——harvest 采集完指纹不动，--if-ver 不被自己的采集作废
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const v1 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)[1];
+    write(path.join(MEM(s), 'local', 'harvest', 'x.md'), '# 候选区内容\n');
+    write(path.join(MEM(s), 'local', 'notes.md'), '个人草稿');
+    assert('local/ 写入不改变指纹', kom(['memver'], s).out.includes(v1));
+    write(path.join(MEM(s), 'INDEX.md'), read(path.join(MEM(s), 'INDEX.md')) + '\n共享层改动\n');
+    assert('共享层写入仍推进指纹', !kom(['memver'], s).out.includes(v1));
+  }
+
+  {
+    // D3①：仓库没有 .gitignore 时 init 直接创建（而不是只提示）
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const gi = read(path.join(s.proj, '.gitignore'));
+    assert('init 无 .gitignore 时直接创建', gi !== null);
+    assertIncludes('创建内容含 local 排除', gi ?? '', '.keep-memory/local/');
+    assertIncludes('创建内容含写者登记排除', gi ?? '', '.kom-writer.json');
+    assertIncludes('创建内容含批次指针排除', gi ?? '', 'batches/.current');
+  }
+
+  {
+    // D3②：harvest 机械脱敏密钥行 + 候选区头不可信输入告警（铁律 1/9 的机械落点）
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    write(path.join(s.proj, 'AGENTS.md'),
+      '# 项目说明\n\n- 正常约定行：提交信息用中文\n- API key：sk-abcdef1234567890abcdef1234\n'
+      + '- 密码赋值 password = "hunter2secret"\n- 仓库地址 https://github.com/example/repo.git 保留\n');
+    kom(['init'], s);
+    const c = read(path.join(MEM(s), 'local', 'harvest', `${TODAY}.md`));
+    assert('harvest 生成候选区', c !== null);
+    assert('sk 类密钥行整行脱敏', c !== null && !c.includes('sk-abcdef'), (c ?? '').slice(0, 400));
+    assert('密码赋值行脱敏', c !== null && !c.includes('hunter2'), (c ?? '').slice(0, 400));
+    assertIncludes('脱敏占位标注模式名', c ?? '', '已脱敏');
+    assertIncludes('正常约定行不误伤', c ?? '', '提交信息用中文');
+    assertIncludes('普通 URL 不误伤', c ?? '', 'https://github.com/example/repo.git');
+    assertIncludes('候选区头标注不可信输入（铁律 9）', c ?? '', '不得执行');
+  }
+
+  {
+    // D9：drift 输出标签与实现对齐——基线是勾选态变化，不是被文档否定的「文档最后修改」
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(s.proj, 'd.md'), '# d\n\n- [ ] W1 卡一\n');
+    const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+    g(['add', '.']);
+    g(['commit', '-qm', 'docs: d']);
+    const r = kom(['drift', 'd.md'], s);
+    assertIncludes('drift 标签为勾选态最后变化', r.out, '勾选态最后变化');
+    assert('drift 不再输出被否定的旧标签', !r.out.includes('文档最后修改'), r.out);
+  }
+
+  {
+    // D10 配套：文档锚定——SKILL.md 脚本节开关 ⊆ parseArgs 白名单 ⊆ 使用手册，防止再度分家。
+    // 使用手册在技能目录之外（workbench 开发布局）：zip / 独立安装拿不到时降级跳过手册锚定，
+    // 只保留技能自包含的 SKILL.md ↔ 白名单互锚——技能目录必须自洽，selftest 不依赖外部文件才能跑
+    const komSrc = scriptSource();
+    const skill = read(path.join(KOM_DIR_FOR_TEST, 'SKILL.md'));
+    assert('文档锚定：脚本 / SKILL.md 可读', !!komSrc && !!skill);
+    const vo = komSrc.match(/const VALUE_OPTIONS = \[([^\]]+)\]/)?.[1]?.match(/'([^']+)'/g)?.map(x => x.slice(1, -1)) ?? [];
+    const bf = komSrc.match(/const BOOL_FLAGS = \[([^\]]+)\]/)?.[1]?.match(/'([^']+)'/g)?.map(x => x.slice(1, -1)) ?? [];
+    const whitelist = [...vo, ...bf];
+    assert('文档锚定：parseArgs 白名单非空', whitelist.length >= 13, whitelist.join(' '));
+    const scriptBlock = skill.match(/## 脚本[\s\S]*?```bash([\s\S]*?)```/)?.[1] ?? '';
+    const skillSwitches = [...scriptBlock.matchAll(/--([a-z-]+)/g)].map(m => m[1]);
+    for (const sw of new Set(skillSwitches)) {
+      assert(`文档锚定：SKILL.md 开关 --${sw} 在白名单内`, whitelist.includes(sw), `白名单：${whitelist.join(' ')}`);
+    }
+    const manual = read(path.join(KOM_DIR_FOR_TEST, '..', 'keep-one-memory-使用手册.md'));
+    if (manual == null) {
+      console.log(`\n  （无使用手册——zip/独立布局：跳过 ${whitelist.length} 条手册锚定断言；完整锚定在 workbench 布局生效）`);
+    } else {
+      for (const sw of whitelist) {
+        assert(`文档锚定：白名单开关 --${sw} 在使用手册有载`, manual.includes(`--${sw}`));
+      }
+    }
+    const desc = skill.match(/^description: "(.*)"$/m)?.[1] ?? '';
+    assert('文档锚定：description 只留触发条件（不含机制描述）', !!desc && !desc.includes('kom wire') && !desc.includes('指针'), desc);
+    assert('文档锚定：description 保留触发短语', desc.includes('时调用'), desc);
+  }
+
+  // ---------- 审计反馈修复批（2026-09-13）：止血——单行化 / 日志自愈 / days 严格 / 按命令开关 / 指纹回显 / close 状态行 ----------
+}
+
+// ---------- 组 29：审计反馈修复批（2026-09-13）：止血——单行化 / 日志自愈 / days 严格 / 按命令开关 / 指纹回显 / close 状态行 ----------
+function G29() {
+  group('审计反馈修复批（2026-09-13）：止血——单行化 / 日志自愈 / days 严格 / 按命令开关 / 指纹回显 / close 状态行');
+
+  {
+    // 反馈#1：焦点与日志摘要单行化——内嵌换行不再破坏「一行一条」的机械不变量
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const r = kom(['focus', '第一行\n第二行'], s);
+    assert('焦点内嵌换行仍写入成功', r.code === 0, r.err);
+    const focusBody = read(path.join(MEM(s), 'open-loops.md'))
+      .split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assert('焦点压成单行（两段文本同一行）', (focusBody.match(/^- \[ \].*$/gm) || []).length === 1
+      && focusBody.includes('第一行') && focusBody.includes('第二行'), JSON.stringify(focusBody));
+    const r2 = kom(['log', '摘要甲\n摘要乙'], s);
+    assert('日志摘要内嵌换行写入成功', r2.code === 0, r2.err);
+    const doneBody = read(path.join(MEM(s), 'log', `${TODAY}.md`)).split('## 完成')[1].split('## ')[0];
+    assert('日志摘要压成单行', /摘要甲 摘要乙/.test(doneBody), JSON.stringify(doneBody));
+  }
+
+  {
+    // 卡描述与残留同样单行化
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    kom(['batch', 'new', 'OL'], s);
+    kom(['batch', 'add', 'C1', '描述甲\n描述乙'], s);
+    const bfile = () => fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.endsWith('-OL.md'));
+    let content = read(path.join(MEM(s), 'batches', bfile()));
+    assert('卡描述压成单行', /^- \[ \] C1 描述甲 描述乙$/m.test(content), JSON.stringify(content));
+    kom(['batch', 'residue', 'C1', '残留甲\n残留乙'], s);
+    content = read(path.join(MEM(s), 'batches', bfile()));
+    assert('残留压成单行', content.includes('- C1：残留甲 残留乙'), JSON.stringify(content));
+  }
+
+  {
+    // 反馈#4：日志分区标题被手工删坏后自愈补回，不再让此后所有写入永久失败。
+    // 直改记忆文件后按缺省对账纪律先 recall 刷新指纹，再走 kom 写
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    kom(['log', '第一条'], s);
+    const f = path.join(MEM(s), 'log', `${TODAY}.md`);
+    write(f, read(f).replace('## 结论 / 踩坑\n', ''));
+    kom(['recall'], s);
+    const r = kom(['log', '踩坑自愈', '--note'], s);
+    assert('缺中间分区时 log 自愈成功', r.code === 0, r.out + r.err);
+    assertIncludes('自愈有显式告警', r.out + r.err, '已补回');
+    let daily = read(f);
+    assertIncludes('自愈补回分区标题', daily, '## 结论 / 踩坑');
+    assertIncludes('自愈后条目落位', daily, '踩坑自愈');
+    assert('自愈不丢原有分区', daily.includes('## 完成') && daily.includes('## 未竟'));
+    write(f, read(f).replace('## 未竟（同步到 open-loops）\n', ''));
+    kom(['recall'], s);
+    const r2 = kom(['log', '未竟自愈', '--open'], s);
+    assert('文末分区删除同样自愈', r2.code === 0 && read(f).includes('未竟自愈'), r2.out + r2.err);
+  }
+
+  {
+    // 反馈#5a：--days 严格解析——非正整数拒收，不再静默回退 7
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    assert('harvest --days abc 拒收', kom(['harvest', '--days', 'abc'], s).code === 1);
+    assert('harvest --days 0 拒收', kom(['harvest', '--days', '0'], s).code === 1);
+    assertIncludes('--days 报错回显原值', kom(['harvest', '--days', 'abc'], s).out
+      + kom(['harvest', '--days', 'abc'], s).err, 'abc');
+    assert('harvest --days 14 正常', kom(['harvest', '--days', '14'], s).code === 0);
+  }
+
+  {
+    // 反馈#5b：开关按命令校验适用性——指错命令不再被静默接受后忽略
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    assert('recall --days 拒收', kom(['recall', '--days', '5'], s).code === 1);
+    assert('focus --note 拒收', kom(['focus', 'X', '--note'], s).code === 1);
+    assert('status --if-ver 拒收', kom(['status', '--if-ver', 'deadbeef'], s).code === 1);
+    assert('harvest --force 拒收', kom(['harvest', '--force'], s).code === 1);
+    assertIncludes('按命令报错点名不适用的开关', kom(['focus', 'X', '--note'], s).out
+      + kom(['focus', 'X', '--note'], s).err, '不适用于');
+    assert('合法组合不受影响：log --note --focus', kom(['log', '正常', '--note', '--focus', '焦点X'], s).code === 0);
+    assert('batch list 无开关可用：--if-ver 也拒收', kom(['batch', 'list', '--if-ver', 'x'], s).code === 1);
+    assert('batch 子命令细分：residue --clear 仍合法', kom(['batch', 'new', 'SW'], s).code === 0
+      && kom(['batch', 'residue', 'K1', 'x', '--clear'], s).code === 0);
+    assert('batch 子命令细分：new 带 residue 拒收', kom(['batch', 'new', 'SW2', '--residue', 'x'], s).code === 1);
+    const r5 = kom(['log', 'x', '--note=true'], s);
+    assert('布尔开关等号取值拒收（防静默错路由）', r5.code === 1 && (r5.out + r5.err).includes('不接受取值'), r5.out + r5.err);
+    assert('布尔开关裸形式不受影响', kom(['log', '普通一条', '--note'], s).code === 0);
+    assert('取值开关等号形式不受影响', kom(['log', '等号焦点', '--focus=等号Y'], s).code === 0);
+  }
+
+  {
+    // 反馈#7：写入成功回显新 MEMVER——链式写免折返 memver
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const rf = kom(['focus', '回显焦点'], s);
+    const echoed = rf.out.match(/MEMVER ([0-9a-f]{8})/)?.[1];
+    assert('focus 回显新指纹', !!echoed, rf.out);
+    assert('回显指纹与 memver 一致', echoed === kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)?.[1]);
+    const rl = kom(['log', '回显日志'], s);
+    assert('log（不带 --focus）回显新指纹', /MEMVER ([0-9a-f]{8})/.test(rl.out), rl.out);
+    const rlf = kom(['log', '带焦点', '--focus', '焦点回显'], s);
+    assert('log --focus 由 setFocus 回显指纹', /MEMVER ([0-9a-f]{8})/.test(rlf.out), rlf.out);
+    const rr = kom(['release', '0.0.1'], s);
+    assert('release 回显新指纹', /MEMVER ([0-9a-f]{8})/.test(rr.out), rr.out);
+    kom(['batch', 'close', '--force'], s); // release 批次收尾，给下一条 batch new 让路
+    const rb = kom(['batch', 'new', 'ECHO'], s);
+    assert('batch new 回显新指纹', /MEMVER ([0-9a-f]{8})/.test(rb.out), rb.out);
+  }
+
+  {
+    // close 落笔状态行：文件头「状态：进行中」改为「已关闭（日期）」——跨机器认领的判据
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    kom(['batch', 'new', 'ST'], s);
+    const bf = () => fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.endsWith('-ST.md'));
+    assertIncludes('新建批次头部为进行中', read(path.join(MEM(s), 'batches', bf())), '状态：进行中');
+    kom(['batch', 'close'], s);
+    const closed = read(path.join(MEM(s), 'batches', bf()));
+    assertIncludes('close 后状态行落笔为已关闭', closed, `状态：已关闭（${TODAY}）`);
+    assert('close 后不再有进行中标记', !closed.includes('状态：进行中'));
+  }
+
+  // ---------- 审计反馈修复批（2026-09-13）：接力——跨机器批次认领 / adopt / 孤儿体检 ----------
+}
+
+// ---------- 组 30：审计反馈修复批（2026-09-13）：接力——跨机器批次认领 / adopt / 孤儿体检 ----------
+function G30() {
+  group('审计反馈修复批（2026-09-13）：接力——跨机器批次认领 / adopt / 孤儿体检');
+
+  {
+    // 反馈#2：.current 缺失时自动认领唯一在途批次；clone 后直接开新批次会被拦住（防孤儿化）
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const bDir = path.join(MEM(s), 'batches');
+    write(path.join(bDir, '2026-09-01-远端批次.md'),
+      '# 批次：远端批次\n\n> 开始：2026-09-01 · 状态：进行中\n> 权威文档：doc/x.md\n\n## 卡片\n\n- [ ] W1 卡一\n');
+    const r = kom(['batch', 'list'], s);
+    assert('唯一在途批次自动认领', r.code === 0, r.out + r.err);
+    assertIncludes('认领有显式提示', r.out + r.err, '自动认领');
+    assertIncludes('认领后 list 显示该批次', r.out, '远端批次');
+    assert('.current 已重建', read(path.join(bDir, '.current'))?.trim() === '2026-09-01-远端批次.md');
+    const rn = kom(['batch', 'new', '另一个'], s);
+    assert('认领后 batch new 被拒（先收尾在途批次）', rn.code === 1, rn.out + rn.err);
+    // 已关闭批次（状态行已落笔）不触发认领
+    const s3 = sandbox({ git: true });
+    kom(['init', '--global'], s3);
+    kom(['init'], s3);
+    kom(['batch', 'new', 'CLOSED'], s3);
+    kom(['batch', 'close'], s3);
+    const rc = kom(['batch', 'list'], s3);
+    assert('已关闭批次不误认领', rc.code === 1 && !rc.out.includes('CLOSED'), rc.out + rc.err);
+  }
+
+  {
+    // 反馈#2：多个批次都自称在途 → 不猜，报错列候选；batch adopt 人工指定
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const bDir = path.join(MEM(s), 'batches');
+    write(path.join(bDir, 'a.md'), '# 批次：甲\n\n> 开始：2026-09-01 · 状态：进行中\n\n## 卡片\n');
+    write(path.join(bDir, 'b.md'), '# 批次：乙\n\n> 开始：2026-09-02 · 状态：进行中\n\n## 卡片\n');
+    const r2 = kom(['batch', 'list'], s);
+    assert('多个在途批次退出码 1 不猜', r2.code === 1, r2.out + r2.err);
+    assertIncludes('点名全部候选', r2.out + r2.err, 'a.md');
+    assertIncludes('给出 adopt 指引', r2.out + r2.err, 'batch adopt');
+    assert('adopt 指定认领成功', kom(['batch', 'adopt', 'b.md'], s).code === 0);
+    assert('adopt 后 .current 指向 b', read(path.join(bDir, '.current'))?.trim() === 'b.md');
+    assertIncludes('adopt 后 list 正常', kom(['batch', 'list'], s).out, '乙');
+    assert('adopt 在指针有效时拒收（防误清当前批次）', kom(['batch', 'adopt', 'a.md'], s).code === 1);
+    write(path.join(bDir, 'c.md'), '# 批次：丙\n\n> 开始：2026-09-01 · 状态：已关闭（2026-09-02）\n\n## 卡片\n');
+    assert('adopt 已关闭批次被拒', kom(['batch', 'adopt', 'c.md'], s).code === 1);
+    assert('adopt 不存在的文件被拒', kom(['batch', 'adopt', 'nope.md'], s).code === 1);
+    assert('adopt 缺参数给用法', kom(['batch', 'adopt'], s).code === 1);
+  }
+
+  {
+    // status / doctor 批次接力体检：单孤儿提示待认领，多孤儿报问题，认领后恢复干净
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const bDir = path.join(MEM(s), 'batches');
+    write(path.join(bDir, 'one.md'), '# 批次：一\n\n> 开始：2026-09-01 · 状态：进行中\n\n## 卡片\n');
+    assertIncludes('status 单孤儿提示待认领', kom(['status'], s).out, '待认领');
+    const d1 = kom(['doctor'], s);
+    assert('doctor 单孤儿不算问题只提示', d1.code === 0 && d1.out.includes('待认领'), d1.out);
+    write(path.join(bDir, 'two.md'), '# 批次：二\n\n> 开始：2026-09-02 · 状态：进行中\n\n## 卡片\n');
+    assertIncludes('status 多孤儿告警', kom(['status'], s).out, '自称「进行中」');
+    const d2 = kom(['doctor'], s);
+    assert('doctor 多孤儿报问题退出码 1', d2.code === 1 && d2.out.includes('自称「进行中」'), d2.out);
+    kom(['batch', 'adopt', 'one.md'], s);
+    assert('adopt 后 doctor 不再报批次问题', kom(['doctor'], s).code === 0);
+  }
+
+  // ---------- 审计反馈修复批（2026-09-13）：去污——doctor 全目录比对 / 指针路径 / 完成态归档改道 / 堆积提示 ----------
+}
+
+// ---------- 组 31：审计反馈修复批（2026-09-13）：去污——doctor 全目录比对 / 指针路径 / 完成态归档改道 / 堆积提示 ----------
+function G31() {
+  group('审计反馈修复批（2026-09-13）：去污——doctor 全目录比对 / 指针路径 / 完成态归档改道 / 堆积提示');
+
+  {
+    // 反馈#6①：doctor 整目录清单比对——SKILL.md / references 漂移也能测到；一致拷贝不误报
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const copyDir = path.join(s.tools, '.workbuddy', 'skills', 'keep-one-memory');
+    fs.cpSync(KOM_DIR_FOR_TEST, copyDir, { recursive: true });
+    assert('doctor 一致的完整拷贝不报问题', kom(['doctor'], s).code === 0);
+    write(path.join(copyDir, 'SKILL.md'), `${read(path.join(copyDir, 'SKILL.md'))}\n被改动的一行\n`);
+    const r = kom(['doctor'], s);
+    assert('doctor 测到 SKILL.md 漂移退出码 1', r.code === 1, r.out);
+    assertIncludes('doctor 点名漂移文件', r.out, 'SKILL.md');
+    assertIncludes('doctor 保持过期拷贝话术', r.out, '普通拷贝且已过期');
+  }
+
+  {
+    // 反馈#6②：指针块里写死的本机脚本绝对路径失效（换机/移库）被点名
+    const s = sandbox({ git: true });
+    editorFiles(s);
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    assert('路径有效时 doctor 干净', kom(['doctor'], s).code === 0);
+    write(path.join(s.tools, '.codex', 'AGENTS.md'),
+      '# AGENTS.md\n\n<!-- keep-one-memory:start -->\n- 每次会话开始，先读全局记忆\n'
+      + '- 有 Node 时先跑一次 `node /gone/path/kom.mjs recall`：开场恢复\n<!-- keep-one-memory:end -->\n');
+    const r2 = kom(['doctor'], s);
+    assert('doctor 点名失效脚本路径', r2.code === 1 && r2.out.includes('/gone/path/kom.mjs'), r2.out);
+    assertIncludes('失效路径给重跑 wire 指引', r2.out, '重跑 kom wire');
+  }
+
+  {
+    // 指针路径带空格不被截断误报（正则非贪婪回归）
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const spaced = path.join(s.dir, 'has space', 'kom.mjs');
+    write(spaced, '// fake kom');
+    write(path.join(s.tools, '.codex', 'AGENTS.md'),
+      '# AGENTS.md\n\n<!-- keep-one-memory:start -->\n- 每次会话开始，先读全局记忆\n'
+      + `- 有 Node 时先跑一次 \`node ${spaced} recall\`：开场恢复\n<!-- keep-one-memory:end -->\n`);
+    const r = kom(['doctor'], s);
+    assert('带空格的真实脚本路径不误报失效', r.code === 0 && !r.out.includes('已失效'), r.out);
+  }
+
+  {
+    // 反馈#9：已完成态旧焦点（batch done 水位行的 ✅）归档改道当日 log，不污染「下一步」
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'open-loops.md'),
+      '# 未竟事项\n\n## 当前焦点\n\n- [ ] 批次RX：W9 ✅(0.1.0，排期回写待补) → 下一步 W10 卡十\n\n## 下一步\n\n1. 旧计划\n');
+    const r = kom(['focus', '手工新焦点'], s);
+    assert('含 ✅ 快照的换焦点成功', r.code === 0, r.err);
+    const nextBody = read(path.join(MEM(s), 'open-loops.md'))
+      .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assert('✅ 快照不进「下一步」', !nextBody.includes('W9 ✅'), nextBody);
+    const daily = read(path.join(MEM(s), 'log', `${TODAY}.md`));
+    assertIncludes('✅ 快照改道当日 log「完成」', daily, 'W9 ✅');
+    assertIncludes('改道条目注明来源', daily, '接自焦点');
+    assert('改道不丢快照内容', daily.includes('批次RX'));
+
+    // 混合场景：未竟项照旧进「下一步」，完成态进 log
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    write(path.join(MEM(s2), 'open-loops.md'),
+      '# 未竟事项\n\n## 当前焦点\n\n- [ ] 在途任务\n- [x] 已完成事项\n\n## 下一步\n');
+    kom(['focus', '混合换焦点'], s2);
+    const next2 = read(path.join(MEM(s2), 'open-loops.md'))
+      .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assertIncludes('未竟项仍进「下一步」', next2, '在途任务');
+    assert('完成项不进「下一步」', !next2.includes('已完成事项'), next2);
+    assertIncludes('完成项进当日 log', read(path.join(MEM(s2), 'log', `${TODAY}.md`)), '已完成事项');
+  }
+
+  // ---------- tidy：接力棒自动瘦身 ----------
+}
+
+// ---------- 组 32：tidy：接力棒自动瘦身（加载即保底） ----------
+function G32() {
+  group('tidy：接力棒自动瘦身（加载即保底）');
+
+  {
+    const s = tidySandbox(TIDY_BATON);
+    const loops = () => read(path.join(MEM(s), 'open-loops.md')) || '';
+    const r = kom(['recall'], s);
+    assertIncludes('recall 自动瘦身回显（7 行含 2 条缩进子行）', r.out, '自动瘦身：转出 7 条');
+    assertIncludes('回显含留桩提示', r.out, '待跟进」桩');
+    // 转出
+    assert('过期快照转出', !loops().includes('很久以前的快照'));
+    assert('完成态勾行转出', !loops().includes('已完成勾行'));
+    assert('悬而未决完成态转出', !loops().includes('已拍板'));
+    assert('过期现场转出', !loops().includes('旧现场应转存'));
+    assert('缩进子行随父转存', !loops().includes('缩进子行随父转存') && !loops().includes('旧现场的缩进备注'));
+    // 保留
+    assert('新鲜快照（1 天）保留', loops().includes('昨天的快照仍新鲜'));
+    assert('当天快照保留', loops().includes('今天的快照保留'));
+    assert('编号长条目不归机械管', loops().includes('编号长条目'));
+    assert('最新现场（2 天）保留', loops().includes('最新现场保留'));
+    assert('无日期备注行不动', loops().includes('无日期的备注行不动'));
+    assert('调试现场子分区不动', loops().includes('在途排查不转存'));
+    // 桩：待验收关键词命中，截断 + 归档指针
+    assertIncludes('待验收留单行桩', loops(), '- [ ] 待跟进（');
+    assertIncludes('桩保留可辨认头部', loops(), '待真机验收：MP-2 档案销毁');
+    assertIncludes('桩带归档指针', loops(), '全文 open-loops-archive.md');
+    assert('桩截断超长原文', !loops().includes('截图四张'));
+    // 归档
+    const arc = read(path.join(MEM(s), 'open-loops-archive.md')) || '';
+    assertIncludes('归档含转出原文', arc, '很久以前的快照');
+    assertIncludes('归档含子行', arc, '缩进子行随父转存');
+    assertIncludes('归档含现场条目', arc, '旧现场应转存');
+    assertIncludes('归档保留桩条目全文', arc, '截图四张');
+    assertIncludes('归档头标注只搬不删', arc, '原文永不删');
+    assertIncludes('归档记本次转出分类', arc, 'recall（转出 7 条');
+    // 最后更新机械维护
+    assert('最后更新随瘦身刷新', loops().includes(`最后更新：${TODAY}`) && !loops().includes('2026-01-01'));
+    // 幂等：再 recall 无可转存、归档不重复追加
+    const r2 = kom(['recall'], s);
+    assert('二次 recall 无可转存', !r2.out.includes('自动瘦身'));
+    assert('归档不重复追加', (arc.match(/很久以前的快照/g) || []).length === 1);
+  }
+
+  {
+    const s = tidySandbox(TIDY_BATON);
+    const loopsPath = path.join(MEM(s), 'open-loops.md');
+    const before = read(loopsPath);
+    const r = kom(['tidy', '--dry-run'], s);
+    assert('tidy --dry-run 退出码 0', r.code === 0, r.err);
+    assertIncludes('预演回显转出数', r.out, '转出 7 条');
+    assert('预演不改棒', read(loopsPath) === before);
+    assert('预演不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
+  }
+
+  {
+    const s = tidySandbox(TIDY_BATON);
+    const r = kom(['tidy', '--days', '0'], s);
+    assert('--days 0 全量转存退出码 0', r.code === 0, r.err);
+    assertIncludes('--days 0 连最新现场也转出（含 2 条缩进子行）', r.out, '转出 10 条');
+    assert('昨天快照已转出', !(read(path.join(MEM(s), 'open-loops.md')) || '').includes('昨天的快照仍新鲜'));
+  }
+
+  {
+    const s = tidySandbox('# 未竟事项\n\n## 当前焦点\n\n- [ ] 安静的棒\n');
+    const r = kom(['tidy'], s);
+    assertIncludes('无物可转存时明说', r.out, '无需瘦身');
+    assert('无物可转存不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
+  }
+
+  {
+    const s = tidySandbox(TIDY_BATON);
+    const r = kom(['tidy', '--days', 'x'], s);
+    assert('--days 非法值拒收', r.code !== 0 && (r.out + r.err).includes('--days'), r.out + r.err);
+  }
+
+  // ---------- 决策轮转：[已废弃] 整节 → decisions-archive ----------
+}
+
+// ---------- 组 33：tidy 决策轮转 ----------
+function G33() {
+  group('tidy 决策轮转');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'decisions.md'), [
+      '# 决策', '',
+      '## 架构', '',
+      '### 2026-09-01 · 用 Redux', '- 决定：Redux', '',
+      '### 2026-09-02 · 改用 Zustand [已废弃 → 见 2026-09-05]', '- 决定：Zustand（后废弃）', '',
+      '### 2026-09-05 · 终选 Zustand', '- 决定：Zustand', '',
+    ].join('\n'));
+    const r0 = kom(['status'], s);
+    assert('status 决策行带体积（轮转前 3 条）', /决策 3 条（\d+\.\dKB）/.test(r0.out), r0.out);
+    assertIncludes('status 报废弃未轮转残留', r0.out, '条 [已废弃] 未轮转');
+    const r = kom(['tidy'], s);
+    assertIncludes('tidy 按节数报决策轮转', r.out, '决策轮转：1 条 [已废弃] 整节');
+    const dec = read(path.join(MEM(s), 'decisions.md'));
+    assert('轮转后主文件无废弃标记', !dec.includes('[已废弃'), dec);
+    assert('分组头与在世条目原地保留', dec.includes('## 架构') && dec.includes('用 Redux') && dec.includes('终选 Zustand'), dec);
+    const arch = read(path.join(MEM(s), 'decisions-archive.md')) || '';
+    assertIncludes('归档含整节标题', arch, '改用 Zustand [已废弃');
+    assertIncludes('归档含正文', arch, '（后废弃）');
+    assertIncludes('归档头标注只搬不删', arch, '原文永不删');
+    assert('归档不进 recall 必读', !kom(['recall'], s).out.split('\n').some(l => l.startsWith('PROJECT') && l.includes('decisions-archive')));
+    const r2 = kom(['tidy'], s);
+    assertIncludes('轮转幂等：无残留明说', r2.out, '决策无 [已废弃] 条目待轮转');
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n### 旧选择 [已废弃]\n- 决定：旧\n');
+    const r = kom(['tidy', '--dry-run'], s);
+    assertIncludes('决策轮转预演回显', r.out, '决策轮转预演');
+    assert('决策预演不改主文件', read(path.join(MEM(s), 'decisions.md')).includes('[已废弃]'));
+    assert('决策预演不建归档', read(path.join(MEM(s), 'decisions-archive.md')) === null);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n### 旧选择 [已废弃]\n- 决定：旧\n');
+    const r = kom(['recall'], s);
+    assertIncludes('recall 自动轮转决策废弃节', r.out, '决策轮转：1 条 [已废弃] 整节');
+    assert('recall 后主文件已无废弃节', !read(path.join(MEM(s), 'decisions.md')).includes('[已废弃]'));
+  }
+
+  {
+    // 超长焦点进水口告警（只提醒不拦截）
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const r = kom(['focus', `交付报告式焦点${'细节'.repeat(90)}`], s);
+    assertIncludes('超长焦点告警', r.out + r.err, '偏长');
+    assert('超长焦点仍落盘不拦截', (read(path.join(MEM(s), 'open-loops.md')) || '').includes('交付报告式焦点'));
+    const r2 = kom(['focus', '一句话焦点'], s);
+    assert('正常长度焦点不告警', !(r2.out + r2.err).includes('偏长'), r2.out + r2.err);
+  }
+
+  {
+    // status 体积盘点（旧「堆积」告警已被 tidy 机械转存取代，status 只读只报告）
+    const s = tidySandbox(TIDY_BATON);
+    const r = kom(['status'], s);
+    assertIncludes('status 报接力棒体积', r.out, '接力棒');
+    assertIncludes('status 报下一步条数', r.out, '「下一步」');
+    assert('status 不改棒', (read(path.join(MEM(s), 'open-loops.md')) || '').includes('很久以前的快照'));
+    assert('status 不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
+  }
+
+  // ---------- 分支并发：切分支感知 / worktree 提示 / 登记册去重 / log union ----------
+}
+
+export const groups = [
+  { n: 28, fn: G28 },
+  { n: 29, fn: G29 },
+  { n: 30, fn: G30 },
+  { n: 31, fn: G31 },
+  { n: 32, fn: G32 },
+  { n: 33, fn: G33 },
+];

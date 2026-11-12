@@ -1,0 +1,171 @@
+// selftest-harness.mjs — keep-one-memory 自测公共夹具（沙箱 / kom 子进程 / 断言 / 共享夹具）
+// 分组代码在 scripts/selftests/*.mjs；入口只做注册与并行调度（scripts/selftest.mjs）。
+// 全程在临时沙箱进行（KOM_HOME / KOM_TOOLS_HOME 均指向沙箱），不触碰真实配置。
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+export const KOM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'kom.mjs');
+export const KOM_DIR_FOR_TEST = path.resolve(path.dirname(KOM), '..');
+export const ROOT = process.env.KOM_SELFTEST_ROOT || fs.mkdtempSync(path.join(os.tmpdir(), 'kom-selftest-'));
+export const stats = { pass: 0, fail: 0, failures: [], komCalls: 0 };
+const T0 = Date.now();
+export function elapsedSecs() { return (Date.now() - T0) / 1000; }
+
+// 进度与健壮性：每组打标题、每条 spawn 打点、失败即时输出。
+// 未捕获异常（如某文件缺失后的空引用）也必须打出累计汇总：assert 只记录不中断，
+// 后续对 null 解引用不能让整套件无声吊死、沙箱残留
+process.on('uncaughtException', (e) => {
+  console.error(`\n✗ 自测异常中断：${e && e.stack || e}`);
+  for (const f of stats.failures) console.error(`  ✗ ${f}`);
+  console.error(`中断前累计：通过 ${stats.pass}，失败 ${stats.fail}（沙箱保留供排查：${ROOT}）`);
+  if (process.env.KOM_SELFTEST_RESULT) {
+    try {
+      fs.writeFileSync(process.env.KOM_SELFTEST_RESULT,
+        JSON.stringify({ ...stats, secs: elapsedSecs(), crashed: true }));
+    } catch { /* 尽力而为 */ }
+  }
+  process.exit(1);
+});
+
+export function group(name) { console.log(`\n== ${name} ==`); }
+
+// ---------- 基础工具 ----------
+group('基础工具');
+
+export function pad2(n) { return String(n).padStart(2, '0'); }
+export function fmt(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+export const TODAY = fmt(new Date());
+export const DAYS_AGO = (n) => fmt(new Date(Date.now() - n * 86400000));
+
+export function assert(name, cond, detail = '') {
+  if (cond) { stats.pass++; return; }
+  stats.fail++;
+  const line = `${name}${detail ? ` — ${detail}` : ''}`;
+  stats.failures.push(line);
+  console.log(`\n  ✗ ${line}`); // 失败即时可见，不等收尾汇总
+}
+
+export function assertIncludes(name, haystack, needle) {
+  assert(name, typeof haystack === 'string' && haystack.includes(needle),
+    `期望包含「${needle}」，实际：${JSON.stringify(String(haystack).slice(0, 200))}`);
+}
+
+export function read(p) {
+  try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
+}
+export function write(p, content) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, content, 'utf8');
+}
+
+// 脚本源码全文：入口 kom.mjs + lib/ 子模块（拆分后的源码级契约断言要跟着实现走，
+// 不能钉死在某个文件上；没有 lib/ 目录时退化为只读入口）
+export function scriptSource() {
+  let out = read(KOM) || '';
+  const lib = path.join(path.dirname(KOM), 'lib');
+  try {
+    for (const f of fs.readdirSync(lib).sort()) {
+      if (f.endsWith('.mjs')) out += `\n${read(path.join(lib, f)) || ''}`;
+    }
+  } catch { /* 未拆分 */ }
+  return out;
+}
+
+// 每例一个独立沙箱：home=全局记忆、tools=编辑器配置根、proj=git 项目
+export function sandbox({ git = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(ROOT, 't-'));
+  const s = {
+    dir,
+    home: path.join(dir, 'home'),
+    tools: path.join(dir, 'tools'),
+    proj: path.join(dir, 'proj'),
+  };
+  fs.mkdirSync(s.home, { recursive: true });
+  fs.mkdirSync(s.tools, { recursive: true });
+  fs.mkdirSync(s.proj, { recursive: true });
+  if (git) {
+    const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+    g(['init', '-q', '-b', 'master']);
+    g(['config', 'user.email', 't@t.local']);
+    g(['config', 'user.name', 'tester']);
+    write(path.join(s.proj, 'a.md'), 'a\n');
+    g(['add', '.']);
+    g(['commit', '-qm', 'init commit']);
+  }
+  return s;
+}
+
+// 运行 kom.mjs：不抛异常，返回 { code, out, err }
+export function kom(args, s, opts = {}) {
+  stats.komCalls++;
+  process.stdout.write('·'); // 心跳打点：组内也有推进感
+  const r = spawnSync(process.execPath, [KOM, ...args], {
+    cwd: opts.cwd ?? s.proj,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      KOM_HOME: opts.home ?? s.home,
+      KOM_TOOLS_HOME: opts.tools ?? s.tools,
+    },
+  });
+  return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+}
+
+export const MEM = (s) => path.join(s.proj, '.keep-memory');
+export const claudeMd = (s) => path.join(s.tools, '.claude', 'CLAUDE.md');
+
+// 沙箱准备：init + 记忆文件全部提交（SCENE 干净），open-loops 换成带声明的版本后提交
+// （提升到顶层：跨机器现场声明与快照对账两组共用）
+export function declarationSandbox(s, declLine) {
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  write(path.join(MEM(s), 'open-loops.md'),
+    `# 未竟事项\n\n## 当前焦点\n\n- [ ] S12 收尾\n\n## 备注 / 现场状态\n\n${declLine}\n`);
+  const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+  g(['add', '.']);
+  g(['commit', '-qm', 'chore(memory): 接力棒']);
+}
+
+export function editorFiles(s, names = [['.claude', 'CLAUDE.md'], ['.codex', 'AGENTS.md']]) {
+  for (const [dir, file] of names) {
+    write(path.join(s.tools, dir, file), `# ${dir} notes\n`);
+  }
+}
+
+// tidy 组夹具（提升到顶层：tidy 主组与决策轮转组共用）
+export const TIDY_BATON = [
+  '# 未竟事项', '',
+  '> 最后更新：2026-01-01', '',
+  '## 当前焦点', '', '- [ ] 当前事项', '',
+  '## 下一步', '',
+  `- （接自焦点 ${DAYS_AGO(1)}）昨天的快照仍新鲜`,
+  `- （接自焦点 ${DAYS_AGO(5)}）待真机验收：MP-2 档案销毁与残骸恢复全落，gate 10/10 七百测试通过，destroying 状态机 markDestroying 提交点先落、启动巡检续删、DELETE 端点幂等四分支、空闲卸载与切回懒加载、验收脚本见 reviews 文档第三节六项与截图四张`,
+  '  - 缩进子行随父转存',
+  `- （接自焦点 ${DAYS_AGO(9)}）很久以前的快照`,
+  '- [x] 已完成勾行',
+  `- （接自焦点 ${TODAY}）今天的快照保留`,
+  '1. 编号长条目：语义判断不归机械管', '',
+  '## 悬而未决', '',
+  '- [x] ~~已拍板~~ ✅ 闭环', '',
+  '## 备注 / 现场状态', '',
+  `- 分支 master；${DAYS_AGO(2)} 最新现场保留`,
+  `- 分支 master；${DAYS_AGO(9)} 旧现场应转存`,
+  '  - 旧现场的缩进备注',
+  '- 无日期的备注行不动', '',
+  '### 调试现场（排查进行中才保留，解决后转入当日 log）', '',
+  `- ${DAYS_AGO(9)} 在途排查不转存`, '',
+].join('\n');
+
+export function tidySandbox(baton) {
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  write(path.join(MEM(s), 'open-loops.md'), baton);
+  return s;
+}

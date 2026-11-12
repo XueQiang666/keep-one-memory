@@ -1,0 +1,190 @@
+#!/usr/bin/env node
+// kom.mjs — keep-one-memory 跨编辑器统一记忆脚本（零依赖，Node 18+）
+// 在任意目录执行：
+//   node <skill目录>/scripts/kom.mjs init --global        初始化全局记忆，并向已安装编辑器的指令文件写指针
+//   node <skill目录>/scripts/kom.mjs init [--dir <目录>]  项目脚手架记忆 + 全局登记 + 仓库 AGENTS.md 指针
+//                                                         （自动探测上层记忆层与 git 根；已有层沿用原位置
+//                                                          （.keep-memory / docs/memory 都沿用），子目录不另立记忆层）
+//   node <skill目录>/scripts/kom.mjs wire [--force]       （重）写全局记忆指针到各编辑器指令文件
+//                                                         （KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写——防测试环境变量写坏真实指针；--force 确认）
+//   node <skill目录>/scripts/kom.mjs unwire [--project]   卸载指针块（默认全局层；只拆指针不删数据）
+//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] 从全局登记册退册（init 登记的逆操作，只退册不删数据）
+//   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集瘦身）+ git 现场证据
+//   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
+//   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
+//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all]  跨层检索记忆（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖）
+//   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
+//                                                         全局层沉淀跨项目偏好（只追加；停滞 14 天 recall/status 提醒，--stale-ok 不落条目只消音 30 天）
+//   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
+//   node <skill目录>/scripts/kom.mjs log "摘要" [--note|--open] [--focus "一句话"] [--if-ver <指纹>]
+//   node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …
+//   node <skill目录>/scripts/kom.mjs release <版本号>       发布批次（标准卡 + 预填变更）
+//   node <skill目录>/scripts/kom.mjs drift [<文档>]          卡片勾选态 vs git 提交对账
+//   node <skill目录>/scripts/kom.mjs harvest [--days <N>]    采集既有指令文件 + git 近史为记忆种子（候选区）
+//   node <skill目录>/scripts/kom.mjs doctor               部署与健康体检（拷贝新鲜度/指针版本/候选区/gitignore）
+// 环境变量：
+//   KOM_HOME        全局记忆位置（默认 ~/.keep-one-memory，可指向云盘目录）
+//   KOM_TOOLS_HOME  编辑器配置根（默认用户主目录，仅供测试覆盖）
+//   KOM_DEBUG       1 = 运行异常时附英文堆栈（默认只给一行中文摘要）
+// 自定义编辑器入口：KOM_HOME/editors.json
+//   { "entries": [{ "name": "Cursor", "file": ".cursor/AGENTS.md", "dir": ".cursor" }] }
+// dir 可选：配置目录存在而入口文件缺失时同样自动创建。
+// init --global 自动创建本文件（entries 空 + _说明/_字段/_样例 填写规范），已有则不覆盖；
+// 只读 entries，下划线开头的键不参与扫描。
+// 退出码：0 = 正常；1 = 失败 / 用法错误 / 写锁被占（按中文原因报错，默认不吐英文堆栈）；2 = drift 发现疑似漂移（不是错误，是待回写）。
+// 判断成败请用退出码，不要落管道。
+// --if-ver <指纹>：写前乐观校验（focus / log / batch / release）。带上你从 recall / memver 拿到的 MEMVER，
+// 指纹不一致说明记忆层在你读取后被改过——脚本拒绝写入并退出 1，先重读记忆再写。
+// 不带 --if-ver 时缺省用 last-read 指纹对账：读命令（recall/status/memver/search）落盘当前 MEMVER
+// （.kom-lastver.json，点文件不入指纹不入 git，含落盘时分支），写成功后自续新指纹——链式写不再互相拒。
+// 指纹不符且分支也变了 = git 检出导致的差异，拒写文案给「重读即可」路径，不按并行写入排障。
+// 边界：双会话双活时后写者会被先写者的自续喂饱（缺省对账拦不住），主拦「读取与写入之间被
+// 人工直改 / 编辑器直接编辑 / 另一台机器同步落地插入改动」；并行在场另靠并行提示 + 显式 --if-ver。
+// 开关一律白名单严格解析：拼错（如 --if-verse）、缺值、空值（--days=）或被下一个开关顶替（--focus --note）
+// 直接报错退出 1，绝不静默放行（否则写保护无声失效）；唯一例外 --if-ver=：空值 = 未提供，走 last-read 兜底。
+// 开关还按命令校验适用性：指错命令（如 recall --days）同样报错——静默忽略也是无声失效。
+// 写入成功（focus / log / batch / release）的回显自带新 MEMVER 指纹，链式写入直接取用，不必折返 memver。
+//
+// 模块边界（scripts/lib/，按职责分层、依赖单向；入口只做解析与分发）：
+//   base        路径常量 / 输出 / 文本与文件（原子写） / 日期 / 列表行识别
+//   args        开关白名单 / 按命令适用性 / parseArgs
+//   lock        跨进程写锁（项目层 + 全局层、系统临时目录、pid + 超时自愈；失败快速报错）
+//   markdown    Markdown 结构契约单点（分区/子分区/条目/勾选框/最后更新）/ 条目块 / 首个未勾项 / 机器标记块
+//   logs        日志命名排序 / 最近 N 篇（recall 与 tidy 共用，避免反向依赖）
+//   paths       归档文件名/目录常量（search / recall / tidy 共用）
+//   limits      读侧开场注入上限
+//   stale       全局偏好停滞提醒消音
+//   batch-state 批次文件状态判定（recall / doctor / batch 共用）
+//   git         git 只读探测
+//   project     记忆层发现 / 脚手架 / 项目根判定
+//   registry    全局登记册（登记、活跃时间、退册）
+//   memory      MEMVER 指纹（只计工作状态，按写入纪元复用）/ last-read / 写者登记 / 并行检测 / 写前校验
+//   prefs       全局偏好层
+//   wire        编辑器指针块
+//   init        初始化
+//   recall      读侧（recall / status）
+//   tidy        机械瘦身
+//   loops       接力棒写侧（focus / log）
+//   search      跨层检索
+//   batch       批次 / 发布 / 漂移
+//   harvest     现成知识采集
+//   doctor      部署体检
+
+import { fail } from './lib/base.mjs';
+import { CMD_SWITCHES, assertSwitches, parseArgs } from './lib/args.mjs';
+import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
+import { cmdDoctor } from './lib/doctor.mjs';
+import { cmdHarvest } from './lib/harvest.mjs';
+import { cmdInit } from './lib/init.mjs';
+import { cmdFocus, cmdLog } from './lib/loops.mjs';
+import { cmdMemver } from './lib/memory.mjs';
+import { cmdPref } from './lib/prefs.mjs';
+import { cmdRecall, cmdStatus } from './lib/recall.mjs';
+import { cmdForget } from './lib/registry.mjs';
+import { cmdSearch } from './lib/search.mjs';
+import { cmdTidy } from './lib/tidy.mjs';
+import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
+
+function usage() {
+  console.log(`kom — keep-one-memory
+  kom --help                打印本帮助（-h、help 同效，先于严格解析拦截）
+  kom init --global          初始化全局记忆并向各编辑器指令文件写指针（KOM_HOME，默认 ~/.keep-one-memory）
+  kom init [--dir <目录>]    项目初始化 .keep-memory + 全局登记 + 仓库 AGENTS.md 指针
+                             自动探测上层记忆层与 git 根，已有层沿用原位置（.keep-memory / docs/memory）
+                             子目录另立记忆层需显式 --dir；同一项目根已有另一层时 --dir 拒绝（会遮蔽）
+                             --dir 只接受 .keep-memory 或 docs/memory（记忆层必须能被自动发现）
+  kom wire                   （重）写全局指针：装新编辑器 / 改 KOM_HOME / 换机器后重跑
+                             自定义入口 KOM_HOME/editors.json（init --global 自动创建含填写样例）
+                             KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；
+                             内联 profile「沟通与协作」前 5 条进指针块（指针死链时偏好仍必达）
+  kom unwire [--project]     卸载指针块（默认全局层）：只拆指针不删记忆数据，重新接入跑 wire / init
+  kom forget [--dir <路径>]   从全局登记册退册（默认当前项目，按项目名匹配标记块内行；worktree 并列行一并退）
+                             --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
+                             块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
+  kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
+                             glossary/conventions/decisions/toolchain 按需）+ git 现场证据
+                             （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读）
+  kom status                 两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积）
+  kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
+  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，同行多词与
+                             [--all] 扩到登记册全部项目层；local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
+  kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
+                             全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落
+                             coding-style、--tool 落 toolchain、缺省 profile）
+                             --sec 可选：省略时落「其他偏好」节并回显现有节名供归类；
+                             给了则模糊匹配现有标题、无匹配自动建节；同文条目拒绝重复
+                             全局层 14 天未进新条目时 recall/status 提醒（写入自灭；
+                             --stale-ok 不落条目，消音 30 天）
+  kom tidy [--days <N>] [--dry-run]
+                             接力棒自动瘦身：完成态勾行 / 过期「接自焦点」快照 / 过期现场条目
+                             机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，
+                             桩 14 天未处理自动降级为纯索引行）
+                             决策轮转：[已废弃] 条目整节搬 decisions-archive.md（只搬不删）
+                             日志瘦身：单日 >16KB 时「完成」分区早期条目转存 log/archive/
+                             （结论/未竟不动）；>90 天或日报总量 >512KB 时并入 log/YYYY-MM.md
+                             （月度触发只选 30 天以上日报，search 命中不变）
+                             棒超 14KB 硬预算时按字节转存：最旧的「下一步」（分区 8KB）
+                             与旧现场条目（2KB 预算）；焦点/悬而未决不机械搬
+                             recall 加载时自动跑（--days 默认 3）；--dry-run 预演不写盘
+                             并行对撞：仅当另一 kom 进程仍在跑时才拒写；本会话自己的
+                             batch 流转不拦自己（写者登记能解释那次刷新）
+  kom focus "一句话" [--if-ver <指纹>]   只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」
+  kom log "摘要"             追加今日轨迹（默认进"完成"）
+           [--note]          进"结论 / 踩坑"（知识类，不催焦点）
+           [--open]          进"未竟"（并提醒更新 open-loops）
+           [--focus "…"]     顺带刷新 open-loops 当前焦点
+           [--if-ver <指纹>] 写前校验 MEMVER，不符则拒写（防并行覆盖）；
+                             缺省用读侧落盘的 last-read 指纹（recall/memver 刷新，写后自续）
+  kom batch new <名>         轻量执行批次（--doc <权威文档>）；一次一卡、完成推水位
+                             同名批次文件已存在且已关闭时，--force 覆盖重建；写类子命令均可带 --if-ver <指纹>
+   kom batch add <卡号> <描述>
+   kom batch start|done <卡号>  done 自动推进焦点水位（--ver <版本> --residue "<残留>"）
+   kom batch residue <卡号> "<说明>" | --clear
+   kom batch adopt <文件名>   跨机器接力：.current 缺失且多个批次自称在途时人工认领（唯一在途自动认领）
+   kom batch list | close [--force]
+  kom release <版本号>       发布批次：4 张标准卡 + 按上一 tag 预填变更区（--doc <权威文档> --if-ver <指纹>）
+  kom drift [<文档>]         卡片勾选态 vs git 提交对账，揪「已落地未回写」半空卡
+                             每张卡按自己进入文档的提交取基线——落地早于最后一次勾选态
+                             变化的卡照样能捞出（长期欠账不被漏检）
+  kom harvest [--days <N>]   采集现成知识：项目内既有指令文件 + git 近 N 天提交（默认 7）
+                             写入 .keep-memory/local/harvest/ 候选区（默认不入 git），由 agent 提炼进记忆层
+  kom doctor                 部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行`);
+}
+
+const argv = process.argv.slice(2);
+// 用法查询先于严格解析拦截：--help 被当未知开关拒收（退出 1）会逼人翻源码
+if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
+  usage();
+  process.exit(0);
+}
+const args = parseArgs(argv);
+const cmd = args.positional.shift();
+assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
+
+// 写入/运行期异常统一收口：写失败给中文原因（带 komWrite 标记），其余给一行中文摘要；
+// 默认不吐英文堆栈（KOM_DEBUG 时才附），与「判断成败用退出码」的契约一致
+try {
+  switch (cmd) {
+    case 'init': cmdInit(args); break;
+    case 'wire': wireGlobal(args); break;
+    case 'unwire': cmdUnwire(args); break;
+    case 'forget': cmdForget(args); break;
+    case 'recall': cmdRecall(); break;
+    case 'status': cmdStatus(); break;
+    case 'memver': cmdMemver(); break;
+    case 'search': cmdSearch(args); break;
+    case 'pref': cmdPref(args.positional.join(' '), args); break;
+    case 'tidy': cmdTidy(args); break;
+    case 'focus': cmdFocus(args.positional.join(' '), args); break;
+    case 'log': cmdLog(args.positional.join(' '), args); break;
+    case 'batch': cmdBatch(args); break;
+    case 'release': cmdRelease(args); break;
+    case 'drift': cmdDrift(args); break;
+    case 'harvest': cmdHarvest(args); break;
+    case 'doctor': cmdDoctor(); break;
+    default: usage(); process.exit(cmd ? 1 : 0);
+  }
+} catch (e) {
+  if (process.env.KOM_DEBUG && e && e.stack) console.error(e.stack);
+  fail(e && e.komWrite ? e.message : `执行失败：${(e && e.message) || e}`);
+}
