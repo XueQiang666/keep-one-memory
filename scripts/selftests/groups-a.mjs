@@ -690,10 +690,11 @@ function G11() {
     write(path.join(s.proj, 'f.md'), 'x');
     g(['add', '.']);
     g(['commit', '-qm', 'feat: 新功能X']);
-    const r = kom(['release', '0.0.205'], s);
+    const r = kom(['release', '0.0.205', '--doc', 'doc/排期.md'], s);
     assert('release 成功', r.code === 0, r.err);
     const bf = fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.includes('release-0.0.205'));
     const content = read(path.join(MEM(s), 'batches', bf));
+    assertIncludes('release --doc 写入权威文档行', content, '> 权威文档：doc/排期.md');
     assertIncludes('release 预填标准卡 changelog', content, '- [ ] changelog');
     assertIncludes('release 预填标准卡 writeback', content, '- [ ] writeback');
     assertIncludes('release 变更区自上一 tag', content, '## 变更（自 v0.0.1）');

@@ -2,7 +2,7 @@
 
 - 发现日期：2026-11-12
 - 等级：P2（不直接致错，但放大了前几份文档中缺陷的潜伏时间）
-- 状态：待评估
+- 状态：已修复
 - 涉及范围：仓库根目录、`scripts/selftest*.mjs`、`scripts/selftests/*.mjs`、`SKILL.md`、`references/`
 - 返回台账：`2026-11-12-00-defect-register.md`
 
@@ -49,6 +49,13 @@
 3. 自测补四类用例：真实双进程抢锁、写失败降级、崩溃窗口重跑、`release --doc`；清理恒真断言，把被跳过的手册锚定改为仓库内可解析的契约源。
 4. 把本批 P0 缺陷各固化成一条回归断言，避免「修完又漂回去」。
 
+**修复（2026-11-12）**
+
+- 重写 `README.md` / `README.en.md`：安装（skill 目录 / junction）、Node ≥18、三步启用、记忆层结构、命令速查、只读模式、同步与隐私、开发与自测。
+- 新增 `package.json`（零依赖）与 `scripts/check.mjs`：`npm run check` 对 `scripts/**/*.mjs` 跑 `node --check`；`npm test` / `npm run test:serial` / `npm run doctor` 统一入口；新增 `.github/workflows/ci.yml`（Ubuntu + Windows，Node 18/20，check + 并行 + 串行自测）。
+- `scripts/selftest.mjs` 去掉硬编码组数，改为组号 1..N 连续性校验；`groups-d.mjs` 的恒真断言改为真实「同侧临时目录不误拦」断言；`groups-a.mjs` 的 release 用例带 `--doc` 并断言权威文档行；`groups-c.mjs` 的手册锚定改为仓库内 `references/command-reference.md`，不再依赖仓库外文件、不再输出跳过提示。
+- 补全 `references/command-reference.md` 与 `SKILL.md` 的开关清单（`--ver` / `--residue` / `--clear` / `--note` / `--open`），使白名单开关在契约文档中一一可查。
+
 ---
 
 ## 文档契约矛盾清单（需统一口径，不单独编号）
@@ -57,7 +64,7 @@
 |---|---|
 | `SKILL.md:76` / `references/memory-hygiene.md:35` / `references/command-reference.md:51` | 「只搬不删 / 日报永久保留」与「月度合并并删除日报」（详见 `2026-11-12-04-archive-idempotency.md` 的 D-10）；`ARCHIVE_BANNER` 与模板注释仅指各自归档文件，不在此列 |
 | `SKILL.md:65-67` / `references/command-reference.md:68` | 「写记忆即拒写」的强表述与「`tidy` 不做 last-read 对账」的例外（详见 D-03） |
-| `SKILL.md:150` | 脚本速查里 `log` 只列 `--focus` / `--if-ver`；实现与 `scripts/kom.mjs:134-137` 的 usage 都已支持 `--note` / `--open`，只有 `SKILL.md` 漏列 |
+| `SKILL.md:150` | 脚本速查里 `log` 只列 `--focus` / `--if-ver`；实现与 `scripts/kom.mjs:134-137` 的 usage 都已支持 `--note` / `--open`，只有 `SKILL.md` 漏列（已补） |
 | `references/recall-protocol.md` / `SKILL.md:77-80` | 并行写者检测在文档里是「只有确证才跳过」，实现是 10 分钟窗口 + pid + mtime 的启发式（详见 `2026-11-12-03-cas-and-concurrency.md` 的 A-04） |
 
 以下两项是表述校准，不构成文档间矛盾：

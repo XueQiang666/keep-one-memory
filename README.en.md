@@ -1,36 +1,125 @@
-# Keep One Memory
+# Keep One Memory (kom)
 
-#### Description
-"跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
+A zero-dependency Node skill for shared memory across editors and sessions. All memory is
+**editor-agnostic Markdown**: global long-term memory lives in your home directory, project
+memory lives inside the repository, so a different editor, machine, or session can pick up
+where the last one stopped.
 
-#### Software Architecture
-Software architecture description
+## Requirements
 
-#### Installation
+- Node.js ≥ 18 (no third-party dependencies, no `npm install` needed)
+- git (optional; used for session scene, release change prefill, and drift checks)
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+## Install
 
-#### Instructions
+Place this repository as a skill in your host's skills directory, preferably named
+`keep-one-memory`:
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+```text
+~/.claude/skills/keep-one-memory      # Claude Code
+~/.zcode/skills/keep-one-memory       # ZCode
+~/.codex/skills/keep-one-memory       # Codex CLI
+```
 
-#### Contribution
+On Windows, prefer a junction to the repository instead of a copy — `kom doctor` compares
+installed copies against the repository and asks you to recreate stale ones:
 
-1.  Fork the repository
-2.  Create Feat_xxx branch
-3.  Commit your code
-4.  Create Pull Request
+```bat
+cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-one-memory"
+```
 
+Then `kom wire` writes the "read global memory first" pointer into installed editors'
+user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.zcode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md`,
+`~/.qwenworkcn/QWEN.md`). An existing directory counts as installed.
 
-#### Gitee Feature
+## Three steps to start
 
-1.  You can use Readme\_XXX.md to support different languages, such as Readme\_en.md, Readme\_zh.md
-2.  Gitee blog [blog.gitee.com](https://blog.gitee.com)
-3.  Explore open source project [https://gitee.com/explore](https://gitee.com/explore)
-4.  The most valuable open source project [GVP](https://gitee.com/gvp)
-5.  The manual of Gitee [https://gitee.com/help](https://gitee.com/help)
-6.  The most popular members  [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+```bash
+node <skill-dir>/scripts/kom.mjs init --global   # 1. init global layer + editor pointers (once)
+node <skill-dir>/scripts/kom.mjs init            # 2. init project layer at the repo root
+node <skill-dir>/scripts/kom.mjs recall          # 3. restore at session start: list + git scene + MEMVER
+```
+
+`init` is idempotent: existing memory layers are reused, never overwritten. The project layer
+must be `.keep-memory/` or `--dir docs/memory`.
+
+## Memory layout
+
+```text
+~/.keep-one-memory/                # global layer (KOM_HOME can point to cloud storage)
+├── profile.md                     # user profile / long-term preferences
+├── coding-style.md                # coding style
+├── toolchain.md                   # machine and environment knowledge
+└── projects.md                    # project registry
+
+<repo-root>/.keep-memory/          # project layer, synced with the project git
+├── INDEX.md                       # orientation / commands / terms index
+├── glossary.md                    # glossary
+├── decisions.md                   # decision records (ADR)
+├── conventions.md                 # project conventions
+├── open-loops.md                  # progress baton: focus / next steps / open issues
+└── log/YYYY-MM-DD.md              # daily work log
+```
+
+## Command quick reference
+
+| Command | Purpose |
+|---|---|
+| `init --global` / `init` | Init global / project layer and write editor and repo pointers |
+| `wire` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept |
+| `recall` | Read list, git scene, MEMVER, pointer check; auto-tidy on load |
+| `status` / `doctor` | Health of both layers / deployment and install consistency |
+| `search <terms…> [--all] [--scope <kind>]` | Search global, project, logs, archives, batch cards |
+| `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
+| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder) |
+| `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus |
+| `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
+| `drift [<doc>]` | Reconcile card checkboxes against git commits |
+| `harvest [--days <N>]` | Collect instruction files and recent git history as memory seeds |
+| `tidy [--days <N>] [--dry-run]` | Mechanical compaction of baton / decisions / logs |
+
+Full parameters and edge behavior: [references/command-reference.md](references/command-reference.md).
+
+Memory writes enable last-read reconciliation by default: read commands store a fingerprint,
+writes compare it, and refuse when memory changed externally, with two recovery paths
+(`recall` to re-read, or `--if-ver` to force). Local concurrency is serialized with a temp-dir
+write lock; cross-machine and dual-active cases rely on MEMVER + `git log -p` + manual merge
+(best-effort, see [references/recall-protocol.md](references/recall-protocol.md)).
+
+Set `KOM_READ_ONLY=1` on CI or read-only filesystems: read-side auto-tidy and fingerprint
+writes are disabled, `tidy` degrades to `--dry-run`, and write commands are rejected.
+
+## Sync and privacy
+
+- The project layer syncs with the project's git; the global layer is left to cloud storage or
+  a private repo. This skill never uploads anything.
+- `init` adds `.keep-memory/local/`, `.kom-writer.json`, `.kom-lastver.json`, and
+  `batches/.current` to `.gitignore`; harvest candidates are not committed by default.
+- No secrets are recorded; harvest mechanically redacts suspected secret lines and labels the
+  candidate file as untrusted input.
+- Machine changes, branch concurrency, worktrees, and merge reconciliation:
+  [references/sync-guide.md](references/sync-guide.md).
+
+## Development
+
+```bash
+npm run check        # node --check for every .mjs under scripts/
+npm test             # full self-test (multi-worker by default)
+npm run test:serial  # serial self-test, easier to locate ordering failures
+npm run doctor       # deployment and install consistency check
+```
+
+Self-tests run in a system temp sandbox with isolated `KOM_HOME` / `KOM_TOOLS_HOME` and never
+touch real configuration. Group registration requires contiguous group numbers; no hardcoded
+group count.
+
+## Docs
+
+- [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
+- [references/command-reference.md](references/command-reference.md) — full command and option table
+- [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation
+- [references/batch-mode.md](references/batch-mode.md) — batch execution discipline
+- [references/memory-hygiene.md](references/memory-hygiene.md) — memory hygiene and archive policy
+- [references/sync-guide.md](references/sync-guide.md) — cross-editor / cross-machine sync
+- [references/harvest.md](references/harvest.md) — cold-start harvesting

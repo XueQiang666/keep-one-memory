@@ -18,15 +18,15 @@ import { groups as groupsC } from './selftests/groups-c.mjs';
 import { groups as groupsD } from './selftests/groups-d.mjs';
 import { groups as groupsE } from './selftests/groups-e.mjs';
 
-// 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符：按 n 排序后注册，
-// 保证拆分前的组序（G1…G50）与失败信息里的组号不变
-const GROUP_FNS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE]
-  .sort((a, b) => a.n - b.n)
-  .map(g => g.fn);
-if (GROUP_FNS.length !== 50) {
-  console.error(`分组注册不完整：${GROUP_FNS.length} / 50（检查 scripts/selftests/*.mjs 的 groups 导出）`);
+// 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符：按 n 排序后注册。
+// 组数不硬编码——只校验组号从 1 连续到 N（缺号、重号都会让分片错位，必须报错）
+const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE].sort((a, b) => a.n - b.n);
+const nums = GROUPS.map(g => g.n);
+if (!nums.every((n, i) => n === i + 1)) {
+  console.error(`分组注册不连续：${nums.join(',')}（应为 1..${nums.length}，检查 scripts/selftests/*.mjs 的 groups 导出）`);
   process.exit(1);
 }
+const GROUP_FNS = GROUPS.map(g => g.fn);
 
 function runGroups(indices) {
   for (const i of indices) GROUP_FNS[i]();

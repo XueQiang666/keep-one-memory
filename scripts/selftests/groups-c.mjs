@@ -149,13 +149,12 @@ function G28() {
     for (const sw of new Set(skillSwitches)) {
       assert(`文档锚定：SKILL.md 开关 --${sw} 在白名单内`, whitelist.includes(sw), `白名单：${whitelist.join(' ')}`);
     }
-    const manual = read(path.join(KOM_DIR_FOR_TEST, '..', 'keep-one-memory-使用手册.md'));
-    if (manual == null) {
-      console.log(`\n  （无使用手册——zip/独立布局：跳过 ${whitelist.length} 条手册锚定断言；完整锚定在 workbench 布局生效）`);
-    } else {
-      for (const sw of whitelist) {
-        assert(`文档锚定：白名单开关 --${sw} 在使用手册有载`, manual.includes(`--${sw}`));
-      }
+    // 锚定源必须是仓库内随技能发布的契约文件；外部「使用手册」不在仓库内，
+    // 拿它当锚定源会让断言在 zip / 独立安装布局下整体静默跳过
+    const reference = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md'));
+    assert('文档锚定：命令参考可读', !!reference);
+    for (const sw of whitelist) {
+      assert(`文档锚定：command-reference 收录 --${sw}`, (reference || '').includes(`--${sw}`));
     }
     const desc = skill.match(/^description: "(.*)"$/m)?.[1] ?? '';
     assert('文档锚定：description 只留触发条件（不含机制描述）', !!desc && !desc.includes('kom wire') && !desc.includes('指针'), desc);
