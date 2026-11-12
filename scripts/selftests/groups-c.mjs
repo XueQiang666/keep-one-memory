@@ -420,7 +420,7 @@ function G31() {
   }
 
   {
-    // 指针路径带空格不被截断误报（正则非贪婪回归）
+    // 指针路径带空格不被截断：完整路径可见，且按「旧副本」而非「失效」报告（C-01）
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
@@ -430,7 +430,8 @@ function G31() {
       '# AGENTS.md\n\n<!-- keep-one-memory:start -->\n- 每次会话开始，先读全局记忆\n'
       + `- 有 Node 时先跑一次 \`node ${spaced} recall\`：开场恢复\n<!-- keep-one-memory:end -->\n`);
     const r = kom(['doctor'], s);
-    assert('带空格的真实脚本路径不误报失效', r.code === 0 && !r.out.includes('已失效'), r.out);
+    assert('带空格的旧副本路径完整可见且判为旧副本',
+      r.code === 1 && r.out.includes(spaced) && r.out.includes('旧副本') && !r.out.includes('已失效'), r.out);
   }
 
   {

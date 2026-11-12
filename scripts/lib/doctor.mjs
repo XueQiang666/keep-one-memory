@@ -103,7 +103,25 @@ export function cmdDoctor() {
     else ok(`${e.name}：指针块已是双行版`);
     // 非贪婪匹配到「 recall」为止：安装路径可能含空格，[^`\s]+ 会在空格处截断造成误报
     const pm = m[1].match(/`node (.+?) recall`/);
-    if (pm && !exists(pm[1])) bad(`${e.name}：指针块脚本路径已失效（${pm[1]}）→ 重跑 kom wire`);
+    if (pm) {
+      // 「存在」不等于「指向当前本体」：旧副本仍在盘上时 exists 仍为真，
+      // 必须与运行时 realpath(SKILL_DIR) 比对才能测出「指向过期副本」（C-01）
+      const expected = path.join(self, 'scripts', 'kom.mjs');
+      let expectReal = expected;
+      try { expectReal = fs.realpathSync(expected); } catch { /* self 已是 realpath，保留原值 */ }
+      let actual = null;
+      try { actual = fs.realpathSync(pm[1]); } catch { /* 路径失效，下面按不存在处理 */ }
+      if (!actual) {
+        bad(`${e.name}：指针块脚本路径已失效（${pm[1]}）→ 重跑 kom wire`);
+      } else {
+        const same = process.platform === 'win32'
+          ? actual.toLowerCase() === expectReal.toLowerCase()
+          : actual === expectReal;
+        if (!same) {
+          bad(`${e.name}：指针块脚本指向旧副本（${pm[1]} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
+        }
+      }
+    }
   }
   // 记忆文件路径死链（P0 事故形态）：指针指向的 profile/coding-style 不存在 = 必达通道断路，
   // 旧体检只验脚本路径测不到——doctor 必须把两个必经点都盖住

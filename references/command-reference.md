@@ -31,7 +31,7 @@
 | `focus "一句话" [--if-ver <指纹>]` | 只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」，已完成态（`- [x]` / ✅ 快照）改道当日 log；`open-loops.md` 缺失或缺「## 当前焦点」分区时退出 1（不再静默成功） |
 | `log "摘要" --focus "当前在做…" [--if-ver <指纹>]` | 追加当日日志并刷新焦点；不带 `--focus` 的进度类 log 会警告（知识类 `--note` 不催）；`--note` 记「结论 / 踩坑」分区，`--open` 记「未竟（同步到 open-loops）」分区，二者互斥；带 `--focus` 时接力棒缺失/缺分区会在写日志前退出 1 |
 | `harvest [--days <N>]` | 采集既有指令文件 + git 近史为记忆种子；候选区 `.keep-memory/local/harvest/`（默认 gitignore、疑似密钥行脱敏、标注不可信输入） |
-| `doctor` | 部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、gitignore |
+| `doctor` | 部署与健康体检：skill 拷贝新鲜度、指针块版本与脚本路径（与运行时本体 realpath 比对，指向旧副本即报）、旧候选区、gitignore |
 
 ### search 匹配、范围与预算
 

@@ -176,6 +176,26 @@ function G35() {
   }
 
   {
+    // C-01：脚本路径存在但指向旧副本时必须点名，不能只看 exists
+    const s = sandbox({ git: true });
+    editorFiles(s);
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const stale = path.join(s.dir, 'old-skill', 'scripts', 'kom.mjs');
+    fs.mkdirSync(path.dirname(stale), { recursive: true });
+    write(stale, '// 旧副本\n');
+    write(claudeMd(s),
+      '# CLAUDE.md\n\n<!-- keep-one-memory:start -->\n'
+      + `- 每次会话开始，先读全局记忆（存在才读）：\`${path.join(s.home, 'profile.md')}\` 与 \`${path.join(s.home, 'coding-style.md')}\`，遵循其中的用户偏好与编码习惯。\n`
+      + `- 有 Node 时先跑一次 \`node ${stale} recall\`：开场恢复\n<!-- keep-one-memory:end -->\n`);
+    const r = kom(['doctor'], s);
+    assert('doctor 点名指向旧副本的脚本路径退出码 1', r.code === 1, r.out + r.err);
+    assertIncludes('doctor 旧副本路径原文可见', r.out, 'old-skill');
+    assertIncludes('doctor 旧副本给重跑 wire 指引', r.out, '重跑 kom wire');
+    assert('wire 修复后 doctor 恢复绿灯', kom(['wire'], s).code === 0 && kom(['doctor'], s).code === 0);
+  }
+
+  {
     // recall 指针自检：死链每会话必经点轻报（退出码不变），健康时零输出
     const s = sandbox();
     editorFiles(s);
