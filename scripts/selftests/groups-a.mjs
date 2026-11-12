@@ -606,6 +606,19 @@ function G10() {
     assert('非 git drift 不误报发现漂移', d.code === 0);
   }
 
+  {
+    // D-08：git 不可用不能伪装成「非 git 目录」或「工作区干净」
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const empty = path.join(s.dir, 'empty-bin');
+    fs.mkdirSync(empty, { recursive: true });
+    const r = kom(['recall'], s, { env: { PATH: empty, Path: empty } });
+    assert('git 不可用时 recall 仍成功', r.code === 0, r.out + r.err);
+    assertIncludes('git 不可用明说现场不可用', r.out, '现场不可用');
+    assert('git 不可用不误报非 git 目录', !r.out.includes('非 git 目录'), r.out);
+  }
+
   // ---------- batch / release / drift ----------
 }
 

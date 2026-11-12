@@ -387,6 +387,25 @@ function G31() {
   }
 
   {
+    // D-01：交付物清单之外的 docs/README/.git 不参与比对；交付物本身仍须被检出
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const copyDir = path.join(s.tools, '.workbuddy', 'skills', 'keep-one-memory');
+    fs.cpSync(KOM_DIR_FOR_TEST, copyDir, { recursive: true });
+    for (const rel of ['docs', 'README.md', 'README.en.md', '.gitignore']) {
+      fs.rmSync(path.join(copyDir, rel), { recursive: true, force: true });
+    }
+    const r = kom(['doctor'], s);
+    assert('doctor 忽略 docs/README 等非交付物', r.code === 0, r.out + r.err);
+    write(path.join(copyDir, 'references', 'command-reference.md'),
+      `${read(path.join(copyDir, 'references', 'command-reference.md')) || ''}\nDRIFT\n`);
+    const r2 = kom(['doctor'], s);
+    assert('doctor 仍能测到 references 漂移', r2.code === 1, r2.out);
+    assertIncludes('doctor 点名漂移的 references', r2.out, 'references/command-reference.md');
+  }
+
+  {
     // 反馈#6②：指针块里写死的本机脚本绝对路径失效（换机/移库）被点名
     const s = sandbox({ git: true });
     editorFiles(s);
@@ -523,6 +542,21 @@ function G32() {
     const s = tidySandbox(TIDY_BATON);
     const r = kom(['tidy', '--days', 'x'], s);
     assert('--days 非法值拒收', r.code !== 0 && (r.out + r.err).includes('--days'), r.out + r.err);
+  }
+
+  {
+    // D-03：tidy 会搬内容并刷新基线，必须先做写前对账
+    const s = tidySandbox(TIDY_BATON);
+    const rec = kom(['recall'], s);
+    assert('tidy 对账夹具：recall 建立读基线', rec.code === 0, rec.err);
+    const loopsPath = path.join(MEM(s), 'open-loops.md');
+    write(loopsPath, `${read(loopsPath)}\n外部追加一行\n`);
+    const r = kom(['tidy'], s);
+    assert('外部改动后 tidy 拒写', r.code === 1, r.out + r.err);
+    assertIncludes('tidy 拒写点名 MEMVER', r.out + r.err, 'MEMVER 已从');
+    kom(['recall'], s);
+    const r2 = kom(['tidy'], s);
+    assert('重读后 tidy 放行', r2.code === 0, r2.out + r2.err);
   }
 
   // ---------- 决策轮转：[已废弃] 整节 → decisions-archive ----------

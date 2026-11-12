@@ -14,6 +14,9 @@ export function findProject(start) {
     if (exists(dot)) return { root: dir, memDir: path.join(dir, '.keep-memory') };
     const docs = path.join(dir, 'docs', 'memory', 'INDEX.md');
     if (exists(docs)) return { root: dir, memDir: path.join(dir, 'docs', 'memory') };
+    // git 仓库根是项目根的上限：嵌套仓库/独立子仓库不能向上继承外层记忆层。
+    // 先查记忆层再查 .git，保证仓库根自己的记忆层仍能命中；非 git 目录维持原行为。
+    if (exists(path.join(dir, '.git'))) return null;
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -71,6 +74,8 @@ export function findOrphanMemDir(start) {
       try { isDir = fs.statSync(cand).isDirectory(); } catch { continue; }
       if (isDir && !exists(path.join(cand, 'INDEX.md'))) return cand;
     }
+    // 与 findProject 同一边界：孤儿层也不能从嵌套仓库里越界向上认领
+    if (exists(path.join(dir, '.git'))) return null;
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;

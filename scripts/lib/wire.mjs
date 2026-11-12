@@ -126,6 +126,7 @@ export function wireGlobal(args = {}) {
   ];
   let wired = 0;
   const skipped = [];
+  const broken = [];
   for (const e of loadEditorEntries()) {
     const installed = e.dir && exists(e.dir);
     if (!exists(e.file)) {
@@ -140,17 +141,22 @@ export function wireGlobal(args = {}) {
       continue;
     }
     const st = upsertBlock(e.file, lines);
-    if (st === 'broken') continue;
+    if (st === 'broken') { broken.push(e.name); continue; }
     ok(`${e.name} 指针已${st === 'updated' ? '更新' : '写入'}：${e.file}`);
     wired++;
   }
   for (const name of skipped) info(`跳过 ${name}（未安装）`);
+  if (broken.length) {
+    warn(`${broken.length} 个编辑器入口存在残缺的 keep-one-memory 标记块，本次未写入：${broken.join('、')} → 手工修复后重跑 kom wire`);
+    process.exitCode = 1;
+  }
   if (wired === 0) {
-    warn('未发现任何已安装编辑器的指令文件，本次没有写入');
+    if (broken.length) warn(`本次未写入任何入口（${broken.length} 个残缺、${skipped.length} 个未安装）`);
+    else warn('未发现任何已安装编辑器的指令文件，本次没有写入');
     info('支持的入口：~/.claude/CLAUDE.md、~/.codex/AGENTS.md、~/.zcode/AGENTS.md、~/.gemini/GEMINI.md、~/.config/opencode/AGENTS.md');
     info('安装任意一个后重跑 kom wire');
   } else {
-    info(`本次共写入 ${wired} 个入口`);
+    info(`本次共写入 ${wired} 个入口${broken.length ? `；另有 ${broken.length} 个残缺入口未写入` : ''}`);
   }
 }
 
@@ -183,9 +189,14 @@ export function wireProjectAgents(root, memDir) {
   ];
   const file = path.join(root, 'AGENTS.md');
   const st = upsertBlock(file, lines, '# AGENTS.md');
+  if (st === 'broken') {
+    warn(`${path.basename(file)} 存在残缺的 keep-one-memory 标记块，项目指针未写入 → 手工修复后重跑 kom init`);
+    return false;
+  }
   if (st === 'created') ok(`已创建 ${path.basename(file)} 并写入项目记忆指针`);
   else if (st === 'updated') ok(`已更新 ${path.basename(file)} 中的项目记忆指针`);
   else if (st === 'appended') ok(`已在 ${path.basename(file)} 追加项目记忆指针`);
+  return true;
 }
 
 // harvest 候选区与个人笔记放 <memDir>/local/，默认不进 git（候选区是待提炼原文，
@@ -260,17 +271,24 @@ export function cmdUnwire(args) {
     if (st === 'deleted') ok(`已删除仅含指针的 ${path.basename(file)}（init 自动创建的）`);
     else if (st === 'removed') ok(`已移除项目指针块，其余内容保留：${file}`);
     else if (st === 'none' || st === 'absent') info(`${file} 中没有 keep-one-memory 指针块`);
+    else if (st === 'broken') process.exitCode = 1;
     info('项目记忆数据未删除（.keep-memory/）；重新接入跑 kom init');
     return;
   }
   let touched = 0;
+  let broken = 0;
   for (const e of loadEditorEntries()) {
     if (!exists(e.file)) continue;
     const st = removeBlock(e.file);
     if (st === 'deleted') { ok(`${e.name}：已删除仅含指针的 ${e.file}（wire 自动创建的）`); touched++; }
     else if (st === 'removed') { ok(`${e.name}：已移除指针块，其余内容保留：${e.file}`); touched++; }
+    else if (st === 'broken') broken++;
   }
-  if (!touched) info('各编辑器指令文件中没有 keep-one-memory 指针块');
-  else info(`已从 ${touched} 个入口卸载指针；全局记忆数据未删除（KOM_HOME），重新接入跑 kom wire`);
+  if (broken) {
+    warn(`${broken} 个入口存在残缺的 keep-one-memory 标记块，本次未卸载（见上）`);
+    process.exitCode = 1;
+  }
+  if (!touched && !broken) info('各编辑器指令文件中没有 keep-one-memory 指针块');
+  else if (touched) info(`已从 ${touched} 个入口卸载指针；全局记忆数据未删除（KOM_HOME），重新接入跑 kom wire`);
   info('卸载项目层指针请加 --project');
 }

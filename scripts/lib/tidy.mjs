@@ -9,7 +9,7 @@ import { GLOBAL_HOME, exists, fail, info, nowTime, ok, readText, todayStr, warn,
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
-import { freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
+import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { requireProject } from './project.mjs';
 
@@ -287,15 +287,21 @@ function trimDailyLog(dir, name, opts) {
   if (!moved.length) return null;
   const date = name.slice(0, 10);
   if (opts.dryRun) return { date, moved: moved.length };
-  // 先归档后改主日志：归档写失败时主日志未动，重跑无重复
+  // 先归档后改主日志：归档写失败时主日志未动，重跑无重复；
+  // 与 relay/decisions 同一幂等标记：归档成功、主日志没写成（崩溃/rename 失败）时，
+  // 重跑只清主日志，不再追加第二份。
   const arcDir = path.join(dir, LOG_ARCHIVE_DIR);
   const arcFile = path.join(arcDir, name);
   const prev = readText(arcFile);
   const banner = `# ${date} 工作日志归档（完成分区早期条目，由 kom tidy 搬出）\n\n`
     + '> 只搬不删：search 仍可命中；这些条目按时间早于主日志保留的条目。\n\n';
-  const block = `${prev ? `${prev.replace(/\s*$/, '')}\n\n` : banner}`
-    + `## ${nowTime()} kom tidy 转出（${moved.length} 条）\n\n${moved.join('\n\n')}\n`;
-  writeText(arcFile, block);
+  const archiveBody = moved.join('\n\n');
+  const marker = archiveMarker(archiveBody);
+  if (!prev || !prev.includes(marker)) {
+    const block = `${prev ? `${prev.replace(/\s*$/, '')}\n\n` : banner}`
+      + `## ${nowTime()} kom tidy 转出（${moved.length} 条）\n\n${marker}\n${archiveBody}\n`;
+    writeText(arcFile, block);
+  }
   const body = lines.join('\n').replace(/\n{3,}/g, '\n\n');
   writeText(file, body.endsWith('\n') ? body : `${body}\n`);
   return { date, moved: moved.length };
@@ -506,37 +512,44 @@ export function autoTidyAtRecall(proj, suspected) {
       : `# 自动瘦身跳过：${lockBusyText(got.holder)}`);
     return;
   }
-  const t = tidyLoops(proj, { label: 'recall' });
-  if (t && t.moved) {
-    console.log(`# 自动瘦身：转出 ${t.moved} 条（完成态 ${t.doneCount} · 过期焦点快照 ${t.snapshotCount} · 过期现场 ${t.sceneCount}）→ ${ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
-    if (t.stubbed) console.log(`# 其中 ${t.stubbed} 条含待验收/待拍板 → 「下一步」留单行「待跟进」桩，处理完勾掉、下次自动归档`);
-  }
-  if (t && t.degraded) console.log(`# 桩降级：${t.degraded} 条「待跟进」桩超 ${TIDY_STUB_DAYS} 天未处理 → 降级为纯索引行（全文见归档；处理完勾掉下次自动转存）`);
-  const d = tidyDecisions(proj, { label: 'recall' });
-  if (d && d.moved) {
-    console.log(`# 决策轮转：${d.moved} 条 [已废弃] 整节（${(d.bytes / 1024).toFixed(1)}KB）→ ${DECISIONS_ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
-  }
-  const lg = tidyLogs(proj, { label: 'recall' });
-  for (const x of lg.trimmed || []) {
-    console.log(`# 日志瘦身：${x.date} 超 ${(LOG_DAILY_CAP_BYTES / 1024) | 0}KB，「完成」分区早期 ${x.moved} 条 → log/${LOG_ARCHIVE_DIR}/${x.date}.md（结论/未竟未动）`);
-  }
-  if (lg.merged) console.log(`# 日志月度合并：${lg.merged} 个日报 → log/YYYY-MM.md（>${LOG_MERGE_DAYS} 天或日报总量超 ${(LOG_DAILY_TOTAL_BYTES / 1024) | 0}KB；search 命中不变）`);
-  const tb = trimLoopsBudget(proj, { label: 'recall' });
-  if (tb.moved) console.log(`# 棒硬预算：超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条 → ${ARCHIVE_FILE}（全文见归档；语义压缩仍要收尾时做）`);
-  const batonChanged = (t && (t.moved || t.degraded)) || tb.moved;
-  if (batonChanged) {
-    const after = loopsStats(proj);
-    if (after && after.bytes > LOOPS_HARD_BYTES) {
-      console.log(`# 瘦身后接力棒仍 ${(after.bytes / 1024).toFixed(1)}KB 超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB：剩余大条目 / 焦点 / 悬而未决不机械搬，收尾时做语义压缩`);
+  try {
+    const t = tidyLoops(proj, { label: 'recall' });
+    if (t && t.moved) {
+      console.log(`# 自动瘦身：转出 ${t.moved} 条（完成态 ${t.doneCount} · 过期焦点快照 ${t.snapshotCount} · 过期现场 ${t.sceneCount}）→ ${ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
+      if (t.stubbed) console.log(`# 其中 ${t.stubbed} 条含待验收/待拍板 → 「下一步」留单行「待跟进」桩，处理完勾掉、下次自动归档`);
     }
+    if (t && t.degraded) console.log(`# 桩降级：${t.degraded} 条「待跟进」桩超 ${TIDY_STUB_DAYS} 天未处理 → 降级为纯索引行（全文见归档；处理完勾掉下次自动转存）`);
+    const d = tidyDecisions(proj, { label: 'recall' });
+    if (d && d.moved) {
+      console.log(`# 决策轮转：${d.moved} 条 [已废弃] 整节（${(d.bytes / 1024).toFixed(1)}KB）→ ${DECISIONS_ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
+    }
+    const lg = tidyLogs(proj, { label: 'recall' });
+    for (const x of lg.trimmed || []) {
+      console.log(`# 日志瘦身：${x.date} 超 ${(LOG_DAILY_CAP_BYTES / 1024) | 0}KB，「完成」分区早期 ${x.moved} 条 → log/${LOG_ARCHIVE_DIR}/${x.date}.md（结论/未竟未动）`);
+    }
+    if (lg.merged) console.log(`# 日志月度合并：${lg.merged} 个日报 → log/YYYY-MM.md（>${LOG_MERGE_DAYS} 天或日报总量超 ${(LOG_DAILY_TOTAL_BYTES / 1024) | 0}KB；search 命中不变）`);
+    const tb = trimLoopsBudget(proj, { label: 'recall' });
+    if (tb.moved) console.log(`# 棒硬预算：超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条 → ${ARCHIVE_FILE}（全文见归档；语义压缩仍要收尾时做）`);
+    const batonChanged = (t && (t.moved || t.degraded)) || tb.moved;
+    if (batonChanged) {
+      const after = loopsStats(proj);
+      if (after && after.bytes > LOOPS_HARD_BYTES) {
+        console.log(`# 瘦身后接力棒仍 ${(after.bytes / 1024).toFixed(1)}KB 超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB：剩余大条目 / 焦点 / 悬而未决不机械搬，收尾时做语义压缩`);
+      }
+    }
+    // 瘦身也是写：登记写者，让后续命令能把这次接力棒刷新解释为「本会话自己的自动瘦身」。
+    // 不登记时（旧行为）紧随其后的 focus 会报并行告警、tidy 会被当作外部写入拒掉 10 分钟。
+    // recall 用的是瘦身前算出的 par，这次登记不会让 recall 自己触发告警。
+    if (batonChanged || (d && d.moved) || (lg.trimmed || []).length || lg.merged) {
+      markWriter(proj, 'recall-tidy');
+    }
+  } catch (e) {
+    // recall 是开场入口：瘦身写失败只降级为提示，不能把整份清单一起吞掉
+    console.log(`# 自动瘦身跳过：${e && e.message ? e.message : e}`);
+  } finally {
+    // recall 很快结束；无论瘦身成功与否都提前放锁，别让紧随其后的写命令撞锁
+    got.handle.release();
   }
-  // 瘦身也是写：登记写者，让后续命令能把这次接力棒刷新解释为「本会话自己的自动瘦身」。
-  // 不登记时（旧行为）紧随其后的 focus 会报并行告警、tidy 会被当作外部写入拒掉 10 分钟。
-  // recall 用的是瘦身前算出的 par，这次登记不会让 recall 自己触发告警。
-  if (batonChanged || (d && d.moved) || (lg.trimmed || []).length || lg.merged) {
-    markWriter(proj, 'recall-tidy');
-  }
-  got.handle.release(); // recall 很快结束；提前放锁，别让紧随其后的写命令撞锁
 }
 
 export function cmdTidy(args) {
@@ -550,7 +563,12 @@ export function cmdTidy(args) {
   }
   const dry = !!args.flags['dry-run'];
   // 写锁：dry-run 只读不加锁；真实瘦身与其他写命令串行化（跨机器仍靠在场信号 + MEMVER）
-  if (!dry) lockForCommand(proj.memDir, 'tidy');
+  if (!dry) {
+    lockForCommand(proj.memDir, 'tidy');
+    // 写前对账：tidy 会搬走内容并刷新基线，必须先确认记忆层没有在读取后被改过；
+    // 否则外部改动会被「瘦身成功」顺手消费，后续写命令再也看不到冲突。
+    assertVersion(proj, readLastVer(proj));
+  }
   // 并行对撞阻断：只在「强信号」时拒写——另一 kom 进程仍在跑，或接力棒的刷新无法由本地
   // 写者登记解释（跨机器同步落地 / 外部直改）。本地写者能解释的（多半是本会话刚跑的
   // batch 流转）只提示不阻断：否则 batch start 后 tidy 会被本会话自己挡住，流程走不下去。

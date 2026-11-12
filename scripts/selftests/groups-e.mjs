@@ -101,6 +101,8 @@ function G41() {
     body += '\n## 结论 / 踩坑\n\n- 关键结论 KEEPCONCL\n\n## 未竟事项\n\n- 未竟 STILLOPEN\n';
     write(logFile, body);
     assert('单日日志夹具超 16KB', Buffer.byteLength(body, 'utf8') > 16 * 1024, String(Buffer.byteLength(body, 'utf8')));
+    const lastverPath = path.join(MEM(s), '.kom-lastver.json');
+    const lastverBefore = read(lastverPath);
     const r = kom(['tidy'], s);
     assertIncludes('单日日志超限回显', r.out, '日志单日超限');
     const after = read(logFile) || '';
@@ -112,10 +114,19 @@ function G41() {
     const doneBody = after.split(/^##\s*完成.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
     const keptItems = doneBody.split(/\r?\n/).filter(l => /^-\s/.test(l)).length;
     assert('完成分区至少留 3 条（防连续 tidy 搬空）', keptItems >= 3, `kept=${keptItems}`);
-    const arc = read(path.join(MEM(s), 'log', 'archive', `${TODAY}.md`)) || '';
+    const arcPath = path.join(MEM(s), 'log', 'archive', `${TODAY}.md`);
+    const arc = read(arcPath) || '';
     assertIncludes('搬出的早期条目在 log/archive', arc, 'OLDLOG01');
     assertIncludes('归档带横幅', arc, '完成分区早期条目');
     assertIncludes('search 命中 log/archive', kom(['search', 'OLDLOG01'], s).out, 'log/archive');
+    // D-04：模拟「归档已写、主日志没写」的崩溃窗口，重跑不得再追加一份归档
+    write(logFile, body);
+    if (lastverBefore == null) fs.rmSync(lastverPath, { force: true });
+    else write(lastverPath, lastverBefore);
+    const rCrash = kom(['tidy'], s);
+    assertIncludes('崩溃窗口重跑仍清理主日志', rCrash.out, '日志单日超限');
+    const arc2 = read(arcPath) || '';
+    assert('崩溃窗口重跑不重复归档', (arc2.match(/OLDLOG01\b/g) || []).length === 1, arc2.slice(0, 200));
     const before = read(logFile);
     const r2 = kom(['tidy'], s);
     assert('二次 tidy 不再裁同一天', !r2.out.includes('日志单日超限'), r2.out);
@@ -248,6 +259,22 @@ function G43() {
     assertIncludes('同根双层时 init 点名被遮蔽层', again.out, '遮蔽');
     const doc = kom(['doctor'], s);
     assertIncludes('doctor 点名被遮蔽层', doc.out, '遮蔽');
+  }
+
+  // ---------- S1：嵌套 git 仓库不继承外层记忆层（D-07） ----------
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    const outer = path.join(s.dir, 'outer');
+    const outerMem = path.join(outer, '.keep-memory');
+    fs.mkdirSync(outerMem, { recursive: true });
+    write(path.join(outerMem, 'INDEX.md'), '# OUTER\n');
+    write(path.join(outerMem, 'open-loops.md'), '# 未竟事项\n\n## 当前焦点\n\n- [ ] OUTERFOCUS\n');
+    const child = path.join(outer, 'repo');
+    fs.mkdirSync(path.join(child, '.git'), { recursive: true });
+    const r = kom(['focus', 'CHILDFOCUS'], s, { cwd: child });
+    assert('嵌套 git 仓库不继承外层记忆层', r.code === 1, r.out + r.err);
+    assert('外层接力棒未被写入', !(read(path.join(outerMem, 'open-loops.md')) || '').includes('CHILDFOCUS'));
   }
 
   // ---------- S2：自动瘦身登记写者 → 后续 focus/tidy 不再误报 ----------
@@ -466,6 +493,25 @@ function G45() {
     assert('覆盖写保留最新焦点', (read(path.join(MEM(s), 'open-loops.md')) || '').includes('第二次焦点'));
   }
 
+  // D-09：原子替换保留原 mode；新建文件用显式 0600（POSIX 才有可移植语义）
+  if (process.platform !== 'win32') {
+    {
+      const s = sandbox({ git: true });
+      kom(['init', '--global'], s);
+      const p = path.join(s.home, 'profile.md');
+      fs.chmodSync(p, 0o600);
+      const r = kom(['pref', '权限保持测试'], s);
+      assert('覆盖写成功', r.code === 0, r.err);
+      assert('覆盖写保留 0600', (fs.statSync(p).mode & 0o777) === 0o600, (fs.statSync(p).mode & 0o777).toString(8));
+    }
+    {
+      const s = sandbox();
+      kom(['init', '--global'], s);
+      const q = path.join(s.home, 'profile.md');
+      assert('新建记忆文件默认 0600', (fs.statSync(q).mode & 0o777) === 0o600, (fs.statSync(q).mode & 0o777).toString(8));
+    }
+  }
+
   // 写失败：中文原因 + 退出码 1，不吐英文堆栈，目标保持原状、临时件清理
   {
     const s = sandbox({ git: true });
@@ -506,10 +552,14 @@ function G45() {
     const arcPath = path.join(MEM(s), 'open-loops-archive.md');
     const item = '- [x] ROTATEKEY 待转存';
     write(loops, (read(loops) || '').replace('- <下次开工第一个动作>', item));
+    const lastverPath = path.join(MEM(s), '.kom-lastver.json');
+    const lastverBefore = read(lastverPath);
     kom(['tidy'], s);
     assert('首次归档写入原文', (read(arcPath) || '').includes('ROTATEKEY'));
-    // 模拟「归档已写、主文件没写」：把同一条目放回接力棒再跑
+    // 模拟「归档已写、主文件没写」：把同一条目放回接力棒、并还原崩溃前的 last-read 基线
     write(loops, (read(loops) || '').replace('## 下一步\n', `## 下一步\n\n${item}\n`));
+    if (lastverBefore == null) fs.rmSync(lastverPath, { force: true });
+    else write(lastverPath, lastverBefore);
     kom(['tidy'], s);
     assert('重跑后主文件仍被清理', !(read(loops) || '').includes('ROTATEKEY'));
     assert('归档不重复追加', ((read(arcPath) || '').match(/ROTATEKEY/g) || []).length === 1);
@@ -729,6 +779,29 @@ function G48() {
     const ok = kom(['focus', '解锁后写焦点'], s);
     assert('解锁后 focus 放行', ok.code === 0, ok.out + ok.err);
     assert('命令正常退出后锁已释放', !fs.existsSync(lock));
+  }
+
+  // D-02：自动瘦身写失败只降级，recall 仍出清单，锁必须释放
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const logFile = path.join(MEM(s), 'log', `${TODAY}.md`);
+    let body = `# ${TODAY} 工作日志\n\n## 完成\n\n`;
+    for (let i = 1; i <= 40; i++) body += `- 09:00 SKIPLOG${pad2(i)} ${'流水'.repeat(150)}\n`;
+    write(logFile, body);
+    const arcPath = path.join(MEM(s), 'log', 'archive', `${TODAY}.md`);
+    fs.mkdirSync(arcPath, { recursive: true }); // 归档路径被目录占住 → 写失败
+    const lock = lockFileFor(MEM(s));
+    const r = kom(['recall'], s);
+    assert('自动瘦身写失败 recall 仍成功', r.code === 0, r.out + r.err);
+    assertIncludes('自动瘦身写失败有降级提示', r.out, '自动瘦身跳过');
+    assertIncludes('recall 仍输出项目根', r.out, 'project_root');
+    assert('写失败降级后锁已释放', !fs.existsSync(lock));
+    fs.rmSync(arcPath, { recursive: true, force: true });
+    const r2 = kom(['recall'], s);
+    assert('移除失败条件后自动瘦身恢复', !r2.out.includes('自动瘦身跳过'), r2.out);
+    assertIncludes('恢复后日志瘦身执行', r2.out, '日志瘦身');
   }
 
   // 陈旧锁（坏档 + 超时）可接管，接管后正常释放

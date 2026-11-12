@@ -85,10 +85,17 @@ function renameWithRetry(from, to) {
 }
 function writeAtomic(p, content) {
   let tmp = null;
+  // 覆盖已存在文件时保留原 mode（0600 的偏好/记忆文件不能因原子替换掉回 0644）；
+  // 新文件用显式安全默认值 0600，不再听凭进程 umask。
+  let mode = 0o600;
+  try { mode = fs.statSync(p).mode & 0o777; } catch { /* 新文件：用安全默认值 */ }
   try {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     tmp = writeTempPath(p);
-    fs.writeFileSync(tmp, content, 'utf8');
+    fs.writeFileSync(tmp, content, { encoding: 'utf8', mode });
+    // writeFileSync 的 mode 受 umask 影响；再 chmod 一次确保覆盖场景精确复刻原权限。
+    // Windows 上 chmod 只影响只读位，失败不应阻塞写入（ACL 不在 Node 可移植范围内）。
+    try { fs.chmodSync(tmp, mode); } catch { /* 尽力而为 */ }
     renameWithRetry(tmp, p);
   } catch (e) {
     if (tmp) { try { fs.rmSync(tmp, { force: true, maxRetries: 3, retryDelay: 10 }); } catch { /* 临时件清理失败不掩盖主错误 */ } }

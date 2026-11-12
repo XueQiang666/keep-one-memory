@@ -22,8 +22,15 @@ export const SKILL_INSTALL_DIRS = [
   { name: 'WorkBuddy', dir: '.workbuddy', sub: 'skills' },
 ];
 
-// 目录清单：相对路径 → 内容哈希。doctor 用它做整目录比对——只比 kom.mjs 单文件
-// 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）
+// 目录清单：相对路径 → 内容哈希。doctor 用它做交付物比对——只比 kom.mjs 单文件
+// 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）。
+// 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
+// 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
+const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
+const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
+export function isDeliverable(rel) {
+  return DELIVERABLE_FILE_RE.test(rel);
+}
 export function dirManifest(root) {
   const man = new Map();
   const walk = (dir, rel) => {
@@ -33,8 +40,11 @@ export function dirManifest(root) {
     for (const e of entries) {
       const p = path.join(dir, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) walk(p, r);
-      else if (e.isFile()) {
+      if (e.isDirectory()) {
+        if (!rel && !DELIVERABLE_DIRS.has(e.name)) continue;
+        walk(p, r);
+      } else if (e.isFile()) {
+        if (!isDeliverable(r)) continue;
         const c = readText(p);
         if (c == null) continue;
         man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));

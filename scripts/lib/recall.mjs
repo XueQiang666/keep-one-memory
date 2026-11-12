@@ -196,7 +196,9 @@ export function cmdRecall() {
 
   const scene = gitScene(proj?.root ?? CWD,
     proj ? path.relative(proj.root, proj.memDir).split(path.sep).join('/') || null : null);
-  if (scene) {
+  if (scene && scene.unavailable) {
+    console.log(`# 现场不可用：${scene.reason}——SCENE / 跨机器声明 / 水位对账不可用，仅 MEMVER 指纹可用`);
+  } else if (scene) {
     const tail = scene.excluded ? `（另有记忆层改动 ${scene.excluded} 项，kom 写盘不计现场）` : '';
     const unpushed = scene.unpushed > 0 ? ` · 未推 ${scene.unpushed} 笔` : '';
     console.log(`SCENE  branch=${scene.branch} · 未提交变更 ${scene.uncommitted} 个文件${unpushed}${tail} · 最后提交 ${scene.last}`);

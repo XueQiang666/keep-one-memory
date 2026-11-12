@@ -188,6 +188,31 @@ function G35() {
     assertIncludes('recall 死链给重跑 wire 指引', r.out, '重跑 kom wire');
     assert('recall 死链不算失败（退出码 0）', r.code === 0, r.err);
   }
+
+  {
+    // D-06：wire 遇到残缺指针块必须汇总并让退出码反映失败
+    const s = sandbox();
+    editorFiles(s);
+    kom(['init', '--global'], s);
+    write(claudeMd(s), '# CLAUDE.md\n\n<!-- keep-one-memory:start -->\n- 残缺块\n');
+    const r = kom(['wire'], s);
+    assert('wire 遇到残缺块退出码 1', r.code === 1, r.out + r.err);
+    assertIncludes('wire 汇总残缺入口', r.out, '残缺');
+    assertIncludes('wire 点名残缺编辑器', r.out, 'Claude Code');
+  }
+
+  {
+    // D-06：项目指针残缺时 init / unwire --project 不得静默成功
+    const s = sandbox({ git: true });
+    editorFiles(s);
+    kom(['init', '--global'], s);
+    write(path.join(s.proj, 'AGENTS.md'), '# AGENTS.md\n\n<!-- keep-one-memory:start -->\n- 残缺块\n');
+    const r = kom(['init'], s);
+    assert('init 遇到残缺 AGENTS 退出码 1', r.code === 1, r.out + r.err);
+    assertIncludes('init 点名残缺项目指针', r.out, '残缺');
+    const u = kom(['unwire', '--project'], s);
+    assert('unwire --project 遇到残缺块退出码 1', u.code === 1, u.out + u.err);
+  }
 }
 
 // ---------- 组 36：读侧治理：桩降级 / 棒硬预算 / log 月度合并 ----------
@@ -352,6 +377,13 @@ function G37() {
     assertIncludes('消音回显天数', okr.out, '30 天');
     assert('消音后 recall 不再提醒', !kom(['recall'], s, { cwd: s.dir }).out.includes('未进新条目'));
     assert('消音后 status 不再提醒', !kom(['status'], s, { cwd: s.dir }).out.includes('未进新条目'));
+    // D-05：写入新 pref 必须清掉消音，恢复正常提醒周期
+    const pref = kom(['pref', '新偏好一条'], s, { cwd: s.dir });
+    assert('写入新 pref 成功', pref.code === 0, pref.err);
+    assert('写 pref 清掉消音文件', !fs.existsSync(path.join(s.home, '.stale-dismiss.json')));
+    const profile = path.join(s.home, 'profile.md');
+    write(profile, (read(profile) || '').replace(TODAY, DAYS_AGO(20)));
+    assert('消音清除后提醒恢复', kom(['recall'], s, { cwd: s.dir }).out.includes('未进新条目'));
   }
 }
 

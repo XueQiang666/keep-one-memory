@@ -17,22 +17,48 @@ export function getGitRemote(root) {
   return m ? m[1].trim() : '';
 }
 
+// 最近一次 gitRun 的失败原因：区分「不是 git 仓库」与「git 不可用/超时」。
+// CLI 单线程执行，不需要为并发保留历史；调用方在返回 null 后立即读取。
+let lastGitError = null;
+export function lastGitFailure() { return lastGitError; }
+
 // git 命令封装：失败/非 git 目录返回 null，stderr 不外泄。
 // keepRaw：保留原始输出不 trim——`git status --porcelain` 的行首状态码可能带前导空格（" M path"），trim 会破坏解析
 export function gitRun(cwd, args, keepRaw = false) {
   try {
-    const out = execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    lastGitError = null;
     return keepRaw ? out : out.trim();
-  } catch { return null; }
+  } catch (e) {
+    lastGitError = e;
+    return null;
+  }
 }
 
 // git 现场证据：分支 / 未提交变更数 / 最后提交（非 git 目录返回 null）。
 // excludeRel：记忆目录相对路径（如 .keep-memory）——kom 自己写的记忆文件不算「现场脏」，
 // 否则每次 recall 都被自己的接力棒触发「接力棒可能过期」误报。
 export function gitScene(cwd, excludeRel) {
-  if (gitRun(cwd, ['rev-parse', '--is-inside-work-tree']) !== 'true') return null;
+  const inRepo = gitRun(cwd, ['rev-parse', '--is-inside-work-tree']);
+  if (inRepo !== 'true') {
+    const err = lastGitError;
+    const code = err && err.code;
+    if (code === 'ENOENT') return { unavailable: true, reason: '未找到 git 可执行文件' };
+    if (code === 'EACCES') return { unavailable: true, reason: 'git 无执行权限' };
+    if (code === 'ETIMEDOUT') return { unavailable: true, reason: 'git 探测超时' };
+    return null;
+  }
   const branch = gitRun(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']) || '-';
   const statusOut = gitRun(cwd, ['status', '--porcelain'], true);
+  // status 失败（输出超 maxBuffer、超时、权限）不能当成「工作区干净」：
+  // 返回不可用态，让 recall 明说现场校验失效，而不是输出 SCENE 0 个文件。
+  if (statusOut == null) return { unavailable: true, reason: 'git status 执行失败（输出过大、超时或权限不足）' };
   let uncommitted = 0;
   let excluded = 0;
   if (statusOut) {

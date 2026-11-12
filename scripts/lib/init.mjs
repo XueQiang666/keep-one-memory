@@ -94,7 +94,8 @@ export function cmdInit(args) {
     fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
     ok(`项目记忆已初始化：${memDir}`);
   }
-  wireProjectAgents(root, memDir);
+  const projectPointer = wireProjectAgents(root, memDir);
+  if (!projectPointer) process.exitCode = 1;
   ensureLocalIgnored(root, memDir);
   ensureMemoryGitAttributes(root, memDir);
 

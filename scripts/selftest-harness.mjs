@@ -112,6 +112,7 @@ export function kom(args, s, opts = {}) {
       ...process.env,
       KOM_HOME: opts.home ?? s.home,
       KOM_TOOLS_HOME: opts.tools ?? s.tools,
+      ...(opts.env || {}),
     },
   });
   return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };

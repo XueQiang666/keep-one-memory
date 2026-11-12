@@ -1,6 +1,7 @@
 // prefs.mjs — 全局偏好层：pref 写入与停滞判读
 // 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
 
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { GLOBAL_HOME, exists, fail, info, ok, oneline, readText, todayStr, writeText } from './base.mjs';
@@ -90,6 +91,9 @@ export function cmdPref(text, args) {
     }
   }
   writeText(p, lines.join('\n') + '\n');
+  // 写入新 pref = 偏好层确实有新增：清掉停滞消音，恢复正常的 14 天提醒周期。
+  // 消音文件只是机械状态，清不掉不应让已成功的偏好写入失败。
+  try { fs.rmSync(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), { force: true }); } catch { /* ignore */ }
   ok(`已记入 ${p} → ${targetSec}`);
   info(`条目：${entry}`);
 }
