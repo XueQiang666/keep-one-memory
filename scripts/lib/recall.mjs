@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn } from './base.mjs';
+import { readOnlyMode } from './args.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
 import { LOG_INJECT_CAP_BYTES, NEXT_INJECT_CAP } from './limits.mjs';
@@ -135,6 +136,7 @@ export function batonDigest(proj) {
 
 export function cmdRecall() {
   const proj = findProject(CWD);
+  const ro = readOnlyMode();
   console.log('# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');
   console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
   // 并行疑似只判一次：瘦身的跳过判断与文末提示共用同一份（瘦身前）快照，防瘦身后 mtime 刷新自触发提示
@@ -142,7 +144,8 @@ export function cmdRecall() {
   if (proj) {
     // 加载即瘦身：机械转存先行，其后 MEMVER 输出都基于瘦身后状态。
     // 弱信号（本地写者登记能解释）照常瘦身——只在强信号时由 autoTidyAtRecall 内部跳过
-    autoTidyAtRecall(proj, par);
+    if (ro) console.log('# 只读模式：跳过自动瘦身与指纹写入');
+    else autoTidyAtRecall(proj, par);
     console.log(`# project_root: ${proj.root}`);
     console.log(`# memory_dir: ${proj.memDir}`);
   } else {
@@ -252,7 +255,7 @@ export function cmdRecall() {
         console.log(`# 在途提示：焦点是「${susShort(par.text)}」在途形态（本地写者登记可解释，非他人在场）`);
       }
     }
-    noteVer(proj, 'read', 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
+    if (!ro) noteVer(proj, 'read', 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
   }
 }
 
@@ -324,7 +327,7 @@ export function cmdStatus() {
   else ok('项目文件齐全');
   const mv = memVersion(proj);
   if (mv.ver !== '-') info(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
-  noteVer(proj, 'read', 'status');
+  if (!readOnlyMode()) noteVer(proj, 'read', 'status');
   // harvest 候选区待提炼提醒（旧版位置的 harvest/ 也认，提示迁移）
   let cand = 0;
   let legacy = false;

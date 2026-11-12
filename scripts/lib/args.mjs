@@ -9,6 +9,12 @@ import { fail, ok } from './base.mjs';
 export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope'];
 export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all'];
 
+// 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
+// （自动瘦身、last-read 指纹、批次自动认领）。写命令在入口统一拒收。
+export function readOnlyMode() {
+  return process.env.KOM_READ_ONLY === '1';
+}
+
 // 开关适用性按命令校验：parseArgs 只拒未知开关，而功能类开关指错了命令
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
 export const CMD_SWITCHES = {

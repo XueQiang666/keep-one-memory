@@ -71,7 +71,7 @@
 //   doctor      部署体检
 
 import { fail } from './lib/base.mjs';
-import { CMD_SWITCHES, assertSwitches, parseArgs } from './lib/args.mjs';
+import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
@@ -162,6 +162,17 @@ if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
 const args = parseArgs(argv);
 const cmd = args.positional.shift();
 assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
+
+// 只读模式（KOM_READ_ONLY=1）：只放行纯读命令；tidy 降级为 dry-run；
+// batch 只允许 list。写命令直接拒收，避免「以为在只读」却写了记忆层。
+const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor']);
+if (cmd && readOnlyMode()) {
+  if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
+  else if (cmd === 'tidy') args.flags['dry-run'] = true;
+  else if (!READ_ONLY_ALLOWED.has(cmd)) {
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / status / memver / search / drift / doctor / batch list / tidy --dry-run；写命令已被拒收');
+  }
+}
 
 // 写入/运行期异常统一收口：写失败给中文原因（带 komWrite 标记），其余给一行中文摘要；
 // 默认不吐英文堆栈（KOM_DEBUG 时才附），与「判断成败用退出码」的契约一致

@@ -95,6 +95,13 @@ export function tryAcquireLock(keyPath, cmd) {
   return { ok: false, holder: holderOf(file) };
 }
 
+// 当前进程是否已持有某把锁：供可重入调用方跳过二次抢锁（同进程二次 open 'wx' 会 EEXIST 自杀）
+export function holdsLock(keyPath) {
+  const file = lockFileFor(keyPath);
+  for (const h of active) if (h.file === file && !h.released) return true;
+  return false;
+}
+
 export function lockBusyText(holder) {
   const info = (holder && holder.info) || {};
   const ts = typeof info.ts === 'number' ? info.ts : (holder && holder.mtime) || Date.now();

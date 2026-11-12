@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BATCH_SWITCHES, assertSwitches } from './args.mjs';
+import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
 import { escapeRe, exists, fail, info, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
@@ -173,7 +173,7 @@ export function cmdBatch(args) {
   // 其余子命令（含 adopt 的 .current 写入）一律强锁串行化。
   let listLock = null;
   if (sub !== 'list') lockForCommand(proj.memDir, `batch ${sub}`);
-  else {
+  else if (!readOnlyMode()) {
     const got = tryAcquireLock(proj.memDir, 'batch list');
     if (got.ok) listLock = got.handle;
   }
@@ -211,10 +211,16 @@ export function cmdBatch(args) {
   }
 
   // list 抢到锁时保持既有自愈（含自动认领）；抢不到锁只读，不无锁写 .current
-  const b = loadBatch(proj, { readOnly: sub === 'list' && !listLock });
-  if (!b) fail(sub === 'list'
-    ? '没有可列的当前批次（.current 缺失，或指向已关闭批次）：kom batch adopt <文件名> 认领在途批次'
-    : '没有进行中的批次，先 kom batch new <名称>');
+  const b = loadBatch(proj, { readOnly: sub === 'list' && (readOnlyMode() || !listLock) });
+  if (!b) {
+    if (sub === 'list' && readOnlyMode()) {
+      info('只读模式：没有可列的当前批次（不自动认领 .current）');
+      return;
+    }
+    fail(sub === 'list'
+      ? '没有可列的当前批次（.current 缺失，或指向已关闭批次）：kom batch adopt <文件名> 认领在途批次'
+      : '没有进行中的批次，先 kom batch new <名称>');
+  }
 
   if (sub === 'add') {
     const id = args.positional[0];
@@ -248,17 +254,34 @@ export function cmdBatch(args) {
     const card = b.cards.find(c => c.id === id);
     if (!card) fail(`找不到卡片：${id}`);
     if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
-    setCardMark(b, id, 'x');
-    if (args.options.residue) addResidueLine(b, id, args.options.residue);
-    saveBatch(b);
-    // 水位自动推进：done 的卡 + 版本/残留 → 下一步
-    const detail = [args.options.ver, args.options.residue].filter(Boolean).join('，');
-    const seg = `${id} ✅${detail ? `(${detail})` : ''}`;
-    const next = b.cards.find(c => c.mark === ' ');
-    const residues = residueLines(b);
-    setFocus(proj, next
-      ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
-      : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`, { quiet: true });
+    // 两文件写的命令级事务：先快照批次卡与接力棒；任一步失败就回滚两者，
+    // 避免「卡片已完成、焦点水位没推进」或反向的半状态。
+    const loopsPath = path.join(proj.memDir, 'open-loops.md');
+    const snapBatch = readText(b.file);
+    const snapLoops = readText(loopsPath);
+    let next;
+    try {
+      setCardMark(b, id, 'x');
+      if (args.options.residue) addResidueLine(b, id, args.options.residue);
+      saveBatch(b);
+      // 水位自动推进：done 的卡 + 版本/残留 → 下一步
+      const detail = [args.options.ver, args.options.residue].filter(Boolean).join('，');
+      const seg = `${id} ✅${detail ? `(${detail})` : ''}`;
+      next = b.cards.find(c => c.mark === ' ');
+      const residues = residueLines(b);
+      setFocus(proj, next
+        ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
+        : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`, { quiet: true });
+    } catch (e) {
+      let rolledBack = true;
+      if (snapBatch != null) {
+        try { writeText(b.file, snapBatch); } catch { rolledBack = false; }
+      }
+      if (snapLoops != null) {
+        try { writeText(loopsPath, snapLoops); } catch { rolledBack = false; }
+      }
+      fail(`batch done 写入失败${rolledBack ? '，已回滚批次卡与接力棒' : '，且回滚未完全成功，请手工核对批次文件与 open-loops.md'}：${e.message}`);
+    }
     if (args.options.residue) info(`已记残留：${id} → ${args.options.residue}`);
     info(next ? `下一卡：${next.id} ${next.desc}`.trim() : '批次卡片已全部完成，可 kom batch close');
     touchActivity(proj);

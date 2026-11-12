@@ -9,6 +9,7 @@ import { GLOBAL_HOME, exists, fail, info, nowTime, ok, readText, todayStr, warn,
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
+import { readOnlyMode } from './args.mjs';
 import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { requireProject } from './project.mjs';
@@ -562,6 +563,7 @@ export function cmdTidy(args) {
     }
   }
   const dry = !!args.flags['dry-run'];
+  if (readOnlyMode() && dry) console.log('# 只读模式：tidy 按 --dry-run 执行');
   // 写锁：dry-run 只读不加锁；真实瘦身与其他写命令串行化（跨机器仍靠在场信号 + MEMVER）
   if (!dry) {
     lockForCommand(proj.memDir, 'tidy');

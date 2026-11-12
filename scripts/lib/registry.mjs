@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { CWD, GLOBAL_HOME, fail, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
 import { getGitRemote } from './git.mjs';
-import { lockForCommand, tryAcquireLock } from './lock.mjs';
+import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
 import { findProject, samePath } from './project.mjs';
 
@@ -13,13 +13,14 @@ import { findProject, samePath } from './project.mjs';
 export const REG_START = '<!-- keep-one-memory:projects:start -->';
 export const REG_END = '<!-- keep-one-memory:projects:end -->';
 
-// 在全局 projects.md 登记表中插入/更新一行（只动标记块内的行）
-export function registerProject(root, memDir, opts = {}) {
+// 在全局 projects.md 登记表中插入/更新一行（只动标记块内的行）。
+// 可重入：调用方已持全局锁（如 touchActivity）时自动跳过二次抢锁，
+// 不再靠调用方传 lock:false 这种隐式契约。
+export function registerProject(root, memDir) {
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
   let md = readText(registerPath);
   if (!md) return false;
-  // 调用方已在锁内（touchActivity 自己持锁再调本函数）时传 lock:false，避免同进程二次抢锁失败
-  if (opts.lock !== false) lockForCommand(GLOBAL_HOME, 'register-project');
+  if (!holdsLock(GLOBAL_HOME)) lockForCommand(GLOBAL_HOME, 'register-project');
   const name = path.basename(root);
   const relMem = path.relative(root, memDir).split(path.sep).join('/');
   const remote = getGitRemote(root) || '-';
@@ -121,7 +122,7 @@ export function touchActivity(proj) {
       }
     }
     try {
-      if (registerProject(proj.root, proj.memDir, { lock: false })) info(`已补登记到全局 projects.md：${name}`);
+      if (registerProject(proj.root, proj.memDir)) info(`已补登记到全局 projects.md：${name}`);
     } catch (e) {
       warn(`全局登记册更新失败（${e.message}）——项目记忆已写入，本轮不受影响`);
     }

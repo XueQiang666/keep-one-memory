@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { CWD, GLOBAL_HOME, WRITE_EPOCH, exists, fail, pidAlive, readText, todayStr, writeTextQuiet } from './base.mjs';
+import { readOnlyMode } from './args.mjs';
 import { gitBranch, gitRun } from './git.mjs';
 import { tryAcquireLock } from './lock.mjs';
 import { firstOpenItem } from './markdown.mjs';
@@ -277,5 +278,5 @@ export function cmdMemver() {
   const mv = memVersion(proj);
   if (mv.ver === '-') fail('记忆层为空，无指纹');
   console.log(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
-  noteVer(proj, 'read', 'memver'); // 跑过 memver 即完成一次对账，随后的写可凭它缺省校验
+  if (!readOnlyMode()) noteVer(proj, 'read', 'memver'); // 跑过 memver 即完成一次对账，随后的写可凭它缺省校验
 }

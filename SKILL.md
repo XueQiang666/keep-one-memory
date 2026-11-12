@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.3
+version: 0.0.4
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,13 @@ version: 0.0.3
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.4 — 2026-11-12
+
+- 新增 `KOM_READ_ONLY=1` 只读模式：关闭读命令的自动瘦身、指纹写入与批次自动认领，`tidy` 降级为 `--dry-run`，写命令拒收。
+- `batch done` 增加命令级快照回滚；全局登记册复用已持有的锁，去掉隐式 `lock:false` 契约。
+- 文档明确并发保护为 best-effort 边界（双活 / 跨机器 / 直接编辑除外），不再承诺「必达」。
+- 工程化：重写中英文 README；新增 `package.json`、`npm run check`、语法检查脚本与 CI；自测组号改为连续性校验，移除恒真断言，`release --doc` 与仓库内命令参考锚定纳入回归。
 
 ### 0.0.3 — 2026-11-12
 
@@ -40,7 +47,7 @@ version: 0.0.3
 
 ## 双通道：指令走确定性入口，记忆按需读
 
-- **指令通道（偏好/约定，必达）**：`kom wire` 把「先读全局记忆」的指针写进已安装编辑器的
+- **指令通道（偏好/约定，默认保证；双活/跨机器冲突除外）**：`kom wire` 把「先读全局记忆」的指针写进已安装编辑器的
   用户级指令文件（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等；目录存在即视为已安装，
   文件缺失自动创建，带标记块、幂等可重跑）。指令文件每次会话必然注入，
   **风格与工作流偏好不依赖本 skill 被触发**；不装本 skill 的编辑器只要认指令文件同样生效。
@@ -70,8 +77,13 @@ version: 0.0.3
 - **现场校验**：接力棒没提到的未提交改动 = 棒可能过期，以现场为准，先向用户确认差异；
   「备注 / 现场状态」声明了改动去向（已推 wip / 在另一台机器）时，声明优先于本机 SCENE。
 - **写前对账缺省已开**：读命令落 last-read 指纹，写记忆（focus / log / batch / release / tidy）前自动
-  比对，记忆层被外部改过即拒写（显式 `--if-ver <指纹>` 优先）。指纹变了先
+  比对，记忆层被外部改过时在本机可检测范围内拒写（显式 `--if-ver <指纹>` 优先）。指纹变了先
   `git log -p -- .keep-memory` 回放再动；分支也变了 = git 检出，不是并行写入。
+- **保护边界（best-effort）**：能拦住本机两进程同时写、读后被直接改、`tidy` 崩溃重跑；
+  拦不住双会话双活且互相自续、云盘延迟落地、编辑器直接改后立即写、跨机器并发——
+  这些靠 MEMVER + `git log -p` + 人工合并兜底，不承诺「必达」。
+- **只读模式**：`KOM_READ_ONLY=1` 关闭读命令的自动瘦身、last-read 写入与 `batch list` 自动认领；
+  `tidy` 降级为 `--dry-run`，其他写命令直接拒收。
 - **开场成本**：必读集按字节设限。接力棒 >6KB 时**摘要注入**（焦点 + 下一步前 12 条 + 现场，
   全文按需读，不再整文件注入）；近 1 日志 >8KB 只读文末 80 行；「下一步」超 12 条、
   INDEX「关联层:」声明的书侧/子项目接力棒以 RELATED 行一并列出；同仓库姊妹 worktree 以
@@ -155,7 +167,7 @@ node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类�
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点
-node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--if-ver <指纹>]
+node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]
 node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # 批次执行（一次一卡）
 node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  # 发布批次（4 张标准卡）
 node <skill目录>/scripts/kom.mjs drift [<文档>]    # 卡片勾选态 vs git 提交对账

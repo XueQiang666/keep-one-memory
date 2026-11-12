@@ -2,7 +2,7 @@
 
 - 发现日期：2026-11-12
 - 等级：D-02 P0；D-07、A-01 P1
-- 状态：D-02 / D-07 已修复；A-01 待评估
+- 状态：D-02 / D-07 已修复；A-01 已修复
 - 涉及模块：`scripts/lib/recall.mjs`、`scripts/lib/tidy.mjs`、`scripts/lib/project.mjs`、`scripts/lib/memory.mjs`、`scripts/lib/search.mjs`、`scripts/lib/batch.mjs`
 - 返回台账：`2026-11-12-00-defect-register.md`
 
@@ -86,3 +86,9 @@ recall 退出码=1
 **建议**：明确区分 `readOnly` 模式（环境变量或 `--read-only`），或把 last-read 基线改为「仅在用户显式确认读取时刷新」；至少在 `references/command-reference.md` 中逐命令标注写副作用，不要只在源码注释里说明。
 
 **验收**：文档列出每个命令的写副作用；提供一条不写任何文件的只读调用路径并有自测断言。
+
+**修复（2026-11-12）**
+
+- 新增 `KOM_READ_ONLY=1`：入口统一拦截，仅允许 `recall` / `status` / `memver` / `search` / `drift` / `doctor` / `batch list` / `tidy --dry-run`，其余写命令退出 1。
+- 只读模式下 `recall` 跳过自动瘦身与 `.kom-lastver.json` 写入，`status` / `memver` / `search` 不落指纹，`batch list` 不抢锁、不自动认领 `.current`，`tidy` 自动降级为 `--dry-run`。
+- `references/command-reference.md` 新增逐命令写副作用与只读模式说明；`scripts/selftests/groups-d.mjs` 增加只读模式回归（接力棒不变、指纹不写、`batch list` 成功、`focus` 拒收）。

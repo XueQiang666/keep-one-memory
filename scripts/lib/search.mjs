@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, readText } from './base.mjs';
+import { readOnlyMode } from './args.mjs';
 import { markerBlock, searchUnits } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
@@ -210,5 +211,5 @@ export function cmdSearch(args) {
   output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；上限省略 ${limitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
   console.log(output);
   // 命中与无命中均属于读，保留版本基线刷新契约。
-  if (proj) noteVer(proj, 'read', 'search');
+  if (proj && !readOnlyMode()) noteVer(proj, 'read', 'search');
 }

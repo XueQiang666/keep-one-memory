@@ -143,7 +143,9 @@ function G35() {
       assertIncludes('拒写文案给 --force 出路', r.out + r.err, '--force');
       if (before !== null) assert('拒写时真实编辑器文件零改动', read(realAgents) === before);
     } else {
-      assert('（跳过：本机 homedir 在临时目录下，护栏形态不适用）', true);
+      // 真实 homedir 本身在临时目录下：护栏形态不适用，改为验证同侧临时目录不误拦
+      const r = kom(['wire'], s, { home: s.home, tools: os.homedir() });
+      assert('homedir 在临时目录 → wire 不误拦', r.code === 0, r.out + r.err);
     }
   }
 
@@ -384,6 +386,27 @@ function G37() {
     const profile = path.join(s.home, 'profile.md');
     write(profile, (read(profile) || '').replace(TODAY, DAYS_AGO(20)));
     assert('消音清除后提醒恢复', kom(['recall'], s, { cwd: s.dir }).out.includes('未进新条目'));
+  }
+
+  {
+    // A-01：KOM_READ_ONLY=1 时读命令不写任何文件，写命令统一拒收
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    write(loops, `${read(loops) || ''}\n- [x] READONLYTIDY 只读模式完成项\n`);
+    const before = read(loops);
+    const lastver = path.join(MEM(s), '.kom-lastver.json');
+    const r = kom(['recall'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('只读 recall 成功', r.code === 0, r.out + r.err);
+    assertIncludes('只读 recall 明示跳过写入', r.out, '只读模式');
+    assert('只读 recall 不改接力棒', read(loops) === before);
+    assert('只读 recall 不写 lastver', !fs.existsSync(lastver));
+    const bl = kom(['batch', 'list'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('只读 batch list 成功', bl.code === 0, bl.out + bl.err);
+    const w = kom(['focus', '只读写入应被拒'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('只读模式拒收写命令', w.code === 1, w.out + w.err);
+    assertIncludes('只读拒收提示', w.out + w.err, 'KOM_READ_ONLY');
   }
 }
 
