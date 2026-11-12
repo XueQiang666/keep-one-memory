@@ -50,6 +50,18 @@ export function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
 }
 
+// 读改写前的严格读取：只有「不存在」返回 null；权限/占用/类型错误必须抛出，
+// 否则调用方会把不可读文件当成空文件覆盖写（B-05）。
+export function readTextOrThrow(p) {
+  try { return fs.readFileSync(p, 'utf8'); }
+  catch (e) {
+    if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return null;
+    const err = new Error(`读取失败（拒绝读改写覆盖）：${p}\n  ${e.message}`);
+    err.komRead = true;
+    throw err;
+  }
+}
+
 // 写失败分类报错：路径/权限/磁盘三类，给 agent 可读的中文失败原因，不抛英文堆栈
 export function writeErrMsg(e, p) {
   const code = e.code || '';

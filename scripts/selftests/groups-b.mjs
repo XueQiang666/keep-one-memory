@@ -186,6 +186,20 @@ function G15() {
     assert('forget --force 不碰他名手工行', reg.includes('| other | 手工行 |'), reg);
   }
 
+  {
+    // B-03：非项目目录执行 forget 不得按当前目录名退掉真实项目
+    const s = sandbox();
+    kom(['init', '--global'], s);
+    kom(['init'], s); // 项目名 proj
+    const regPath = path.join(s.home, 'projects.md');
+    const before = read(regPath);
+    const elsewhere = path.join(s.dir, 'other', 'proj');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    const r = kom(['forget'], s, { cwd: elsewhere });
+    assert('非项目目录 forget 退出码 1', r.code === 1, r.out + r.err);
+    assert('非项目目录 forget 不改登记册', read(regPath) === before);
+  }
+
   // ---------- pref 全局沉淀 ----------
 }
 
@@ -241,6 +255,19 @@ function G16() {
       kom(['pref', '第一行\n第二行', '--sec', '工作方式'], s);
       return (read(prof) || '').includes('第一行 第二行');
     })());
+  }
+
+  {
+    // B-05：目标文件不可读（用同名目录模拟读失败）时，pref 必须拒写而不是覆盖
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const prof = path.join(s.home, 'profile.md');
+    fs.rmSync(prof);
+    fs.mkdirSync(prof);
+    const r = kom(['pref', '不可覆盖', '--sec', '工作方式'], s);
+    assert('pref 目标不可读时退出码 1', r.code === 1, r.out + r.err);
+    assert('pref 目标不可读时未被替换', fs.statSync(prof).isDirectory());
   }
 
   {

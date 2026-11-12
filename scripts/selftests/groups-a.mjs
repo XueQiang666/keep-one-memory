@@ -55,6 +55,21 @@ function G2() {
   }
 
   {
+    // B-07：目标文件是 CRLF 时，插入的指针块必须跟随 CRLF，不能混入 LF
+    const s = sandbox();
+    editorFiles(s);
+    write(claudeMd(s), '# 我的规则\r\n\r\n- 第一条\r\n- 第二条\r\n');
+    kom(['init', '--global'], s);
+    const md = read(claudeMd(s));
+    const eols = md.match(/\r?\n/g) || [];
+    assert('wire 向 CRLF 文件写入后行尾保持一致', eols.length > 0 && eols.every(e => e === '\r\n'), md);
+    kom(['wire'], s);
+    const md2 = read(claudeMd(s));
+    const eols2 = md2.match(/\r?\n/g) || [];
+    assert('wire 重跑 CRLF 文件仍一致', eols2.length > 0 && eols2.every(e => e === '\r\n'), md2);
+  }
+
+  {
     const s = sandbox();
     editorFiles(s);
     kom(['init', '--global'], s);
@@ -328,6 +343,11 @@ function G5() {
     const open = daily.split('## 未竟')[1];
     assert('log --note 进结论分区', note.includes('踩坑结论') && !done.includes('踩坑结论'));
     assert('log --open 进未竟分区', open.includes('未竟事项') && !done.includes('未竟事项'));
+    const logPath = path.join(MEM(s), 'log', `${TODAY}.md`);
+    const beforeConflict = read(logPath);
+    const conflict = kom(['log', '冲突落点', '--note', '--open'], s);
+    assert('log --note 与 --open 互斥拒收', conflict.code === 1, conflict.out + conflict.err);
+    assert('log 冲突拒收后日志未改', read(logPath) === beforeConflict);
     assert('log 同日多条按序保留', done.indexOf('第一条') < done.lastIndexOf('第一条') || done.includes('第一条'));
   }
 
@@ -400,7 +420,7 @@ function G6() {
     assert('focus 无参数退出码 1', r.code === 1);
     fs.rmSync(path.join(MEM(s), 'open-loops.md'));
     const r2 = kom(['focus', '没有接力棒'], s);
-    assert('focus 文件缺失警告不崩', r2.code === 0 && r2.out.includes('跳过焦点刷新'), r2.out + r2.err);
+    assert('focus 文件缺失退出码 1（不再静默成功）', r2.code === 1 && r2.out.includes('跳过焦点刷新'), r2.out + r2.err);
   }
 
   // ---------- status ----------
@@ -770,6 +790,72 @@ function G11() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     assert('drift 无参数无批次退出码 1', kom(['drift'], s).code === 1);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const victim = path.join(s.proj, 'VICTIM.md');
+    write(victim, '# 受害文件\n\n> 状态：进行中\n\n正文\n');
+    const before = read(victim);
+    const r = kom(['batch', 'adopt', path.join('..', '..', 'VICTIM.md')], s);
+    assert('batch adopt 拒绝路径穿越', r.code === 1, r.out + r.err);
+    assert('batch adopt 拒收后外部文件未改', read(victim) === before);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const victim = path.join(s.proj, 'VICTIM2.md');
+    write(victim, '# 受害文件\n\n> 状态：进行中\n');
+    kom(['batch', 'new', 'REAL'], s);
+    write(path.join(MEM(s), 'batches', '.current'), '../../VICTIM2.md\n');
+    const before = read(victim);
+    const r = kom(['batch', 'list'], s);
+    assert('非法 .current 被忽略并自愈到真实批次', r.code === 0 && r.out.includes('批次：REAL') && !r.out.includes('批次：VICTIM2'), r.out + r.err);
+    assert('非法 .current 未让外部文件被改写', read(victim) === before);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const r = kom(['batch', 'new', 'X\n- [x] INJECTED'], s);
+    assert('batch new 多行名称退出码 0', r.code === 0, r.out + r.err);
+    const bf = fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.endsWith('.md'));
+    const content = read(path.join(MEM(s), 'batches', bf));
+    assert('batch new 多行名称不注入伪卡片', !content.split(/\r?\n/).some(l => l === '- [x] INJECTED'), content);
+    assertIncludes('batch new 名称单行化', content, '# 批次：X - [x] INJECTED');
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const r = kom(['release', '1.0\n- [x] FAKE'], s);
+    assert('release 多行版本退出码 0', r.code === 0, r.out + r.err);
+    const bf = fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.includes('release-1.0'));
+    const content = read(path.join(MEM(s), 'batches', bf));
+    assert('release 多行版本不注入伪卡片', !content.split(/\r?\n/).some(l => l === '- [x] FAKE'), content);
+    assertIncludes('release 版本单行化进 tag 卡', content, '打 tag 1.0 - [x] FAKE 并推送');
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    kom(['batch', 'new', 'NB'], s);
+    kom(['batch', 'add', 'K1', '卡一'], s);
+    kom(['batch', 'start', 'K1'], s);
+    fs.rmSync(path.join(MEM(s), 'open-loops.md'));
+    kom(['recall'], s); // 删除后重读，刷新 last-read 基线，让 CAS 放行以测试焦点前置检查
+    const r = kom(['batch', 'done', 'K1'], s);
+    assert('接力棒缺失时 batch done 退出码 1', r.code === 1, r.out + r.err);
+    const bf = fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.endsWith('-NB.md'));
+    assertIncludes('batch done 拒写后卡片仍在途', read(path.join(MEM(s), 'batches', bf)), '- [~] K1');
+    assert('接力棒缺失时 batch close 也拒写', kom(['batch', 'close', '--force'], s).code === 1);
   }
 
   // ---------- harvest：现成知识采集 ----------

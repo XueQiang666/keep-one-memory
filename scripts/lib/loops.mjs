@@ -17,6 +17,16 @@ import { touchActivity } from './registry.mjs';
 // opts.quiet：batch 内部流转（start/done/close）置真——正常接力不触发并行告警、不归档旧焦点
 // （batch 文件本身就是流转真相，归档只会堆噪音）；手工换焦点（focus/log --focus）则把
 // 未完成的旧焦点挪进「下一步」，兑现模板承诺，不再静默蒸发。
+// 接力棒是否可写：返回 null 表示就绪，否则返回中文原因。
+// 批次流转与 focus 用它做写前检查——焦点水位是批次契约的一部分，静默跳过会让
+// 「卡片完成但焦点没推进」以退出码 0 混过去（B-04）。
+export function setFocusReady(proj) {
+  const md = readText(path.join(proj.memDir, 'open-loops.md'));
+  if (!md) return 'open-loops.md 不存在';
+  if (!/^##\s*当前焦点/m.test(md)) return 'open-loops.md 中找不到「## 当前焦点」分区';
+  return null;
+}
+
 export function setFocus(proj, text, opts = {}) {
   const trimmed = oneline(text);
   if (!trimmed) fail('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
@@ -29,7 +39,7 @@ export function setFocus(proj, text, opts = {}) {
   const md = readText(file);
   if (!md) {
     warn('open-loops.md 不存在，跳过焦点刷新');
-    return;
+    return false;
   }
   // 抢焦点告警：原焦点疑似并行会话的在途卡（「执行 …」且刚刷新 / 另一进程在场）时，替换前先提示
   const sus = opts.quiet ? null : parallelSessionSuspected(proj);
@@ -37,7 +47,7 @@ export function setFocus(proj, text, opts = {}) {
   const headIdx = lines.findIndex(l => /^##\s*当前焦点/.test(l));
   if (headIdx === -1) {
     warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
-    return;
+    return false;
   }
   let nextIdx = lines.length;
   for (let i = headIdx + 1; i < lines.length; i++) {
@@ -102,6 +112,7 @@ export function setFocus(proj, text, opts = {}) {
     // 弱信号：本地写者登记（含 recall 自动瘦身）能解释这次刷新，不是他人在场，只提示在途形态
     info(`在途提示：${sus.text}（${sus.mins} 分钟内刷新，本地写者登记能解释）——已按指令替换`);
   }
+  return true;
 }
 
 export function cmdFocus(text, args) {
@@ -110,7 +121,9 @@ export function cmdFocus(text, args) {
   lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
   // 空指纹（--if-ver=）视为未提供：用 || 而不是 ??，否则空串会跳过缺省对账（写保护无声失效）
   assertVersion(proj, args?.options?.['if-ver'] || readLastVer(proj));
-  setFocus(proj, text);
+  if (!setFocus(proj, text)) {
+    fail('焦点未写入：open-loops.md 缺失或缺少「## 当前焦点」分区；先恢复接力棒（或重跑 kom init）再试');
+  }
   touchActivity(proj);
   noteVer(proj, 'write', 'focus');
 }
@@ -177,9 +190,18 @@ export function cmdLog(text, args) {
   lockForCommand(proj.memDir, 'log');
   const summary = oneline(text);
   if (!summary) fail('用法：kom log "摘要" [--note|--open] [--focus "当前焦点"] [--if-ver <指纹>]');
+  // 两个落点互斥：--note 进「结论 / 踩坑」，--open 进「未竟」；同时给会静默丢一个（B-06）
+  if (args.flags.note && args.flags.open) {
+    fail('--note 与 --open 互斥：知识类记「结论 / 踩坑」，未竟类记「未竟（同步到 open-loops）」，请二选一');
+  }
   // 焦点先校验再写日志：旧顺序是先 appendLog 再 setFocus，空焦点会在日志落盘后才报错退 1
   if (args.options.focus !== undefined && !oneline(args.options.focus)) {
     fail('焦点不能为空：kom log "摘要" --focus "一句话"');
+  }
+  // --focus 需要接力棒：先验存在与分区，避免日志已写、焦点却没刷新（B-04）
+  if (args.options.focus !== undefined) {
+    const notReady = setFocusReady(proj);
+    if (notReady) fail(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
   }
   assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
   const heading = args.flags.note ? '## 结论 / 踩坑'

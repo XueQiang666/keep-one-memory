@@ -150,7 +150,13 @@ export function cmdForget(args) {
     if (base === '.keep-memory') root = path.dirname(root);
     else if (base === 'memory' && path.basename(path.dirname(root)) === 'docs') root = path.dirname(path.dirname(root));
   } else {
-    root = findProject(CWD)?.root ?? CWD;
+    // 只认真正的项目根：不在项目里就拒绝，绝不拿当前目录名去匹配登记册。
+    // 否则在任意同名目录误跑 forget 会退掉真实项目的登记行（B-03）。
+    const found = findProject(CWD);
+    if (!found) {
+      fail('当前目录不是项目（未找到记忆层）；按名退册请用 kom forget --dir <项目根或记忆层目录>');
+    }
+    root = found.root;
   }
   const name = path.basename(root);
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');

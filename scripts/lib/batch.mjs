@@ -9,7 +9,7 @@ import { escapeRe, exists, fail, info, nowTime, ok, oneline, readText, todayStr,
 import { batchFileInFlight } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
-import { appendLog, setFocus } from './loops.mjs';
+import { appendLog, setFocus, setFocusReady } from './loops.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
@@ -20,10 +20,12 @@ import { touchActivity } from './registry.mjs';
 export function batchesDir(proj) { return path.join(proj.memDir, 'batches'); }
 
 export function batchSkeleton(name, doc) {
-  return `# 批次：${name}
+  const title = oneline(name) || 'batch';
+  const docLine = oneline(doc || '');
+  return `# 批次：${title}
 
 > 开始：${todayStr()} · 状态：进行中
-${doc ? `> 权威文档：${doc}\n` : ''}> 纪律：一次一卡在途；卡做完、验完才 done（done 会自动推进焦点水位）；闭环不全的用 batch residue 记残留。
+${docLine ? `> 权威文档：${docLine}\n` : ''}> 纪律：一次一卡在途；卡做完、验完才 done（done 会自动推进焦点水位）；闭环不全的用 batch residue 记残留。
 
 ## 卡片
 
@@ -33,12 +35,33 @@ ${doc ? `> 权威文档：${doc}\n` : ''}> 纪律：一次一卡在途；卡做�
 `;
 }
 
+// 批次文件名只允许 batches/ 下的裸文件名：adopt 与手改 .current 都可能带入路径，
+// 不设边界会把记忆层外的任意 Markdown 当批次读写（B-01）。
+function isBareBatchName(name) {
+  return !!name && name !== '.' && name !== '..' && !/[/\\]/.test(name)
+    && /\.md$/i.test(name) && path.basename(name) === name;
+}
+
+function assertBatchFilename(name) {
+  if (!isBareBatchName(name)) {
+    fail(`批次文件名必须是 batches/ 下的裸 .md 文件名（不含目录）：${name}`);
+  }
+}
+
+function requireFocusReady(proj, action) {
+  const notReady = setFocusReady(proj);
+  if (notReady) {
+    fail(`${notReady}，未执行 ${action}（避免批次状态推进但焦点水位没变）；先恢复 open-loops.md 或重跑 kom init`);
+  }
+}
+
 export function setCurrentBatch(proj, filename) {
+  assertBatchFilename(filename);
   writeText(path.join(batchesDir(proj), '.current'), `${filename}\n`);
 }
 
 export function batchCreate(proj, name, doc, force = false) {
-  const safe = name.trim().replace(/[^\w\u4e00-\u9fa5.-]+/g, '-') || 'batch';
+  const safe = oneline(name).trim().replace(/[^\w\u4e00-\u9fa5.-]+/g, '-') || 'batch';
   const filename = `${todayStr()}-${safe}.md`;
   const file = path.join(batchesDir(proj), filename);
   if (exists(file)) {
@@ -72,14 +95,24 @@ export function adoptInFlightBatch(proj) {
 export function loadBatch(proj, opts = {}) {
   const dir = batchesDir(proj);
   const cur = readText(path.join(dir, '.current'));
-  let file = cur ? path.join(dir, cur.trim()) : null;
+  const curName = cur ? cur.trim() : '';
+  const curValid = isBareBatchName(curName);
+  let file = curValid ? path.join(dir, curName) : null;
+  if (curName && !curValid) {
+    // 手改/恶意 .current 可能带 ../ 逃出 batches/：读侧一律忽略，写侧顺手清掉（B-01）
+    if (!opts.readOnly) {
+      warn(`.current 内容不是合法批次文件名，已忽略并清除：${curName}`);
+      try { fs.rmSync(path.join(dir, '.current'), { force: true }); }
+      catch { warn('清除非法 .current 失败：下轮继续忽略'); }
+    }
+  }
   // readOnly：本函数有两处写副作用（清除失效指针 / 自动认领重建指针），
   // 无锁的读命令传 true 退化为纯只读——有写副作用就必须在锁内，不能边读边无锁写共享状态
   if (file && exists(file) && !batchFileInFlight(file)) {
     // 旧版/中断的 close 可能在改完状态行后没来得及删指针：指向已关闭批次时自愈，
     // 否则 batch new / release 会被一个已归档批次永久挡在门外
     if (!opts.readOnly) {
-      warn(`当前批次指针指向已关闭的 ${cur.trim()}：按无在途批次处理（清除 .current）`);
+      warn(`当前批次指针指向已关闭的 ${curName}：按无在途批次处理（清除 .current）`);
       try { fs.rmSync(path.join(dir, '.current'), { force: true }); }
       catch { warn('清除 .current 失败：下轮继续自愈'); }
     }
@@ -197,9 +230,12 @@ export function cmdBatch(args) {
     // 跨机器接力的显式路径：.current 缺失且多个批次自称在途时人工指定认领哪个
     const name = args.positional[0];
     if (!name) fail('用法：kom batch adopt <批次文件名.md>（.current 缺失且多个批次自称在途时人工指定）');
+    assertBatchFilename(name);
     const curNow = readText(path.join(batchesDir(proj), '.current'));
-    if (curNow && exists(path.join(batchesDir(proj), curNow.trim()))) {
-      fail(`已有当前批次 ${curNow.trim()}（.current 有效），adopt 会把它静默清掉。`
+    const curName = curNow ? curNow.trim() : '';
+    const curValid = isBareBatchName(curName);
+    if (curValid && exists(path.join(batchesDir(proj), curName))) {
+      fail(`已有当前批次 ${curName}（.current 有效），adopt 会把它静默清掉。`
         + `adopt 只用于指针缺失/失效的接力场景；要换批次先 close 当前批次`);
     }
     const file = path.join(batchesDir(proj), name);
@@ -240,6 +276,7 @@ export function cmdBatch(args) {
     const card = b.cards.find(c => c.id === id);
     if (!card) fail(`找不到卡片：${id}`);
     if (card.mark === 'x') fail(`${id} 已完成`);
+    requireFocusReady(proj, `batch start ${id}`);
     setCardMark(b, id, '~');
     saveBatch(b);
     setFocus(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd(), { quiet: true });
@@ -254,6 +291,7 @@ export function cmdBatch(args) {
     const card = b.cards.find(c => c.id === id);
     if (!card) fail(`找不到卡片：${id}`);
     if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
+    requireFocusReady(proj, `batch done ${id}`);
     // 两文件写的命令级事务：先快照批次卡与接力棒；任一步失败就回滚两者，
     // 避免「卡片已完成、焦点水位没推进」或反向的半状态。
     const loopsPath = path.join(proj.memDir, 'open-loops.md');
@@ -335,6 +373,7 @@ export function cmdBatch(args) {
     if (unchecked.length && !args.flags.force) {
       fail(`还有 ${unchecked.length} 卡未完成（${unchecked.map(c => c.id).join(' ')}）；确认放弃加 --force`);
     }
+    requireFocusReady(proj, 'batch close');
     const residues = residueLines(b);
     // 状态行落笔：文件头「状态：进行中」是跨机器认领的唯一判据，close 必须改掉。
     // 只在行还自称进行中时改写，避免手工合并过的头被 .*$ 吃掉行内其他信息
@@ -361,7 +400,7 @@ export function cmdBatch(args) {
 
 export function cmdRelease(args) {
   const proj = requireProject();
-  const ver = (args.positional[0] || '').trim();
+  const ver = oneline((args.positional[0] || '').trim());
   if (!ver) fail('用法：kom release <版本号> [--if-ver <指纹>]（例：kom release 0.0.205）');
   lockForCommand(proj.memDir, 'release');
   assertVersion(proj, args.options['if-ver'] || readLastVer(proj));

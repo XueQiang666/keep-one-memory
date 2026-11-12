@@ -14,25 +14,29 @@ import { findProject } from './project.mjs';
 
 // 向 markdown 文件 upsert 带标记的指针块；文件不存在时可用 newFileHeader 建新文件
 export function upsertBlock(file, blockLines, newFileHeader) {
-  const block = [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
-    ...blockLines, KOM_END].join('\n');
+  const blockFor = (eol) => [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
+    ...blockLines, KOM_END].join(eol);
   const content = readText(file);
   if (content == null) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${block}\n`);
+    writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${blockFor('\n')}\n`);
     return 'created';
   }
   if (content.includes(KOM_START) !== content.includes(KOM_END)) {
     warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
     return 'broken';
   }
+  // 跟随目标文件行尾：Windows 的 CLAUDE.md / AGENTS.md 多为 CRLF，
+  // 固定插 LF 会让同一文件出现混合行尾（B-07）
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const block = blockFor(eol);
   if (content.includes(KOM_START)) {
     const re = new RegExp(`${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
     writeText(file, content.replace(re, block));
     return 'updated';
   }
-  const sep = content.trim() ? (content.endsWith('\n') ? '\n' : '\n\n') : '';
-  writeText(file, content + sep + `${block}\n`);
+  const sep = content.trim() ? (content.endsWith('\n') ? eol : eol + eol) : '';
+  writeText(file, content + sep + block + eol);
   return 'appended';
 }
 
@@ -248,21 +252,24 @@ export function removeBlock(file) {
     warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
     return 'broken';
   }
-  const re = new RegExp(`\\n?${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
-  const rest = content.replace(re, '').replace(/\n{3,}/g, '\n\n').trim();
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const re = new RegExp(`(?:\\r?\\n)?${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
+  const rest = content.replace(re, '').replace(/(?:\r?\n){3,}/g, eol + eol).trim();
   // 只有空壳（wire/init 自动创建的：无正文，或恰好只剩默认标题「# 文件名」）才删文件；
   // 用户自己的内容哪怕只有一行标题也保留
   if (!rest || rest === `# ${path.basename(file)}`) {
     fs.rmSync(file, { force: true });
     return 'deleted';
   }
-  writeText(file, `${rest}\n`);
+  writeText(file, `${rest}${eol}`);
   return 'removed';
 }
 
 // kom unwire：卸载指针块（wire 的逆操作）。默认全局层；--project 卸项目层。
 // 只拆指针，不删记忆数据——数据在 KOM_HOME / .keep-memory，重新接入跑 wire / init
 export function cmdUnwire(args) {
+  // 与 wire 共用全局写锁：两者都读改写同一批编辑器指令文件，unwire 不能裸写（B-08）
+  lockForCommand(GLOBAL_HOME, 'unwire');
   if (args.flags.project) {
     const proj = findProject(CWD);
     if (!proj) fail('未找到项目记忆，没有可卸载的项目指针');

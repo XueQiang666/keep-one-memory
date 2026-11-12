@@ -11,8 +11,8 @@
 | `init` | 项目初始化：自动探测上层记忆层 / git 根，**沿用已有层的具体位置**（`.keep-memory` 或 `docs/memory`），没有才建 `.keep-memory/` 五文件；登记全局 projects，写入仓库 `AGENTS.md` 指针 |
 | `init --dir docs/memory` | 记忆层位置只接受 `.keep-memory` 或 `docs/memory`；非法路径直接失败（放到别处 = init 成功但所有命令都找不到项目层）；同一项目根已有另一层时失败（同根双层会遮蔽，先把旧层移走或合并） |
 | `wire` | （重）写全局指针：装新编辑器、改 `KOM_HOME`、换机器后重跑；`KOM_HOME` 指向临时目录而编辑器配置根真实时拒写（`--force` 确认）；内联 profile「沟通与协作」节前 5 条 |
-| `unwire [--project]` | 卸载指针块（默认全局层；只拆指针不删记忆数据） |
-| `forget [--dir <路径>] [--force]` | 从全局登记册退册；`--dir` 可指项目根，也可直接给记忆层目录；块外旧格式/手工行需 `--force`；只退册不删数据 |
+| `unwire [--project]` | 卸载指针块（默认全局层；只拆指针不删记忆数据）；与 `wire` 共用全局写锁，避免并发读写同一指令文件 |
+| `forget [--dir <路径>] [--force]` | 从全局登记册退册；默认只在当前项目内执行（非项目目录直接退出 1，避免同名目录误退真实项目），按名退册用 `--dir <项目根或记忆层目录>`；块外旧格式/手工行需 `--force`；只退册不删数据 |
 
 ## 开场与健康度
 
@@ -28,8 +28,8 @@
 |---|---|
 | `search <关键词…> [--all] [--scope <类别>]` | 跨层检索：全局 4 文件 + 项目 5 文件 + 全部日志、归档及批次卡，自动覆盖 INDEX 关联层；`--all` 扩到登记册全部项目层；标题链＋条目内多词 AND、不区分大小写；scope 取值及预算见下文 |
 | `pref "<结论>" [--sec <节名>] [--src <出处>] [--style\|--tool]` | 全局层沉淀偏好：只追加；`--style`→coding-style、`--tool`→toolchain、缺省 profile；`--sec` 可选，省略时落「其他偏好」节并回显现有节名；同文查重；停滞 14 天提醒，`--stale-ok` 消音 30 天 |
-| `focus "一句话" [--if-ver <指纹>]` | 只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」，已完成态（`- [x]` / ✅ 快照）改道当日 log |
-| `log "摘要" --focus "当前在做…" [--if-ver <指纹>]` | 追加当日日志并刷新焦点；不带 `--focus` 的进度类 log 会警告（知识类 `--note` 不催）；`--note` 记「结论 / 踩坑」分区，`--open` 记「未竟（同步到 open-loops）」分区 |
+| `focus "一句话" [--if-ver <指纹>]` | 只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」，已完成态（`- [x]` / ✅ 快照）改道当日 log；`open-loops.md` 缺失或缺「## 当前焦点」分区时退出 1（不再静默成功） |
+| `log "摘要" --focus "当前在做…" [--if-ver <指纹>]` | 追加当日日志并刷新焦点；不带 `--focus` 的进度类 log 会警告（知识类 `--note` 不催）；`--note` 记「结论 / 踩坑」分区，`--open` 记「未竟（同步到 open-loops）」分区，二者互斥；带 `--focus` 时接力棒缺失/缺分区会在写日志前退出 1 |
 | `harvest [--days <N>]` | 采集既有指令文件 + git 近史为记忆种子；候选区 `.keep-memory/local/harvest/`（默认 gitignore、疑似密钥行脱敏、标注不可信输入） |
 | `doctor` | 部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、gitignore |
 
@@ -54,11 +54,12 @@
 
 | 命令 | 说明 |
 |---|---|
-| `batch <new\|add\|start\|done\|residue\|adopt\|list\|close> …` | 批次执行：一次一卡在途，done 自动推水位；clone 后在途批次自动认领 / adopt；机制与收尾纪律见 [batch-mode.md](batch-mode.md) |
-| `batch new <名称> [--doc <权威文档>] [--force] [--if-ver <指纹>]` | 新建批次；`--doc` 记权威文档（drift 可省略参数）；同名归档批次 `--force` 覆盖重建 |
+| `batch <new\|add\|start\|done\|residue\|adopt\|list\|close> …` | 批次执行：一次一卡在途，done 自动推水位；clone 后在途批次自动认领 / adopt；start / done / close 在接力棒缺失或缺「## 当前焦点」分区时退出 1，避免批次状态推进而水位不变；机制与收尾纪律见 [batch-mode.md](batch-mode.md) |
+| `batch new <名称> [--doc <权威文档>] [--force] [--if-ver <指纹>]` | 新建批次；名称与 `--doc` 单行化（换行不会注入额外行）；`--doc` 记权威文档（drift 可省略参数）；同名归档批次 `--force` 覆盖重建 |
+| `batch adopt <文件名.md>` | 只接受 `batches/` 下的裸文件名（拒绝 `../`、绝对路径与非 `.md`）；手改的非法 `.current` 会被忽略并在写模式下清除 |
 | `batch done <卡号> [--ver <版本>] [--residue "<残留>"] [--if-ver <指纹>]` | 完成在途卡并推进焦点水位；`--ver` 记版本、`--residue` 记闭环残留；写入失败回滚批次卡与接力棒 |
 | `batch residue <卡号> "<说明>" [--clear] [--if-ver <指纹>]` | 记 / 清闭环残留；`--clear` 清除该卡残留行 |
-| `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback 四张标准卡，自上一 tag 预填变更区 |
+| `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback 四张标准卡，自上一 tag 预填变更区；版本号单行化 |
 | `drift [<文档>]` | 卡片勾选态 vs git 提交对账，揪「已落地未回写」半空卡 |
 
 ## 写前对账（各写命令共用）
@@ -83,15 +84,17 @@ MEMVER 只计共享**工作状态**（归档、local/、机械状态点文件不
 `KOM_DEBUG=1` 时异常才附英文堆栈，默认只有一行中文摘要。
 
 **命令级写入**：多文件命令不做跨文件事务，但保证「失败可恢复」：`batch done` 先快照批次卡与
-`open-loops.md`，任一步写入失败就回滚两者并报错；`tidy` 各归档文件带幂等标记，崩溃后重跑只补未完成的部分，
-不会重复追加。
+`open-loops.md`，任一步写入失败就回滚两者并报错；接力棒缺失/缺分区在写前就拒绝，避免「跳过焦点」
+被当成成功。`tidy` 各归档文件带幂等标记，崩溃后重跑只补未完成的部分，不会重复追加。
+读写改写的关键路径（`pref`、日志月度合并）遇到「文件存在但不可读」会拒绝覆盖并退出 1，
+只有文件不存在才按新建处理。
 
 **读命令的写副作用与只读模式**：`recall` 会跑自动瘦身、写 `.kom-lastver.json`（瘦身时还写 `.kom-writer.json`）；`status` / `memver` / `search` 写 `.kom-lastver.json`；`batch list` 在 `.current` 缺失时自动认领并写点文件；`doctor` / `drift` 不写。CI 或只读文件系统上用 `KOM_READ_ONLY=1` 关闭这些副作用：`tidy` 自动降级为 `--dry-run`，`batch` 只允许 `list`，其余写命令直接拒收。
 
 **并发写锁**：写记忆命令（focus / log / batch / release / tidy）在系统临时目录
 （`%TEMP%\kom-locks`）抢记忆层专属锁，抢不到直接退出 1，并给出持锁 PID / 命令 / 锁文件路径；
 活进程持锁超 2 分钟或 PID 已死时，后来者可接管。全局层（`KOM_HOME`）的写命令另抢全局层锁：
-`pref` / `forget` / `wire` 抢不到直接退出 1；`touchActivity`（登记册活跃时间）与 run 登记中心
+`pref` / `forget` / `wire` / `unwire` 抢不到直接退出 1；`touchActivity`（登记册活跃时间）与 run 登记中心
 是尽力而为的元数据，抢不到锁只跳过本轮、不阻塞主流程。recall 的自动瘦身抢不到锁只跳过瘦身、
 不让 recall 失败；`tidy --dry-run` 不抢锁；`batch list` 也抢锁（非阻塞）——它的 `.current`
 自动认领是写副作用，抢不到锁时退化为纯只读展示（`KOM_READ_ONLY=1` 时不抢锁、直接只读）。锁只覆盖本机进程，跨机器并发仍靠

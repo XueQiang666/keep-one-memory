@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GLOBAL_HOME, exists, fail, info, nowTime, ok, readText, todayStr, warn, writeText } from './base.mjs';
+import { GLOBAL_HOME, exists, fail, info, nowTime, ok, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
@@ -361,7 +361,8 @@ export function tidyLogs(proj, opts = {}) {
   let failed = 0;
   for (const [month, list] of byMonth) {
     const mp = path.join(dir, month);
-    const prev = readText(mp);
+    // 月度文件存在但不可读时绝不能当成空文件重建（B-05）
+    const prev = readTextOrThrow(mp);
     const parts = [];
     let added = false;
     if (!prev) parts.push(`# ${month.replace(/\.md$/, '')} 工作日志（由 kom tidy 按月合并）`, '');

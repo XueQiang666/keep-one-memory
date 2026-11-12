@@ -8,7 +8,7 @@
 //   node <skill目录>/scripts/kom.mjs wire [--force]       （重）写全局记忆指针到各编辑器指令文件
 //                                                         （KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写——防测试环境变量写坏真实指针；--force 确认）
 //   node <skill目录>/scripts/kom.mjs unwire [--project]   卸载指针块（默认全局层；只拆指针不删数据）
-//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] 从全局登记册退册（init 登记的逆操作，只退册不删数据）
+//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] 从全局登记册退册（默认仅当前项目；非项目目录拒收）
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集瘦身）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
@@ -98,7 +98,7 @@ function usage() {
                              KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；
                              内联 profile「沟通与协作」前 5 条进指针块（指针死链时偏好仍必达）
   kom unwire [--project]     卸载指针块（默认全局层）：只拆指针不删记忆数据，重新接入跑 wire / init
-  kom forget [--dir <路径>]   从全局登记册退册（默认当前项目，按项目名匹配标记块内行；worktree 并列行一并退）
+  kom forget [--dir <路径>]   从全局登记册退册（默认仅当前项目，按项目名匹配块内行；非项目目录拒收）
                              --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
   kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
@@ -132,7 +132,7 @@ function usage() {
                              batch 流转不拦自己（写者登记能解释那次刷新）
   kom focus "一句话" [--if-ver <指纹>]   只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」
   kom log "摘要"             追加今日轨迹（默认进"完成"）
-           [--note]          进"结论 / 踩坑"（知识类，不催焦点）
+           [--note]          进"结论 / 踩坑"（知识类，不催焦点；与 --open 互斥）
            [--open]          进"未竟"（并提醒更新 open-loops）
            [--focus "…"]     顺带刷新 open-loops 当前焦点
            [--if-ver <指纹>] 写前校验 MEMVER，不符则拒写（防并行覆盖）；
@@ -143,6 +143,7 @@ function usage() {
    kom batch start|done <卡号>  done 自动推进焦点水位（--ver <版本> --residue "<残留>"）
    kom batch residue <卡号> "<说明>" | --clear
    kom batch adopt <文件名>   跨机器接力：.current 缺失且多个批次自称在途时人工认领（唯一在途自动认领）
+                              只接受 batches/ 下裸 .md 文件名；非法 .current 忽略并清除
    kom batch list | close [--force]
   kom release <版本号>       发布批次：4 张标准卡 + 按上一 tag 预填变更区（--doc <权威文档> --if-ver <指纹>）
   kom drift [<文档>]         卡片勾选态 vs git 提交对账，揪「已落地未回写」半空卡
@@ -199,5 +200,5 @@ try {
   }
 } catch (e) {
   if (process.env.KOM_DEBUG && e && e.stack) console.error(e.stack);
-  fail(e && e.komWrite ? e.message : `执行失败：${(e && e.message) || e}`);
+  fail(e && (e.komWrite || e.komRead) ? e.message : `执行失败：${(e && e.message) || e}`);
 }

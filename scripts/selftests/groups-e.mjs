@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { searchUnits, itemBlocks, sectionBounds } from '../lib/markdown.mjs';
+import { readTextOrThrow, writeText } from '../lib/base.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -512,7 +513,7 @@ function G45() {
     }
   }
 
-  // 写失败：中文原因 + 退出码 1，不吐英文堆栈，目标保持原状、临时件清理
+  // 读失败：读改写路径必须拒绝覆盖（B-05），给中文原因且目标保持原状
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
@@ -520,10 +521,23 @@ function G45() {
     fs.rmSync(target);
     fs.mkdirSync(target);
     const r = kom(['pref', '原子写失败测试'], s);
-    assert('写失败退出码 1', r.code === 1, r.out + r.err);
-    assertIncludes('写失败给中文原因', r.out + r.err, '写入失败');
-    assert('写失败不吐英文堆栈', !(r.out + r.err).includes('at Object.'), r.err);
-    assert('写失败不残留临时文件', tempFiles(s.home).length === 0, tempFiles(s.home).join('、'));
+    assert('读失败退出码 1', r.code === 1, r.out + r.err);
+    assertIncludes('读失败给中文原因', r.out + r.err, '读取失败');
+    assert('读失败不吐英文堆栈', !(r.out + r.err).includes('at Object.'), r.err);
+    assert('读失败不残留临时文件', tempFiles(s.home).length === 0, tempFiles(s.home).join('、'));
+  }
+
+  // 写失败（ENOTDIR）：目标父路径是普通文件 → 中文原因 + komWrite 标记 + 无临时件
+  {
+    const dir = path.join(ROOT, 'write-strict');
+    fs.mkdirSync(dir, { recursive: true });
+    const blocker = path.join(dir, 'blocker');
+    write(blocker, 'x');
+    let err = null;
+    try { writeText(path.join(blocker, 'x.md'), 'y'); } catch (e) { err = e; }
+    assert('写失败给中文原因', !!err && err.message.includes('写入失败'), err && err.message);
+    assert('写失败带 komWrite 标记', !!err && err.komWrite === true);
+    assert('写失败不残留临时文件', fs.readdirSync(dir).join(',') === 'blocker', fs.readdirSync(dir).join(','));
   }
 
   // 多文件流转：归档写失败时接力棒不动（先归档后改棒 + 原子替换）
@@ -850,6 +864,9 @@ function G48() {
     const w = kom(['wire'], s);
     assert('持全局锁时 wire 拒写', w.code === 1, w.out + w.err);
 
+    const u = kom(['unwire'], s);
+    assert('持全局锁时 unwire 拒写', u.code === 1, u.out + u.err);
+
     // 登记册刷新是尽力而为：抢不到全局锁只跳过，focus 本身照常成功
     const f = kom(['focus', '全局锁被占时的焦点'], s);
     assert('全局锁被占不阻塞 focus', f.code === 0, f.out + f.err);
@@ -859,6 +876,16 @@ function G48() {
     fs.rmSync(lock, { force: true });
     assert('解锁后 pref 放行', kom(['pref', '解锁后的新偏好'], s).code === 0);
     assert('全局锁正常退出后已释放', !fs.existsSync(lock));
+  }
+
+  // B-05：严格读取只把「不存在」当空；其余读错误必须抛出，供读改写路径拒绝覆盖
+  {
+    const dir = path.join(ROOT, 'readtext-strict');
+    fs.mkdirSync(dir, { recursive: true });
+    assert('readTextOrThrow：缺失文件返回 null', readTextOrThrow(path.join(dir, 'nope.md')) === null);
+    let threw = false;
+    try { readTextOrThrow(dir); } catch (e) { threw = !!e.komRead; }
+    assert('readTextOrThrow：不可读路径抛 komRead 错误', threw);
   }
 
   // 模块接入契约：写命令模块必须经过写锁

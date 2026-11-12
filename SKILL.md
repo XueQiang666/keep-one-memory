@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.4
+version: 0.0.5
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,14 @@ version: 0.0.4
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.5 — 2026-11-12
+
+- 批次文件边界：`batch adopt` 只接受 `batches/` 下裸 `.md` 文件名，非法 `.current` 忽略并自愈；`batch new` 名称、`--doc`、`release` 版本号单行化，换行不再注入伪卡片。
+- `forget` 默认只在项目内执行；非项目目录拒绝，按名退册改用 `--dir`，避免同名目录误退真实项目。
+- 接力棒缺失或缺「## 当前焦点」分区时，`focus` / `batch start` / `done` / `close` / `log --focus` 退出 1；`batch done` 回滚因此覆盖「静默跳过」窗口。
+- 读改写路径（`pref`、日志月度合并）区分「文件不存在」与「不可读」，不可读时拒绝覆盖。
+- `log --note` 与 `--open` 改为互斥；`wire` 跟随目标文件行尾（CRLF 不再混入 LF）；`unwire` 纳入全局写锁。
 
 ### 0.0.4 — 2026-11-12
 
@@ -96,7 +104,7 @@ version: 0.0.4
   归档不进开场加载；待验收/待拍板留「待跟进」桩（14 天未处理
   降级为索引行）。**只有确证有并行写者时才跳过**（本会话自己的 batch 流转与自动瘦身不算——
   瘦身会登记写者，后续 focus/tidy 不会把自家刷新误判成并行写入）。本机并发写由临时目录写锁
-  串行化：项目层写命令与全局层 `pref`/`forget`/`wire` 抢不到锁直接拒写；登记册活跃时间与 run
+  串行化：项目层写命令与全局层 `pref`/`forget`/`wire`/`unwire` 抢不到锁直接拒写；登记册活跃时间与 run
   登记中心抢不到锁只跳过（尽力为主命令让路）；recall 的自动瘦身抢不到锁只跳过瘦身。
 - 简报三句话：项目是什么 / 上次进展与下一步 / 已加载哪些偏好。
 - 记忆缺失（首次使用）先 `kom init --global` 和 `kom init`，首轮对话自然补全，禁止凭空编造
@@ -166,8 +174,8 @@ node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度
 node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；类别 all|decisions|open-loops|logs|batches|archive
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
-node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点
-node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]
+node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）
+node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]  # --note/--open 互斥
 node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # 批次执行（一次一卡）
 node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  # 发布批次（4 张标准卡）
 node <skill目录>/scripts/kom.mjs drift [<文档>]    # 卡片勾选态 vs git 提交对账
