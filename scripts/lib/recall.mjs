@@ -1,0 +1,425 @@
+// recall.mjs — 读侧：recall（开场清单）与 status（健康度）
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn } from './base.mjs';
+import { batchFileInFlight } from './batch-state.mjs';
+import { gitScene, gitWorktrees } from './git.mjs';
+import { LOG_INJECT_CAP_BYTES, NEXT_INJECT_CAP } from './limits.mjs';
+import { logMonthEnd, recentLogs } from './logs.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, sectionBounds } from './markdown.mjs';
+import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
+import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
+import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
+import { findProject, samePath } from './project.mjs';
+import { relatedLayers } from './search.mjs';
+import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
+import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
+import { pointerPathProblems } from './wire.mjs';
+
+// ---------- recall ----------
+
+// 姊妹工作区摘要：worktree 并发的另一边在做什么——分支 / 焦点 / MEMVER / 最后修改。
+// 每个 worktree 的记忆轨随各自分支检出，互不影响；这里只读不写，供开场对分工用。
+export function siblingDigests(proj) {
+  const out = [];
+  for (const w of (gitWorktrees(proj.root) || [])) {
+    if (samePath(w.dir, proj.root)) continue;
+    const info = { dir: w.dir, branch: w.branch || '未知', text: '' };
+    let memDir = null;
+    for (const rel of ['.keep-memory', path.join('docs', 'memory')]) {
+      const cand = path.join(w.dir, rel);
+      if (exists(path.join(cand, 'INDEX.md'))) { memDir = cand; break; }
+    }
+    if (!memDir) {
+      info.text = '记忆层未初始化（那边还没跑 kom init）';
+      out.push(info);
+      continue;
+    }
+    const mv = memVersion({ memDir });
+    const lines = (readText(path.join(memDir, 'open-loops.md')) || '').split(/\r?\n/);
+    let focus = firstOpenItem(lines, /^##\s*当前焦点/) || '';
+    if (focus.length > 60) focus = `${focus.slice(0, 60)}…`;
+    const parts = [`焦点 ${focus || '（空）'}`, `MEMVER ${mv.ver}`];
+    if (mv.ver !== '-') parts.push(`最后修改 ${mv.latest}`);
+    info.text = parts.join(' · ');
+    out.push(info);
+  }
+  return out;
+}
+
+// 接力棒「备注 / 现场状态」中的跨机器现场声明；null = 未声明。
+// 现场干净 ≠ 没有在途工作：声明（未提交改动已推远程 / 仅在另一台机器）优先于本机 SCENE 的「干净」。
+// 触发词契约：只保证识别 capture-rules 两条黄金格式 + 否定形态（未推/没推）；
+// 偏离格式的兜底是 agent 通读接力棒（recall 协议），不是正则——不做自然语言打地鼠
+export const DECL_REMOTE_RE = /已推|已推送/;
+export const DECL_MACHINE_RE = /仅在|另一台|别的机器|勿动|未推|没推/;
+
+export function sceneDeclaration(proj) {
+  if (!proj) return null;
+  const md = readText(path.join(proj.memDir, 'open-loops.md'));
+  if (!md) return null;
+  const lines = md.split(/\r?\n/);
+  const sec = sectionBounds(lines, /^##\s*备注/);
+  if (!sec) return null;
+  for (const l of lines.slice(sec.start, sec.end)) {
+    const m = l.match(/现场[：:]\s*(.+)$/);
+    if (!m) continue;
+    if (DECL_REMOTE_RE.test(m[1])) return { type: 'remote', text: l.trim() };
+    if (DECL_MACHINE_RE.test(m[1])) return { type: 'machine', text: l.trim() };
+  }
+  return null;
+}
+
+
+// 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。>6KB 时 recall 只输出
+// 焦点 / 下一步前 12 条 / 现场，全文按需读——摘要省的是每会话全量注入的固定成本，
+// 不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
+export const BATON_DIGEST_BYTES = 6 * 1024;
+export const BATON_DIGEST_NEXT = 12;
+export const BATON_DIGEST_CLIP = 120;
+
+function clipLine(s, n) {
+  const t = s.trim();
+  return t.length > n ? `${t.slice(0, n)}…` : t;
+}
+
+// 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 12 条、现场；其余计数与路径提示。
+// 返回 null = 棒不存在/未超阈值（调用方沿用原 PROJECT 路径行）。
+export function batonDigest(proj) {
+  const file = path.join(proj.memDir, 'open-loops.md');
+  const md = readText(file);
+  if (!md) return null;
+  const bytes = Buffer.byteLength(md, 'utf8');
+  if (bytes <= BATON_DIGEST_BYTES) return null;
+  const lines = md.split(/\r?\n/);
+  const kb = `${(bytes / 1024).toFixed(1)}KB`;
+  const out = [`PROJECT ${file}（摘要注入：${kb} > 6KB；全文按需读）`];
+
+  const focusSec = sectionBounds(lines, /^##\s*当前焦点/);
+  const focus = focusSec
+    ? lines.slice(focusSec.start, focusSec.end).map(l => l.trim())
+      .filter(l => l && !QUOTE_LINE_RE.test(l) && ITEM_LINE_RE.test(l))
+      .map(l => clipLine(l.replace(/^(?:-|\d+\.)\s*\[(?: |x|~)\]\s*/, ''), 160))
+    : [];
+  out.push(`  焦点：${focus.length ? focus.join(' / ') : '（空）'}`);
+
+  const nextSec = sectionBounds(lines, /^##\s*下一步/);
+  const nextAll = nextSec
+    ? lines.slice(nextSec.start, nextSec.end).filter(l => ITEM_LINE_RE.test(l))
+    : [];
+  if (nextAll.length) {
+    out.push(`  下一步（前 ${Math.min(nextAll.length, BATON_DIGEST_NEXT)}/${nextAll.length} 条）：`);
+    for (const l of nextAll.slice(0, BATON_DIGEST_NEXT)) out.push(`    ${clipLine(l, BATON_DIGEST_CLIP)}`);
+    if (nextAll.length > BATON_DIGEST_NEXT) out.push(`    …其余 ${nextAll.length - BATON_DIGEST_NEXT} 条与全文见同路径`);
+  } else {
+    out.push('  下一步：（空）');
+  }
+
+  const pendingSec = sectionBounds(lines, /^##\s*悬而未决/);
+  const pending = pendingSec
+    ? lines.slice(pendingSec.start, pendingSec.end).filter(l => OPEN_CHECKBOX_RE.test(l.trim())).length
+    : 0;
+  const sceneSec = sectionBounds(lines, /^##\s*备注/);
+  const scene = sceneSec
+    ? lines.slice(sceneSec.start, sceneSec.end).map(l => l.trim())
+      .filter(l => l && ITEM_LINE_RE.test(l)).slice(-1)[0]
+    : '';
+  const debug = lines.some(l => /^###\s*调试现场/.test(l.trim()));
+  out.push(`  其余：悬而未决 ${pending} 条${scene ? ` · 现场 ${clipLine(scene, 160)}` : ''}${debug ? ' · 有调试现场块（按需读全文）' : ''}`);
+  out.push('# 以上为摘要：细节与旧账读全文（同路径），通常开场不必读');
+  return out.join('\n');
+}
+
+export function cmdRecall() {
+  const proj = findProject(CWD);
+  console.log('# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');
+  console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
+  // 并行疑似只判一次：瘦身的跳过判断与文末提示共用同一份（瘦身前）快照，防瘦身后 mtime 刷新自触发提示
+  const par = proj ? parallelSessionSuspected(proj) : null;
+  if (proj) {
+    // 加载即瘦身：机械转存先行，其后 MEMVER 输出都基于瘦身后状态。
+    // 弱信号（本地写者登记能解释）照常瘦身——只在强信号时由 autoTidyAtRecall 内部跳过
+    autoTidyAtRecall(proj, par);
+    console.log(`# project_root: ${proj.root}`);
+    console.log(`# memory_dir: ${proj.memDir}`);
+  } else {
+    console.log('# project: 未找到项目记忆（向上未发现 .keep-memory/INDEX.md）');
+  }
+
+  const emit = (tag, p) => { if (exists(p)) console.log(`${tag} ${p}`); };
+  for (const f of ['profile.md', 'coding-style.md']) emit('GLOBAL ', path.join(GLOBAL_HOME, f));
+  // 指针自检（每会话必经点的轻体检）：编辑器指针块里的记忆路径死链 = 必达通道断路——
+  // doctor 会点名，但「记得跑 doctor」不可靠，正常时这里零输出
+  const ptrBad = pointerPathProblems();
+  for (const pr of ptrBad) console.log(`! 指针块记忆路径失效（${pr.editor}）：${pr.path} → 重跑 kom wire 修复`);
+  if (ptrBad.length) console.log('# 指针死链 = 全局偏好可能读不到：本会话先直接读记忆文件补位，项目层不受影响');
+  // 偏好层停滞提醒：全局层没有进度类命令那样的机械保底，容易静默停摆（2026-09 实测 17 天零更新）——
+  // 在开场这个必经点轻推一次；写一条 pref 即自灭，确无新增 --stale-ok 消音 30 天
+  const fresh = exists(GLOBAL_HOME) ? globalFreshness() : null;
+  if (fresh && !staleDismissed()) {
+    const gap = daysBetween(fresh.date, todayStr());
+    if (gap > PREF_STALE_DAYS) {
+      console.log(`# 全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：近期若有跨项目复现的偏好/环境知识，kom pref "<结论>" 落账；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
+    }
+  }
+  if (proj) {
+    // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + INDEX/接力棒 + 近 1 日志）。
+    // glossary 降为按需——无生词不必读；必读集的 token 成本乘以全部会话数，status 有仪表盯总量
+    emit('PROJECT', path.join(proj.memDir, 'INDEX.md'));
+    const dig = batonDigest(proj);
+    if (dig) console.log(dig);
+    else emit('PROJECT', path.join(proj.memDir, 'open-loops.md'));
+    // 注入上限（不截内容，改道指令）：日志超限只读文末（结论多在末尾分区）；「下一步」超限
+    // 只处理前 N 条。全文与余量按需——上限拦的是无意识全量注入，不是信息本身
+    for (const l of recentLogs(proj.memDir, 1)) {
+      console.log(`LOG    ${l}`);
+      const sz = fs.statSync(l).size;
+      if (sz > LOG_INJECT_CAP_BYTES) {
+        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(LOG_INJECT_CAP_BYTES / 1024) | 0}KB——开场只读文末最近 80 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);
+      }
+    }
+    const ns = loopsStats(proj);
+    if (!dig && ns && ns.next > NEXT_INJECT_CAP) {
+      console.log(`# 「下一步」${ns.next} 条超开场上限 ${NEXT_INJECT_CAP} 条：开场只按文件顺序处理前 ${NEXT_INJECT_CAP} 条，其余留待收尾用 kom tidy 收口`);
+    }
+    for (const d of relatedLayers(proj)) {
+      const lp = path.join(d, 'open-loops.md');
+      if (exists(lp)) console.log(`RELATED ${lp}`);
+    }
+    console.log('# 按需：glossary.md（生词/黑话时）、conventions.md（改代码风格前）、decisions.md（架构取舍前）、toolchain.md（环境命令）');
+  } else {
+    console.log('# 仅加载全局层；若当前目录是项目根，执行 kom init 建立项目记忆');
+  }
+
+  const scene = gitScene(proj?.root ?? CWD,
+    proj ? path.relative(proj.root, proj.memDir).split(path.sep).join('/') || null : null);
+  if (scene) {
+    const tail = scene.excluded ? `（另有记忆层改动 ${scene.excluded} 项，kom 写盘不计现场）` : '';
+    const unpushed = scene.unpushed > 0 ? ` · 未推 ${scene.unpushed} 笔` : '';
+    console.log(`SCENE  branch=${scene.branch} · 未提交变更 ${scene.uncommitted} 个文件${unpushed}${tail} · 最后提交 ${scene.last}`);
+    if (scene.uncommitted > 0) {
+      console.log('# 现场纪律：open-loops/log 未提到的未提交改动 = 接力棒可能过期，以现场为准，先向用户确认差异再动工');
+    } else {
+      const decl = sceneDeclaration(proj);
+      if (decl) {
+        console.log(`# 跨机器声明：${decl.text}`);
+        console.log(decl.type === 'remote'
+          ? '# 现场干净 ≠ 没有在途工作：未提交改动已推远程 → 先 git fetch 并核对声明中的分支/提交，勿重做'
+          : '# 现场干净 ≠ 没有在途工作：未提交改动在另一台机器 → 本机勿动相关代码，先同步或等那台机器推送');
+      }
+    }
+  } else if (proj) {
+    // 非 git 降级显式化：不静默丢失现场校验能力（MEMVER 不依赖 git，仍可用）
+    console.log('# 现场：非 git 目录——SCENE / 跨机器声明 / 水位对账不可用，仅 MEMVER 指纹可用');
+  }
+
+  if (proj) {
+    const mv = memVersion(proj);
+    if (mv.ver !== '-') console.log(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
+    if (scene) {
+      // 切分支感知：指纹差异若来自 git 检出，排障路径完全不同（重读即可，不必回放本分支没有的提交）。
+      // lastver 缺 branch（旧版文件）时静默跳过，老项目升级无感
+      const lastBranch = readLastBranch(proj);
+      if (scene.branch && scene.branch !== '-' && lastBranch && scene.branch !== lastBranch) {
+        console.log(`# 分支切换：上次读取在 ${lastBranch}，当前 ${scene.branch}——记忆层内容随 git 检出变化，非并行写入`);
+        console.log('# 上面刚重读过（写入基线已刷新）；两条分支的接力棒各自演化，合并时按 sync-guide「分支并发」对账');
+      }
+      // 姊妹工作区：git worktree 并发开发时，另一条记忆轨在做什么要能看见——
+      // 分支 / 焦点 / MEMVER / 最后修改只读汇总；跨工作区写者登记见下方「跨工作区在场」
+      const sibs = siblingDigests(proj);
+      if (sibs.length) {
+        console.log(`# 分支并发提示：同仓库另有 ${sibs.length} 个工作区（各自独立记忆轨）`);
+        for (const w of sibs) console.log(`SIBLING ${w.dir} branch=${w.branch} · ${w.text}`);
+        console.log('# 以上是那边记忆轨的现状（只读）：焦点/MEMVER 不同 = 两边分开推进；合并前按 sync-guide「分支并发」收口');
+      }
+      for (const e of crossWorktreeActivity(proj)) {
+        const mins = Math.max(1, Math.round((Date.now() - e.ts) / 60000));
+        console.log(`# 跨工作区在场：${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`);
+        console.log('# 另一个工作区的会话与这条记忆轨互不可见：动手前先与用户确认分工，勿抢焦点、勿重做同一段工作');
+      }
+    }
+    if (par) {
+      if (par.strong) {
+        console.log(`# 并行提示：接力棒 ${par.mins} 分钟前被刷新，焦点仍是「${susShort(par.text)}」在途形态`);
+        console.log('# 疑似有并行会话在此项目工作：动手前先与用户确认，勿抢焦点、勿重做同一段工作');
+      } else {
+        // 弱信号：本地写者登记能解释这次刷新（多半是本会话自己的 batch 流转）——不是他人在场
+        console.log(`# 在途提示：焦点是「${susShort(par.text)}」在途形态（本地写者登记可解释，非他人在场）`);
+      }
+    }
+    noteVer(proj, 'read', 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
+  }
+}
+
+// 日志文件名的「最近一天」：日报原样；月度合并文件（YYYY-MM）取月末（超过今天则按今天）。
+// 月度解析收敛在 logs.mjs（logMonthEnd），避免排序与算龄各写一套月份算术。
+export function logEndDate(name, today) {
+  const end = logMonthEnd(name);
+  if (!end) return name;
+  return end > today ? today : end;
+}
+
+// 并行提示里焦点文案截短
+export function susShort(text) {
+  const t = text.replace(/^执行\s*/, '执行 ');
+  return t.length > 30 ? `${t.slice(0, 30)}…` : t;
+}
+
+// ---------- status ----------
+
+export function countTableRows(md) {
+  let n = 0;
+  for (const line of stripComments(md).split(/\r?\n/)) {
+    if (!/^\s*\|/.test(line)) continue;
+    if (/^\|[\s:|-]+\|\s*$/.test(line)) continue; // 分隔行
+    if (isPlaceholderLine(line)) continue;
+    n++;
+  }
+  // 减去表头一行
+  return Math.max(0, n - 1);
+}
+
+export function cmdStatus() {
+  const today = todayStr();
+  console.log('keep-one-memory 状态');
+  console.log(`  全局目录：${GLOBAL_HOME}`);
+  if (exists(GLOBAL_HOME)) {
+    const missing = GLOBAL_FILES.filter(f => !exists(path.join(GLOBAL_HOME, f)));
+    ok(`全局记忆就位（缺失：${missing.length ? missing.join(', ') : '无'}）`);
+    let newest = null;
+    for (const f of GLOBAL_FILES) {
+      const p = path.join(GLOBAL_HOME, f);
+      if (!exists(p)) continue;
+      const mtime = fs.statSync(p).mtime;
+      if (!newest || mtime > newest.mtime) newest = { f, mtime };
+    }
+    if (newest) info(`全局最后更新：${todayStr(newest.mtime)}（${newest.f}）`);
+    const fresh = globalFreshness();
+    if (fresh && !staleDismissed()) {
+      const gap = daysBetween(fresh.date, today);
+      if (gap > PREF_STALE_DAYS) {
+        warn(`全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：跨项目复现的偏好/环境知识用 kom pref 落账；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
+      }
+    }
+    const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
+    info(`已登记项目：${projects} 个`);
+  } else {
+    warn('全局记忆未初始化 → kom init --global');
+  }
+
+  const proj = findProject(CWD);
+  if (!proj) {
+    warn('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
+    process.exitCode = exists(GLOBAL_HOME) ? 0 : 1;
+    return;
+  }
+  console.log(`  项目记忆：${proj.memDir}`);
+  const missing = PROJECT_FILES.filter(f => !exists(path.join(proj.memDir, f)));
+  if (missing.length) warn(`文件缺失：${missing.join(', ')}`);
+  else ok('项目文件齐全');
+  const mv = memVersion(proj);
+  if (mv.ver !== '-') info(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
+  noteVer(proj, 'read', 'status');
+  // harvest 候选区待提炼提醒（旧版位置的 harvest/ 也认，提示迁移）
+  let cand = 0;
+  let legacy = false;
+  for (const d of ['local/harvest', 'harvest']) {
+    const abs = path.join(proj.memDir, d);
+    if (!exists(abs)) continue;
+    const n = fs.readdirSync(abs).filter(f => f.endsWith('.md')).length;
+    if (d === 'harvest') { legacy = true; continue; }
+    cand += n;
+  }
+  if (legacy) warn('发现旧版候选区 .keep-memory/harvest/：请整体挪到 .keep-memory/local/harvest/（默认不入 git），提炼后归档或删除');
+  if (cand) warn(`harvest 候选区 ${cand} 个文件待提炼（local/harvest/）：按 capture-rules 提炼进记忆层后归档或删除`);
+
+  const terms = countTableRows(readText(path.join(proj.memDir, 'glossary.md')));
+  const decMd = readText(path.join(proj.memDir, 'decisions.md')) || '';
+  const decisions = (stripComments(decMd).match(/^###\s+./gm) || [])
+    .filter(h => !h.includes('{{') && !isPlaceholderLine(h)).length;
+  const deprCount = (stripComments(decMd).match(/^###.*\[已废弃/gm) || []).length;
+  const decKB = (Buffer.byteLength(decMd, 'utf8') / 1024).toFixed(1);
+  // 决策库预警线（B4）：按需层不乘会话数，但每次查证取舍的读档成本随体积线性涨；
+  // 轮转只收 [已废弃]，活决策的语义归并/年代归档是收尾时的人肉活——先让水位可见
+  if (Buffer.byteLength(decMd, 'utf8') > DECISIONS_WARN_BYTES) {
+    warn(`决策库 ${decKB}KB 超 ${(DECISIONS_WARN_BYTES / 1024) | 0}KB 预警线：[已废弃] 交 kom tidy 轮转；活决策的归并/年代归档在收尾时做`);
+  }
+  // 未竟事项计数：勾选框条目（`- [ ]` 或有序写法 `1. [ ]`），过滤模板占位行。
+  // 列表格式识别与 tidyLoops / trimLoopsBudget 保持一致（NEXT_ITEM_RE 同族）——
+  // 用户把某分区改成有序写法时，计数不能与瘦身/硬预算各认一种，否则「数出来的」与「管的」不是同一批条目。
+  // 注：「当前焦点」那行计入未竟是有意的——整个接力棒文件的主题就是「未竟事项」，
+  // 焦点是其中一条，不是独立于未竟之外的东西。
+  const loops = (stripComments(readText(path.join(proj.memDir, 'open-loops.md')) || '')
+    .split(/\r?\n/).filter(l => OPEN_CHECKBOX_RE.test(l.trim()) && !isPlaceholderLine(l))).length;
+
+  let pending = 0;
+  for (const f of PROJECT_FILES) {
+    const md = readText(path.join(proj.memDir, f));
+    if (md) pending += (md.match(/\[待确认\]/g) || []).length;
+  }
+
+  const logs = recentLogs(proj.memDir, 100);
+  // 体积盘点（机械转存已归 tidy/recall，这里只报告）：棒是每会话全量注入的工作内存，不是档案柜
+
+  const st = loopsStats(proj);
+  if (st) {
+    info(`接力棒 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条`);
+    if (st.bytes > LOOPS_BUDGET_BYTES) {
+      warn(`接力棒 ${(st.bytes / 1024).toFixed(0)}KB 超预算（≈${Math.round(LOOPS_BUDGET_BYTES / 1024)}KB）：交付报告的归宿是 CHANGELOG/log/reviews，棒上留一行水位与指针；kom tidy 只搬机械可判的，语义压缩交 agent 在收尾时做`);
+    }
+  }
+  info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
+  // 开场注入仪表：必读集每会话固定注入，超预算先收最大文件（每 KB 都乘以会话数）
+  const load = loadSetBytes(proj);
+  info(`开场注入 ${(load.bytes / 1024).toFixed(1)}KB / 软预算 ${Math.round(LOAD_BUDGET_BYTES / 1024)}KB（最大 ${load.top.name} ${(load.top.bytes / 1024).toFixed(1)}KB）`);
+  if (load.bytes > LOAD_BUDGET_BYTES) {
+    warn(`开场注入 ${(load.bytes / 1024).toFixed(0)}KB 超软预算（≈${Math.round(LOAD_BUDGET_BYTES / 1024)}KB）：先收 ${load.top.name}——机械轮转交 kom tidy，语义压缩交 agent 收尾时做`);
+  }
+  if (logs.length) {
+    const last = path.basename(logs[logs.length - 1], '.md');
+    // 月度合并文件（YYYY-MM）按月末算龄：按当月 1 日会把 30 天龄虚报成 ~59 天
+    const lastDay = logEndDate(last, today);
+    const gap = daysBetween(lastDay, today);
+    info(`最近日志：${last}${gap === 0 ? '（今天）' : gap > 0 ? `（${gap} 天前）` : ''}`);
+    if (gap > 7) warn(`已 ${gap} 天没有日志，记忆可能过时；若项目已搁置可忽略`);
+  } else {
+    warn('还没有任何日志，完成任务后用 kom log "摘要" 记录');
+  }
+  if (pending > 0) warn('存在 [待确认] 条目，下次对话应向用户确认或删除');
+  if (deprCount) warn(`决策有 ${deprCount} 条 [已废弃] 未轮转：kom tidy 机械搬入 ${DECISIONS_ARCHIVE_FILE}（查取舍时不必翻尸体，原文永不删）`);
+
+  // 提升队列：项目层标 [待提升] 的条目机械列出。「是否同一模式、够不够第 3 次复现」是语义判断，
+  // 交给 agent；这里只保证队列跨会话可见、不靠记忆（2026-09 实测：提升规则设计了 17 天没人执行）
+  const promo = [];
+  for (const f of ['conventions.md', 'decisions.md', 'glossary.md']) {
+    const md = readText(path.join(proj.memDir, f));
+    if (!md) continue;
+    md.split(/\r?\n/).forEach((l, i) => {
+      if (l.includes('[待提升]')) promo.push(`${f}:${i + 1} ${l.trim()}`);
+    });
+  }
+  if (promo.length) {
+    warn(`提升队列 ${promo.length} 条（[待提升]）：复现够数就 kom pref "<结论>" 提升进全局层并摘标`);
+    for (const l of promo.slice(0, 5)) info(l.length > 110 ? `${l.slice(0, 110)}…` : l);
+    if (promo.length > 5) info(`…其余 ${promo.length - 5} 条见标记处`);
+  }
+
+  // 批次接力体检：.current 不入 git，clone 后可能缺失；多个批次自称在途 = 需要人工裁决。
+  // 指针有效时，非当前批次的「自称在途」是历史存档撒谎（旧版 close 不落笔），降为提示
+  const bDir = path.join(proj.memDir, 'batches');
+  let bFiles = [];
+  try { bFiles = fs.readdirSync(bDir).filter(f => f.endsWith('.md')); } catch { /* 无批次目录 */ }
+  const inFlight = bFiles.filter(f => batchFileInFlight(path.join(bDir, f)));
+  const curName = readText(path.join(bDir, '.current'))?.trim() || '';
+  const liars = inFlight.filter(f => f !== curName);
+  if (!curName && liars.length > 1) {
+    warn(`有 ${liars.length} 个批次文件自称「进行中」（${liars.join('、')}）：确认唯一在途后 kom batch adopt <文件名>，其余把头部改为已关闭`);
+  } else if (!curName && liars.length === 1) {
+    info(`进行中批次 ${liars[0]} 待认领（.current 缺失，跨机器 clone 后常见）：跑任意 kom batch 子命令会自动认领`);
+  } else if (curName && liars.length) {
+    info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：多为旧版 close 未落笔的存档，把头部改为「已关闭」可消除提示`);
+  }
+}

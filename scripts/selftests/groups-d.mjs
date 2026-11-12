@@ -381,6 +381,13 @@ function G38() {
     assertIncludes('--all 命中登记册其他项目', r1.out, 'ALLKW 只在另一个项目的棒上');
     assertIncludes('--all 标签带项目名', r1.out, 'other-proj');
     assert('--all 退出码 0', r1.code === 0, r1.err);
+    assertIncludes('--all 与 scope=open-loops 正交组合', kom(['search', 'ALLKW', '--all', '--scope=open-loops'], s).out, 'ALLKW 只在');
+    assertIncludes('--all 不绕过 scope=decisions', kom(['search', 'ALLKW', '--all', '--scope', 'decisions'], s).out, '无命中');
+    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n\n- 关联层: ../other-proj/.keep-memory ../other-proj/.keep-memory .keep-memory\n');
+    const dedup = kom(['search', 'ALLKW', '--all', '--scope', 'open-loops'], s);
+    assertIncludes('关联层与登记册重复路径只展示一次', dedup.out, '共 1 处命中 / 1 个文件');
+    assertIncludes('重复路径保留首次发现关联层标签', dedup.out, '关联层[other-proj]/open-loops.md');
+    assert('同一路径不追加登记册标签', !/^\d+\. other-proj\//m.test(dedup.out), dedup.out);
   }
 
   {
@@ -403,6 +410,49 @@ function G38() {
     write(path.join(MEM(s), 'INDEX.md'), idx);
     const r3 = kom(['search', 'RELKW'], s);
     assert('坏关联层路径静默跳过不崩', r3.code === 0 && r3.out.includes('RELKW'), r3.out + r3.err);
+    assertIncludes('关联层遵守内容scope', kom(['search', 'RELKW', '--scope', 'decisions'], s).out, '无命中');
+  }
+
+  {
+    const s = sandbox();
+    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n');
+    const fixtures = [
+      ['decisions.md', 'decisions'], ['decisions-archive.md', 'decisions'],
+      ['open-loops.md', 'open-loops'], ['open-loops-archive.md', 'open-loops'],
+      ['log/2026-11-12.md', 'logs'], ['log/2026-10.md', 'logs'], ['log/archive/2026-09-01.md', 'logs'],
+      ['batches/card.md', 'batches'], ['conventions.md', 'other'],
+    ];
+    for (const [f] of fixtures) write(path.join(MEM(s), f), '- SCOPEKEY\n');
+    write(path.join(s.home, 'profile.md'), '- SCOPEKEY\n');
+    for (const [scope, count] of [['all', 10], ['decisions', 2], ['open-loops', 2], ['logs', 3], ['batches', 1], ['archive', 4]]) {
+      const r = kom(['search', 'SCOPEKEY', '--scope', scope], s);
+      const results = [...r.out.matchAll(/^\d+\. (.+?) · 行/gm)].map(m => m[1]);
+      assert(`scope=${scope} 有效且精确过滤`, r.code === 0 && results.length === count, r.out + r.err);
+      for (const [f, category] of fixtures) {
+        const archived = f.includes('archive') || f === 'log/2026-10.md';
+        const expected = scope === 'all' || (scope === 'archive' ? archived : category === scope);
+        assert(`scope=${scope} ${expected ? '包含' : '排除'} ${f}`, results.includes(`.keep-memory/${f}`) === expected, results.join('\n'));
+      }
+      assert(`scope=${scope} 全局偏好仅all可见`, results.includes('全局/profile.md') === (scope === 'all'), r.out);
+    }
+    const batchNames = ['decisions.md', 'open-loops.md', 'decisions-archive.md', 'open-loops-archive.md', 'archive.md'];
+    for (const name of batchNames) write(path.join(MEM(s), 'batches', name), '- BATCHNAMEKEY\n');
+    const batchMatches = kom(['search', 'BATCHNAMEKEY', '--scope=batches'], s);
+    const batchResults = [...batchMatches.out.matchAll(/^\d+\. (.+?) · 行.*状态：(.+)$/gm)];
+    const excluded = ['decisions', 'open-loops', 'archive'].map(scope => kom(['search', 'BATCHNAMEKEY', '--scope', scope], s));
+    assert('批次目录优先于同名决策接力棒及归档文件且不标归档', batchMatches.code === 0 && batchResults.length === batchNames.length &&
+      batchResults.every(m => m[1].includes('/batches/') && !m[2].includes('归档')) &&
+      excluded.every(r => r.code === 0 && r.out.includes('无命中')), batchMatches.out + excluded.map(r => r.out).join('\n'));
+    assert('缺省scope等同显式all', kom(['search', 'SCOPEKEY'], s).out === kom(['search', 'SCOPEKEY', '--scope=all'], s).out);
+    for (const args of [
+      ['search', 'SCOPEKEY', '--scope', 'invalid'], ['search', 'SCOPEKEY', '--scope'],
+      ['search', 'SCOPEKEY', '--scope='], ['search', 'SCOPEKEY', '--scope', ''],
+      ['search', 'SCOPEKEY', '--scope', '--all'], ['recall', '--scope', 'all'],
+      ['search', 'SCOPEKEY', '--dir', s.proj], ['search', 'SCOPEKEY', '--unknown'],
+    ]) {
+      const r = kom(args, s);
+      assert(`非法search参数拒收 ${JSON.stringify(args)}`, r.code === 1, r.out + r.err);
+    }
   }
 }
 

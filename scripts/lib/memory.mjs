@@ -1,0 +1,281 @@
+// memory.mjs — 记忆层状态：MEMVER 指纹 / last-read / 写者登记 / 并行检测
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+
+import { CWD, GLOBAL_HOME, WRITE_EPOCH, exists, fail, pidAlive, readText, todayStr, writeTextQuiet } from './base.mjs';
+import { gitBranch, gitRun } from './git.mjs';
+import { tryAcquireLock } from './lock.mjs';
+import { firstOpenItem } from './markdown.mjs';
+import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
+import { findProject, samePath } from './project.mjs';
+
+// 记忆层指纹（MEMVER）：memDir 下共享工作状态的（相对路径+内容哈希）汇总哈希 + 最近修改时刻。
+// 用内容而不是 mtime：云盘同步落地会改 mtime，用 mtime 会把「同步到了」误判成「并行写入」。
+// 不计入：点文件（机械状态）、local/（个人层）、归档（open-loops/decisions 归档与 log/archive）——
+// 归档是只增不改的历史，不是 CAS 依据；把它们算进指纹会让一次 tidy 的归档写放大成整层重算，
+// 并随归档体积线性变慢。指纹语义 = 「共享工作状态是否被动过」。
+// 单进程内按 WRITE_EPOCH 复用：一次命令里连续读指纹（assertVersion/freshVerNote/noteVer）
+// 只真正遍历一次，共享层写入后才失效重算；机械状态写不推进纪元。
+const memCache = new Map(); // memDir -> { epoch, value }
+
+export function memVersion(proj) {
+  const cacheKey = path.resolve(proj.memDir);
+  const cached = memCache.get(cacheKey);
+  if (cached && cached.epoch === WRITE_EPOCH) return cached.value;
+  let hash = createHash('md5');
+  let latestMs = 0;
+  const skipRootFiles = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE]);
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    // 按名排序：readdir 顺序无保证（NTFS 通常有序但不可依赖），
+    // 同内容不同创建顺序的目录必须得到同一指纹，云盘重落地后才不误报并行写入
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      if (rel === '' && e.isDirectory() && e.name === 'local') continue; // 个人层不入指纹
+      if (rel === '' && e.isFile() && skipRootFiles.has(e.name)) continue; // 归档历史不入指纹
+      if (rel === 'log' && e.isDirectory() && e.name === LOG_ARCHIVE_DIR) continue; // 日志归档同
+      const p = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(p, r);
+      else if (e.isFile()) {
+        const content = readText(p);
+        if (content == null) continue;
+        const ch = createHash('md5').update(content).digest('hex').slice(0, 12);
+        hash.update(`${r}|${ch}\n`);
+        let st;
+        try { st = fs.statSync(p); } catch { continue; }
+        if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
+      }
+    }
+  };
+  walk(proj.memDir, '');
+  let value = { ver: '-', latest: '（空）' };
+  if (latestMs) {
+    const d = new Date(latestMs);
+    const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const latest = todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`;
+    value = { ver: hash.digest('hex').slice(0, 8), latest };
+  }
+  memCache.set(cacheKey, { epoch: WRITE_EPOCH, value });
+  return value;
+}
+
+// 写后回显新指纹：agent 链式写（log --focus → batch start → done）直接取用，免折返一次 memver
+export function freshVerNote(proj) {
+  const mv = memVersion(proj);
+  return mv.ver === '-' ? '' : `（MEMVER ${mv.ver}）`;
+}
+
+// ---------- last-read 指纹（--if-ver 缺省化的落点）----------
+// 读命令（recall/status/memver/search）落当前 MEMVER，写命令成功后自续新指纹；
+// 写命令不带显式 --if-ver 时用它做缺省对账。点文件不入指纹（memVersion 跳过）、不入 git
+// （ensureLocalIgnored / doctor 排除行），换机 clone 后缺失 = 首写放行（fail-open，与今天等价）。
+// 边界（如实声明）：并行会话各自读旧写新时，后写者的缺省校验会被先写者的「自续」喂饱——
+// 缺省对账主拦「读取与写入之间被人工直改 / 编辑器直接编辑 / 另一台机器同步落地插入改动」；
+// 双会话双活场景仍靠并行在场提示 + 显式 --if-ver。
+export const LASTVER_FILE = '.kom-lastver.json';
+
+export function readLastVer(proj) {
+  const raw = readText(path.join(proj.memDir, LASTVER_FILE));
+  if (!raw) return null;
+  try {
+    const w = JSON.parse(raw);
+    return typeof w.ver === 'string' && w.ver && w.ver !== '-' ? w.ver : null;
+  } catch { return null; }
+}
+
+// 上次读侧落盘时的分支（旧版 lastver 无 branch 字段 → null，切分支提示静默跳过）
+export function readLastBranch(proj) {
+  const raw = readText(path.join(proj.memDir, LASTVER_FILE));
+  if (!raw) return null;
+  try {
+    const w = JSON.parse(raw);
+    return typeof w.branch === 'string' && w.branch ? w.branch : null;
+  } catch { return null; }
+}
+
+// 落指纹（读侧记录 / 写侧自续共用）。尽力而为：记不上就退化为「无缺省校验」，不阻塞主流程。
+// 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障
+export function noteVer(proj, kind, cmd) {
+  try {
+    const mv = memVersion(proj);
+    if (mv.ver === '-') return;
+    writeTextQuiet(path.join(proj.memDir, LASTVER_FILE),
+      JSON.stringify({ ver: mv.ver, ts: Date.now(), pid: process.pid, kind, cmd, branch: gitBranch(proj.root) }));
+  } catch { /* ignore */ }
+}
+
+// 并行会话疑似在跑：① 另一个 kom 进程 PARALLEL_WINDOW_MIN 分钟内写过焦点且仍存活（同机最强信号，
+// 比锁文件安全：会话猝死进程即死，不留死锁）；② 跨机器/写者不可判时，退回启发式——
+// 接力棒刚刷新 + 焦点是「执行 …」在途形态（batch start 的产物）。
+export const PARALLEL_WINDOW_MIN = 10;
+export const WRITER_FILE = '.kom-writer.json';
+
+// ---------- 跨工作区在场（git worktree）----------
+// 每个 worktree 的 .kom-writer.json 是工作区局部的：B 刚在写焦点时 A 的 recall 探不到。
+// 仓库身份用 git common dir（同一仓库的所有 worktree 共享）的哈希，登记中心放全局层
+// run/<repoId>.json；只认同主机——全局层可能随云盘同步，别的机器上的 PID 判断在本机无意义。
+export const RUN_TTL_MIN = 24 * 60;
+
+export function repoId(root) {
+  const common = gitRun(root, ['rev-parse', '--git-common-dir']);
+  if (!common) return null;
+  let abs = path.resolve(root, common).replace(/\\/g, '/');
+  if (process.platform === 'win32') abs = abs.toLowerCase();
+  return createHash('md5').update(abs).digest('hex').slice(0, 8);
+}
+
+function runFile(id) { return path.join(GLOBAL_HOME, 'run', `${id}.json`); }
+
+function readRunEntries(id) {
+  try {
+    const w = JSON.parse(readText(runFile(id)) || '{}');
+    return Array.isArray(w.entries) ? w.entries : [];
+  } catch { return []; }
+}
+
+function batonFocus(proj) {
+  const lines = (readText(path.join(proj.memDir, 'open-loops.md')) || '').split(/\r?\n/);
+  return (firstOpenItem(lines, /^##\s*当前焦点/) || '').slice(0, 80);
+}
+
+function writeRunEntry(id, entry) {
+  // run 登记中心是跨 worktree 共享的全局文件：读-合并-写必须在锁内，
+  // 否则并发写者各读旧快照、后写者覆盖先写者（跨工作区在场提示丢条目）
+  const got = tryAcquireLock(GLOBAL_HOME, 'run-registry');
+  if (!got.ok) return; // 尽力而为：抢不到跳过，不影响主流程
+  try {
+    const now = Date.now();
+    const keep = readRunEntries(id).filter(e => e && typeof e.ts === 'number'
+      && now - e.ts <= RUN_TTL_MIN * 60000 && !samePath(e.worktree, entry.worktree));
+    keep.push(entry);
+    // 原子写：并发读不会看到半截 JSON
+    writeTextQuiet(runFile(id), JSON.stringify({ entries: keep }));
+  } finally {
+    got.handle.release();
+  }
+}
+
+// 同仓库其他工作区在窗口内写过记忆：只做可见性提示，不参与本工作区的 tidy 跳闸——
+// 那边写的是另一条记忆轨，不会改本工作区的文件。
+export function crossWorktreeActivity(proj) {
+  if (!proj) return [];
+  const id = repoId(proj.root);
+  if (!id) return [];
+  const now = Date.now();
+  return readRunEntries(id)
+    .filter(e => e && e.host === os.hostname() && typeof e.ts === 'number'
+      && !samePath(e.worktree, proj.root) && now - e.ts <= PARALLEL_WINDOW_MIN * 60000)
+    .sort((a, b) => b.ts - a.ts);
+}
+
+
+
+// setFocus 落盘后登记写者（PID + 时刻 + 命令），供并行检测做在场判断。
+// 局部文件保留（无 git / 全局层不可写时兜底）；同仓库另存一条到全局 run 登记中心，
+// 让别的 worktree 的 recall 看得见「那边刚写过焦点」。
+export function markWriter(proj, cmd) {
+  const ts = Date.now();
+  // 尽力而为：写不进不影响主流程（原子写，避免并行检测读到半截 JSON）
+  writeTextQuiet(path.join(proj.memDir, WRITER_FILE), JSON.stringify({ pid: process.pid, ts, cmd }));
+  const id = proj && proj.root ? repoId(proj.root) : null;
+  if (!id || !exists(GLOBAL_HOME)) return;
+  writeRunEntry(id, {
+    host: os.hostname(),
+    worktree: path.resolve(proj.root),
+    branch: gitBranch(proj.root) || '-',
+    pid: process.pid,
+    ts,
+    cmd,
+    focus: batonFocus(proj),
+  });
+}
+
+// 接力棒的这次刷新能否由本地写者登记解释——能解释说明是本地 kom 进程（多半就是本会话
+// 刚跑的 batch 流转）写的，不是外部并发写者，既不必告警也不必阻断。
+// 判据：登记时刻不早于接力棒写入时刻（markWriter 在写盘之后跑），且在窗口内。
+// 跨机器同步落地时本地登记不会更新（写者登记是工作区局部、不随 git 走）→ 解释不了 → 照常告警。
+export function batonWriteExplainedLocally(proj, batonMtimeMs) {
+  const wf = readText(path.join(proj.memDir, WRITER_FILE));
+  if (!wf) return false;
+  try {
+    const w = JSON.parse(wf);
+    if (typeof w.ts !== 'number') return false;
+    return w.ts >= batonMtimeMs - 2000 && (Date.now() - w.ts) / 60000 <= PARALLEL_WINDOW_MIN;
+  } catch { return false; }
+}
+
+export function parallelSessionSuspected(proj) {
+  if (!proj) return null;
+  const wf = readText(path.join(proj.memDir, WRITER_FILE));
+  if (wf) {
+    try {
+      const w = JSON.parse(wf);
+      const mins = (Date.now() - w.ts) / 60000;
+      if (w.pid && w.pid !== process.pid && mins <= PARALLEL_WINDOW_MIN && pidAlive(w.pid)) {
+        return {
+          mins: Math.max(1, Math.round(mins)),
+          text: `另一 kom 进程（PID ${w.pid}）${w.cmd || ''} 写过焦点，仍在运行`,
+          strong: true,
+        };
+      }
+    } catch { /* 坏文件按无写者处理 */ }
+  }
+  const file = path.join(proj.memDir, 'open-loops.md');
+  let st;
+  try { st = fs.statSync(file); } catch { return null; }
+  const mins = (Date.now() - st.mtimeMs) / 60000;
+  if (mins > PARALLEL_WINDOW_MIN) return null;
+  const lines = (readText(file) || '').split(/\r?\n/);
+  const focus = firstOpenItem(lines, /^##\s*当前焦点/);
+  if (!focus || !/^执行\s/.test(focus)) return null;
+  // 启发式信号（接力棒刚刷新 + 焦点是「执行 …」在途形态）分两种强弱：
+  // strong=false 表示本地写者登记能解释这次刷新——多半是本会话刚跑的 batch 流转，
+  // 此时不得阻断本会话的后续命令（自己拦自己：batch start 后 tidy 会被自己挡住）。
+  // 解释不了的（跨机器同步落地 / 外部直改）才是真·他人在场，照常告警并阻断。
+  const explained = batonWriteExplainedLocally(proj, st.mtimeMs);
+  return {
+    mins: Math.max(1, Math.round(mins)),
+    text: focus,
+    strong: !explained,
+  };
+}
+// --if-ver 写前乐观校验：带上读侧拿到的 MEMVER，不一致 = 记忆层在读取后被改过，拒绝写入。
+// expected 缺席时由调用方兜底 last-read 指纹（readLastVer），所以这里的 expected 可能来自
+// 落盘的读侧记录。拒写文案按成因分流：分支变了 = 检出替换，重读即可（git log -p 回放不到——
+// 变化根本不在当前分支历史里）；分支没变才是并行写入路径（回放 + 显式强写）
+export function assertVersion(proj, expected) {
+  // 空串/空白一律视为「未提供」：--if-ver= 由调用方用 last-read 兜底；这里再兜一次，
+  // 防止空白值被当成期望指纹而静默跳过校验（写保护无声失效）
+  const want = String(expected || '').trim();
+  if (!want) return;
+  const cur = memVersion(proj);
+  if (cur.ver !== want) {
+    const lastBranch = readLastBranch(proj);
+    const curBranch = proj ? gitBranch(proj.root) : null;
+    if (lastBranch && curBranch && lastBranch !== curBranch) {
+      fail(`MEMVER 已从 ${want} 变为 ${cur.ver}——分支从 ${lastBranch} 切到了 ${curBranch}，`
+        + `差异来自 git 检出而非并行写入：直接 kom recall 重读即可（缺省指纹随之刷新），无需回放提交；`
+        + `确认要在 ${curBranch} 上按当前内容强写，带指纹：--if-ver ${cur.ver}`);
+    }
+    fail(`MEMVER 已从 ${want} 变为 ${cur.ver}——记忆层在你读取后被改过`
+      + `（并行会话、另一台机器同步落地、或对记忆文件的直接编辑）：`
+      + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
+      + `确认无冲突要强写，带当前指纹：--if-ver ${cur.ver}`);
+  }
+}
+
+export function cmdMemver() {
+  const proj = findProject(CWD);
+  if (!proj) fail('未找到项目记忆，请先在项目根执行 kom init');
+  const mv = memVersion(proj);
+  if (mv.ver === '-') fail('记忆层为空，无指纹');
+  console.log(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
+  noteVer(proj, 'read', 'memver'); // 跑过 memver 即完成一次对账，随后的写可凭它缺省校验
+}

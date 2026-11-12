@@ -1,0 +1,196 @@
+// registry.mjs — 全局登记册：登记、活跃时间、退册
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import path from 'node:path';
+
+import { CWD, GLOBAL_HOME, fail, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
+import { getGitRemote } from './git.mjs';
+import { lockForCommand, tryAcquireLock } from './lock.mjs';
+import { markerBlock } from './markdown.mjs';
+import { findProject, samePath } from './project.mjs';
+
+// 项目登记表标记块：机器只读写这对标记之间的数据行，块外（人手写的行）不碰
+export const REG_START = '<!-- keep-one-memory:projects:start -->';
+export const REG_END = '<!-- keep-one-memory:projects:end -->';
+
+// 在全局 projects.md 登记表中插入/更新一行（只动标记块内的行）
+export function registerProject(root, memDir, opts = {}) {
+  const registerPath = path.join(GLOBAL_HOME, 'projects.md');
+  let md = readText(registerPath);
+  if (!md) return false;
+  // 调用方已在锁内（touchActivity 自己持锁再调本函数）时传 lock:false，避免同进程二次抢锁失败
+  if (opts.lock !== false) lockForCommand(GLOBAL_HOME, 'register-project');
+  const name = path.basename(root);
+  const relMem = path.relative(root, memDir).split(path.sep).join('/');
+  const remote = getGitRemote(root) || '-';
+  // 尝试从 INDEX.md 提取一句话定位
+  let pitch = '-';
+  const idx = stripComments(readText(path.join(memDir, 'INDEX.md')) || '');
+  const sec = idx.match(/##\s*一句话定位([\s\S]*?)(?=\n##\s|$)/);
+  if (sec) {
+    const t = sec[1].split(/\r?\n/).map(l => l.trim()).filter(l => l && !isPlaceholderLine(l))[0];
+    if (t) pitch = t.length > 40 ? `${t.slice(0, 40)}…` : t;
+  }
+  const row = `| ${name} | ${root} | ${remote} | ${relMem} | ${pitch} | ${todayStr()} |`;
+
+  const lines = md.split(/\r?\n/);
+  let sepIdx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\|[\s:|-]+\|\s*$/.test(lines[i]) && i > 0 && /^\|/.test(lines[i - 1])) { sepIdx = i; break; }
+  }
+  const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
+  // 同一项目 = 名字 + 路径都相同：同名不同路径（worktree / 另一 clone）是并列登记行，不覆盖——
+  // 按名字覆盖会把另一工作区/另一机器的行悄悄换掉
+  const rowMatches = (l) => {
+    if (!isRow(l)) return false;
+    const cells = l.split('|');
+    return (cells[1] || '').trim() === name && samePath((cells[2] || '').trim(), root);
+  };
+
+  if (sepIdx === -1) {
+    // 没有表格：文件末尾补一段带标记的登记表
+    lines.push('', '| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 |', '|---|---|---|---|---|---|',
+      REG_START, row, REG_END, '');
+    writeText(registerPath, lines.join('\n'));
+    return true;
+  }
+  const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
+  let mStart;
+  let mEnd;
+  if (!block) {
+    // 旧格式升级：在分隔行后插入空标记对，原有数据行留在块外（当作人写行，不再被机器改写）
+    lines.splice(sepIdx + 1, 0, REG_START, REG_END);
+    mStart = sepIdx + 1;
+    mEnd = sepIdx + 2;
+  } else {
+    mStart = block.start;
+    mEnd = block.end;
+  }
+  // 标记块内找同项目行（名字+路径）→ 原位更新
+  for (let i = mStart + 1; i < mEnd; i++) {
+    if (rowMatches(lines[i])) {
+      lines[i] = row;
+      writeText(registerPath, lines.join('\n'));
+      return true;
+    }
+  }
+  // 块外的同项目行（人手写或旧格式残留）→ 内容以机器行为准迁入块内，块外行移除：
+  // 避免同项目两行，也让旧格式升级一次后收敛（否则每次 touch 都当「未登记」补一次）
+  for (let i = sepIdx + 1; i < lines.length; i++) {
+    if (i > mStart && i < mEnd) continue;
+    if (rowMatches(lines[i])) {
+      lines.splice(i, 1);
+      const end2 = lines.findIndex(l => l.includes('keep-one-memory:projects:end'));
+      lines.splice(end2 === -1 ? lines.length : end2, 0, row);
+      writeText(registerPath, lines.join('\n'));
+      return true;
+    }
+  }
+  // 新项目 → 插进标记块内末尾
+  lines.splice(mEnd, 0, row);
+  writeText(registerPath, lines.join('\n'));
+  return true;
+}
+
+// 项目活跃时刷新全局登记册的「最近活跃」单元格（只动标记块内的行）；没登记过则补登记
+export function touchActivity(proj) {
+  const registerPath = path.join(GLOBAL_HOME, 'projects.md');
+  if (!readText(registerPath)) return;
+  // 全局登记册是跨项目/跨 worktree 共享的元数据，且本函数是「尽力而为」：
+  // 抢不到全局锁就跳过本轮（下一个写命令会再试），绝不在无锁下做读-改-写——
+  // 否则同机多项目并发时，后写者会把先写者刚登记的行/活跃时间整表覆盖。
+  const got = tryAcquireLock(GLOBAL_HOME, 'touch-activity');
+  if (!got.ok) return;
+  try {
+    const md = readText(registerPath);
+    if (!md) return;
+    const name = path.basename(proj.root);
+    const lines = md.split(/\r?\n/);
+    const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
+    if (block) {
+      for (let i = block.start + 1; i < block.end; i++) {
+        const cells = lines[i].split('|');
+        // 名字+路径都相同才算本项目（同名不同路径的 worktree/clone 是并列行，不误更）
+        if (cells.length >= 7 && (cells[1] || '').trim() === name && samePath((cells[2] || '').trim(), proj.root)) {
+          cells[6] = ` ${todayStr()} `;
+          lines[i] = cells.join('|');
+          // 全局登记册是机械元数据：写不进（云盘锁/权限）不该让已经成功的焦点/日志写入报失败
+          writeTextQuiet(registerPath, lines.join('\n'));
+          return;
+        }
+      }
+    }
+    try {
+      if (registerProject(proj.root, proj.memDir, { lock: false })) info(`已补登记到全局 projects.md：${name}`);
+    } catch (e) {
+      warn(`全局登记册更新失败（${e.message}）——项目记忆已写入，本轮不受影响`);
+    }
+  } finally {
+    got.handle.release();
+  }
+}
+
+// ---------- 退册（forget）—— init 自动登记的逆操作 ----------
+// 只退册不删数据：项目记忆与 AGENTS.md 指针原地不动（对称于 unwire「只拆指针不删数据」）。
+// 按项目名匹配（退册是清理动作：目录往往已不存在、路径不可考，名字是唯一查找键；
+// worktree 并列登记的同名行一并退）、默认只动标记块内的行——块外是人手写的行，
+// 机器不碰（registerProject 同一契约）。旧格式（无标记块时代）写入的行留在块外，
+// 与手工行无法区分：块内没有而块外有同名行时，明示让用户 --force 确认
+// （可能连手工登记行一并移除），不猜。--dir 退册不必 cd 进目录（清理测试/临时目录的误登记常用）。
+export function cmdForget(args) {
+  const raw = args.options.dir;
+  let root;
+  if (raw) {
+    // --dir 语义 = 项目根路径（按项目名匹配登记行，目录可以已不存在）。
+    // 兼容直接指向记忆层目录的写法（<root>/.keep-memory、<root>/docs/memory）——
+    // 否则用户照着 init --dir 的记忆目录来退册，会去找名叫「.keep-memory」的登记行而空手而归。
+    root = path.resolve(raw);
+    const base = path.basename(root);
+    if (base === '.keep-memory') root = path.dirname(root);
+    else if (base === 'memory' && path.basename(path.dirname(root)) === 'docs') root = path.dirname(path.dirname(root));
+  } else {
+    root = findProject(CWD)?.root ?? CWD;
+  }
+  const name = path.basename(root);
+  const registerPath = path.join(GLOBAL_HOME, 'projects.md');
+  if (!readText(registerPath)) fail(`全局登记册不存在：${registerPath}（先 kom init --global）`);
+  // 退册是读-过滤-写：全局层共享文件，必须持锁（fail 的退出钩子会兜底释放）
+  lockForCommand(GLOBAL_HOME, 'forget');
+  const md = readText(registerPath) || '';
+  const lines = md.split(/\r?\n/);
+  const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
+  if (!block) {
+    info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
+    return;
+  }
+  const mStart = block.start;
+  const mEnd = block.end;
+  const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
+  const match = (l, i) => isRow(l) && (l.split('|')[1] || '').trim() === name;
+  let kept;
+  let removed;
+  if (args.flags.force) {
+    kept = lines.filter((l, i) => !match(l, i));
+    removed = lines.length - kept.length;
+  } else {
+    kept = lines.filter((l, i) => !(i > mStart && i < mEnd && match(l, i)));
+    removed = lines.length - kept.length;
+    if (!removed) {
+      const outside = lines.filter((l, i) => (i <= mStart || i >= mEnd) && match(l, i)).length;
+      if (outside) {
+        warn(`「${name}」的 ${outside} 行登记在标记块外（旧格式残留或手工登记，机器默认不碰）`);
+        info(`确认连同块外行一并退册：kom forget --force${raw ? ` --dir ${raw}` : ''}`);
+        return;
+      }
+      info(`登记册中没有「${name}」的登记行（${root}）`);
+      return;
+    }
+  }
+  if (!removed) {
+    info(`登记册中没有「${name}」的登记行（${root}）`);
+    return;
+  }
+  writeText(registerPath, kept.join('\n'));
+  ok(`已从全局登记册退册：${name}（移除 ${removed} 行${args.flags.force ? '，含标记块外' : ''}）`);
+  info('项目记忆与 AGENTS.md 指针未动；彻底退出可再跑 kom unwire --project（记忆数据仍保留）');
+}

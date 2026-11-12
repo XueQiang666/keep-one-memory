@@ -1,0 +1,104 @@
+// args.mjs — 参数层：开关白名单 / 按命令适用性 / 解析
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+
+import { fail, ok } from './base.mjs';
+
+// ---------- 参数解析与入口 ----------
+
+export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all'];
+
+// 开关适用性按命令校验：parseArgs 只拒未知开关，而功能类开关指错了命令
+// （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
+export const CMD_SWITCHES = {
+  init:    { options: ['dir'], flags: ['global'] },
+  wire:    { options: [], flags: ['force'] },
+  unwire:  { options: [], flags: ['project'] },
+  forget:  { options: ['dir'], flags: ['force'] },
+  recall:  { options: [], flags: [] },
+  status:  { options: [], flags: [] },
+  memver:  { options: [], flags: [] },
+  search:  { options: ['scope'], flags: ['all'] },
+  pref:    { options: ['src', 'sec'], flags: ['style', 'tool', 'stale-ok'] },
+  tidy:    { options: ['days'], flags: ['dry-run'] },
+  focus:   { options: ['if-ver'], flags: [] },
+  log:     { options: ['focus', 'if-ver'], flags: ['note', 'open'] },
+  release: { options: ['doc', 'if-ver'], flags: [] },
+  drift:   { options: [], flags: [] },
+  harvest: { options: ['days'], flags: [] },
+  doctor:  { options: [], flags: [] },
+};
+// batch 按子命令细分：new 才有 --doc/--force，done 才有 --ver/--residue，residue 才有 --clear，list 只读无开关
+export const BATCH_SWITCHES = {
+  new:     { options: ['doc', 'if-ver'], flags: ['force'] },
+  add:     { options: ['if-ver'], flags: [] },
+  start:   { options: ['if-ver'], flags: [] },
+  done:    { options: ['ver', 'residue', 'if-ver'], flags: [] },
+  residue: { options: ['if-ver'], flags: ['clear'] },
+  list:    { options: [], flags: [] },
+  close:   { options: ['if-ver'], flags: ['force'] },
+  adopt:   { options: [], flags: [] },
+};
+
+export function assertSwitches(cmd, args, rule) {
+  if (!rule) return;
+  const allowed = new Set([...rule.options, ...rule.flags]);
+  const extra = [...Object.keys(args.options), ...Object.keys(args.flags)].filter(k => !allowed.has(k));
+  if (extra.length) {
+    const legal = [...rule.options, ...rule.flags].map(k => `--${k}`);
+    fail(`开关 ${extra.map(k => `--${k}`).join(' ')} 不适用于 ${cmd}。${cmd} 合法开关：${legal.length ? legal.join(' ') : '（无）'}\n`
+      + `  开关指错命令会被静默忽略、功能无声失效，故一律报错`);
+  }
+}
+
+export function parseArgs(argv) {
+  const flags = {};
+  const options = {};
+  const positional = [];
+  // 白名单外一律拒绝：拼错开关（--if-verse）或缺值会让写保护静默消失且退出码 0，
+  // 这比直接报错危险得多（审计 D1）
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const body = a.slice(2);
+      const eq = body.indexOf('=');
+      const key = eq !== -1 ? body.slice(0, eq) : body;
+      if (!VALUE_OPTIONS.includes(key) && !BOOL_FLAGS.includes(key)) {
+        fail(`未知开关 --${key}。合法开关：${[...VALUE_OPTIONS, ...BOOL_FLAGS].map(k => `--${k}`).join(' ')}\n`
+          + `  写保护开关拼错会静默失效（如 --if-verse），故一律拒绝而不放行`);
+      }
+      if (eq !== -1) {
+        // 布尔开关带 =值 会落进 options 而不是 flags，静默错路由（如 --note=true 写错分区）——直接拒收
+        if (BOOL_FLAGS.includes(key)) {
+          fail(`布尔开关 --${key} 不接受取值（收到 --${key}=${body.slice(eq + 1)}），请直接写 --${key}`);
+        }
+        const v = body.slice(eq + 1);
+        // 值开关的空值一律拒收（多义空值会静默改变行为：--days= 被 Number('') 当成 0＝全量转存，
+        // --focus= 会先写日志再报错）；唯一例外是 --if-ver=——既有的「空 = 未提供」语义，
+        // 由调用方用 last-read 兜底（assertVersion 不再把空串当期望值放行）
+        if (!v.trim()) {
+          if (key === 'if-ver') { options[key] = ''; continue; }
+          fail(`--${key}= 需要一个值（例：--${key} <值>）\n`
+            + '  空值不会被当成缺省：多义空值会静默改变行为（如 --days= 会被当成 0＝全量转存）');
+        }
+        options[key] = v;
+        continue;
+      }
+      if (VALUE_OPTIONS.includes(key)) {
+        const v = argv[++i];
+        // 下一个参数是开关时不得吞成值：--focus --note 会把 --note 写成焦点文本，--note 不生效
+        if (v === undefined || !v.trim() || v.startsWith('--')) {
+          const why = v && v.startsWith('--') ? `（下一个参数 ${v} 是开关，不能被当成值）` : '';
+          fail(`--${key} 需要一个值${key === 'if-ver' ? '（先跑 kom memver 取指纹；留空请写成 --if-ver=）' : `（例：--${key} <值>）`}${why}`);
+        }
+        options[key] = v;
+        continue;
+      }
+      flags[key] = true;
+    } else {
+      positional.push(a);
+    }
+  }
+  return { flags, options, positional };
+}

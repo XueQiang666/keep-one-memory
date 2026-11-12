@@ -1,0 +1,455 @@
+// batch.mjs — 批次执行：batch / release / drift
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { BATCH_SWITCHES, assertSwitches } from './args.mjs';
+import { escapeRe, exists, fail, info, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
+import { batchFileInFlight } from './batch-state.mjs';
+import { gitRun } from './git.mjs';
+import { lockForCommand, tryAcquireLock } from './lock.mjs';
+import { appendLog, setFocus } from './loops.mjs';
+import { SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
+import { requireProject } from './project.mjs';
+import { touchActivity } from './registry.mjs';
+
+// ---------- 批次（batch）—— 轻量批量执行：一次一卡、完成推水位、残留记跨源状态 ----------
+
+export function batchesDir(proj) { return path.join(proj.memDir, 'batches'); }
+
+export function batchSkeleton(name, doc) {
+  return `# 批次：${name}
+
+> 开始：${todayStr()} · 状态：进行中
+${doc ? `> 权威文档：${doc}\n` : ''}> 纪律：一次一卡在途；卡做完、验完才 done（done 会自动推进焦点水位）；闭环不全的用 batch residue 记残留。
+
+## 卡片
+
+## 闭环残留
+
+<!-- 格式：- <卡号>：<残留说明>（<日期>）；解决后删除该行 -->
+`;
+}
+
+export function setCurrentBatch(proj, filename) {
+  writeText(path.join(batchesDir(proj), '.current'), `${filename}\n`);
+}
+
+export function batchCreate(proj, name, doc, force = false) {
+  const safe = name.trim().replace(/[^\w\u4e00-\u9fa5.-]+/g, '-') || 'batch';
+  const filename = `${todayStr()}-${safe}.md`;
+  const file = path.join(batchesDir(proj), filename);
+  if (exists(file)) {
+    if (!force) fail(`批次文件已存在：${filename}（同名批次已 close 归档时，--force 覆盖重建）`);
+    warn(`覆盖已归档批次文件：${filename}`);
+  }
+  writeText(file, batchSkeleton(name.trim(), doc || ''));
+  setCurrentBatch(proj, filename);
+  return filename;
+}
+
+// 跨机器接力：.current 是机械状态不入 git，clone/换机后缺失而批次文件随 git 还在。
+// 唯一自称在途的批次自动认领（幂等）；多个都自称在途 = 状态可疑，要求人工 adopt——
+// 不猜，认领错了批次会把两份在途状态搅在一起。
+export function adoptInFlightBatch(proj) {
+  const dir = batchesDir(proj);
+  let files = [];
+  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return null; }
+  const inFlight = files.filter(f => batchFileInFlight(path.join(dir, f)));
+  if (!inFlight.length) return null;
+  if (inFlight.length === 1) {
+    setCurrentBatch(proj, inFlight[0]);
+    info(`跨机器接力：.current 缺失，已自动认领进行中批次 ${inFlight[0]}（如非预期：kom batch list 核对）`);
+    return inFlight[0];
+  }
+  fail(`发现 ${inFlight.length} 个批次文件都自称「进行中」：${inFlight.join('、')}\n`
+    + `  .current 指针缺失（clone/换机后常见），无法判定哪份是在途真相。确认唯一在途后：\n`
+    + `  kom batch adopt <文件名> 认领；其余文件把头部「状态：进行中」改成「已关闭」`);
+}
+
+export function loadBatch(proj, opts = {}) {
+  const dir = batchesDir(proj);
+  const cur = readText(path.join(dir, '.current'));
+  let file = cur ? path.join(dir, cur.trim()) : null;
+  // readOnly：本函数有两处写副作用（清除失效指针 / 自动认领重建指针），
+  // 无锁的读命令传 true 退化为纯只读——有写副作用就必须在锁内，不能边读边无锁写共享状态
+  if (file && exists(file) && !batchFileInFlight(file)) {
+    // 旧版/中断的 close 可能在改完状态行后没来得及删指针：指向已关闭批次时自愈，
+    // 否则 batch new / release 会被一个已归档批次永久挡在门外
+    if (!opts.readOnly) {
+      warn(`当前批次指针指向已关闭的 ${cur.trim()}：按无在途批次处理（清除 .current）`);
+      try { fs.rmSync(path.join(dir, '.current'), { force: true }); }
+      catch { warn('清除 .current 失败：下轮继续自愈'); }
+    }
+    file = null;
+  }
+  if (!file || !exists(file)) {
+    if (opts.readOnly) {
+      // 只读兜底：不认领也不写盘；唯一自称在途的批次照常展示，多个则不猜
+      let names = [];
+      try { names = fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return null; }
+      const inFlight = names.filter(f => batchFileInFlight(path.join(dir, f)));
+      if (inFlight.length !== 1) return null;
+      file = path.join(dir, inFlight[0]);
+    } else {
+      // 指针缺失或指向已消失的文件：尝试从批次文件头恢复（跨机器 clone 后的常规路径）
+      const adopted = adoptInFlightBatch(proj);
+      if (!adopted) return null;
+      file = path.join(dir, adopted);
+    }
+  }
+  const lines = (readText(file) || '').split(/\r?\n/);
+  const nameLine = lines.find(l => l.startsWith('# 批次：'));
+  const name = (nameLine ? nameLine.replace(/^# 批次：/, '') : path.basename(file, '.md')).trim();
+  const docLine = lines.find(l => l.startsWith('> 权威文档：'));
+  const doc = docLine ? docLine.replace(/^> 权威文档：/, '').trim() : '';
+  const cards = [];
+  for (const l of lines) {
+    const m = l.match(/^- \[( |x|~)\] (.+)$/);
+    if (!m) continue;
+    const body = m[2];
+    const sp = body.indexOf(' ');
+    cards.push({ mark: m[1], id: sp === -1 ? body : body.slice(0, sp), desc: sp === -1 ? '' : body.slice(sp + 1).trim() });
+  }
+  return { file, lines, name, doc, cards };
+}
+
+export function saveBatch(b) {
+  const out = b.lines.join('\n');
+  writeText(b.file, out.endsWith('\n') ? out : `${out}\n`);
+}
+
+export function cardLineIndex(b, id) {
+  return b.lines.findIndex(l => {
+    const m = l.match(/^- \[( |x|~)\] (\S+)/);
+    return m && m[2] === id;
+  });
+}
+
+export function setCardMark(b, id, mark) {
+  const i = cardLineIndex(b, id);
+  b.lines[i] = b.lines[i].replace(/^- \[( |x|~)\]/, `- [${mark}]`);
+}
+
+// 「闭环残留」分区内的条目行
+export function residueLines(b) {
+  const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
+  if (start === -1) return [];
+  let end = b.lines.length;
+  for (let i = start + 1; i < b.lines.length; i++) {
+    if (SECTION_BOUNDARY_RE.test(b.lines[i])) { end = i; break; }
+  }
+  return b.lines.slice(start + 1, end).filter(l => l.trim().startsWith('- '));
+}
+
+export function addResidueLine(b, id, text) {
+  let insertAt = b.lines.length;
+  const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
+  for (let i = start + 1; i < b.lines.length; i++) {
+    if (SECTION_BOUNDARY_RE.test(b.lines[i])) { insertAt = i; break; }
+  }
+  b.lines.splice(insertAt, 0, `- ${id}：${oneline(text)}（${todayStr()}）`);
+}
+
+export function batchAddCard(proj, id, desc) {
+  const b = loadBatch(proj);
+  if (!b) fail('没有进行中的批次，先 kom batch new <名称>');
+  if (b.cards.some(c => c.id === id)) fail(`卡号重复：${id}`);
+  const d = oneline(desc);
+  const closeIdx = b.lines.findIndex(l => l.trim() === '## 闭环残留');
+  b.lines.splice(closeIdx === -1 ? b.lines.length : closeIdx, 0, `- [ ] ${id}${d ? ` ${d}` : ''}`);
+  saveBatch(b);
+}
+
+export function cmdBatch(args) {
+  const proj = requireProject();
+  const sub = args.positional.shift();
+  if (!sub) fail('用法：kom batch <new|add|start|done|residue|list|close> …');
+  assertSwitches(`batch ${sub}`, args, BATCH_SWITCHES[sub]);
+  // list 名义只读，但 .current 缺失时自动认领会写点文件——有写副作用就进锁：
+  // 抢到锁按既有自愈行为跑（跨机器接力入口不变），抢不到锁退化为纯只读（本轮不认领）。
+  // 其余子命令（含 adopt 的 .current 写入）一律强锁串行化。
+  let listLock = null;
+  if (sub !== 'list') lockForCommand(proj.memDir, `batch ${sub}`);
+  else {
+    const got = tryAcquireLock(proj.memDir, 'batch list');
+    if (got.ok) listLock = got.handle;
+  }
+  // 写前 CAS：缺省用 last-read 指纹，显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
+  if (sub !== 'list' && sub !== 'adopt') assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+
+  if (sub === 'new') {
+    if (loadBatch(proj)) fail('已有进行中的批次（kom batch list 查看），先 close 再开新批次');
+    const name = args.positional[0];
+    if (!name || !name.trim()) fail('用法：kom batch new <名称> [--doc <权威文档>] [--force 覆盖同名已归档批次]');
+    const filename = batchCreate(proj, name, args.options.doc, args.flags.force);
+    ok(`批次已建立并设为当前：${filename}${freshVerNote(proj)}`);
+    if (args.options.doc) info(`权威文档：${args.options.doc}`);
+    info('kom batch add <卡号> <描述> 添加卡片；start → done 自动推进焦点水位');
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch new');
+    return;
+  }
+
+  if (sub === 'adopt') {
+    // 跨机器接力的显式路径：.current 缺失且多个批次自称在途时人工指定认领哪个
+    const name = args.positional[0];
+    if (!name) fail('用法：kom batch adopt <批次文件名.md>（.current 缺失且多个批次自称在途时人工指定）');
+    const curNow = readText(path.join(batchesDir(proj), '.current'));
+    if (curNow && exists(path.join(batchesDir(proj), curNow.trim()))) {
+      fail(`已有当前批次 ${curNow.trim()}（.current 有效），adopt 会把它静默清掉。`
+        + `adopt 只用于指针缺失/失效的接力场景；要换批次先 close 当前批次`);
+    }
+    const file = path.join(batchesDir(proj), name);
+    if (!exists(file)) fail(`批次文件不存在：${name}（批次文件在 ${path.join(path.relative(proj.root, proj.memDir), 'batches')} 下）`);
+    if (!batchFileInFlight(file)) fail(`${name} 头部不是「状态：进行中」，已关闭的批次不可认领`);
+    setCurrentBatch(proj, name);
+    ok(`已认领当前批次：${name}`);
+    return;
+  }
+
+  // list 抢到锁时保持既有自愈（含自动认领）；抢不到锁只读，不无锁写 .current
+  const b = loadBatch(proj, { readOnly: sub === 'list' && !listLock });
+  if (!b) fail(sub === 'list'
+    ? '没有可列的当前批次（.current 缺失，或指向已关闭批次）：kom batch adopt <文件名> 认领在途批次'
+    : '没有进行中的批次，先 kom batch new <名称>');
+
+  if (sub === 'add') {
+    const id = args.positional[0];
+    const desc = oneline(args.positional.slice(1).join(' '));
+    if (!id) fail('用法：kom batch add <卡号> <描述>');
+    batchAddCard(proj, id, desc);
+    ok(`已加卡：${id}${desc ? ` ${desc}` : ''}${freshVerNote(proj)}`);
+    noteVer(proj, 'write', 'batch add');
+    return;
+  }
+
+  if (sub === 'start') {
+    const id = args.positional[0];
+    if (!id) fail('用法：kom batch start <卡号>');
+    const inFlight = b.cards.find(c => c.mark === '~');
+    if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
+    const card = b.cards.find(c => c.id === id);
+    if (!card) fail(`找不到卡片：${id}`);
+    if (card.mark === 'x') fail(`${id} 已完成`);
+    setCardMark(b, id, '~');
+    saveBatch(b);
+    setFocus(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd(), { quiet: true });
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch start');
+    return;
+  }
+
+  if (sub === 'done') {
+    const id = args.positional[0];
+    if (!id) fail('用法：kom batch done <卡号> [--ver <版本>] [--residue "<残留>"]');
+    const card = b.cards.find(c => c.id === id);
+    if (!card) fail(`找不到卡片：${id}`);
+    if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
+    setCardMark(b, id, 'x');
+    if (args.options.residue) addResidueLine(b, id, args.options.residue);
+    saveBatch(b);
+    // 水位自动推进：done 的卡 + 版本/残留 → 下一步
+    const detail = [args.options.ver, args.options.residue].filter(Boolean).join('，');
+    const seg = `${id} ✅${detail ? `(${detail})` : ''}`;
+    const next = b.cards.find(c => c.mark === ' ');
+    const residues = residueLines(b);
+    setFocus(proj, next
+      ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
+      : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`, { quiet: true });
+    if (args.options.residue) info(`已记残留：${id} → ${args.options.residue}`);
+    info(next ? `下一卡：${next.id} ${next.desc}`.trim() : '批次卡片已全部完成，可 kom batch close');
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch done');
+    return;
+  }
+
+  if (sub === 'residue') {
+    const id = args.positional[0];
+    const text = oneline(args.positional.slice(1).join(' '));
+    if (!id) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
+    if (args.flags.clear) {
+      b.lines = b.lines.filter(l => !l.startsWith(`- ${id}：`));
+      saveBatch(b);
+      // 与其它写子命令同一契约：清残留也是一次写——刷新活跃时间并续 last-read 指纹，
+      // 否则紧随其后的 batch add/done 会因指纹未续而被自己拒写
+      touchActivity(proj);
+      noteVer(proj, 'write', 'batch residue');
+      ok(`已清除 ${id} 的残留${freshVerNote(proj)}`);
+      return;
+    }
+    if (!text) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
+    addResidueLine(b, id, text);
+    saveBatch(b);
+    ok(`已记残留：${id} → ${text}${freshVerNote(proj)}`);
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch residue');
+    return;
+  }
+
+  if (sub === 'list') {
+    console.log(`批次：${b.name}${b.doc ? `\n权威文档：${b.doc}` : ''}`);
+    for (const c of b.cards) {
+      const mark = c.mark === 'x' ? '✅' : c.mark === '~' ? '🔄' : '·';
+      console.log(`  ${mark} ${c.id}  ${c.desc}`);
+    }
+    const residues = residueLines(b);
+    if (residues.length) {
+      console.log('闭环残留：');
+      for (const l of residues) console.log(`  ${l}`);
+    } else {
+      console.log('闭环残留：无');
+    }
+    return;
+  }
+
+  if (sub === 'close') {
+    const inFlight = b.cards.find(c => c.mark === '~');
+    if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 done 或明确放弃`);
+    const unchecked = b.cards.filter(c => c.mark === ' ');
+    if (unchecked.length && !args.flags.force) {
+      fail(`还有 ${unchecked.length} 卡未完成（${unchecked.map(c => c.id).join(' ')}）；确认放弃加 --force`);
+    }
+    const residues = residueLines(b);
+    // 状态行落笔：文件头「状态：进行中」是跨机器认领的唯一判据，close 必须改掉。
+    // 只在行还自称进行中时改写，避免手工合并过的头被 .*$ 吃掉行内其他信息
+    const stIdx = b.lines.findIndex(l => l.startsWith('> 开始：') && l.includes('状态：进行中'));
+    if (stIdx !== -1) b.lines[stIdx] = b.lines[stIdx].replace(/状态：进行中.*$/, `状态：已关闭（${todayStr()}）`);
+    saveBatch(b);
+    appendLog(proj, '## 完成',
+      `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
+    // 状态行已改成「已关闭」：指针删不掉也不阻塞收尾，下轮 loadBatch 会按已关闭批次自愈
+    try { fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true }); }
+    catch (e) { warn(`清除批次指针失败（${e.code || e.message}）：下轮按已关闭批次自愈`); }
+    setFocus(proj, '无在途批次 → 见 open-loops「下一步」', { quiet: true });
+    ok(`批次已关闭：${b.name}（摘要已记入今日日志）`);
+    if (residues.length) warn(`残留 ${residues.length} 条未清，明细见批次文件 ${path.basename(b.file)}`);
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch close');
+    return;
+  }
+
+  fail(`未知子命令：batch ${sub}`);
+}
+
+// ---------- 发布（release）—— 发布就是一个标准批次的实例 ----------
+
+export function cmdRelease(args) {
+  const proj = requireProject();
+  const ver = (args.positional[0] || '').trim();
+  if (!ver) fail('用法：kom release <版本号> [--if-ver <指纹>]（例：kom release 0.0.205）');
+  lockForCommand(proj.memDir, 'release');
+  assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+  const cur = loadBatch(proj);
+  if (cur) fail(`已有进行中的批次：${cur.name}（发布前先 batch close）`);
+  batchCreate(proj, `release-${ver}`, args.options.doc);
+  for (const [id, desc] of [
+    ['changelog', '整理变更日志（批次文件「变更」区已按 git log 预填）'],
+    ['regression', '回归清单执行并记录结果'],
+    ['tag', `打 tag ${ver} 并推送`],
+    ['writeback', '文档 / 排期 / 记忆回写（顺带清上一版残留）'],
+  ]) batchAddCard(proj, id, desc);
+  const lastTag = gitRun(proj.root, ['describe', '--tags', '--abbrev=0']);
+  const range = lastTag ? `${lastTag}..HEAD` : 'HEAD';
+  const out = gitRun(proj.root, ['log', range, '--format=- %h %s', '-n', '100']) || '';
+  const b = loadBatch(proj);
+  b.lines.push('', `## 变更（自 ${lastTag || '仓库起点'}）`, '', ...(out ? out.split('\n') : ['（无提交）']));
+  saveBatch(b);
+  ok(`发布批次已就绪：release-${ver}（4 张标准卡，变更区预填 ${out ? out.split('\n').length : 0} 条）${freshVerNote(proj)}`);
+  info('kom batch start changelog 开始执行');
+  touchActivity(proj);
+  noteVer(proj, 'write', 'release');
+}
+
+// ---------- 漂移（drift）—— 卡片勾选态 vs git 提交对账，揪「已落地未回写」的半空卡 ----------
+
+// 每张卡的下界 = 该卡首次出现在文档里的提交日期。
+// 做法：扫文档的补丁历史（git log -p -- <doc>，按提交从旧到新），遇到某卡号首次出现的
+// 那个提交即它的下界——「卡在文档里存在多久」，就比对它存在期间的提交。
+// 为什么不用全局下界（最后一次勾选态变化）：那会把「代码早于那次变化落地」的卡整片漏掉，
+// 落地越早的卡越先被漏，而它们恰恰是最该回写的长期欠账——漏检方向与工具目的相反。
+// 只认「- [ ] <卡号>」形态的引入行（未勾选的卡才需要下界）；已勾选的卡不参与 drift 对账。
+export function driftCardBaselines(root, docRel) {
+  const map = new Map();
+  const out = gitRun(root, ['log', '--reverse', '--format=%x00%cs', '-p', '--', docRel]);
+  if (!out) return map;
+  for (const rec of out.split('\x00')) {
+    if (!rec) continue;
+    const nl = rec.indexOf('\n');
+    if (nl === -1) continue;
+    const date = rec.slice(0, nl).trim();
+    for (const line of rec.slice(nl + 1).split(/\r?\n/)) {
+      if (!line.startsWith('+')) continue; // 只看新增行（卡被引入的那一次）
+      const m = line.match(/^\+\s*-\s*\[\s\]\s+(\S+)/);
+      if (!m) continue;
+      const id = m[1];
+      if (!map.has(id)) map.set(id, date);
+    }
+  }
+  return map;
+}
+
+export function cmdDrift(args) {
+  const proj = requireProject();
+  // drift 是对账只读命令：不认领、不改写 .current——doc 取唯一在途批次即可
+  const target = args.positional[0] || (loadBatch(proj, { readOnly: true }) || {}).doc;
+  if (!target) fail('用法：kom drift <文档路径>（或 batch new --doc 指定权威文档后省略参数）');
+  // --doc 允许带人类注释（如 "doc/排期.md §17"）：整串解析不到时回退第一个空白段
+  let abs = path.resolve(proj.root, target);
+  if (!exists(abs) && /\s/.test(target.trim())) abs = path.resolve(proj.root, target.trim().split(/\s+/)[0]);
+  const text = readText(abs);
+  if (text == null) fail(`文档不存在：${abs}`);
+  const cards = [];
+  for (const l of text.split(/\r?\n/)) {
+    const m = l.match(/^\s*-\s*\[\s\]\s+(\S+)\s*(.*)$/);
+    if (m) cards.push({ id: m[1], desc: m[2] || '' });
+  }
+  if (!cards.length) {
+    ok('文档中没有未勾选卡片（- [ ] <卡号> …），无漂移可言');
+    return;
+  }
+  const docRel = path.relative(proj.root, abs).split(path.sep).join('/');
+  if (gitRun(proj.root, ['rev-parse', '--is-inside-work-tree']) !== 'true') {
+    warn('非 git 项目：drift 无从对账，恒报「无漂移」——此结果不代表核过');
+  }
+  // 基线 = 最后一次「勾选态变化」的提交（-G 匹配 checkbox 行的增删改）：
+  // 文档被无关内容 touch（改错别字、加注释）不会重置基线
+  const docLast = gitRun(proj.root,
+    ['log', '-G^\\s*-\\s*\\[.\\]', '--format=%cs', '-n', '1', '--', docRel]);
+  const commits = (gitRun(proj.root, ['log', '--format=%h|%cs|%s', '-n', '400']) || '')
+    .split('\n').filter(Boolean)
+    .map(l => {
+      const [hash, date, ...rest] = l.split('|');
+      return { hash, date, subject: rest.join('|') };
+    });
+  // 每张卡各自的下界 = 该卡首次出现在文档里的提交（一次性扫文档补丁历史得出）。
+  // 用全局下界（最后一次勾选态变化）会把「落地早于那次变化」的卡整片漏掉：
+  // 落地越早的卡越先被漏，而它们恰恰是最该回写的长期欠账——漏检方向与工具目的相反。
+  const cardBase = driftCardBaselines(proj.root, docRel);
+  let drift = 0;
+  console.log(`漂移检查：${docRel}${docLast ? `（勾选态最后变化 ${docLast}）` : '（文档未提交，按全部历史比对）'} · 已比对最近 ${commits.length} 条提交`);
+  if (commits.length >= 400) {
+    warn('已触比对上限（400 条）：更早的提交不参与对账，超长仓库请人工补查更早区间');
+  }
+  for (const c of cards) {
+    const re = new RegExp(`(^|[^A-Za-z0-9])${escapeRe(c.id)}([^A-Za-z0-9]|$)`);
+    // 该卡自己的下界；查不到（文档无历史/该卡未进过 git）则退回全局下界，两处都无则不设限
+    const base = cardBase.get(c.id) ?? docLast ?? null;
+    const hits = commits.filter(x => (!base || x.date >= base) && re.test(x.subject));
+    if (hits.length) {
+      drift++;
+      console.log(`! 疑似已落地未回写：${c.id} ${c.desc}`);
+      for (const h of hits.slice(0, 3)) console.log(`    ${h.hash} ${h.date} ${h.subject}`);
+    } else {
+      console.log(`  无相关提交：${c.id} ${c.desc}`);
+    }
+  }
+  if (drift) {
+    warn(`发现 ${drift} 张疑似「代码已落地、文档未回写」的半空卡`);
+    process.exitCode = 2; // 2 = 待回写（不是脚本错误，错误仍是 1）
+  } else {
+    ok('未发现漂移');
+  }
+}

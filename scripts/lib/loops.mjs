@@ -1,0 +1,201 @@
+// loops.mjs — 接力棒写侧：focus 与 log
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
+import { lockForCommand } from './lock.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
+import { requireProject } from './project.mjs';
+import { touchActivity } from './registry.mjs';
+
+// ---------- 焦点（open-loops 当前焦点）----------
+
+// 把 open-loops「当前焦点」分区整体替换为单行条目（机械保底：接力棒永远只有一行焦点）。
+// opts.quiet：batch 内部流转（start/done/close）置真——正常接力不触发并行告警、不归档旧焦点
+// （batch 文件本身就是流转真相，归档只会堆噪音）；手工换焦点（focus/log --focus）则把
+// 未完成的旧焦点挪进「下一步」，兑现模板承诺，不再静默蒸发。
+export function setFocus(proj, text, opts = {}) {
+  const trimmed = oneline(text);
+  if (!trimmed) fail('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
+  // 进水口告警（不拦截）：焦点一行=在哪+干什么；交付报告式焦点每次换防都会整段搬进「下一步」，
+  // 是接力棒超重的头号来源——机械瘦身（tidy）只能事后搬走，源头克制靠这条提示
+  if (trimmed.length > 160) {
+    warn(`焦点 ${trimmed.length} 字符偏长：一行说清「在哪+干什么+下一步」，交付细节留给当日 log/CHANGELOG/权威文档`);
+  }
+  const file = path.join(proj.memDir, 'open-loops.md');
+  const md = readText(file);
+  if (!md) {
+    warn('open-loops.md 不存在，跳过焦点刷新');
+    return;
+  }
+  // 抢焦点告警：原焦点疑似并行会话的在途卡（「执行 …」且刚刷新 / 另一进程在场）时，替换前先提示
+  const sus = opts.quiet ? null : parallelSessionSuspected(proj);
+  const lines = md.split(/\r?\n/);
+  const headIdx = lines.findIndex(l => /^##\s*当前焦点/.test(l));
+  if (headIdx === -1) {
+    warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
+    return;
+  }
+  let nextIdx = lines.length;
+  for (let i = headIdx + 1; i < lines.length; i++) {
+    if (SECTION_BOUNDARY_RE.test(lines[i])) { nextIdx = i; break; }
+  }
+  // 旧焦点归档：手工换焦点时，焦点区内所有非空、非引导（>）行——不拘 checkbox/子条目/散文
+  // 形态——都挪进「下一步」。过滤器只认 `- [ ]` 会把缩进子条目、已勾行、手写散文静默蒸发（审计 D2）；
+  // 模板占位行（<正在做的事项>）是脚手架不是内容，不归档。
+  const guides = [];
+  const archived = [];
+  for (let i = headIdx + 1; i < nextIdx; i++) {
+    const t = lines[i].trim();
+    if (!t) continue;
+    if (QUOTE_LINE_RE.test(t)) { guides.push(lines[i]); continue; } // 引导注释整行保留，不是焦点
+    if (!opts.quiet && !isPlaceholderLine(t)) {
+      // 已完成态快照（- [x] 勾行 / batch done 水位行的 ✅）不进「下一步」——那里只放未竟项，
+      // 完成态的结论按模板进当日 log，否则每交付单元都在「下一步」堆一条死数据（反馈#9）
+      const done = DONE_CHECKBOX_RE.test(t) || t.includes('✅');
+      const stripped = t.replace(/^(?:-|\d+\.)\s*\[( |x|~)\]\s*/, '').replace(/^(?:-|\d+\.)\s+/, '')
+        .replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '').trim();
+      if (stripped && stripped !== trimmed && !/^无在途批次/.test(stripped)) archived.push({ text: stripped, done });
+    }
+  }
+  const entry = `- [ ] ${trimmed}（${todayStr()}）`;
+  const rebuilt = [...guides, entry];
+  if (nextIdx < lines.length) rebuilt.push('');
+  lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);
+  if (archived.length) {
+    const openArc = archived.filter(a => !a.done);
+    const doneArc = archived.filter(a => a.done);
+    const openTexts = openArc.map(a => a.text);
+    const nextHead = lines.findIndex(l => /^##\s*下一步/.test(l));
+    const moved = openTexts
+      .filter(old => !lines.some(l => l.includes(old)))
+      .map(old => `- （接自焦点 ${todayStr()}）${old}`);
+    if (moved.length && nextHead !== -1) {
+      lines.splice(nextHead + 1, 0, ...moved);
+      info(`旧焦点已挪进「下一步」：${openTexts.join('；')}`);
+    } else if (moved.length) {
+      // 缺「下一步」分区：归档项留在焦点区末尾（entry 之后），绝不静默丢（审计 D2）
+      lines.splice(headIdx + guides.length + 2, 0, ...moved);
+      warn(`open-loops 缺「## 下一步」分区，旧焦点暂留「当前焦点」区末尾：${openTexts.join('；')}`);
+    }
+    if (doneArc.length) {
+      for (const a of doneArc) appendLog(proj, '## 完成', `- ${nowTime()} （接自焦点·已完成）${a.text}`);
+      info(`已完成态旧焦点 ${doneArc.length} 条转入今日 log「完成」：${doneArc.map(a => a.text).join('；')}`);
+    }
+  }
+  // 机械维护「最后更新」日期（模板自带该行；接力棒什么时候维护过必须可查）
+  const luIdx = lines.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  if (luIdx !== -1) {
+    lines[luIdx] = lines[luIdx].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
+  }
+  const out = lines.join('\n');
+  writeText(file, out.endsWith('\n') ? out : `${out}\n`);
+  markWriter(proj, opts.quiet ? 'batch' : 'focus');
+  ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
+  if (sus && sus.strong) {
+    warn(`并行告警：${sus.text}（${sus.mins} 分钟内）疑似并行会话在途——已按指令替换`);
+    info('若非预期：先 kom status 对 MEMVER，git log -p -- .keep-memory 回放对方改动，再向用户确认');
+  } else if (sus) {
+    // 弱信号：本地写者登记（含 recall 自动瘦身）能解释这次刷新，不是他人在场，只提示在途形态
+    info(`在途提示：${sus.text}（${sus.mins} 分钟内刷新，本地写者登记能解释）——已按指令替换`);
+  }
+}
+
+export function cmdFocus(text, args) {
+  if (!text || !text.trim()) fail('用法：kom focus "当前正在做的事，一句话" [--if-ver <指纹>]');
+  const proj = requireProject();
+  lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
+  // 空指纹（--if-ver=）视为未提供：用 || 而不是 ??，否则空串会跳过缺省对账（写保护无声失效）
+  assertVersion(proj, args?.options?.['if-ver'] || readLastVer(proj));
+  setFocus(proj, text);
+  touchActivity(proj);
+  noteVer(proj, 'write', 'focus');
+}
+
+// ---------- memver（轻量指纹）----------
+
+// ---------- log ----------
+
+export const LOG_HEADINGS = ['## 完成', '## 结论 / 踩坑', '## 未竟（同步到 open-loops）'];
+
+export const LOG_SKELETON = (date) => `# ${date} 工作日志
+
+## 完成
+
+## 结论 / 踩坑
+
+## 未竟（同步到 open-loops）
+`;
+
+// 向当日日志的指定分区追加一条（batch close 等内部复用）
+export function appendLog(proj, heading, entry) {
+  const file = path.join(proj.memDir, 'log', `${todayStr()}.md`);
+  if (!exists(file)) {
+    writeText(file, LOG_SKELETON(todayStr()));
+  }
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  let headIdx = lines.findIndex(l => l.trim() === heading);
+  if (headIdx === -1) {
+    // 分区标题被手工改坏/删除时自愈补回，而不是让此后所有写入永久失败；
+    // 补回位置按骨架顺序（插在骨架序靠后的第一个分区之前），没有更靠后的就补在文末
+    const want = LOG_HEADINGS.indexOf(heading);
+    let insertAt = lines.length;
+    if (want !== -1) {
+      for (let i = 0; i < lines.length; i++) {
+        if (!SECTION_BOUNDARY_RE.test(lines[i].trim())) continue;
+        if (LOG_HEADINGS.indexOf(lines[i].trim()) > want) { insertAt = i; break; }
+      }
+    }
+    const atEnd = insertAt >= lines.length;
+    lines.splice(insertAt, 0, heading, '');
+    warn(`日志缺分区 ${heading}，已补回${atEnd ? '（文末）' : ''}——标题可能被手工改动过`);
+    headIdx = insertAt;
+  }
+  let nextIdx = lines.length;
+  for (let i = headIdx + 1; i < lines.length; i++) {
+    if (SECTION_BOUNDARY_RE.test(lines[i])) { nextIdx = i; break; }
+  }
+  // 收集分区内已有条目，丢弃尾部空行，再以统一格式重写该区间
+  const items = [];
+  for (let i = headIdx + 1; i < nextIdx; i++) {
+    if (lines[i].trim()) items.push(lines[i]);
+  }
+  items.push(entry);
+  const rebuilt = [...items];
+  if (nextIdx < lines.length) rebuilt.push(''); // 与下一个分区之间留一个空行
+  lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);
+  const out = lines.join('\n');
+  writeText(file, out.endsWith('\n') ? out : `${out}\n`);
+  return file;
+}
+
+export function cmdLog(text, args) {
+  const proj = requireProject();
+  lockForCommand(proj.memDir, 'log');
+  const summary = oneline(text);
+  if (!summary) fail('用法：kom log "摘要" [--note|--open] [--focus "当前焦点"] [--if-ver <指纹>]');
+  // 焦点先校验再写日志：旧顺序是先 appendLog 再 setFocus，空焦点会在日志落盘后才报错退 1
+  if (args.options.focus !== undefined && !oneline(args.options.focus)) {
+    fail('焦点不能为空：kom log "摘要" --focus "一句话"');
+  }
+  assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+  const heading = args.flags.note ? '## 结论 / 踩坑'
+    : args.flags.open ? '## 未竟（同步到 open-loops）'
+      : '## 完成';
+  const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`);
+  // 带 --focus 时指纹由 setFocus 回显（那才是链上最后一次写入）
+  ok(`已记入 ${path.relative(proj.root, file)} → ${heading.replace('## ', '')}${args.options.focus !== undefined ? '' : freshVerNote(proj)}`);
+  if (args.flags.open) info('记得同步更新 open-loops.md 的下一步与现场状态');
+
+  if (args.options.focus !== undefined) {
+    setFocus(proj, args.options.focus);
+  } else if (!args.flags.note) {
+    // 进度类日志（完成/未竟）该带焦点；知识类（--note）与焦点无关，不催——避免狼来了
+    warn('本次 log 未刷新 open-loops 当前焦点：需要时加 --focus "当前在做…"，或跑 kom focus "…"');
+  }
+  touchActivity(proj);
+  noteVer(proj, 'write', 'log');
+}

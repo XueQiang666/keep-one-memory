@@ -1,0 +1,152 @@
+// base.mjs — 基础层：路径常量 / 输出 / 文本与文件 / 日期 / 列表行识别
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+export const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const TEMPLATES = path.join(SKILL_DIR, 'templates');
+export const CWD = process.cwd();
+export const GLOBAL_HOME = process.env.KOM_HOME
+  ? path.resolve(process.env.KOM_HOME)
+  : path.join(os.homedir(), '.keep-one-memory');
+export const TOOLS_HOME = process.env.KOM_TOOLS_HOME ? path.resolve(process.env.KOM_TOOLS_HOME) : os.homedir();
+export const GLOBAL_FILES = ['profile.md', 'coding-style.md', 'toolchain.md', 'projects.md'];
+export const PROJECT_FILES = ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md'];
+// 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
+// 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。
+export const EDITOR_ENTRIES = [
+  { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md' },
+  { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md' },
+  { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md' },
+  { name: 'Gemini CLI', dir: '.gemini', file: '.gemini/GEMINI.md', header: '# GEMINI.md' },
+  { name: 'opencode', dir: '.config/opencode', file: '.config/opencode/AGENTS.md', header: '# AGENTS.md' },
+  // gemini-cli 同源目录结构（commands/file-history/shell-snapshots），沿用 QWEN.md 惯例
+  { name: 'QwenWork CN', dir: '.qwenworkcn', file: '.qwenworkcn/QWEN.md', header: '# QWEN.md' },
+].map(e => ({
+  ...e,
+  dir: path.join(TOOLS_HOME, e.dir),
+  file: path.join(TOOLS_HOME, e.file),
+}));
+// 自定义编辑器入口：KOM_HOME/editors.json → { "entries": [{ "name": "Cursor", "file": ".cursor/AGENTS.md" }] }
+// file 用相对路径 / ~/ 开头时相对编辑器配置根（TOOLS_HOME）解析，绝对路径原样使用；
+// 与内置入口按解析后的绝对路径去重，JSON 坏了则只用内置入口并警告。
+export const KOM_START = '<!-- keep-one-memory:start -->';
+export const KOM_END = '<!-- keep-one-memory:end -->';
+
+// ---------- 基础工具 ----------
+
+export function fail(msg) {
+  console.error(`✗ ${msg}`);
+  process.exit(1);
+}
+export function ok(msg) { console.log(`✓ ${msg}`); }
+export function info(msg) { console.log(`  ${msg}`); }
+export function warn(msg) { console.log(`! ${msg}`); }
+
+export function readText(p) {
+  try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
+}
+
+// 写失败分类报错：路径/权限/磁盘三类，给 agent 可读的中文失败原因，不抛英文堆栈
+export function writeErrMsg(e, p) {
+  const code = e.code || '';
+  if (code === 'EACCES' || code === 'EPERM') return `写入失败（权限不足或文件被占用）：${p}\n  ${e.message}`;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return `写入失败（路径不存在或被同名文件挡住）：${p}\n  ${e.message}`;
+  if (code === 'ENOSPC') return `写入失败（磁盘空间不足）：${p}`;
+  return `写入失败：${p}\n  ${e.message}`;
+}
+
+// 统一写入口：同目录临时文件 + rename（原子替换）。
+// 进程在写入中途被杀时目标文件仍是上一版，不会留下半截 JSON/Markdown；临时文件以点开头，
+// 不进 MEMVER、不进 search，也不会被 git 当改动。失败抛带 komWrite 标记的错误，由入口统一
+// 报中文原因（不再在库内 process.exit，避免多文件流转写到一半直接退出）。
+let writeSeq = 0;
+function writeTempPath(p) {
+  return path.join(path.dirname(p), `.${path.basename(p)}.tmp-${process.pid}-${++writeSeq}`);
+}
+function sleepMs(ms) {
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+  catch { const until = Date.now() + ms; while (Date.now() < until) { /* fallback 忙等 */ } }
+}
+// Windows 杀软/索引器/同步盘会短暂占住目标文件，rename 偶发 EPERM/EBUSY；短退避重试几次，
+// 免得一次瞬时占用就让写入失败（机械状态静默失败还会连带 CAS 误判）
+const RENAME_RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY']);
+function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { fs.renameSync(from, to); return; }
+    catch (e) {
+      if (!RENAME_RETRY_CODES.has(e.code) || attempt >= 4) throw e;
+      sleepMs(15 * (attempt + 1));
+    }
+  }
+}
+function writeAtomic(p, content) {
+  let tmp = null;
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    tmp = writeTempPath(p);
+    fs.writeFileSync(tmp, content, 'utf8');
+    renameWithRetry(tmp, p);
+  } catch (e) {
+    if (tmp) { try { fs.rmSync(tmp, { force: true, maxRetries: 3, retryDelay: 10 }); } catch { /* 临时件清理失败不掩盖主错误 */ } }
+    const err = new Error(writeErrMsg(e, p));
+    err.komWrite = true;
+    throw err;
+  }
+}
+// 共享记忆写入纪元：每次成功写共享层 +1，供 memVersion 在单次命令内复用指纹；
+// 机械状态写（writeTextQuiet）不推进纪元——它们不进 MEMVER，不该触发重算
+export let WRITE_EPOCH = 0;
+export function writeText(p, content) {
+  writeAtomic(p, content);
+  WRITE_EPOCH++;
+}
+// 尽力而为的原子写（写者登记 / last-read / run 登记等机械状态）：失败不抛、不阻塞主流程
+export function writeTextQuiet(p, content) {
+  try { writeAtomic(p, content); return true; } catch { return false; }
+}
+export function exists(p) {
+  try { fs.accessSync(p); return true; } catch { return false; }
+}
+// 进程是否仍存活（EPERM = 存在但无权限发信号，按存活处理）
+export function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+export function pad2(n) { return String(n).padStart(2, '0'); }
+export function todayStr(d = new Date()) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+export function nowTime(d = new Date()) {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+export function daysBetween(a, b) {
+  return Math.round((new Date(b) - new Date(a)) / 86400000);
+}
+export function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// 焦点/日志摘要/卡描述/残留一律单行化：agent 常从多行草稿里摘句子，内嵌换行会把
+// 「一行一条」的机械不变量（并行检测、归档、卡片解析全靠它）打散
+export function oneline(s) {
+  return (s || '').replace(/\s+/g, ' ').trim();
+}
+
+// 剥除 HTML 注释块，避免模板注释与示例污染统计
+export function stripComments(md) {
+  return (md || '').replace(/<!--[\s\S]*?-->/g, '');
+}
+// 整行只是模板占位示例（含 <...> 或 {{...}}）时视为空行
+export function isPlaceholderLine(line) {
+  const stripped = line.replace(/<[^>]+>/g, '').replace(/\{\{[^}]+\}\}/g, '');
+  return !/[一-龥A-Za-z0-9]/.test(stripped);
+}
+
+// 「下一步」分区条目行：兼容无序（- ）与有序（N. ）两种写法。
+// 模板用有序号、setFocus 归档旧焦点写无序（`- （接自焦点 …）`），两种形态在真实文件里混存——
+// 只认一种会让另一种的条目既不被 status 计数、也不被 14KB 硬预算转存，
+// 接力棒的体积防线形同虚设（棒是每会话全量注入的工作内存）。
+export const NEXT_ITEM_RE = /^(?:-|\d+\.)\s+/;

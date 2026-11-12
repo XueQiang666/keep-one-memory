@@ -1,0 +1,276 @@
+// wire.mjs — 编辑器指针块：写入 / 卸载 / 存活体检
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+
+import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, escapeRe, exists, fail, info, ok, readText, stripComments, warn, writeText } from './base.mjs';
+import { lockForCommand } from './lock.mjs';
+import { SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { findProject } from './project.mjs';
+
+// ---------- 指针块（wire）----------
+
+// 向 markdown 文件 upsert 带标记的指针块；文件不存在时可用 newFileHeader 建新文件
+export function upsertBlock(file, blockLines, newFileHeader) {
+  const block = [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
+    ...blockLines, KOM_END].join('\n');
+  const content = readText(file);
+  if (content == null) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${block}\n`);
+    return 'created';
+  }
+  if (content.includes(KOM_START) !== content.includes(KOM_END)) {
+    warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
+    return 'broken';
+  }
+  if (content.includes(KOM_START)) {
+    const re = new RegExp(`${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
+    writeText(file, content.replace(re, block));
+    return 'updated';
+  }
+  const sep = content.trim() ? (content.endsWith('\n') ? '\n' : '\n\n') : '';
+  writeText(file, content + sep + `${block}\n`);
+  return 'appended';
+}
+
+export function loadEditorEntries() {
+  const entries = [...EDITOR_ENTRIES];
+  const raw = readText(path.join(GLOBAL_HOME, 'editors.json'));
+  if (raw == null) return entries;
+  let cfg;
+  try {
+    cfg = JSON.parse(raw);
+  } catch (e) {
+    warn(`editors.json 解析失败（${e.message}），本次只用内置入口`);
+    return entries;
+  }
+  for (const e of Array.isArray(cfg?.entries) ? cfg.entries : []) {
+    if (!e || typeof e.name !== 'string' || typeof e.file !== 'string' || !e.name.trim() || !e.file.trim()) {
+      warn(`editors.json 存在缺少 name/file 的条目，已跳过：${JSON.stringify(e)}`);
+      continue;
+    }
+    const resolve = (p) => path.isAbsolute(p)
+      ? path.normalize(p)
+      : path.join(TOOLS_HOME, p.replace(/^~(?=[/\\]|$)/, ''));
+    const file = resolve(e.file);
+    if (entries.some(x => path.resolve(x.file) === path.resolve(file))) continue;
+    entries.push({
+      name: e.name.trim(),
+      file,
+      dir: typeof e.dir === 'string' && e.dir.trim() ? resolve(e.dir) : '',
+      header: typeof e.header === 'string' && e.header.trim() ? e.header : `# ${path.basename(file)}`,
+      custom: true,
+    });
+  }
+  return entries;
+}
+
+// 必达偏好内联：profile「沟通与协作」节前 5 条内联进指针块——指针死链时最关键的协作偏好
+// 仍随指令文件必达（双通道的「必达」不该因通道本身死链而全灭）；profile 更新后重跑 wire 刷新。
+// 剥反引号与换行：指针块体检把反引号 span 当路径验存活，内联文本不得携带
+export function profileInlinePrefs() {
+  const md = readText(path.join(GLOBAL_HOME, 'profile.md'));
+  if (!md) return [];
+  const lines = stripComments(md).split(/\r?\n/);
+  const start = lines.findIndex(l => /^##\s*沟通与协作/.test(l.trim()));
+  if (start === -1) return [];
+  const out = [];
+  for (let i = start + 1; i < lines.length && !SECTION_BOUNDARY_RE.test(lines[i].trim()); i++) {
+    const t = lines[i].trim();
+    if (/^- \d{4}-\d{2}-\d{2} · /.test(t)) {
+      out.push(`  - ${t.replace(/^- /, '').replace(/`/g, '').replace(/\s+/g, ' ').trim()}`);
+      if (out.length >= 5) break;
+    }
+  }
+  return out;
+}
+
+export function wireGlobal(args = {}) {
+  // 护栏（P0 事故回归）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时——多半是把
+  // 测试环境变量带进了真实 shell——写入会把真实编辑器指针指向临时目录，指针文件随后被清理
+  // 就成死链、必达通道静默断链。沙箱自测两边都在临时目录下不受影响；确要越线加 --force
+  const underTmp = (p) => {
+    let real, tmp;
+    try { real = fs.realpathSync(p); } catch { real = path.resolve(p); }
+    try { tmp = fs.realpathSync(os.tmpdir()); } catch { tmp = path.resolve(os.tmpdir()); }
+    const rel = path.relative(tmp, real);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  if (underTmp(GLOBAL_HOME) && !underTmp(TOOLS_HOME) && !args.flags.force) {
+    fail(`拒写：KOM_HOME 指向系统临时目录（${GLOBAL_HOME}），而编辑器配置根（${TOOLS_HOME}）是真实目录——`
+      + `写入会把真实编辑器指针指向临时目录，全局偏好必达通道会静默断链。`
+      + `若为误带的测试环境变量：unset KOM_HOME 后重跑；确认要写：kom wire --force`);
+  }
+  // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
+  lockForCommand(GLOBAL_HOME, 'wire');
+  if (process.env.KOM_HOME) {
+    const targets = loadEditorEntries().filter(e => exists(e.file) || (e.dir && exists(e.dir))).map(e => e.file);
+    info(`KOM_HOME 已显式指定：${GLOBAL_HOME}（默认 ${path.join(os.homedir(), '.keep-one-memory')}）`);
+    info(`本次指针写入目标：${targets.length ? targets.join('、') : '（无已安装编辑器）'}`);
+  }
+  if (!exists(GLOBAL_HOME)) {
+    warn(`全局记忆尚未初始化（${GLOBAL_HOME}），先跑 kom init --global；指针仍会写入`);
+  }
+  const home = GLOBAL_HOME.split(path.sep).join('/');
+  const komCli = path.join(SKILL_DIR, 'scripts', 'kom.mjs').split(path.sep).join('/');
+  const inline = profileInlinePrefs();
+  const lines = [
+    `- 每次会话开始，先读全局记忆（存在才读）：\`${home}/profile.md\` 与 \`${home}/coding-style.md\`，遵循其中的用户偏好与编码习惯。`,
+    ...(inline.length
+      ? ['- 以下偏好内联自全局 profile「沟通与协作」（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：', ...inline]
+      : []),
+    `- 有 Node 时先跑一次 \`node ${komCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
+  ];
+  let wired = 0;
+  const skipped = [];
+  for (const e of loadEditorEntries()) {
+    const installed = e.dir && exists(e.dir);
+    if (!exists(e.file)) {
+      if (!installed) {
+        skipped.push(e.name);
+        continue;
+      }
+      // 编辑器已装但还没有指令文件：创建一个，只含标题与指针块
+      upsertBlock(e.file, lines, e.header || `# ${path.basename(e.file)}`);
+      ok(`${e.name} 已创建 ${path.basename(e.file)} 并写入指针`);
+      wired++;
+      continue;
+    }
+    const st = upsertBlock(e.file, lines);
+    if (st === 'broken') continue;
+    ok(`${e.name} 指针已${st === 'updated' ? '更新' : '写入'}：${e.file}`);
+    wired++;
+  }
+  for (const name of skipped) info(`跳过 ${name}（未安装）`);
+  if (wired === 0) {
+    warn('未发现任何已安装编辑器的指令文件，本次没有写入');
+    info('支持的入口：~/.claude/CLAUDE.md、~/.codex/AGENTS.md、~/.zcode/AGENTS.md、~/.gemini/GEMINI.md、~/.config/opencode/AGENTS.md');
+    info('安装任意一个后重跑 kom wire');
+  } else {
+    info(`本次共写入 ${wired} 个入口`);
+  }
+}
+
+// 指针块内容体检（doctor 与 recall 共用）：剥掉 recall 命令 span 后，剩余反引号 span 一律当
+// 记忆文件路径验存活。P0 事故形态（KOM_HOME 带进临时目录把编辑器指针全部写死链）当时 doctor
+// 只验脚本路径照常绿灯，memory 路径死链探测不到——两个必经点都要查
+export function pointerPathProblems() {
+  const problems = [];
+  for (const e of loadEditorEntries()) {
+    if (!exists(e.file)) continue;
+    const content = readText(e.file) || '';
+    const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
+    if (!m) continue;
+    const rest = m[1].replace(/`node [^`\n]*recall`/g, '');
+    for (const mm of rest.matchAll(/`([^`\n]+)`/g)) {
+      const p = mm[1].trim();
+      if (p && !exists(p)) problems.push({ editor: e.name, path: p });
+    }
+  }
+  return problems;
+}
+
+export function wireProjectAgents(root, memDir) {
+  const rel = path.relative(root, memDir).split(path.sep).join('/') || '.';
+  const lines = [
+    `- 项目记忆（开工先读）：\`${rel}/INDEX.md\`（定位 / 常用命令 / 术语）与 \`${rel}/open-loops.md\`（进度接力棒，接着上次干）。`,
+    `- 本项目约定见 \`${rel}/conventions.md\`；历史决策见 \`${rel}/decisions.md\`。`,
+    // 项目块随 git 走、跨机器共享，不写本机绝对路径；指向全局指针块里已写好的脚本路径（审计 D7）
+    `- kom 脚本路径见本机全局指令文件（如 ~/.claude/CLAUDE.md）的 keep-one-memory 块；没有 Node 或找不到脚本时，直接读上述 Markdown 记忆即可，不阻塞。`,
+  ];
+  const file = path.join(root, 'AGENTS.md');
+  const st = upsertBlock(file, lines, '# AGENTS.md');
+  if (st === 'created') ok(`已创建 ${path.basename(file)} 并写入项目记忆指针`);
+  else if (st === 'updated') ok(`已更新 ${path.basename(file)} 中的项目记忆指针`);
+  else if (st === 'appended') ok(`已在 ${path.basename(file)} 追加项目记忆指针`);
+}
+
+// harvest 候选区与个人笔记放 <memDir>/local/，默认不进 git（候选区是待提炼原文，
+// 可能在 agent 提炼前就带着不该入库的内容）。机械状态文件（写者登记、批次指针）同样不入库。
+// 仓库有 .gitignore 就自动补行，没有则提示。
+export function ensureLocalIgnored(root, memDir) {
+  const rel = path.relative(root, memDir).split(path.sep).join('/') || '.';
+  const gitignore = path.join(root, '.gitignore');
+  const entries = [`${rel}/local/`, `${rel}/.kom-writer.json`, `${rel}/.kom-lastver.json`, `${rel}/batches/.current`];
+  if (!exists(gitignore)) {
+    // 仓库没有 .gitignore → 直接创建（审计 D3：只提示会让「init 自动写 .gitignore」的文档承诺落空）
+    writeText(gitignore, `${entries.join('\n')}\n`);
+    ok(`已创建 .gitignore 并排除：${entries.join('、')}`);
+    return;
+  }
+  const cur = readText(gitignore) || '';
+  const have = new Set(cur.split(/\r?\n/).map(l => l.trim()));
+  const missing = entries.filter(e => !have.has(e));
+  if (!missing.length) return;
+  const prefix = cur && !cur.endsWith('\n') ? '\n' : '';
+  writeText(gitignore, `${cur}${prefix}${missing.join('\n')}\n`);
+  info(`已在 .gitignore 排除：${missing.join('、')}`);
+}
+
+// 分支并发的机械合并面：日志是追加型文件，两条分支各追加几行时 git 文本合并必冲突——
+// merge=union 保双方行去冲突标记（行序可能交错，agent 合并后顺手理平）。写 <memDir>/.gitattributes
+// 只盖记忆目录、随仓库提交才对合并生效；已存在则只补缺行，幂等。
+// 只认 log/*.md：open-loops（状态，择新）与 decisions 等（知识，AI 起草 union）保持人工对账
+export function ensureMemoryGitAttributes(root, memDir) {
+  const file = path.join(memDir, '.gitattributes');
+  const line = 'log/*.md merge=union';
+  const cur = readText(file);
+  if (cur != null && cur.split(/\r?\n/).some(l => l.trim() === line)) return;
+  if (cur == null) {
+    writeText(file, `# kom：追加型日志在分支并发合并时机械 union（保双方行；行序交错由 agent 顺手理平），其余记忆文件冲突仍按 sync-guide「分支并发」人工对账\n${line}\n`);
+  } else {
+    writeText(file, `${cur}${cur.endsWith('\n') ? '' : '\n'}${line}\n`);
+  }
+  info(`已写 ${path.relative(root, file) || file}：log/*.md 合并冲突时 union（分支并发，随仓库提交后生效）`);
+}
+
+// 从 markdown 文件移除 kom 标记块（unwire 的核心）。若移除后只剩标题行/空白
+// （说明整个文件是 wire 自动创建的），直接删文件，恢复 wire 前状态
+export function removeBlock(file) {
+  const content = readText(file);
+  if (content == null) return 'absent';
+  if (!content.includes(KOM_START)) return 'none';
+  if (content.includes(KOM_START) !== content.includes(KOM_END)) {
+    warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
+    return 'broken';
+  }
+  const re = new RegExp(`\\n?${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
+  const rest = content.replace(re, '').replace(/\n{3,}/g, '\n\n').trim();
+  // 只有空壳（wire/init 自动创建的：无正文，或恰好只剩默认标题「# 文件名」）才删文件；
+  // 用户自己的内容哪怕只有一行标题也保留
+  if (!rest || rest === `# ${path.basename(file)}`) {
+    fs.rmSync(file, { force: true });
+    return 'deleted';
+  }
+  writeText(file, `${rest}\n`);
+  return 'removed';
+}
+
+// kom unwire：卸载指针块（wire 的逆操作）。默认全局层；--project 卸项目层。
+// 只拆指针，不删记忆数据——数据在 KOM_HOME / .keep-memory，重新接入跑 wire / init
+export function cmdUnwire(args) {
+  if (args.flags.project) {
+    const proj = findProject(CWD);
+    if (!proj) fail('未找到项目记忆，没有可卸载的项目指针');
+    const file = path.join(proj.root, 'AGENTS.md');
+    const st = removeBlock(file);
+    if (st === 'deleted') ok(`已删除仅含指针的 ${path.basename(file)}（init 自动创建的）`);
+    else if (st === 'removed') ok(`已移除项目指针块，其余内容保留：${file}`);
+    else if (st === 'none' || st === 'absent') info(`${file} 中没有 keep-one-memory 指针块`);
+    info('项目记忆数据未删除（.keep-memory/）；重新接入跑 kom init');
+    return;
+  }
+  let touched = 0;
+  for (const e of loadEditorEntries()) {
+    if (!exists(e.file)) continue;
+    const st = removeBlock(e.file);
+    if (st === 'deleted') { ok(`${e.name}：已删除仅含指针的 ${e.file}（wire 自动创建的）`); touched++; }
+    else if (st === 'removed') { ok(`${e.name}：已移除指针块，其余内容保留：${e.file}`); touched++; }
+  }
+  if (!touched) info('各编辑器指令文件中没有 keep-one-memory 指针块');
+  else info(`已从 ${touched} 个入口卸载指针；全局记忆数据未删除（KOM_HOME），重新接入跑 kom wire`);
+  info('卸载项目层指针请加 --project');
+}

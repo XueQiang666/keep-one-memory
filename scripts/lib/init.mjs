@@ -1,0 +1,112 @@
+// init.mjs — init：全局与项目初始化
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { CWD, GLOBAL_HOME, TEMPLATES, exists, fail, info, ok, todayStr, warn } from './base.mjs';
+import { gitRun } from './git.mjs';
+import { runHarvest } from './harvest.mjs';
+import { MEM_DIR_RELS, findProject, scaffold, shadowedMemDirs } from './project.mjs';
+import { registerProject } from './registry.mjs';
+import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectAgents } from './wire.mjs';
+
+// ---------- init ----------
+
+export function cmdInit(args) {
+  if (args.flags.global && args.options.dir) {
+    fail('--dir 只用于项目初始化：kom init --global 不接受 --dir（全局位置由 KOM_HOME 指定）');
+  }
+  if (args.flags.global) {
+    if (!exists(path.join(TEMPLATES, 'global'))) fail('模板目录缺失：templates/global');
+    const existed = exists(GLOBAL_HOME);
+    scaffold(path.join(TEMPLATES, 'global'), GLOBAL_HOME, { DATE: todayStr() });
+    if (existed) ok(`全局记忆已确认：${GLOBAL_HOME}（已有文件保留未覆盖）`);
+    else ok(`全局记忆已初始化：${GLOBAL_HOME}`);
+    if (!process.env.KOM_HOME) {
+      info('提示：多机/多编辑器同步可把 KOM_HOME 指向云盘目录，详见 references/sync-guide.md');
+    }
+    console.log('# 向各编辑器指令文件写入全局记忆指针（wire）');
+    wireGlobal(args);
+    return;
+  }
+
+  // 项目初始化。项目根判定：--dir 显式给定 → 以 CWD 为根（用户明确要在这层建）；
+  // 否则上层已有记忆层 → 沿用（子目录跑 init 不再造嵌套层），并沿用它的具体位置
+  // （.keep-memory 与 docs/memory 都算；此前一律回落到 .keep-memory，会把 docs/memory 项目
+  // 悄悄搬进新层、旧层从此读不到）；再否则 git 仓库根 → 以根为准
+  const explicitDir = args.options.dir;
+  // --dir 只允许两种受支持的记忆层位置：.keep-memory（默认）与 docs/memory（文档惯例特殊的项目）。
+  // 记忆层的发现逻辑（findProject / findOrphanMemDir）只认这两处——放别处会建出一个
+  // 「init 报成功、但此后所有命令都找不到项目层」的记忆层：写入落在一个永远读不到的地方。
+  if (explicitDir) {
+    const norm = explicitDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!MEM_DIR_RELS.includes(norm)) {
+      fail(`--dir 只支持 ${MEM_DIR_RELS.join(' 或 ')}（当前：${explicitDir}）\n`
+        + '  记忆层位置是受控的：只有这两种路径能被 kom 自动发现；放到别处会导致'
+        + '「init 成功但此后 recall/status/focus 都找不到项目层」\n'
+        + '  确实需要自定义位置时，把记忆层建在 .keep-memory 或 docs/memory，并在 INDEX.md 里注明');
+    }
+  }
+  let root = CWD;
+  let inherited = null;
+  if (!explicitDir) {
+    const parent = findProject(CWD);
+    if (parent) {
+      inherited = parent;
+      if (path.resolve(parent.root) !== path.resolve(CWD)) {
+        root = parent.root;
+        info(`检测到上层项目记忆：${parent.memDir}，init 沿用该层（子目录另立记忆层请用 --dir）`);
+      }
+    } else {
+      const top = gitRun(CWD, ['rev-parse', '--show-toplevel']);
+      if (top && path.resolve(top) !== path.resolve(CWD)) {
+        root = path.resolve(top);
+        info(`检测到 git 仓库根：${root}，init 以仓库根为项目根（子目录另立记忆层请用 --dir）`);
+      }
+    }
+  }
+  const memDir = explicitDir
+    ? path.resolve(root, explicitDir)
+    : (inherited ? inherited.memDir : path.resolve(root, MEM_DIR_RELS[0]));
+  // 同根双层：两种位置都在发现范围内，同时存在时 .keep-memory 优先——另一层永远读不到。
+  // 显式要新位置而旧层还在 → 拒绝并给「沿用/先移走」两条路；默认路径发现旧层 → 只点名（不阻塞修复）
+  if (explicitDir) {
+    const conflicts = shadowedMemDirs(root, memDir);
+    if (conflicts.length) {
+      fail(`同一项目根已有记忆层 ${conflicts.join('、')}，不能再在 ${explicitDir} 另建一层：\n`
+        + '  .keep-memory 与 docs/memory 都在自动发现范围内，同根双层会让其中一层被永久遮蔽、永远读不到。\n'
+        + `  沿用现有层：去掉 --dir 重跑 kom init；确要改用 ${explicitDir}：先把现有层移走或合并`);
+    }
+  } else {
+    for (const d of shadowedMemDirs(root, memDir)) {
+      warn(`同根还有记忆层 ${d}，被 ${memDir} 遮蔽（不会被任何命令自动读取）——合并或移除其中一层`);
+    }
+  }
+  const fresh = !exists(path.join(memDir, 'INDEX.md'));
+  if (!fresh) {
+    ok(`项目记忆已存在：${memDir}（保留未动）`);
+  } else {
+    scaffold(path.join(TEMPLATES, 'project'), memDir, {
+      PROJECT_NAME: path.basename(root),
+      DATE: todayStr(),
+    });
+    fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
+    ok(`项目记忆已初始化：${memDir}`);
+  }
+  wireProjectAgents(root, memDir);
+  ensureLocalIgnored(root, memDir);
+  ensureMemoryGitAttributes(root, memDir);
+
+  if (!exists(GLOBAL_HOME)) {
+    warn(`全局记忆不存在（${GLOBAL_HOME}），请先执行：kom init --global`);
+    return;
+  }
+  if (registerProject(root, memDir)) ok(`已登记到全局 projects.md：${path.basename(root)}`);
+
+  // 冷启动种子只在首次脚手架时跑一次：重复 init 不再向候选区重复追加同一批采集
+  if (fresh) {
+    const h = runHarvest({ root, memDir }, 7);
+    if (h) info(`现成知识已采集 → ${path.relative(root, h.file)}（agent 开场按 capture-rules 提炼）`);
+  }
+}

@@ -1,0 +1,178 @@
+// doctor.mjs — 部署与健康体检
+// 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
+import { batchFileInFlight } from './batch-state.mjs';
+import { findOrphanMemDir, findProject, shadowedMemDirs } from './project.mjs';
+import { loadEditorEntries, pointerPathProblems } from './wire.mjs';
+
+// ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
+
+// 已知的 skill 安装位置（用户级；项目级如 <proj>/.trae/skills 无法枚举，靠人跑 doctor）
+// 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错
+export const SKILL_INSTALL_DIRS = [
+  { name: 'ZCode', dir: '.zcode', sub: 'skills' },
+  { name: 'Claude Code', dir: '.claude', sub: 'skills' },
+  { name: 'Codex CLI', dir: '.codex', sub: 'skills' },
+  { name: 'QwenWork CN', dir: '.qwenworkcn', sub: 'skills' },
+  { name: 'WorkBuddy', dir: '.workbuddy', sub: 'skills' },
+];
+
+// 目录清单：相对路径 → 内容哈希。doctor 用它做整目录比对——只比 kom.mjs 单文件
+// 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）
+export function dirManifest(root) {
+  const man = new Map();
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(p, r);
+      else if (e.isFile()) {
+        const c = readText(p);
+        if (c == null) continue;
+        man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
+      }
+    }
+  };
+  walk(root, '');
+  return man;
+}
+
+export function cmdDoctor() {
+  let issues = 0;
+  const bad = (m) => { warn(m); issues++; };
+  console.log('kom doctor — 部署与健康体检');
+
+  // 1) 部署新鲜度：junction 即时生效；普通拷贝整目录逐文件比对，过期即报（「写了但没生效」类事故的探测器）
+  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
+  const selfManifest = dirManifest(SKILL_DIR);
+  for (const e of SKILL_INSTALL_DIRS) {
+    const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
+    if (!exists(inst)) continue;
+    let real = null;
+    try { real = fs.realpathSync(inst); } catch { /* keep null */ }
+    if (real && real === self) {
+      ok(`${e.name}：junction/本体 → 仓库内容即时生效`);
+      continue;
+    }
+    const copyMan = dirManifest(inst);
+    if (!copyMan.has('scripts/kom.mjs')) {
+      bad(`${e.name}：${inst} 缺 scripts/kom.mjs，安装不完整`);
+      continue;
+    }
+    const diffs = [];
+    for (const [rel, h] of selfManifest) {
+      if (copyMan.get(rel) !== h) diffs.push(rel);
+    }
+    for (const rel of copyMan.keys()) {
+      if (!selfManifest.has(rel)) diffs.push(`${rel}（多余）`);
+    }
+    if (diffs.length) {
+      bad(`${e.name}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
+      info(`修复：删除该目录后重建 junction → cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
+    } else {
+      ok(`${e.name}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
+    }
+  }
+
+  // 2) 指针块版本：有块但缺 recall 行 = 旧单行版，能力没接上；
+  //    块里写死的是本机脚本绝对路径——换机/移库后指向空气，doctor 必须点名（重跑 kom wire 修复）
+  for (const e of loadEditorEntries()) {
+    if (!exists(e.file)) continue;
+    const content = readText(e.file) || '';
+    const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
+    if (!m) continue;
+    if (!m[1].includes('recall')) bad(`${e.name}：指针块是旧单行版（缺 recall 命令行）→ 重跑 kom wire`);
+    else ok(`${e.name}：指针块已是双行版`);
+    // 非贪婪匹配到「 recall」为止：安装路径可能含空格，[^`\s]+ 会在空格处截断造成误报
+    const pm = m[1].match(/`node (.+?) recall`/);
+    if (pm && !exists(pm[1])) bad(`${e.name}：指针块脚本路径已失效（${pm[1]}）→ 重跑 kom wire`);
+  }
+  // 记忆文件路径死链（P0 事故形态）：指针指向的 profile/coding-style 不存在 = 必达通道断路，
+  // 旧体检只验脚本路径测不到——doctor 必须把两个必经点都盖住
+  for (const pr of pointerPathProblems()) {
+    bad(`${pr.editor}：指针块记忆路径已失效（${pr.path}）→ 重跑 kom wire`);
+  }
+
+  // 3) 全局层
+  if (!exists(GLOBAL_HOME)) {
+    bad(`全局记忆不存在（${GLOBAL_HOME}）→ kom init --global`);
+  } else {
+    const missing = GLOBAL_FILES.filter(f => !exists(path.join(GLOBAL_HOME, f)));
+    if (missing.length) bad(`全局层文件缺失：${missing.join(', ')} → kom init --global 补齐（不覆盖已有）`);
+    else ok(`全局层 4 文件齐全：${GLOBAL_HOME}`);
+    const ej = readText(path.join(GLOBAL_HOME, 'editors.json'));
+    if (ej != null) {
+      try { JSON.parse(ej); ok('editors.json 可解析'); } catch (e) { bad(`editors.json 解析失败：${e.message}`); }
+    }
+  }
+
+  // 4) 项目层（当前目录向上）
+  const proj = findProject(CWD);
+  if (proj) {
+    ok(`项目记忆：${proj.memDir}`);
+    // 同根双层：旧版 init 会在 docs/memory 项目里另建 .keep-memory，两层都“健康”但只读得到一层
+    for (const d of shadowedMemDirs(proj.root, proj.memDir)) {
+      bad(`同一项目根另有记忆层 ${d}，被 ${proj.memDir} 遮蔽（发现顺序 .keep-memory 优先）→ 合并或移除其中一层`);
+    }
+    if (exists(path.join(proj.memDir, 'harvest'))) {
+      bad('旧版候选区 .keep-memory/harvest/ 仍在 → 整体挪到 .keep-memory/local/harvest/（status 也会提醒）');
+    }
+    const root = proj.root;
+    const rel = path.relative(root, proj.memDir).split(path.sep).join('/') || '.';
+    const gi = readText(path.join(root, '.gitignore'));
+    if (gi == null) {
+      info(`提示：仓库没有 .gitignore；kom init 会写入 ${rel}/local/ 等排除行`);
+    } else {
+      const have = new Set(gi.split(/\r?\n/).map(l => l.trim()));
+      const need = [`${rel}/local/`, `${rel}/.kom-writer.json`, `${rel}/.kom-lastver.json`, `${rel}/batches/.current`].filter(x => !have.has(x));
+      if (need.length) bad(`.gitignore 缺 kom 排除行：${need.join('、')} → 重跑 kom init 自动补`);
+      else ok('.gitignore 排除行齐全');
+    }
+    const ga = readText(path.join(proj.memDir, '.gitattributes'));
+    if (!ga || !ga.split(/\r?\n/).some(l => l.trim() === 'log/*.md merge=union')) {
+      bad(`${rel}/.gitattributes 缺 log/*.md union 合并行（分支并发合并日志用）→ 重跑 kom init 自动补`);
+    } else {
+      ok('记忆层 .gitattributes 就位（log/*.md 分支并发 union 合并）');
+    }
+    const lu = (readText(path.join(proj.memDir, 'open-loops.md')) || '').match(/最后更新[：:]\s*(\d{4}-\d{2}-\d{2})/);
+    if (lu) {
+      const gap = daysBetween(lu[1], todayStr());
+      if (gap > 14) bad(`接力棒「最后更新」停在 ${lu[1]}（${gap} 天前）——若项目仍活跃，该刷新焦点了`);
+      else info(`接力棒最后更新：${lu[1]}`);
+    }
+    // 批次接力体检：多个批次自称在途且无指针 = 需人工 adopt；单孤儿跑 batch 子命令即自愈，只提示；
+    // 指针有效时非当前批次的谎报文件（旧版 close 存档）降为提示
+    const bDir = path.join(proj.memDir, 'batches');
+    let bFiles = [];
+    try { bFiles = fs.readdirSync(bDir).filter(f => f.endsWith('.md')); } catch { /* 无批次目录 */ }
+    const inFlight = bFiles.filter(f => batchFileInFlight(path.join(bDir, f)));
+    const curName = readText(path.join(bDir, '.current'))?.trim() || '';
+    const liars = inFlight.filter(f => f !== curName);
+    if (!curName && liars.length > 1) {
+      bad(`有 ${liars.length} 个批次文件自称「进行中」（${liars.join('、')}）：确认唯一在途后 kom batch adopt <文件名>`);
+    } else if (!curName && liars.length === 1) {
+      info(`进行中批次 ${liars[0]} 待认领（.current 缺失）：任意 kom batch 子命令会自动认领`);
+    } else if (curName && liars.length) {
+      info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：把头部改为「已关闭」可消除提示`);
+    }
+  } else {
+    const orphan = findOrphanMemDir(CWD);
+    if (orphan) bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 从模板补回`);
+    else info('当前位置不在项目记忆内（全局检查照常）');
+  }
+
+  if (issues) {
+    warn(`发现 ${issues} 项问题，见上方 ! 行`);
+    process.exitCode = 1;
+  } else {
+    ok('体检通过：未发现问题');
+  }
+}

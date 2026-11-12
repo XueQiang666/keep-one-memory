@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { searchUnits, itemBlocks, sectionBounds } from '../lib/markdown.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -398,6 +399,25 @@ function G44() {
     assert('search 命中决策归档', r.code === 0 && r.out.includes('decisions-archive.md'), r.out);
   }
 
+  {
+    const s = sandbox();
+    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n');
+    write(path.join(MEM(s), 'decisions.md'), '### [已废弃：替换] STATEKEY\n- 高标题相关性旧方案\n\n### 普通\n- STATEKEY CURRENT\n- 完成不等于失效\n\n### 普通二\n- STATEKEY 自然语言已废弃但无明确标记 NATURAL\n');
+    write(path.join(MEM(s), 'open-loops.md'), '- [x] STATEKEY DONE\n- STATEKEY [已废弃] ITEMOLD\n');
+    write(path.join(MEM(s), 'decisions-archive.md'), '### 历史\n- STATEKEY ARCHIVED\n');
+    const r = kom(['search', 'STATEKEY'], s);
+    const results = r.out.split(/\n(?=\d+\. )/).slice(1);
+    assert('明确废弃即使标题更相关仍排在所有非废弃之后', results.length === 6 && results.slice(0, 4).every(b => b.includes('状态：当前/未标记废弃')) && results.slice(4).every(b => b.includes('状态：已废弃')), r.out);
+    assert('同相关性当前文件排在归档之前', r.out.indexOf('CURRENT') < r.out.indexOf('ARCHIVED'), r.out);
+    assert('归档明确标记且不等同废弃', results.some(b => b.includes('ARCHIVED') && b.includes('当前/未标记废弃 · 归档')), r.out);
+    assert('完成勾选不是废弃', results.some(b => b.includes('DONE') && b.includes('状态：当前/未标记废弃')), r.out);
+    assert('自然语言废弃不作状态推断', results.some(b => b.includes('NATURAL') && b.includes('状态：当前/未标记废弃')), r.out);
+    const historical = kom(['search', 'ARCHIVED', '--scope=archive'], s);
+    assertIncludes('只有历史内容时仍召回', historical.out, '共 1 处命中');
+    write(path.join(MEM(s), 'decisions-archive.md'), '### 历史ADR\n- 背景：oldbackground\n- 决定：olddecision\n');
+    assertIncludes('决策归档同样跨字段AND', kom(['search', 'oldbackground', 'olddecision', '--scope=decisions'], s).out, '共 1 处命中');
+  }
+
   // 硬预算提示与实际体积一致：不可机械搬的大块内容不能宣称「在硬预算内」
   {
     const s = sandbox({ git: true });
@@ -593,6 +613,20 @@ function G46() {
   assert('firstOpenItem 与 status 计数共用 checkbox 规则',
     /OPEN_CHECKBOX_RE/.test((mdSrc.split('export function firstOpenItem')[1] || '').slice(0, 500)));
 
+  {
+    const md = '# 根\r\n\r\n## 分区\r\n- parent\r\n  child\r\n- sibling\r\n';
+    const units = searchUnits(md);
+    const lists = units.filter(u => u.type === 'list');
+    assert('纯解析CRLF列表范围对应原文行', lists.length === 2 && lists[0].start === 4 && lists[0].end === 5 && lists[1].start === 6, JSON.stringify(lists));
+    assert('纯解析标题链按层级保存', lists[0]?.headings.map(h => h.title).join('/') === '根/分区');
+    const lines = md.split(/\r?\n/);
+    assert('旧itemBlocks解析行为保持不变', JSON.stringify(itemBlocks(lines, 3, 6).map(b => b.idx)) === '[[3,4],[5]]');
+    assert('旧sectionBounds解析行为保持不变', JSON.stringify(sectionBounds(lines, /^## 分区/)) === JSON.stringify({ head: 2, start: 3, end: 7 }));
+    const adr = searchUnits('### ADR\n- 背景\n#### 原因\n- 原因正文\n## 上级终止\n- 另一正文\n', { adr: true }).filter(u => u.type === 'adr');
+    assert('ADR下级标题不截断但上级标题终止', adr.length === 1 && adr[0].start === 1 && adr[0].end === 4, JSON.stringify(adr));
+    assert('search依赖公共searchUnits解析', /import\s*\{[^}]*searchUnits[^}]*\}\s*from\s*['"]\.\/markdown\.mjs['"]/.test(libSource('search.mjs')));
+  }
+
   // firstOpenItem 兼容有序：焦点写成 1. [ ] 时并行启发式仍能读到——否则有序写法静默失效
   {
     const s = sandbox({ git: true });
@@ -780,6 +814,60 @@ function G49() {
     assertIncludes('无命中搜索给出提示', q.out, '无命中');
     const f = kom(['focus', '搜索后写焦点'], s);
     assert('无命中搜索后写不被误拒', f.code === 0, f.out + f.err);
+    fs.appendFileSync(path.join(MEM(s), 'conventions.md'), '\n- HITBASELINE 唯一正文\n');
+    const hit = kom(['search', 'HITBASELINE', '--scope=all'], s);
+    assertIncludes('命中搜索先确认真实命中', hit.out, '共 1 处命中');
+    assert('命中搜索也刷新last-read基线', kom(['focus', '命中搜索后续写'], s).code === 0);
+  }
+
+  {
+    const s = sandbox();
+    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n');
+    const files = ['conventions.md', 'glossary.md', 'open-loops.md', 'decisions.md', 'batches/budget.md'];
+    const resultBlocks = out => out.split(/\n(?=\d+\. )/).slice(1).map(b => b.split('\n共 ')[0]);
+    for (const f of files) write(path.join(MEM(s), f), Array.from({ length: 6 }, (_, i) => `- BUDGETKEY item${i}`).join('\n'));
+    const limited = kom(['search', 'BUDGETKEY'], s);
+    const blocks = resultBlocks(limited.out);
+    assert('全局最多20条且统计全部30处命中', blocks.length === 20 && limited.out.includes('共 30 处命中') && limited.out.includes('实际展示 20 条'), limited.out);
+    assertIncludes('上限省略数准确', limited.out, '上限省略 10 条；预算省略 0 条');
+    const counts = new Map();
+    for (const b of blocks) {
+      const label = b.split(' · 行')[0].replace(/^\d+\. /, '');
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    assert('每文件5条上限并继续搜索后续文件', counts.size === 4 && [...counts.values()].every(n => n === 5), JSON.stringify([...counts]));
+    assert('排名保留全局排序而非文件内重编号', blocks.some(b => b.startsWith('7. ')) && !blocks.some(b => b.startsWith('6. ')), limited.out);
+    assert('预算查询输出重复稳定', limited.out === kom(['search', 'BUDGETKEY'], s).out);
+
+    for (const f of files) write(path.join(MEM(s), f), Array.from({ length: 5 }, (_, i) => `- UNICODEKEY ${i} ${String.fromCodePoint(0x1f680).repeat(1400)}`).join('\n'));
+    const unicode = kom(['search', 'UNICODEKEY'], s);
+    const unicodeBlocks = resultBlocks(unicode.out);
+    assert('标准输出含元信息统计换行不超过12000码点', Array.from(unicode.out).length <= 12000, String(Array.from(unicode.out).length));
+    assert('长Unicode片段触发输出预算而非只受条数上限', /预算省略 [1-9]\d* 条/.test(unicode.out), unicode.out.slice(-250));
+    assert('非BMP字符按码点而非UTF16单位计数', unicode.out.length > Array.from(unicode.out).length && unicode.out.includes(String.fromCodePoint(0x1f680)));
+    assert('Unicode输出没有截断产生的孤立代理项', !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(unicode.out));
+    assert('每条渲染片段含省略标记仍不超过800码点', unicodeBlocks.length > 0 && unicodeBlocks.every(b => Array.from(b.split('\n').filter(l => l.startsWith('    ')).join('\n') + '\n').length <= 800));
+    assertIncludes('长行裁剪有明确省略标记', unicode.out, '[行内省略]');
+    for (const f of files) write(path.join(MEM(s), f), '');
+    const long = '- ' + '前'.repeat(1600) + 'TAILMATCH' + '后'.repeat(1600) + '\n';
+    write(path.join(MEM(s), 'conventions.md'), long);
+    const tail = kom(['search', 'TAILMATCH'], s);
+    assertIncludes('先匹配后截断且优先展示长行尾部关键词', tail.out, 'TAILMATCH');
+    assertIncludes('长行尾部关键词确实命中而非仅查询头', tail.out, '共 1 处命中');
+    write(path.join(MEM(s), 'conventions.md'), 'İ'.repeat(450) + 'TARGET' + 'x'.repeat(1200) + '\n');
+    const expanded = kom(['search', 'target'], s);
+    const expandedSnippet = expanded.out.split('\n').filter(line => /^    \d+: /.test(line)).join('\n');
+    assert('小写展开后裁剪按原始码点定位且片段保留关键词', expanded.code === 0 && expanded.out.includes('共 1 处命中') &&
+      expandedSnippet.includes('TARGET'), expanded.out + expanded.err);
+    write(path.join(MEM(s), 'decisions.md'), '### 省略测试\n- firstneedle\n' + Array.from({ length: 120 }, () => '  不相关填充内容').join('\n') + '\n- lastneedle\n');
+    write(path.join(MEM(s), 'conventions.md'), '');
+    const gap = kom(['search', 'firstneedle', 'lastneedle'], s);
+    assertIncludes('跨字段片段保留首个查询词原文', gap.out, ': - firstneedle');
+    assertIncludes('跨字段片段保留末个查询词原文', gap.out, ': - lastneedle');
+    assertIncludes('非连续原文行明确省略而不制造连续短语', gap.out, '[省略原文行]');
+    const meta = kom(['search', '超长查询'.repeat(1500)], s);
+    assert('超长查询元信息同样受12000码点限制', Array.from(meta.out).length <= 12000);
+    assertIncludes('元信息截断明示', meta.out, '[元信息省略]');
   }
 
   // 月度合并文件按月末算龄（按当月 1 日会把 30 天虚报成 59 天）

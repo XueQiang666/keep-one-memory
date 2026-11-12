@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
-description: 跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。
-version: 0.0.1
+description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
+version: 0.0.2
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,12 @@ version: 0.0.1
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.2 — 2026-11-12
+
+- 检索升级为标题链＋条目内 AND，支持 ADR 跨字段、相关性与废弃状态排序、来源行号和预算化片段。
+- 新增 `--scope` 类别过滤，保持现有层级范围及读取基线契约，补齐固定 Top-3 与边界回归。
+- 同步命令说明，并规范 description 引号以满足既有文档契约。
 
 ### 0.0.1 — 2026-11-12
 
@@ -137,7 +143,7 @@ node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 
 node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量仪表）
-node <skill目录>/scripts/kom.mjs search <关键词…> [--all]  # 跨层检索（含日志 / 归档 / 批次卡）
+node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；类别 all|decisions|open-loops|logs|batches|archive
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点

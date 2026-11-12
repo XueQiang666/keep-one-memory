@@ -41,8 +41,9 @@ function G14() {
     assertIncludes('search 大小写不敏感', r.out, '.keep-memory/decisions.md');
 
     const r2 = kom(['search', '燃料', 'FUELBUDGET'], s);
-    assert('search 多词同行与（含大小写）只留同时命中行', !r2.out.includes('燃料账口径'), r2.out);
-    assertIncludes('search 多词同行与命中目标行', r2.out, '燃料行数按卷分配');
+    assertIncludes('search 标题链与条目联合匹配保留所属标题', r2.out, '燃料账口径');
+    assertIncludes('search 多词条目 AND（含大小写）命中正文', r2.out, '燃料行数按卷分配');
+    assertIncludes('search 同时命中两个文件而非重复标题', r2.out, '共 2 处命中 / 2 个文件');
 
     const r3 = kom(['search', '查无此词xyz'], s);
     assert('search 无命中退出码 0', r3.code === 0, r3.out + r3.err);
@@ -55,6 +56,71 @@ function G14() {
     const r4 = kom(['search', 'FuelBudget'], s, { cwd: s.home });
     assert('search 无项目层时只搜全局层仍可用', r4.code === 0 && r4.out.includes('全局/profile.md'), r4.out + r4.err);
     assertIncludes('search 无项目层有明示', r4.out, '未找到项目层');
+  }
+
+  {
+    const s = sandbox();
+    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n');
+    const file = path.join(MEM(s), 'conventions.md');
+    const ranks = out => [...out.matchAll(/^\d+\. (.+)$/gm)].map(m => m[1]);
+    const top3 = (name, words, expected) => {
+      const r = kom(['search', ...words], s);
+      const actual = [...r.out.matchAll(/^    \d+: .*\b(TOP\d)\b/gm)].map(m => m[1]);
+      assert(`${name}：固定 Top3`, r.code === 0 && JSON.stringify(actual.slice(0, 3)) === JSON.stringify(expected), r.out + r.err);
+    };
+    write(file, '# 规范\n\n## alpha beta\n- TOP1 正文\n\n## alpha\n- TOP2 beta\n\n## 普通\n- TOP3 alpha beta\n- TOP4 alpha 分隔 beta\n');
+    top3('标题词数优先且连续短语次之', ['alpha', 'beta'], ['TOP1', 'TOP2', 'TOP3']);
+    write(file, '# 规范\n\n- TOP1 listleft\n  listright\n- TOP2 listleft\n  - listright\n1. TOP3 listleft\n   listright\n');
+    top3('列表缩进续行和嵌套子项', ['listleft', 'listright'], ['TOP1', 'TOP2', 'TOP3']);
+    write(file, '# 规范\n\nTOP1 parleft\nparright\n\nTOP2 parleft\nparright\n\nTOP3 parleft\nparright\n');
+    top3('普通段落跨行', ['parleft', 'parright'], ['TOP1', 'TOP2', 'TOP3']);
+    write(file, '# 规范\n\n## 父标题 headkey\n\n### 子标题\n- bodykey 原文\n\n## 仅标题 onlytitle\n');
+    const source = kom(['search', 'headkey', 'bodykey'], s);
+    assertIncludes('来源包含真实绝对路径', source.out, file);
+    assertIncludes('来源包含完整标题链', source.out, '规范 > 父标题 headkey > 子标题');
+    assertIncludes('来源保留原文行号范围', source.out, '行 6-6');
+    assertIncludes('片段保留原文行号', source.out, '6: - bodykey 原文');
+    assert('单独标题仍可命中且不重复', ranks(kom(['search', 'onlytitle'], s).out).length === 1);
+    assert('相同查询标准输出逐字稳定', source.out === kom(['search', 'headkey', 'bodykey'], s).out);
+    write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n' + [1, 2, 3].map(i => `### TOP${i} ADR\n\n- 背景：adrleft\n\n- 决定：adrright\n\n- 原因：adrcause\n`).join('\n'));
+    top3('ADR背景决定原因跨字段', ['adrleft', 'adrright', 'adrcause'], ['TOP1', 'TOP2', 'TOP3']);
+    for (const [name, md, words, decision] of [
+      ['兄弟列表隔离', '- splitleft\n- splitright\n', ['splitleft', 'splitright']],
+      ['相邻段落隔离', 'splitleft\n\nsplitright\n', ['splitleft', 'splitright']],
+      ['表格逐行隔离', '| splitleft | x |\n|---|---|\n| x | splitright |\n', ['splitleft', 'splitright']],
+      ['HTML注释不命中', '<!-- commentsecret\n## 假标题\n-->\n- visible\n', ['commentsecret']],
+      ['行内注释不伪造短语', '- before<!-- secret -->after\n', ['beforeafter']],
+      ['相邻ADR隔离', '### 第一决策\n- splitleft\n\n### 第二决策\n- splitright\n', ['splitleft', 'splitright'], true],
+    ]) {
+      write(file, decision ? '' : md);
+      write(path.join(MEM(s), 'decisions.md'), decision ? md : '');
+      const r = kom(['search', ...words], s);
+      assert(`${name}：固定负例`, r.code === 0 && r.out.includes('无命中'), r.out + r.err);
+    }
+    write(file, '- alpha\n```\nbeta\n```');
+    const independentFence = kom(['search', 'alpha', 'beta'], s);
+    write(file, '- alpha\n  ```\n  beta\n  ```');
+    const listFence = kom(['search', 'alpha', 'beta'], s);
+    assert('独立围栏不续列表且缩进所属围栏可续', independentFence.code === 0 && independentFence.out.includes('无命中') &&
+      listFence.code === 0 && listFence.out.includes('共 1 处命中'), independentFence.out + listFence.out);
+    write(file, 'a | b\n--- | ---\nalpha | x\nx | beta');
+    const bareTable = kom(['search', 'alpha', 'beta'], s);
+    const tableRow = kom(['search', 'alpha'], s);
+    write(file, 'alpha | x\nx | beta');
+    const pipeParagraph = kom(['search', 'alpha', 'beta'], s);
+    assert('无首尾竖线表格逐行隔离且普通竖线段落不误分', bareTable.code === 0 && bareTable.out.includes('无命中') &&
+      tableRow.out.includes('行 3-3') && pipeParagraph.out.includes('共 1 处命中'), bareTable.out + tableRow.out + pipeParagraph.out);
+    write(file, '# 真标题 fenceparent\n\n```md\n## 假标题 fencefake\n<!-- codecomment -->\n```\n\n- afterfence\n');
+    const fenced = kom(['search', 'fenceparent', 'afterfence'], s);
+    assertIncludes('围栏伪标题不改变后续所属标题', fenced.out, '标题：真标题 fenceparent');
+    assert('围栏伪标题不进入标题链', !fenced.out.includes('fencefake'), fenced.out);
+    assertIncludes('围栏内注释是可搜索代码原文', kom(['search', 'codecomment'], s).out, '5: <!-- codecomment -->');
+    write(file, '- FuelBudget\n- KOM_HOME\n- C1\n- 5f4dcc3b5aa765d61d8327deb882cf99\n- scripts/lib/search.mjs\n');
+    for (const token of ['fuelbudget', 'KOM_HOME', 'C1', '5f4dcc3b5aa765d61d8327deb882cf99', 'scripts/lib/search.mjs']) {
+      const r = kom(['search', token], s);
+      assert(`精确标识符字面召回 ${token}`, r.code === 0 && ranks(r.out).length === 1, r.out);
+    }
+    assertIncludes('不进行分词或同义词推断', kom(['search', 'Fuel Budget'], s).out, '无命中');
   }
 
   // ---------- forget 登记册退册 ----------

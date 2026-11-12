@@ -12,7 +12,7 @@
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集瘦身）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
-//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all]  跨层检索记忆（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖）
+//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖）
 //   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
 //                                                         全局层沉淀跨项目偏好（只追加；停滞 14 天 recall/status 提醒，--stale-ok 不落条目只消音 30 天）
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
@@ -106,8 +106,10 @@ function usage() {
                              （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读）
   kom status                 两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
-  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，同行多词与
-                             [--all] 扩到登记册全部项目层；local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
+  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
+                             [--all] 扩到登记册全部项目层；[--scope all|decisions|open-loops|logs|batches|archive] 收窄内容类别
+                             按相关性与状态排序，附来源/行号；最多20条、每文件5条、片段800码点、总输出12000码点
+                             local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落
                              coding-style、--tool 落 toolchain、缺省 profile）
