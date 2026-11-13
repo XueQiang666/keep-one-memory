@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -856,6 +857,109 @@ function G11() {
     const bf = fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.endsWith('-NB.md'));
     assertIncludes('batch done 拒写后卡片仍在途', read(path.join(MEM(s), 'batches', bf)), '- [~] K1');
     assert('接力棒缺失时 batch close 也拒写', kom(['batch', 'close', '--force'], s).code === 1);
+  }
+
+  // R10/R11/R03：子进程内注入一次性 I/O 故障，不污染真实 HOME 或其它组。
+  const runInjected = (s, args, hook = '', direct = '') => {
+    const code = `import fs from 'node:fs'; ${hook}
+      process.argv = [process.execPath, ${JSON.stringify(KOM)}, ...${JSON.stringify(args)}];
+      ${direct || `await import(${JSON.stringify(pathToFileURL(KOM).href)});`}`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: s.proj, encoding: 'utf8',
+      env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+    });
+    return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+  };
+  const setup = () => {
+    const s = sandbox();
+    kom(['init'], s);
+    kom(['batch', 'new', 'TX'], s);
+    kom(['batch', 'add', 'K1', '卡一'], s);
+    return s;
+  };
+  const paths = s => {
+    const dir = path.join(MEM(s), 'batches');
+    return [path.join(dir, read(path.join(dir, '.current')).trim()),
+      path.join(MEM(s), 'open-loops.md'), path.join(MEM(s), 'log', `${TODAY}.md`),
+      path.join(dir, '.current'), path.join(MEM(s), '.kom-writer.json'), path.join(MEM(s), '.kom-lastver.json')];
+  };
+  for (const id of ['', ' ', 'A B', 'A\tB', 'A\n- [x] EVIL', '\u00a0A']) {
+    const s = setup();
+    const p = paths(s);
+    fs.rmSync(p[3]);
+    const before = read(p[0]);
+    const r = runInjected(s, [], '', `const { batchAddCard } = await import(${JSON.stringify(pathToFileURL(path.join(path.dirname(KOM), 'lib', 'batch.mjs')).href)});
+      batchAddCard({ root: process.cwd(), memDir: ${JSON.stringify(MEM(s))} }, ${JSON.stringify(id)}, '描述');`);
+    assert(`R10 API 拒绝非法卡号 ${JSON.stringify(id)} 且不认领`, r.code === 1 && read(p[0]) === before && read(p[3]) === null, r.out + r.err);
+    const cli = kom(['batch', 'add', id, '描述'], s);
+    assert(`R10 CLI 拒绝非法卡号 ${JSON.stringify(id)} 且不认领`, cli.code === 1 && read(p[0]) === before && read(p[3]) === null, cli.out + cli.err);
+  }
+  {
+    const s = setup();
+    const p = paths(s);
+    write(p[0], read(p[0]).replace('- [ ] K1 卡一', '- [ ] K1\t卡一'));
+    kom(['memver'], s);
+    assert('R10 读取卡号按非空白 token', kom(['batch', 'start', 'K1'], s).code === 0);
+  }
+  for (const header of ['> 状态：进行中', '> 开始：某日 · 状态：进行中 · 备注：保留']) {
+    const s = setup();
+    const p = paths(s);
+    write(p[0], read(p[0]).replace(/^> 开始：.*$/m, header));
+    kom(['memver'], s);
+    const r = kom(['batch', 'close', '--force'], s);
+    assert(`R11 可关闭兼容头 ${header}`, r.code === 0 && read(p[0]).includes('状态：已关闭') && !read(p[0]).includes('状态：进行中'), r.out + r.err);
+    if (header.includes('备注')) assertIncludes('R11 关闭保留行内备注', read(p[0]), '备注：保留');
+  }
+  for (const header of ['> 状态：进行中\n> 状态：已关闭', '> 状态：未知', '> 状态：已关闭\n> 状态：已关闭', '> 状态：进行中 状态：进行中']) {
+    const s = setup();
+    const p = paths(s);
+    write(p[0], read(p[0]).replace(/^> 开始：.*$/m, header));
+    kom(['memver'], s);
+    const before = p.map(read);
+    const r = kom(['batch', 'close', '--force'], s);
+    assert(`R11 异常状态拒绝且不清指针 ${header}`, r.code === 1 && p.slice(0, 4).every((f, i) => read(f) === before[i]), r.out + r.err);
+  }
+  {
+    // R11：关闭后 list 不能再把已关闭批次当成在途；外部还原旧指针也会被忽略并清除
+    const s = setup();
+    const p = paths(s);
+    kom(['memver'], s);
+    assert('R11 close 成功', kom(['batch', 'close', '--force'], s).code === 0);
+    const list = kom(['batch', 'list'], s);
+    assert('R11 close 后 list 不复活已关闭批次', list.code === 1 && read(p[3]) === null, list.out + list.err);
+    write(p[3], `${path.basename(p[0])}\n`);
+    const stale = kom(['batch', 'list'], s);
+    assert('R11 已关闭指针被忽略并自愈', stale.code === 1 && read(p[3]) === null, stale.out + stale.err);
+    write(p[3], `${path.basename(p[0])}\n`);
+    const add = kom(['batch', 'add', 'K9', '复活卡'], s);
+    assert('R11 已关闭批次不能被写入复活', add.code === 1 && !read(p[0]).includes('K9'), add.out + add.err);
+  }
+  for (const sub of ['start', 'done', 'close']) {
+    for (const existingLog of sub === 'close' ? [false, true] : [false]) {
+      const points = sub === 'close' ? ['batch', 'log1', ...(existingLog ? [] : ['log2']), 'loops', 'pointer'] : ['batch', 'loops'];
+      for (const point of points) {
+        const s = setup();
+        if (sub === 'done') kom(['batch', 'start', 'K1'], s);
+        const p = paths(s);
+        if (existingLog) write(p[2], '# 当日\n\n## 完成\n\n- 既有摘要\n');
+        kom(['memver'], s);
+        const before = p.map(read);
+        const target = point === 'batch' ? p[0] : point === 'loops' ? p[1] : point === 'pointer' ? p[3] : p[2];
+        const hook = point === 'pointer'
+          ? `const orig = fs.rmSync; let hit = false; fs.rmSync = function(f, ...a) { if (!hit && String(f) === ${JSON.stringify(target)}) { hit = true; throw new Error('injected pointer'); } return orig.call(this, f, ...a); };`
+          : `const orig = fs.renameSync; let count = 0; fs.renameSync = function(a, b) { if (String(b) === ${JSON.stringify(target)} && ++count === ${point === 'log2' ? 2 : 1}) throw new Error('injected rename'); return orig.call(this, a, b); };`;
+        const args = ['batch', sub, ...(sub === 'close' ? ['--force'] : ['K1']), ...(sub === 'done' ? ['--residue', '只记一次'] : [])];
+        const r = runInjected(s, args, hook);
+        const label = `R03 ${sub}/${point}/日志${existingLog}`;
+        assert(`${label} 故障拒绝`, r.code === 1, r.out + r.err);
+        assert(`${label} 全文件严格回滚`, p.every((f, i) => read(f) === before[i]), p.filter((f, i) => read(f) !== before[i]).join(','));
+        assert(`${label} 无成功回显`, !/已刷新 open-loops|批次已关闭/.test(r.out), r.out);
+        const retry = kom(args, s);
+        assert(`${label} 原命令可重试`, retry.code === 0, retry.out + retry.err);
+        if (sub === 'close') assert(`${label} 关闭摘要恰一次`, (read(p[2])?.match(/批次 TX 关闭/g) || []).length === 1);
+        if (sub === 'done') assert(`${label} 残留恰一次`, (read(p[0])?.match(/- K1：只记一次/g) || []).length === 1);
+      }
+    }
   }
 
   // ---------- harvest：现成知识采集 ----------

@@ -104,7 +104,7 @@ export function setFocus(proj, text, opts = {}) {
   const out = lines.join('\n');
   writeText(file, out.endsWith('\n') ? out : `${out}\n`);
   markWriter(proj, opts.quiet ? 'batch' : 'focus');
-  ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
+  if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
   if (sus && sus.strong) {
     warn(`并行告警：${sus.text}（${sus.mins} 分钟内）疑似并行会话在途——已按指令替换`);
     info('若非预期：先 kom status 对 MEMVER，git log -p -- .keep-memory 回放对方改动，再向用户确认');

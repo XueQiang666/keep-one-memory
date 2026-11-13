@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
-import { escapeRe, exists, fail, info, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
-import { batchFileInFlight } from './batch-state.mjs';
+import { escapeRe, exists, fail, info, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { batchFileInFlight, closeBatchState, parseBatchState } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
@@ -108,7 +108,14 @@ export function loadBatch(proj, opts = {}) {
   }
   // readOnly：本函数有两处写副作用（清除失效指针 / 自动认领重建指针），
   // 无锁的读命令传 true 退化为纯只读——有写副作用就必须在锁内，不能边读边无锁写共享状态
-  if (file && exists(file) && !batchFileInFlight(file)) {
+  let state = null;
+  if (file && exists(file)) {
+    let text;
+    try { text = readTextOrThrow(file); } catch (e) { fail(e.message); }
+    state = parseBatchState(text.split(/\r?\n/)).state;
+  }
+  if (state === 'invalid') fail('批次头部状态缺失、重复或异常，拒绝操作（保留 .current）');
+  if (state === 'closed') {
     // 旧版/中断的 close 可能在改完状态行后没来得及删指针：指向已关闭批次时自愈，
     // 否则 batch new / release 会被一个已归档批次永久挡在门外
     if (!opts.readOnly) {
@@ -133,7 +140,9 @@ export function loadBatch(proj, opts = {}) {
       file = path.join(dir, adopted);
     }
   }
-  const lines = (readText(file) || '').split(/\r?\n/);
+  let content;
+  try { content = readTextOrThrow(file); } catch (e) { fail(e.message); }
+  const lines = content.split(/\r?\n/);
   const nameLine = lines.find(l => l.startsWith('# 批次：'));
   const name = (nameLine ? nameLine.replace(/^# 批次：/, '') : path.basename(file, '.md')).trim();
   const docLine = lines.find(l => l.startsWith('> 权威文档：'));
@@ -143,7 +152,7 @@ export function loadBatch(proj, opts = {}) {
     const m = l.match(/^- \[( |x|~)\] (.+)$/);
     if (!m) continue;
     const body = m[2];
-    const sp = body.indexOf(' ');
+    const sp = body.search(/\s/);
     cards.push({ mark: m[1], id: sp === -1 ? body : body.slice(0, sp), desc: sp === -1 ? '' : body.slice(sp + 1).trim() });
   }
   return { file, lines, name, doc, cards };
@@ -186,7 +195,41 @@ export function addResidueLine(b, id, text) {
   b.lines.splice(insertAt, 0, `- ${id}：${oneline(text)}（${todayStr()}）`);
 }
 
+// 批次流转内的焦点刷新：setFocus 缺失接力棒时只返回 false，事务里必须当成写失败回滚，
+// 否则会出现「卡片已流转、焦点水位没变」的假成功。
+function focusWatermark(proj, text) {
+  if (!setFocus(proj, text, { quiet: true })) {
+    throw new Error('接力棒刷新失败（open-loops.md 缺失或缺少当前焦点分区）');
+  }
+}
+
+function assertCardId(id) {
+  if (typeof id !== 'string' || !/^\S+$/.test(id)) fail('卡号必须是非空且不含空白的单个 token');
+}
+
+function batchTransition(proj, b, sub, action) {
+  const files = [b.file, path.join(proj.memDir, 'open-loops.md'),
+    path.join(proj.memDir, 'log', `${todayStr()}.md`), path.join(batchesDir(proj), '.current'),
+    path.join(proj.memDir, '.kom-writer.json'), path.join(proj.memDir, '.kom-lastver.json')];
+  let snapshots;
+  try { snapshots = files.map(file => readTextOrThrow(file)); }
+  catch (e) { fail(`batch ${sub} 读取失败，未写入任何文件：${e.message}`); }
+  try {
+    action();
+  } catch (e) {
+    const failed = [];
+    files.forEach((file, i) => {
+      try {
+        if (snapshots[i] === null) fs.rmSync(file, { force: true });
+        else writeText(file, snapshots[i]);
+      } catch { failed.push(file); }
+    });
+    fail(`batch ${sub} 写入失败${failed.length ? `，回滚未完全成功，请手工核对：${failed.join('、')}` : '，已回滚批次、接力棒、日志与机械状态'}：${e.message}`);
+  }
+}
+
 export function batchAddCard(proj, id, desc) {
+  assertCardId(id);
   const b = loadBatch(proj);
   if (!b) fail('没有进行中的批次，先 kom batch new <名称>');
   if (b.cards.some(c => c.id === id)) fail(`卡号重复：${id}`);
@@ -246,6 +289,8 @@ export function cmdBatch(args) {
     return;
   }
 
+  if (['add', 'start', 'done', 'residue'].includes(sub)) assertCardId(args.positional[0]);
+
   // list 抢到锁时保持既有自愈（含自动认领）；抢不到锁只读，不无锁写 .current
   const b = loadBatch(proj, { readOnly: sub === 'list' && (readOnlyMode() || !listLock) });
   if (!b) {
@@ -277,9 +322,11 @@ export function cmdBatch(args) {
     if (!card) fail(`找不到卡片：${id}`);
     if (card.mark === 'x') fail(`${id} 已完成`);
     requireFocusReady(proj, `batch start ${id}`);
-    setCardMark(b, id, '~');
-    saveBatch(b);
-    setFocus(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd(), { quiet: true });
+    batchTransition(proj, b, 'start', () => {
+      setCardMark(b, id, '~');
+      saveBatch(b);
+      focusWatermark(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd());
+    });
     touchActivity(proj);
     noteVer(proj, 'write', 'batch start');
     return;
@@ -292,13 +339,8 @@ export function cmdBatch(args) {
     if (!card) fail(`找不到卡片：${id}`);
     if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
     requireFocusReady(proj, `batch done ${id}`);
-    // 两文件写的命令级事务：先快照批次卡与接力棒；任一步失败就回滚两者，
-    // 避免「卡片已完成、焦点水位没推进」或反向的半状态。
-    const loopsPath = path.join(proj.memDir, 'open-loops.md');
-    const snapBatch = readText(b.file);
-    const snapLoops = readText(loopsPath);
     let next;
-    try {
+    batchTransition(proj, b, 'done', () => {
       setCardMark(b, id, 'x');
       if (args.options.residue) addResidueLine(b, id, args.options.residue);
       saveBatch(b);
@@ -307,19 +349,10 @@ export function cmdBatch(args) {
       const seg = `${id} ✅${detail ? `(${detail})` : ''}`;
       next = b.cards.find(c => c.mark === ' ');
       const residues = residueLines(b);
-      setFocus(proj, next
+      focusWatermark(proj, next
         ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
-        : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`, { quiet: true });
-    } catch (e) {
-      let rolledBack = true;
-      if (snapBatch != null) {
-        try { writeText(b.file, snapBatch); } catch { rolledBack = false; }
-      }
-      if (snapLoops != null) {
-        try { writeText(loopsPath, snapLoops); } catch { rolledBack = false; }
-      }
-      fail(`batch done 写入失败${rolledBack ? '，已回滚批次卡与接力棒' : '，且回滚未完全成功，请手工核对批次文件与 open-loops.md'}：${e.message}`);
-    }
+        : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`);
+    });
     if (args.options.residue) info(`已记残留：${id} → ${args.options.residue}`);
     info(next ? `下一卡：${next.id} ${next.desc}`.trim() : '批次卡片已全部完成，可 kom batch close');
     touchActivity(proj);
@@ -375,17 +408,14 @@ export function cmdBatch(args) {
     }
     requireFocusReady(proj, 'batch close');
     const residues = residueLines(b);
-    // 状态行落笔：文件头「状态：进行中」是跨机器认领的唯一判据，close 必须改掉。
-    // 只在行还自称进行中时改写，避免手工合并过的头被 .*$ 吃掉行内其他信息
-    const stIdx = b.lines.findIndex(l => l.startsWith('> 开始：') && l.includes('状态：进行中'));
-    if (stIdx !== -1) b.lines[stIdx] = b.lines[stIdx].replace(/状态：进行中.*$/, `状态：已关闭（${todayStr()}）`);
-    saveBatch(b);
-    appendLog(proj, '## 完成',
-      `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
-    // 状态行已改成「已关闭」：指针删不掉也不阻塞收尾，下轮 loadBatch 会按已关闭批次自愈
-    try { fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true }); }
-    catch (e) { warn(`清除批次指针失败（${e.code || e.message}）：下轮按已关闭批次自愈`); }
-    setFocus(proj, '无在途批次 → 见 open-loops「下一步」', { quiet: true });
+    batchTransition(proj, b, 'close', () => {
+      closeBatchState(b.lines, todayStr());
+      saveBatch(b);
+      appendLog(proj, '## 完成',
+        `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
+      fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true });
+      focusWatermark(proj, '无在途批次 → 见 open-loops「下一步」');
+    });
     ok(`批次已关闭：${b.name}（摘要已记入今日日志）`);
     if (residues.length) warn(`残留 ${residues.length} 条未清，明细见批次文件 ${path.basename(b.file)}`);
     touchActivity(proj);

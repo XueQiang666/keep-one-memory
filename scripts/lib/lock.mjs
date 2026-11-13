@@ -6,11 +6,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { fail, pidAlive, readText } from './base.mjs';
 
-// 活进程持锁超过该时长视为异常/pid 复用：允许后来者接管（正常 kom 命令都是秒级）
+// 保留超时阈值供诊断／回归使用；活进程不因年龄失去所有权（PID 复用时保守拒写）。
 export const LOCK_STALE_MS = 120 * 1000;
 const LOCK_DIR = path.join(os.tmpdir(), 'kom-locks');
 const active = new Set();
@@ -40,7 +40,6 @@ function isStale(h) {
   const age = Date.now() - ts;
   // 无 pid：刚 open 还没写入的窗口视为持锁中（2 秒后仍无内容才算坏档）
   if (!pid) return age > 2000;
-  if (age > LOCK_STALE_MS) return true; // 活进程超时（或 pid 被复用）也允许接管
   return !pidAlive(pid);
 }
 
@@ -53,16 +52,35 @@ function ensureExitHook() {
   });
 }
 
-function makeHandle(file) {
+// 创建、接管和释放都经过同一短临界区，防止复核后 unlink 删除了新锁。
+// 门闩不按时间自动删除：强杀恰好发生在此窗口时保守拒写，确认无写者后人工清理。
+function withGate(file, action) {
+  const gate = `${file}.gate`;
+  try { fs.mkdirSync(gate, { mode: 0o700 }); }
+  catch (e) { return { ok: false, error: e }; }
+  try { return action(); }
+  finally { fs.rmdirSync(gate); }
+}
+
+function makeHandle(file, token) {
   ensureExitHook();
   const h = {
     released: false,
     file,
+    token,
     release() {
       if (h.released) return;
-      h.released = true;
-      active.delete(h);
-      try { fs.rmSync(file, { force: true }); } catch { /* 锁文件清不掉由 stale 接管 */ }
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const result = withGate(file, () => {
+          if (holderOf(file).info?.token === token) fs.rmSync(file, { force: true });
+          h.released = true;
+          active.delete(h);
+          return { ok: true };
+        });
+        if (result.ok) return;
+        if (result.error?.code !== 'EEXIST') return;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+      }
     },
   };
   active.add(h);
@@ -74,31 +92,39 @@ export function tryAcquireLock(keyPath, cmd) {
   const file = lockFileFor(keyPath);
   try { fs.mkdirSync(LOCK_DIR, { recursive: true, mode: 0o700 }); }
   catch (e) { return { ok: false, error: e }; }
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const result = withGate(file, () => {
+    const holder = holderOf(file);
+    if (holder.mtime) {
+      if (!isStale(holder)) return { ok: false, holder };
+      try { fs.unlinkSync(file); }
+      catch (e) { return { ok: false, error: e }; }
+    }
     let created = false;
     try {
-      const fd = fs.openSync(file, 'wx');
+      const token = randomUUID();
+      const fd = fs.openSync(file, 'wx', 0o600);
       created = true;
       try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now(), cmd, host: os.hostname() }), 'utf8');
+        fs.writeFileSync(fd, JSON.stringify({ token, pid: process.pid, ts: Date.now(), cmd, host: os.hostname() }), 'utf8');
       } finally { fs.closeSync(fd); }
-      return { ok: true, handle: makeHandle(file) };
+      return { ok: true, handle: makeHandle(file, token) };
     } catch (e) {
-      // 自己建过锁文件但写内容失败：清掉，别留空档锁
-      if (created) { try { fs.rmSync(file, { force: true }); } catch { /* ignore */ } }
-      if (e.code !== 'EEXIST') return { ok: false, error: e };
-      const h = holderOf(file);
-      if (!isStale(h)) return { ok: false, holder: h };
-      try { fs.rmSync(file, { force: true }); } catch { /* 另一进程先接管 */ }
+      if (created) { try { fs.rmSync(file, { force: true }); } catch { /* 保守拒写 */ } }
+      return { ok: false, error: e };
     }
+  });
+  if (result.error?.code === 'EEXIST') {
+    return { ok: false, holder: { ...holderOf(file), gate: `${file}.gate` } };
   }
-  return { ok: false, holder: holderOf(file) };
+  return result;
 }
 
 // 当前进程是否已持有某把锁：供可重入调用方跳过二次抢锁（同进程二次 open 'wx' 会 EEXIST 自杀）
 export function holdsLock(keyPath) {
   const file = lockFileFor(keyPath);
-  for (const h of active) if (h.file === file && !h.released) return true;
+  for (const h of active) {
+    if (h.file === file && !h.released && holderOf(file).info?.token === h.token) return true;
+  }
   return false;
 }
 
@@ -107,7 +133,8 @@ export function lockBusyText(holder) {
   const ts = typeof info.ts === 'number' ? info.ts : (holder && holder.mtime) || Date.now();
   const age = Math.max(0, Math.round((Date.now() - ts) / 1000));
   const who = info.pid ? `PID ${info.pid}` : '另一进程';
-  return `另一 kom 进程正在写记忆层（${who}${info.cmd ? ` · ${info.cmd}` : ''} · ${age} 秒前）：稍后重试；锁文件 ${holder.file}`;
+  return `另一 kom 进程正在写记忆层（${who}${info.cmd ? ` · ${info.cmd}` : ''} · ${age} 秒前）：稍后重试；锁文件 ${holder.file}`
+    + (holder.gate ? `\n  锁门闩忙：${holder.gate}；若持续存在，先确认本层无 kom 写进程，再人工移除此门闩目录（强杀残留不会按年龄自动清理）` : '');
 }
 
 // 写命令入口：抢不到锁直接拒写（fail 退出 1）；抢到后由退出钩子释放

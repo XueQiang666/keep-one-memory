@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { redactLines } from '../lib/harvest.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
@@ -16,6 +17,87 @@ import {
 // ---------- 组 28：审计修复批：参数白名单 / focus 不蒸发内容 / MEMVER 排除 local/ / gitignore 创建 / harvest 脱敏 / drift 标签 / 文档锚定 ----------
 function G28() {
   group('审计修复批：参数白名单 / focus 不蒸发内容 / MEMVER 排除 local/ / gitignore 创建 / harvest 脱敏 / drift 标签 / 文档锚定');
+
+  {
+    const s = sandbox();
+    const url = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts/lib/lock.mjs')).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs';
+      import { spawn } from 'node:child_process';
+      import { tryAcquireLock, lockFileFor, holdsLock, LOCK_STALE_MS } from ${JSON.stringify(url)};
+      const key = ${JSON.stringify(MEM(s))};
+      const file = lockFileFor(key);
+      const a = tryAcquireLock(key, 'A');
+      if (!a.ok) throw new Error('A未持锁');
+      const body = JSON.parse(fs.readFileSync(file));
+      fs.writeFileSync(file, JSON.stringify({...body, ts: Date.now()-LOCK_STALE_MS-1000}));
+      const blocked = tryAcquireLock(key, 'live-timeout');
+      console.log('LIVE_BLOCKED', !blocked.ok);
+      if (blocked.ok) blocked.handle.release();
+      // 模拟路径已由新持有者接管，旧句柄只能释放自己的身份。
+      fs.rmSync(file, {force:true});
+      console.log('LOST_NOT_REENTRANT', !holdsLock(key));
+      const b = tryAcquireLock(key, 'B');
+      a.handle.release();
+      const c = tryAcquireLock(key, 'C');
+      console.log('OLD_RELEASE_SAFE', b.ok && !c.ok && fs.existsSync(file));
+      if (c.ok) c.handle.release();
+      if (b.ok) b.handle.release();
+      // 独立进程同时争抢死进程留下的锁，用wx哨兵检测临界区重叠。
+      const dead = spawn(process.execPath, ['-e', ''], {stdio:'ignore'});
+      await new Promise(resolve => dead.on('exit', resolve));
+      fs.writeFileSync(file, JSON.stringify({pid:dead.pid, ts:Date.now(), cmd:'dead'}));
+      const sentinel = key + '-critical';
+      const worker = \`import fs from 'node:fs';
+        import {tryAcquireLock} from \${JSON.stringify(${JSON.stringify(url)})};
+        const key=\${JSON.stringify(key)}, sentinel=\${JSON.stringify(sentinel)};
+        let entered=0;
+        for(let i=0;i<60;i++) {
+          const got=tryAcquireLock(key,'race');
+          if(!got.ok) {Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2);continue;}
+          try {const fd=fs.openSync(sentinel,'wx');fs.closeSync(fd);
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,3);
+            fs.unlinkSync(sentinel); entered++;
+          } catch(e) {console.error('OVERLAP',e.code);process.exitCode=2;}
+          finally {got.handle.release();}
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,4);
+        }
+        console.log(entered);\`;
+      const results = await Promise.all(Array.from({length:6}, () => new Promise(resolve => {
+        const p=spawn(process.execPath,['--input-type=module','-e',worker],{stdio:['ignore','pipe','pipe']});
+        let err='',out='';p.stderr.on('data',d=>err+=d);p.stdout.on('data',d=>out+=d);
+        p.on('exit',code=>resolve({code,err,entered:Number(out.trim())}));
+      })));
+      console.log('MULTIPROCESS_SAFE', results.every(r=>r.code===0) && results.filter(r=>r.entered>0).length>=2, JSON.stringify(results));
+      const final = tryAcquireLock(key,'final');
+      console.log('RECOVERED',final.ok);
+      if(final.ok) final.handle.release();
+      const gate = file + '.gate';
+      fs.mkdirSync(gate);
+      const gateOld = new Date(Date.now()-LOCK_STALE_MS*2);
+      fs.utimesSync(gate,gateOld,gateOld);
+      console.log('GATE_FAIL_CLOSED', !tryAcquireLock(key,'orphan-gate').ok && fs.existsSync(gate));
+      fs.rmdirSync(gate);
+      const originalWrite = fs.writeFileSync;
+      fs.writeFileSync = (...args) => {
+        if (typeof args[0] === 'number') throw new Error('锁记录注入写失败');
+        return originalWrite(...args);
+      };
+      const failed = tryAcquireLock(key,'write-fault');
+      fs.writeFileSync = originalWrite;
+      const retry = tryAcquireLock(key,'retry');
+      console.log('LOCK_WRITE_RECOVERY', !failed.ok && retry.ok);
+      if(retry.ok) retry.handle.release();
+    `], { encoding: 'utf8', timeout: 30000, env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools } });
+    assert('R08 锁回归子进程完成', r.status === 0, r.stderr);
+    assertIncludes('R08 活进程超时仍拒绝第二写者', r.stdout, 'LIVE_BLOCKED true');
+    assertIncludes('R08 旧句柄释放不删除新锁', r.stdout, 'OLD_RELEASE_SAFE true');
+    assertIncludes('R08 六个真实进程争抢无重叠', r.stdout, 'MULTIPROCESS_SAFE true');
+    assertIncludes('R08 竞争后仍能取得并释放锁', r.stdout, 'RECOVERED true');
+    assertIncludes('R08 丢失身份不能走可重入旁路', r.stdout, 'LOST_NOT_REENTRANT true');
+    assertIncludes('R08 陈旧门闩不按年龄放行', r.stdout, 'GATE_FAIL_CLOSED true');
+    assertIncludes('R08 锁记录写失败清理后可重试', r.stdout, 'LOCK_WRITE_RECOVERY true');
+  }
 
   {
     // D1：未知开关与缺值一律拒收——拼错的写保护开关（--if-verse）静默放行比报错危险
