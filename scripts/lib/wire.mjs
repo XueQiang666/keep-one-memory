@@ -12,6 +12,15 @@ import { findProject } from './project.mjs';
 
 // ---------- 指针块（wire）----------
 
+// 无标记或唯一且有序的一对才安全；重复与嵌套都不能猜测用户本意。
+function blockState(content) {
+  const starts = content.split(KOM_START).length - 1;
+  const ends = content.split(KOM_END).length - 1;
+  if (!starts && !ends) return 'none';
+  return starts === 1 && ends === 1 && content.indexOf(KOM_START) < content.indexOf(KOM_END)
+    ? 'valid' : 'broken';
+}
+
 // 向 markdown 文件 upsert 带标记的指针块；文件不存在时可用 newFileHeader 建新文件
 export function upsertBlock(file, blockLines, newFileHeader) {
   const blockFor = (eol) => [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
@@ -22,7 +31,7 @@ export function upsertBlock(file, blockLines, newFileHeader) {
     writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${blockFor('\n')}\n`);
     return 'created';
   }
-  if (content.includes(KOM_START) !== content.includes(KOM_END)) {
+  if (blockState(content) === 'broken') {
     warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
     return 'broken';
   }
@@ -32,7 +41,7 @@ export function upsertBlock(file, blockLines, newFileHeader) {
   const block = blockFor(eol);
   if (content.includes(KOM_START)) {
     const re = new RegExp(`${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
-    writeText(file, content.replace(re, block));
+    writeText(file, content.replace(re, () => block));
     return 'updated';
   }
   const sep = content.trim() ? (content.endsWith('\n') ? eol : eol + eol) : '';
@@ -120,13 +129,15 @@ export function wireGlobal(args = {}) {
   }
   const home = GLOBAL_HOME.split(path.sep).join('/');
   const komCli = path.join(SKILL_DIR, 'scripts', 'kom.mjs').split(path.sep).join('/');
+  // 单引号避免 PowerShell/POSIX 对路径中的 $ 等字符求值；按本机 shell 转义单引号。
+  const quotedCli = "'" + komCli.replace(/'/g, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
   const inline = profileInlinePrefs();
   const lines = [
     `- 每次会话开始，先读全局记忆（存在才读）：\`${home}/profile.md\` 与 \`${home}/coding-style.md\`，遵循其中的用户偏好与编码习惯。`,
     ...(inline.length
       ? ['- 以下偏好内联自全局 profile「沟通与协作」（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：', ...inline]
       : []),
-    `- 有 Node 时先跑一次 \`node ${komCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
+    `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
   ];
   let wired = 0;
   const skipped = [];
@@ -247,8 +258,8 @@ export function ensureMemoryGitAttributes(root, memDir) {
 export function removeBlock(file) {
   const content = readText(file);
   if (content == null) return 'absent';
-  if (!content.includes(KOM_START)) return 'none';
-  if (content.includes(KOM_START) !== content.includes(KOM_END)) {
+  if (blockState(content) === 'none') return 'none';
+  if (blockState(content) === 'broken') {
     warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
     return 'broken';
   }

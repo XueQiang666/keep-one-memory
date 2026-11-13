@@ -516,6 +516,84 @@ function G31() {
     assertIncludes('完成项进当日 log', read(path.join(MEM(s2), 'log', `${TODAY}.md`)), '已完成事项');
   }
 
+  {
+    // R-04：替换序列必须按字面保存，重跑不能嵌套旧块。
+    const s = sandbox();
+    s.home = path.join(s.dir, "home $& $' $`");
+    editorFiles(s);
+    kom(['init', '--global'], s);
+    const pref = "- 2026-11-13 · 保留 $& 与 $' 的字面值";
+    write(path.join(s.home, 'profile.md'), `# 用户\n\n## 沟通与协作\n\n${pref}\n`);
+    kom(['wire'], s);
+    const file = claudeMd(s);
+    const first = read(file);
+    const r = kom(['wire'], s);
+    const second = read(file);
+    assert('R04 重跑 wire 成功且逐字幂等', r.code === 0 && first === second, r.out + r.err);
+    assertIncludes('R04 全局路径逐字保留', second, s.home.split(path.sep).join('/'));
+    assertIncludes('R04 内联偏好逐字保留', second, pref.slice(2));
+    assert('R04 只有唯一标记对', second.split('<!-- keep-one-memory:start -->').length === 2
+      && second.split('<!-- keep-one-memory:end -->').length === 2);
+  }
+
+  {
+    // R-05：每种入口都要在异常标记下拒写，包含仅 end 的卸载负例。
+    const start = '<!-- keep-one-memory:start -->';
+    const end = '<!-- keep-one-memory:end -->';
+    const malformed = [start, end, `${end}\r\n${start}`, `${start}\r\n${start}\r\n${end}`,
+      `${start}\r\n${end}\r\n${end}`, `${start}\r\n${end}\r\n${start}\r\n${end}`,
+      `${start}\r\n${start}\r\n${end}\r\n${end}`];
+    for (const [i, markers] of malformed.entries()) {
+      const s = sandbox();
+      kom(['init', '--global'], s);
+      kom(['init'], s);
+      const original = `# 用户正文\r\n\r\n保留前文\r\n${markers}\r\n保留后文\r\n`;
+      const global = claudeMd(s);
+      const project = path.join(s.proj, 'AGENTS.md');
+      for (const [cmd, file] of [
+        [['wire'], global], [['init', '--global'], global], [['unwire'], global],
+        [['init'], project], [['unwire', '--project'], project],
+      ]) {
+        write(file, original);
+        const r = kom(cmd, s);
+        assert(`R05 结构${i} ${cmd.join(' ')} 非零拒写`, r.code === 1, r.out + r.err);
+        assert(`R05 结构${i} ${cmd.join(' ')} 正文逐字保留`, read(file) === original);
+      }
+    }
+  }
+
+  {
+    // R-13：从带空格和单引号的安装副本生成命令，再交给真实 shell 执行。
+    const s = sandbox();
+    editorFiles(s);
+    const copy = path.join(s.dir, "installed space's", 'keep-one-memory');
+    fs.cpSync(KOM_DIR_FOR_TEST, copy, { recursive: true });
+    const cli = path.join(copy, 'scripts', 'kom.mjs');
+    const env = { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools };
+    const init = spawnSync(process.execPath, [cli, 'init', '--global'], { cwd: s.proj, env, encoding: 'utf8' });
+    assert('R13 安装副本初始化成功', init.status === 0, init.stderr);
+    const projectInit = spawnSync(process.execPath, [cli, 'init'], { cwd: s.proj, env, encoding: 'utf8' });
+    assert('R13 安装副本项目初始化成功', projectInit.status === 0, projectInit.stderr);
+    const command = read(claudeMd(s)).match(/`(node [^\n]*? recall)`/)?.[1];
+    assert('R13 生成带引用的 Node 命令', !!command && /node ['"]/.test(command), command);
+    if (command) {
+      const shell = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
+      const args = process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command];
+      const r = spawnSync(shell, args, { cwd: s.proj, env, encoding: 'utf8' });
+      assert('R13 生成命令在本机 shell 实际执行 recall', r.status === 0 && r.stdout.includes('MEMVER'), r.stdout + r.stderr);
+    }
+    const doctor = spawnSync(process.execPath, [cli, 'doctor'], { cwd: s.proj, env, encoding: 'utf8' });
+    assert('R13 引用路径的本体 doctor 健康', doctor.status === 0, doctor.stdout + doctor.stderr);
+    const quotedPointer = read(claudeMd(s));
+    write(claudeMd(s), quotedPointer.replace(command, `node ${cli.split(path.sep).join('/')} recall`));
+    const unquoted = spawnSync(process.execPath, [cli, 'doctor'], { cwd: s.proj, env, encoding: 'utf8' });
+    assert('R13 旧的未引用命令不能报告健康', unquoted.status === 1 && unquoted.stdout.includes('路径未引用'), unquoted.stdout);
+    write(claudeMd(s), quotedPointer);
+    const stale = kom(['doctor'], s);
+    assert('R13 引用路径仍能检出旧副本', stale.code === 1 && stale.out.includes('旧副本')
+      && !stale.out.includes('脚本路径已失效'), stale.out + stale.err);
+  }
+
   // ---------- tidy：接力棒自动瘦身 ----------
 }
 

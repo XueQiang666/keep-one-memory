@@ -104,21 +104,31 @@ export function cmdDoctor() {
     // 非贪婪匹配到「 recall」为止：安装路径可能含空格，[^`\s]+ 会在空格处截断造成误报
     const pm = m[1].match(/`node (.+?) recall`/);
     if (pm) {
+      let scriptPath = pm[1];
+      if (scriptPath.startsWith("'") && scriptPath.endsWith("'")) {
+        scriptPath = scriptPath.slice(1, -1).split(process.platform === 'win32' ? "''" : "'\"'\"'").join("'");
+      } else if (scriptPath.startsWith('"') && scriptPath.endsWith('"')) {
+        scriptPath = scriptPath.slice(1, -1);
+      }
+      // 兼容读取旧的无引用路径，但包含空白的旧命令不可直接执行，必须提示重写。
+      if (scriptPath === pm[1] && /\s/.test(scriptPath)) {
+        bad(`${e.name}：指针块脚本命令路径未引用（${scriptPath}）→ 重跑 kom wire`);
+      }
       // 「存在」不等于「指向当前本体」：旧副本仍在盘上时 exists 仍为真，
       // 必须与运行时 realpath(SKILL_DIR) 比对才能测出「指向过期副本」（C-01）
       const expected = path.join(self, 'scripts', 'kom.mjs');
       let expectReal = expected;
       try { expectReal = fs.realpathSync(expected); } catch { /* self 已是 realpath，保留原值 */ }
       let actual = null;
-      try { actual = fs.realpathSync(pm[1]); } catch { /* 路径失效，下面按不存在处理 */ }
+      try { actual = fs.realpathSync(scriptPath); } catch { /* 路径失效，下面按不存在处理 */ }
       if (!actual) {
-        bad(`${e.name}：指针块脚本路径已失效（${pm[1]}）→ 重跑 kom wire`);
+        bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
       } else {
         const same = process.platform === 'win32'
           ? actual.toLowerCase() === expectReal.toLowerCase()
           : actual === expectReal;
         if (!same) {
-          bad(`${e.name}：指针块脚本指向旧副本（${pm[1]} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
+          bad(`${e.name}：指针块脚本指向旧副本（${scriptPath} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
         }
       }
     }
