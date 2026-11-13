@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { GLOBAL_HOME, exists, fail, info, nowTime, ok, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
@@ -223,6 +223,7 @@ export function tidyDecisions(proj, opts = {}) {
   const md = readText(file);
   if (!md) return null;
   const lines = md.split(/\r?\n/);
+  const fenced = fenceStates(lines); // 围栏内的 ### / ## 是代码原文，不是条目边界
   const keep = [];
   const moved = [];
   let cur = null; // 当前 ### 条目行集；null = 条目外（标题/引言/分组头）
@@ -234,8 +235,12 @@ export function tidyDecisions(proj, opts = {}) {
     else keep.push(...cur);
     cur = null;
   };
-  for (const l of lines) {
-    if (l.startsWith('### ')) { flush(); cur = [l]; curDeprecated = l.includes('[已废弃'); }
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (fenced[i]) {
+      if (cur) cur.push(l);
+      else keep.push(l);
+    } else if (l.startsWith('### ')) { flush(); cur = [l]; curDeprecated = l.includes('[已废弃'); }
     else if (l.startsWith('## ')) { flush(); keep.push(l); }
     else if (cur) cur.push(l);
     else keep.push(l);

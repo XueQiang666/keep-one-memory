@@ -23,15 +23,16 @@ export function findProject(start) {
   }
 }
 
-// 复制模板目录（.md，跳过 _ 前缀文件如 _template.md），替换占位符，不覆盖已存在文件
-export function scaffold(srcDir, destDir, vars) {
+// 复制模板目录（.md，跳过 _ 前缀文件如 _template.md），替换占位符，不覆盖已存在文件。
+// 返回本次实际创建的文件路径：已有层用它报告「补齐」数量，重复 init 仍为 0 个。
+export function scaffold(srcDir, destDir, vars, created = []) {
   fs.mkdirSync(destDir, { recursive: true });
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     if (entry.name.startsWith('_')) continue;
     const src = path.join(srcDir, entry.name);
     const dest = path.join(destDir, entry.name);
     if (entry.isDirectory()) {
-      scaffold(src, dest, vars);
+      scaffold(src, dest, vars, created);
       continue;
     }
     if (!entry.name.endsWith('.md') && !entry.name.endsWith('.json')) continue;
@@ -41,8 +42,10 @@ export function scaffold(srcDir, destDir, vars) {
       content = content.replaceAll(`{{${k}}}`, v);
     }
     writeText(dest, content);
+    created.push(dest);
     info(`创建 ${path.relative(CWD, dest) || dest}`);
   }
+  return created;
 }
 
 // 盘符大小写与工作区检出路径的书写差异不应拆成两行登记
@@ -62,6 +65,54 @@ export function shadowedMemDirs(root, activeMemDir) {
   return MEM_DIR_RELS
     .map(rel => path.resolve(root, rel))
     .filter(dir => !samePath(dir, activeMemDir) && exists(path.join(dir, 'INDEX.md')));
+}
+
+// 目录里是否已有文件（递归）：空目录只是残留，不构成需要保护的数据
+export function memDirHasFiles(dir) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  for (const e of entries) {
+    if (e.isDirectory()) {
+      if (memDirHasFiles(path.join(dir, e.name))) return true;
+    } else if (e.isFile()) return true;
+  }
+  return false;
+}
+
+// 同根「另一处缺 INDEX 且已有文件」的残留层：显式 --dir 不能跨它另建遮蔽层
+export function orphanMemDirs(root, activeMemDir) {
+  return MEM_DIR_RELS
+    .map(rel => path.resolve(root, rel))
+    .filter(dir => !samePath(dir, activeMemDir)
+      && !exists(path.join(dir, 'INDEX.md'))
+      && memDirHasFiles(dir));
+}
+
+// 向上查找可作为恢复目标的孤儿层（与 findProject 同一 .git 边界）：
+// 恰好一处带文件 → 返回它；两处以上带文件 → all 供调用方点名并拒绝自动选择；
+// 全是空目录时仅当恰好一处才采用（旧 init 的残留，恢复不丢数据）。
+export function findOrphanMemProject(start) {
+  let dir = path.resolve(start);
+  const candidates = [];
+  while (true) {
+    for (const rel of MEM_DIR_RELS) {
+      const cand = path.join(dir, rel);
+      let isDir = false;
+      try { isDir = fs.statSync(cand).isDirectory(); } catch { continue; }
+      if (!isDir || exists(path.join(cand, 'INDEX.md'))) continue;
+      candidates.push({ root: dir, memDir: cand, hasFiles: memDirHasFiles(cand) });
+    }
+    if (exists(path.join(dir, '.git'))) break;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const withFiles = candidates.filter(c => c.hasFiles);
+  // 多处带文件：返回候选让调用方点名并拒绝自动选择，不能静默挑一处
+  if (withFiles.length > 1) return { root: withFiles[0].root, memDir: withFiles[0].memDir, all: withFiles };
+  if (withFiles.length === 1) return { root: withFiles[0].root, memDir: withFiles[0].memDir, all: withFiles };
+  if (candidates.length === 1) return { root: candidates[0].root, memDir: candidates[0].memDir, all: [] };
+  return null;
 }
 
 // 向上找「有记忆目录但没 INDEX.md」的孤儿层：区分「未初始化」与「锚文件被误删」
@@ -87,8 +138,8 @@ export function requireProject() {
   if (proj) return proj;
   const orphan = findOrphanMemDir(CWD);
   if (orphan) {
-    fail(`发现记忆目录 ${orphan} 但缺 INDEX.md（锚文件可能被误删）：`
-      + `跑 kom init 可从模板补回 INDEX（已有文件不覆盖）`);
+    fail(`发现记忆目录 ${orphan} 但缺 INDEX.md（锚文件可能被误删）：\n`
+      + '  跑 kom init 会在原位置补回 INDEX（已有文件不覆盖）；多层残留时 init 会先要求合并');
   }
   fail('未找到项目记忆，请先在项目根执行 kom init');
 }

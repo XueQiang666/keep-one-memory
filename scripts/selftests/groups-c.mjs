@@ -851,6 +851,43 @@ function G33() {
   // ---------- 分支并发：切分支感知 / worktree 提示 / 登记册去重 / log union ----------
 }
 
+// ---------- 组 52：第四阶段决策轮转的围栏边界（R-09） ----------
+function G52() {
+  group('第四阶段决策轮转：代码围栏边界');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  const dec = path.join(MEM(s), 'decisions.md');
+  write(dec, [
+    '# 决策', '',
+    '## 架构', '',
+    '### 在世方案', '',
+    '- 决定：继续用 A', '',
+    '```md',
+    '### 示例标题 [已废弃] 只是代码',
+    '```', '',
+    '### 真废弃 [已废弃]', '',
+    '- 决定：旧方案', '',
+    '```js',
+    'const x = 1; // ### [已废弃] 不是标题',
+    '```', '',
+    '### 后续方案', '',
+    '- 决定：B', '',
+  ].join('\n'));
+
+  const r = kom(['tidy'], s);
+  assert('R-09 只轮转真实废弃节', r.code === 0 && r.out.includes('决策轮转：1 条'), r.out + r.err);
+  const main = read(dec);
+  assert('R-09 围栏内废弃标题留在主文件', main.includes('### 示例标题 [已废弃] 只是代码'), main);
+  assert('R-09 真实废弃节已搬走', !main.includes('### 真废弃'), main);
+  assert('R-09 主文件剩余围栏结构完整', (main.match(/^```/gm) || []).length === 2, main);
+  const arch = read(path.join(MEM(s), 'decisions-archive.md')) || '';
+  assertIncludes('R-09 归档含真实废弃节', arch, '### 真废弃 [已废弃]');
+  assertIncludes('R-09 归档含节内围栏', arch, 'const x = 1; // ### [已废弃] 不是标题');
+  assert('R-09 归档围栏成对', (arch.match(/^```/gm) || []).length === 2, arch);
+}
+
 export const groups = [
   { n: 28, fn: G28 },
   { n: 29, fn: G29 },
@@ -858,4 +895,5 @@ export const groups = [
   { n: 31, fn: G31 },
   { n: 32, fn: G32 },
   { n: 33, fn: G33 },
+  { n: 52, fn: G52 },
 ];

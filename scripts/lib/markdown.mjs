@@ -60,6 +60,31 @@ export function firstOpenItem(lines, sectionRe) {
   return null;
 }
 
+// 围栏状态推进（search 与 tidy 共用同一套规则，避免两份解析器各认一种边界）：
+// ≤3 空格缩进、```/~~~ 至少 3 个；反引号围栏的 info 串不能再含反引号；
+// 关闭必须是同字符、长度不短于开启、行尾无其他内容（CommonMark 口径）。
+export function fenceStep(fence, text, indent = 0) {
+  const mark = String(text).match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+  if (fence) {
+    if (mark && mark[1][0] === fence.char && mark[1].length >= fence.length && !mark[2].trim()) return null;
+    return fence;
+  }
+  if (mark && !(mark[1][0] === '`' && mark[2].includes('`'))) {
+    return { char: mark[1][0], length: mark[1].length, indent };
+  }
+  return null;
+}
+
+// 逐行围栏归属：开闭行与围栏内行均为 true；行内代码、缩进代码块不算围栏。
+export function fenceStates(lines) {
+  let fence = null;
+  return lines.map(raw => {
+    const was = !!fence;
+    fence = fenceStep(fence, raw, fence?.indent ?? 0);
+    return was || !!fence;
+  });
+}
+
 // 检索专用解析：不改变上方共享的条目/分区契约。行号始终对应输入原文。
 export function searchUnits(markdown, { adr = false } = {}) {
   let comment = false, fence = null;
@@ -80,12 +105,7 @@ export function searchUnits(markdown, { adr = false } = {}) {
     }
     const wasFence = !!fence;
     const codeIndent = fence?.indent ?? text.match(/^ */)[0].length;
-    const mark = text.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-    if (fence) {
-      if (mark && mark[1][0] === fence.char && mark[1].length >= fence.length && !mark[2].trim()) fence = null;
-    } else if (mark && !(mark[1][0] === '`' && mark[2].includes('`'))) {
-      fence = { char: mark[1][0], length: mark[1].length, indent: codeIndent };
-    }
+    fence = fenceStep(fence, text, codeIndent);
     const code = wasFence || !!fence;
     const heading = !code && text.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
     const list = !code && text.match(/^(\s*)(?:[-+*]|\d+[.)])\s+/);

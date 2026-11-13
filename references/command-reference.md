@@ -8,8 +8,8 @@
 | 命令 | 说明 |
 |---|---|
 | `init --global` | 初始化全局记忆层（profile / coding-style / toolchain / projects）并向已安装编辑器的用户级指令文件写指针；幂等，已有文件不覆盖；不接受 `--dir`（全局位置由 `KOM_HOME` 指定） |
-| `init` | 项目初始化：自动探测上层记忆层 / git 根，**沿用已有层的具体位置**（`.keep-memory` 或 `docs/memory`），没有才建 `.keep-memory/` 五文件；登记全局 projects，写入仓库 `AGENTS.md` 指针 |
-| `init --dir docs/memory` | 记忆层位置只接受 `.keep-memory` 或 `docs/memory`；非法路径直接失败（放到别处 = init 成功但所有命令都找不到项目层）；同一项目根已有另一层时失败（同根双层会遮蔽，先把旧层移走或合并） |
+| `init` | 项目初始化：自动探测上层记忆层 / git 根，**沿用已有层的具体位置**（`.keep-memory` 或 `docs/memory`）；`INDEX.md` 丢失但目录有残留时在原位置补回，不另建遮蔽层；多处残留列出候选并拒绝自动选择（先合并或用 `--dir` 指定）。已有层每次执行无覆盖补齐缺失模板与 `log/`，自定义文件原样保留；登记全局 projects，写入仓库 `AGENTS.md` 指针 |
+| `init --dir docs/memory` | 记忆层位置只接受 `.keep-memory` 或 `docs/memory`；非法路径直接失败（放到别处 = init 成功但所有命令都找不到项目层）；同一项目根已有另一层（含缺 `INDEX.md` 的残留层）时失败并指向原位置（同根双层会遮蔽，先合并或用 `--dir` 指定恢复） |
 | `wire` | （重）写全局指针：装新编辑器、改 `KOM_HOME`、换机器后重跑；`KOM_HOME` 指向临时目录而编辑器配置根真实时拒写（`--force` 确认）；内联 profile「沟通与协作」节前 5 条 |
 | `unwire [--project]` | 卸载指针块（默认全局层；只拆指针不删记忆数据）；与 `wire` 共用全局写锁，避免并发读写同一指令文件 |
 | `forget [--dir <路径>] [--force]` | 从全局登记册退册；默认只在当前项目内执行（非项目目录直接退出 1，避免同名目录误退真实项目），按名退册用 `--dir <项目根或记忆层目录>`；块外旧格式/手工行需 `--force`；只退册不删数据 |

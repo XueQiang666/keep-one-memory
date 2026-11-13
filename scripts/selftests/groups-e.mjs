@@ -982,10 +982,11 @@ function G50() {
   assert('分组文件已拆分', mods.length >= 4, mods.join(','));
   const all = mods.map(f => read(path.join(dir, f)) || '').join('\n');
   const regs = [...all.matchAll(/\{ n: (\d+), fn: G(\d+) \}/g)];
-  assert('50 组全部注册', regs.length === 50, String(regs.length));
-  const nums = regs.map(m => Number(m[1]));
-  assert('组号连续且函数名一致', nums.every((n, i) => n === i + 1 && Number(regs[i][2]) === n),
-    nums.slice(0, 8).join(','));
+  assert('52 组全部注册', regs.length === 52, String(regs.length));
+  // 注册表按 n 排序后才交给入口执行；跨文件书写顺序不构成契约，这里同样排序后校验
+  const nums = regs.map(m => ({ n: Number(m[1]), fn: Number(m[2]) })).sort((a, b) => a.n - b.n);
+  assert('组号连续且函数名一致', nums.every((r, i) => r.n === i + 1 && r.fn === r.n),
+    nums.slice(0, 8).map(r => r.n).join(','));
   const big = mods.filter(f => Buffer.byteLength(read(path.join(dir, f)) || '') > 60 * 1024);
   assert('单组文件不再超 60KB', big.length === 0, big.join(','));
 }

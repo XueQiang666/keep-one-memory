@@ -203,7 +203,7 @@ export function cmdDoctor() {
     }
   } else {
     const orphan = findOrphanMemDir(CWD);
-    if (orphan) bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 从模板补回`);
+    if (orphan) bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 在原位置补回（多处残留先合并）`);
     else info('当前位置不在项目记忆内（全局检查照常）');
   }
 

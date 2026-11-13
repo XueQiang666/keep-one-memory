@@ -7,7 +7,7 @@ import path from 'node:path';
 import { CWD, GLOBAL_HOME, TEMPLATES, exists, fail, info, ok, todayStr, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
-import { MEM_DIR_RELS, findProject, scaffold, shadowedMemDirs } from './project.mjs';
+import { MEM_DIR_RELS, findOrphanMemProject, findProject, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
 import { registerProject } from './registry.mjs';
 import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectAgents } from './wire.mjs';
 
@@ -59,10 +59,26 @@ export function cmdInit(args) {
         info(`检测到上层项目记忆：${parent.memDir}，init 沿用该层（子目录另立记忆层请用 --dir）`);
       }
     } else {
-      const top = gitRun(CWD, ['rev-parse', '--show-toplevel']);
-      if (top && path.resolve(top) !== path.resolve(CWD)) {
-        root = path.resolve(top);
-        info(`检测到 git 仓库根：${root}，init 以仓库根为项目根（子目录另立记忆层请用 --dir）`);
+      // INDEX 丢失不等于记忆层不存在：先在受支持位置找孤儿层，回原位置补 INDEX。
+      // 直接回落到 .keep-memory 会在 docs/memory 项目上另建一层，把旧进度永久遮蔽。
+      const orphan = findOrphanMemProject(CWD);
+      if (orphan && orphan.all.length > 1) {
+        fail(`发现多个缺 INDEX.md 的记忆目录，不能自动选择恢复位置：\n`
+          + orphan.all.map(o => `  - ${o.memDir}`).join('\n')
+          + '\n  自动挑一层会让另一层的进度留在永远读不到的位置。\n'
+          + '  先合并：把要保留的文件移入同一层，删除另一处残留后重跑 kom init；\n'
+          + '  或明确指定要恢复的那一层：kom init --dir docs/memory（或 --dir .keep-memory）');
+      }
+      if (orphan) {
+        inherited = orphan;
+        root = orphan.root;
+        info(`检测到缺 INDEX.md 的记忆层：${orphan.memDir}，init 在原位置恢复（不另建遮蔽层）`);
+      } else {
+        const top = gitRun(CWD, ['rev-parse', '--show-toplevel']);
+        if (top && path.resolve(top) !== path.resolve(CWD)) {
+          root = path.resolve(top);
+          info(`检测到 git 仓库根：${root}，init 以仓库根为项目根（子目录另立记忆层请用 --dir）`);
+        }
       }
     }
   }
@@ -78,20 +94,34 @@ export function cmdInit(args) {
         + '  .keep-memory 与 docs/memory 都在自动发现范围内，同根双层会让其中一层被永久遮蔽、永远读不到。\n'
         + `  沿用现有层：去掉 --dir 重跑 kom init；确要改用 ${explicitDir}：先把现有层移走或合并`);
     }
+    if (!exists(path.join(memDir, 'INDEX.md'))) {
+      const orphans = orphanMemDirs(root, memDir);
+      if (orphans.length) {
+        const rel = path.relative(root, orphans[0]).replace(/\\/g, '/');
+        fail(`同一项目根已有缺 INDEX.md 的记忆层 ${orphans.join('、')}，不能在 ${explicitDir} 另建新层：\n`
+          + '  旧层里的进度会被永久遮蔽、此后所有命令都读不到。\n'
+          + `  在原位置恢复：kom init --dir ${rel}；或先合并/移走旧层再重跑`);
+      }
+    }
   } else {
     for (const d of shadowedMemDirs(root, memDir)) {
       warn(`同根还有记忆层 ${d}，被 ${memDir} 遮蔽（不会被任何命令自动读取）——合并或移除其中一层`);
     }
   }
   const fresh = !exists(path.join(memDir, 'INDEX.md'));
+  const logExisted = exists(path.join(memDir, 'log')); // 脚手架会递归建目录，先记录原状态
+  // INDEX 存在也不跳过脚手架：缺接力棒/索引模板时无覆盖补齐，已有自定义文件一律保留
+  const created = scaffold(path.join(TEMPLATES, 'project'), memDir, {
+    PROJECT_NAME: path.basename(root),
+    DATE: todayStr(),
+  });
+  fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
   if (!fresh) {
-    ok(`项目记忆已存在：${memDir}（保留未动）`);
+    const extra = [];
+    if (created.length) extra.push(`补齐缺失文件 ${created.length} 个`);
+    if (!logExisted) extra.push('补建 log 目录');
+    ok(`项目记忆已存在：${memDir}（${extra.length ? `${extra.join('、')}，` : ''}已有文件保留未覆盖）`);
   } else {
-    scaffold(path.join(TEMPLATES, 'project'), memDir, {
-      PROJECT_NAME: path.basename(root),
-      DATE: todayStr(),
-    });
-    fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
     ok(`项目记忆已初始化：${memDir}`);
   }
   const projectPointer = wireProjectAgents(root, memDir);
