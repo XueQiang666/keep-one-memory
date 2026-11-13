@@ -189,7 +189,7 @@ export function tidyLoops(proj, opts = {}) {
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
   if (rotated.length) {
     const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-    const prev = readText(archivePath);
+    const prev = readTextOrThrow(archivePath);
     const archiveBody = rotated.join('\n');
     const marker = archiveMarker(archiveBody);
     // 同一批原文已归档过：只清主文件，不再追加（崩溃窗口重跑不产生重复块）
@@ -246,7 +246,7 @@ export function tidyDecisions(proj, opts = {}) {
   if (opts.dryRun) return { moved: movedCount, bytes };
   // 先归档后改主文件：归档写失败时主文件未动；归档幂等标记防崩溃重跑重复转存
   const archivePath = path.join(proj.memDir, DECISIONS_ARCHIVE_FILE);
-  const prev = readText(archivePath);
+  const prev = readTextOrThrow(archivePath);
   const archiveBody = moved.join('\n').replace(/\s*$/, '');
   const marker = archiveMarker(archiveBody);
   if (!prev || !prev.includes(marker)) {
@@ -293,7 +293,7 @@ function trimDailyLog(dir, name, opts) {
   // 重跑只清主日志，不再追加第二份。
   const arcDir = path.join(dir, LOG_ARCHIVE_DIR);
   const arcFile = path.join(arcDir, name);
-  const prev = readText(arcFile);
+  const prev = readTextOrThrow(arcFile);
   const banner = `# ${date} 工作日志归档（完成分区早期条目，由 kom tidy 搬出）\n\n`
     + '> 只搬不删：search 仍可命中；这些条目按时间早于主日志保留的条目。\n\n';
   const archiveBody = moved.join('\n\n');
@@ -308,8 +308,8 @@ function trimDailyLog(dir, name, opts) {
   return { date, moved: moved.length };
 }
 
-// 月度合并的幂等标记：月报每并入一天先写一行标记。日报删除失败或进程中断后重跑时，
-// 只补删不再追加——否则同一日会被并进月报两次（文本重复，search 也会命中两份）。
+// 月度合并标记记录来源日期；删除前另核对全文。相同内容重跑只补删，
+// 日报后来补写则追加完整新版本，宁可保留历史重复也不丢原文。
 export function mergeMarker(name) { return `<!-- kom-merge:${name} -->`; }
 
 // 日志双阈值：① 单日超 16KB → 完成分区旧条目转存 log/archive/；
@@ -374,13 +374,12 @@ export function tidyLogs(proj, opts = {}) {
         warn(`日志合并：${f} 读取失败，本轮跳过（不删除，原文仍在）`);
         continue;
       }
-      // 已并入过的判据：新格式看标记，旧版月报（无标记）退回日报标题行，避免删除失败后重复并入
+      // 日期标记只标来源，不能证明当前全文已保存：失败后补写的日报需保留完整新版本。
+      // 用整行边界核对全文，兼容旧月报；原文相同时只补删，不追加重复版本。
       const marker = mergeMarker(f);
-      const header = `# ${f.slice(0, 10)} 工作日志`;
-      if (!prev || !(prev.includes(marker) || prev.includes(header))) {
-        const body = raw.replace(/\s*$/, '');
-        if (body) { parts.push(marker, body, ''); added = true; }
-      }
+      const body = raw.replace(/\s*$/, '');
+      const saved = prev != null && (`\n${prev}\n`).includes(`\n${body}\n`);
+      if (body && !saved) { parts.push(marker, body, ''); added = true; }
       deletable.push(f);
     }
     if (added) {
@@ -480,7 +479,7 @@ export function trimLoopsBudget(proj, opts = {}) {
   if (opts.dryRun) return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
 
   const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-  const prev = readText(archivePath);
+  const prev = readTextOrThrow(archivePath);
   const detail = `「下一步」${nextMoved} 条 · 「备注」${sceneMoved} 条`;
   const archiveBody = movedText.join('\n\n').replace(/\s*$/, '');
   const marker = archiveMarker(archiveBody);

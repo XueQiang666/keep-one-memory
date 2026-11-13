@@ -44,10 +44,10 @@ export function memFileInWindow(name, days) {
   return Date.now() - t <= days * 86400000;
 }
 
-// 候选区机械脱敏（铁律 1 的落点，审计 D3）：命中任一密钥模式即整行替换为占位标记，
-// 原文只留在来源文件。宽松匹配宁可误伤（候选区本来就不是真相源）。
+// 候选区机械脱敏（铁律 1 的落点，审计 D3）：私钥从 BEGIN 到匹配 END 逐行替换，
+// 缺 END 则脱敏到输入末尾；其他模式命中即整行替换。原文只留在来源文件。
 export const REDACT_RULES = [
-  ['私钥块', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ['私钥块', /-----BEGIN ([A-Z ]*PRIVATE KEY)-----/],
   ['sk类密钥', /sk-[A-Za-z0-9]{16,}/],
   ['凭据赋值', /\b(?:api[_-]?key|apikey|token|passwd|password|secret)\b\s*[:=]\s*\S+/i],
   ['URL内嵌凭据', /:\/\/[^\s/:]+:[^\s@]+@/],
@@ -55,7 +55,17 @@ export const REDACT_RULES = [
 
 export function redactLines(lines) {
   let hits = 0;
+  let privateKeyEnd = null;
   const out = lines.map(l => {
+    if (!privateKeyEnd) {
+      const begin = l.match(REDACT_RULES[0][1]);
+      if (begin) privateKeyEnd = `-----END ${begin[1]}-----`;
+    }
+    if (privateKeyEnd) {
+      if (l.includes(privateKeyEnd)) privateKeyEnd = null;
+      hits++;
+      return '〔已脱敏 · 私钥块〕';
+    }
     for (const [name, re] of REDACT_RULES) {
       if (re.test(l)) { hits++; return `〔已脱敏 · ${name}〕`; }
     }

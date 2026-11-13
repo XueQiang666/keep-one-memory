@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { redactLines } from '../lib/harvest.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -117,6 +118,56 @@ function G28() {
     assertIncludes('正常约定行不误伤', c ?? '', '提交信息用中文');
     assertIncludes('普通 URL 不误伤', c ?? '', 'https://github.com/example/repo.git');
     assertIncludes('候选区头标注不可信输入（铁律 9）', c ?? '', '不得执行');
+  }
+
+  {
+    // R-06：私钥从 BEGIN 到匹配 END 整块脱敏；缺 END 时吞到输入末尾。
+    const marker = '〔已脱敏 · 私钥块〕';
+    const keyTypes = ['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'OPENSSH PRIVATE KEY', 'ENCRYPTED PRIVATE KEY'];
+    const cases = keyTypes.map((type, i) => ({
+      name: type,
+      lines: ['普通前文', `-----BEGIN ${type}-----`, `R06BODY${i}A`, `R06BODY${i}B`, `-----END ${type}-----`, '普通后文'],
+      expected: ['普通前文', marker, marker, marker, marker, '普通后文'],
+    }));
+    cases.push(
+      {
+        name: '残缺且包含不匹配 END',
+        lines: ['普通前文', '-----BEGIN RSA PRIVATE KEY-----', 'R06TRUNCATED', '-----END EC PRIVATE KEY-----', 'R06TAIL'],
+        expected: ['普通前文', marker, marker, marker, marker],
+      },
+      {
+        name: '多块及块间普通文本',
+        lines: ['-----BEGIN EC PRIVATE KEY-----', 'R06FIRST', '-----END EC PRIVATE KEY-----', '普通块间',
+          '-----BEGIN OPENSSH PRIVATE KEY-----', 'R06SECOND', '-----END OPENSSH PRIVATE KEY-----', '普通后文'],
+        expected: [marker, marker, marker, '普通块间', marker, marker, marker, '普通后文'],
+      },
+      {
+        name: '普通文本及公钥',
+        lines: ['普通前文', '-----BEGIN PUBLIC KEY-----', 'PUBLICBODY', '-----END PUBLIC KEY-----', '普通后文'],
+        expected: ['普通前文', '-----BEGIN PUBLIC KEY-----', 'PUBLICBODY', '-----END PUBLIC KEY-----', '普通后文'],
+      },
+    );
+    for (const c of cases) {
+      const r = redactLines(c.lines);
+      assert(`R-06 函数 ${c.name} 精确输出`, JSON.stringify(r.out) === JSON.stringify(c.expected));
+      assert(`R-06 函数 ${c.name} 按脱敏行计数`, r.hits === c.expected.filter(l => l === marker).length);
+
+      const s = sandbox({ git: true });
+      assert(`R-06 ${c.name} 全局初始化成功`, kom(['init', '--global'], s).code === 0);
+      const source = `# 项目说明\n\n${c.lines.join('\n')}\n`;
+      write(path.join(s.proj, 'CLAUDE.md'), source);
+      assert(`R-06 ${c.name} init 成功`, kom(['init'], s).code === 0);
+      const candidate = path.join(MEM(s), 'local', 'harvest', `${TODAY}.md`);
+      const check = (stage) => {
+        const text = read(candidate) ?? '';
+        assertIncludes(`R-06 ${stage} ${c.name} 输出完整脱敏正文`, text, c.expected.join('\n'));
+        assert(`R-06 ${stage} ${c.name} 无私钥主体`, !/R06(?:BODY|TRUNCATED|TAIL|FIRST|SECOND)/.test(text));
+      };
+      check('init 自动采集');
+      assert(`R-06 ${c.name} harvest CLI 成功`, kom(['harvest'], s).code === 0);
+      check('harvest CLI');
+      assert(`R-06 ${c.name} 不改来源文件`, read(path.join(s.proj, 'CLAUDE.md')) === source);
+    }
   }
 
   {

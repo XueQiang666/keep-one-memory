@@ -1,4 +1,4 @@
-// 契约 / 成本 / worktree（组 34–40）
+// 契约 / 成本 / worktree（组 34–41）
 // 由 scripts/selftest.mjs 拆分而来；公共夹具见 ../selftest-harness.mjs。
 
 import fs from 'node:fs';
@@ -797,6 +797,156 @@ function G40() {
   }
 }
 
+// ---------- 组 41：成本治理：字节预算补漏 / 大棒摘要注入 / 日志字节双阈值 ----------
+// 旧防线的两个洞：① 硬预算按条数（12 条长条目整棒 21KB 也放过）；② 日志只看天数（单日 73KB
+// 照样整文件注入）。这一组钉住按字节的机械下限，同时确认小棒与近日报的既有行为不变。
+function G41() {
+  group('成本治理：字节预算补漏 / 大棒摘要注入 / 日志字节双阈值');
+
+  {
+    // ① 12 条长条目：整棒 21KB（<旧 32KB 阈值，按条数也「合规」）→ 字节预算仍须裁
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const items = [];
+    for (let i = 1; i <= 12; i++) items.push(`- 长条目${i}：${'内容'.repeat(300)}`);
+    const baton = [
+      '# 未竟事项', '',
+      '> 最后更新：2026-01-01', '',
+      '## 当前焦点', '', '- [ ] 当前事项', '',
+      '## 下一步', '', ...items, '',
+      '## 悬而未决', '', '- [ ] 悬而未决的事不碰', '',
+      '## 备注 / 现场状态', '', '- 现场备注也不碰', '',
+    ].join('\n');
+    const bytes = Buffer.byteLength(baton, 'utf8');
+    assert('12 条长条目整棒超 14KB 硬预算', bytes > 14 * 1024, String(bytes));
+    assert('12 条长条目整棒仍低于旧 32KB 阈值（旧防线漏洞）', bytes < 32 * 1024, String(bytes));
+    write(path.join(MEM(s), 'open-loops.md'), baton);
+    assertIncludes('status 数出 12 条（旧防线会整批放过）', kom(['status'], s).out, '「下一步」12 条');
+    const r = kom(['tidy'], s);
+    assertIncludes('12 条长条目也触发字节硬预算', r.out, '棒硬预算');
+    const loops = read(path.join(MEM(s), 'open-loops.md')) || '';
+    const nextBody = loops.split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assert('长条目只留最新 1 条', (nextBody.match(/^- 长条目/gm) || []).length === 1,
+      String((nextBody.match(/^- 长条目/gm) || []).length));
+    assert('留下分区不超过 8KB', Buffer.byteLength(nextBody, 'utf8') <= 8 * 1024,
+      String(Buffer.byteLength(nextBody, 'utf8')));
+    const arc = read(path.join(MEM(s), 'open-loops-archive.md')) || '';
+    assert('长条目2 与长条目12 全文在归档', arc.includes('长条目2：') && arc.includes('长条目12：'), arc.slice(0, 200));
+  }
+
+  {
+    // ② 大棒摘要注入：>6KB 但未到硬预算 → recall 只注入 焦点 / 下一步前 12 条 / 现场
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const next = [];
+    for (let i = 1; i <= 12; i++) next.push(`- 事项${i}：${'启动'.repeat(60)}尾部标记${i}`);
+    const pending = [];
+    for (let i = 1; i <= 20; i++) pending.push(`- [ ] 悬着${i}：${'未竟'.repeat(70)}`);
+    const baton = [
+      '# 未竟事项', '',
+      '> 最后更新：2026-01-01', '',
+      '## 当前焦点', '', '- [ ] 当前事项', '',
+      '## 下一步', '', ...next, '',
+      '## 悬而未决', '', ...pending, '',
+      '## 备注 / 现场状态', '', '- 现场：分支 master', '',
+    ].join('\n');
+    const bytes = Buffer.byteLength(baton, 'utf8');
+    assert('摘要夹具超 6KB 摘要阈值', bytes > 6 * 1024, String(bytes));
+    assert('摘要夹具整棒在 14KB 内（不先被硬预算裁）', bytes <= 14 * 1024, String(bytes));
+    write(path.join(MEM(s), 'open-loops.md'), baton);
+    const r = kom(['recall'], s);
+    assertIncludes('大棒 recall 摘要注入', r.out, '摘要注入');
+    assertIncludes('摘要给焦点', r.out, '焦点：当前事项');
+    assertIncludes('摘要给下一步前 12 条', r.out, '下一步（前 12/12 条）');
+    assertIncludes('摘要给悬而未决计数', r.out, '悬而未决 20 条');
+    assertIncludes('摘要给全文按需指引', r.out, '全文按需读');
+    assert('长条目被截断（尾部标记不进注入）', !r.out.includes('尾部标记1'), r.out.slice(0, 300));
+    const projLine = r.out.split(/\r?\n/).find(l => l.startsWith('PROJECT') && l.includes('open-loops.md')) || '';
+    assert('摘要行取代整文件路径行', projLine.includes('摘要注入'), projLine);
+    // 小棒保持原样：默认模板棒直接给整文件路径（不走摘要）
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    const small = kom(['recall'], s2).out;
+    const smallLine = small.split(/\r?\n/).find(l => l.startsWith('PROJECT') && l.includes('open-loops.md')) || '';
+    assert('小棒 recall 仍给整文件路径（无摘要）', smallLine !== '' && !smallLine.includes('摘要注入'), smallLine);
+  }
+
+  {
+    // ③ 单日日志 >16KB：只搬「完成」分区最早条目 → log/archive/；结论/未竟不动、search 可命中、幂等
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const logFile = path.join(MEM(s), 'log', `${TODAY}.md`);
+    let body = `# ${TODAY} 工作日志\n\n## 完成\n\n`;
+    for (let i = 1; i <= 40; i++) body += `- 09:00 OLDLOG${pad2(i)} ${'流水'.repeat(150)}\n`;
+    body += '\n## 结论 / 踩坑\n\n- 关键结论 KEEPCONCL\n\n## 未竟事项\n\n- 未竟 STILLOPEN\n';
+    write(logFile, body);
+    assert('单日日志夹具超 16KB', Buffer.byteLength(body, 'utf8') > 16 * 1024, String(Buffer.byteLength(body, 'utf8')));
+    const lastverPath = path.join(MEM(s), '.kom-lastver.json');
+    const lastverBefore = read(lastverPath);
+    const r = kom(['tidy'], s);
+    assertIncludes('单日日志超限回显', r.out, '日志单日超限');
+    const after = read(logFile) || '';
+    assert('主日志回落到 16KB 内', Buffer.byteLength(after, 'utf8') <= 16 * 1024, String(Buffer.byteLength(after, 'utf8')));
+    assert('最新完成条目保留', after.includes('OLDLOG40'));
+    assert('最早完成条目搬出主日志', !after.includes('OLDLOG01'));
+    assert('结论分区不动', after.includes('KEEPCONCL'));
+    assert('未竟分区不动', after.includes('STILLOPEN'));
+    const doneBody = after.split(/^##\s*完成.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    const keptItems = doneBody.split(/\r?\n/).filter(l => /^-\s/.test(l)).length;
+    assert('完成分区至少留 3 条（防连续 tidy 搬空）', keptItems >= 3, `kept=${keptItems}`);
+    const arcPath = path.join(MEM(s), 'log', 'archive', `${TODAY}.md`);
+    const arc = read(arcPath) || '';
+    assertIncludes('搬出的早期条目在 log/archive', arc, 'OLDLOG01');
+    assertIncludes('归档带横幅', arc, '完成分区早期条目');
+    assertIncludes('search 命中 log/archive', kom(['search', 'OLDLOG01'], s).out, 'log/archive');
+    // D-04：模拟「归档已写、主日志没写」的崩溃窗口，重跑不得再追加一份归档
+    write(logFile, body);
+    if (lastverBefore == null) fs.rmSync(lastverPath, { force: true });
+    else write(lastverPath, lastverBefore);
+    const rCrash = kom(['tidy'], s);
+    assertIncludes('崩溃窗口重跑仍清理主日志', rCrash.out, '日志单日超限');
+    const arc2 = read(arcPath) || '';
+    assert('崩溃窗口重跑不重复归档', (arc2.match(/OLDLOG01\b/g) || []).length === 1, arc2.slice(0, 200));
+    const before = read(logFile);
+    const r2 = kom(['tidy'], s);
+    assert('二次 tidy 不再裁同一天', !r2.out.includes('日志单日超限'), r2.out);
+    assert('二次 tidy 主日志不变（幂等）', read(logFile) === before);
+  }
+
+  {
+    // ④ 日报总量 >512KB：只并最旧的 30 天以上日报；最近 30 天与近日报不动
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const dir = path.join(MEM(s), 'log');
+    const bulkDays = [];
+    for (let i = 0; i <= 44; i++) bulkDays.push(DAYS_AGO(89 - i)); // 89 天前 ~ 45 天前，均 >30 天
+    for (const d of bulkDays) {
+      const lines = [`# ${d} 工作日志`, '', '## 完成', ''];
+      for (let i = 1; i <= 15; i++) lines.push(`- 08:00 BULK${d.replace(/-/g, '')} ${'日志'.repeat(140)}`);
+      write(path.join(dir, `${d}.md`), `${lines.join('\n')}\n`);
+    }
+    const recent = DAYS_AGO(5);
+    write(path.join(dir, `${recent}.md`), `# ${recent} 工作日志\n\n## 完成\n\n- RECENTKEY 近日流水\n`);
+    const totalBytes = fs.readdirSync(dir)
+      .filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f))
+      .reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0);
+    assert('日报总量夹具超 512KB', totalBytes > 512 * 1024, String(totalBytes));
+    const r = kom(['tidy'], s);
+    assertIncludes('日报总量超限触发月度合并', r.out, '日志月度合并');
+    const oldest = bulkDays[0];
+    const oldestMonth = `${oldest.slice(0, 7)}.md`;
+    assert('最旧日报已合并删除', !fs.existsSync(path.join(dir, `${oldest}.md`)));
+    assertIncludes('合并文件保留最早条目原文', read(path.join(dir, oldestMonth)) || '', `BULK${oldest.replace(/-/g, '')}`);
+    assert('45 天前的日报仍在（只并最旧）', fs.existsSync(path.join(dir, `${bulkDays[44]}.md`)));
+    assert('30 天内的日报不动', fs.existsSync(path.join(dir, `${recent}.md`)));
+  }
+}
+
 export const groups = [
   { n: 34, fn: G34 },
   { n: 35, fn: G35 },
@@ -805,4 +955,5 @@ export const groups = [
   { n: 38, fn: G38 },
   { n: 39, fn: G39 },
   { n: 40, fn: G40 },
+  { n: 41, fn: G41 },
 ];
