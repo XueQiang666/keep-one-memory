@@ -886,6 +886,30 @@ function G52() {
   assertIncludes('R-09 归档含真实废弃节', arch, '### 真废弃 [已废弃]');
   assertIncludes('R-09 归档含节内围栏', arch, 'const x = 1; // ### [已废弃] 不是标题');
   assert('R-09 归档围栏成对', (arch.match(/^```/gm) || []).length === 2, arch);
+
+  // HTML 注释里的孤立围栏不是代码边界，不能吞掉注释后的真实废弃节
+  {
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    const dec2 = path.join(MEM(s2), 'decisions.md');
+    write(dec2, [
+      '# 决策', '',
+      '## 架构', '',
+      '<!--',
+      '```',
+      '注释里的孤立围栏，不应开启代码块',
+      '-->', '',
+      '### 注释后的废弃 [已废弃]', '',
+      '- 决定：旧', '',
+    ].join('\n'));
+
+    const r2 = kom(['tidy'], s2);
+    assert('R-09 注释内围栏不抑制轮转', r2.code === 0 && r2.out.includes('决策轮转：1 条'), r2.out + r2.err);
+    const arch2 = read(path.join(MEM(s2), 'decisions-archive.md')) || '';
+    assertIncludes('R-09 注释后的真实废弃节已归档', arch2, '### 注释后的废弃 [已废弃]');
+    assert('R-09 注释后的废弃节已移出主文件', !read(dec2).includes('### 注释后的废弃'), read(dec2));
+  }
 }
 
 export const groups = [

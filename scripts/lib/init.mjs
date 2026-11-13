@@ -7,7 +7,7 @@ import path from 'node:path';
 import { CWD, GLOBAL_HOME, TEMPLATES, exists, fail, info, ok, todayStr, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
-import { MEM_DIR_RELS, findOrphanMemProject, findProject, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
+import { MEM_DIR_RELS, findOrphanMemProject, findProject, memDirHasFiles, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
 import { registerProject } from './registry.mjs';
 import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectAgents } from './wire.mjs';
 
@@ -63,11 +63,17 @@ export function cmdInit(args) {
       // 直接回落到 .keep-memory 会在 docs/memory 项目上另建一层，把旧进度永久遮蔽。
       const orphan = findOrphanMemProject(CWD);
       if (orphan && orphan.all.length > 1) {
+        const picks = orphan.all.map(o => {
+          const rel = path.relative(o.root, o.memDir).replace(/\\/g, '/');
+          return path.resolve(o.root) === path.resolve(CWD)
+            ? `kom init --dir ${rel}`
+            : `在 ${o.root} 执行 kom init --dir ${rel}`;
+        });
         fail(`发现多个缺 INDEX.md 的记忆目录，不能自动选择恢复位置：\n`
           + orphan.all.map(o => `  - ${o.memDir}`).join('\n')
           + '\n  自动挑一层会让另一层的进度留在永远读不到的位置。\n'
           + '  先合并：把要保留的文件移入同一层，删除另一处残留后重跑 kom init；\n'
-          + '  或明确指定要恢复的那一层：kom init --dir docs/memory（或 --dir .keep-memory）');
+          + `  或指定要恢复的那一层：${picks.join('；')}`);
       }
       if (orphan) {
         inherited = orphan;
@@ -97,10 +103,14 @@ export function cmdInit(args) {
     if (!exists(path.join(memDir, 'INDEX.md'))) {
       const orphans = orphanMemDirs(root, memDir);
       if (orphans.length) {
-        const rel = path.relative(root, orphans[0]).replace(/\\/g, '/');
-        fail(`同一项目根已有缺 INDEX.md 的记忆层 ${orphans.join('、')}，不能在 ${explicitDir} 另建新层：\n`
-          + '  旧层里的进度会被永久遮蔽、此后所有命令都读不到。\n'
-          + `  在原位置恢复：kom init --dir ${rel}；或先合并/移走旧层再重跑`);
+        if (!memDirHasFiles(memDir)) {
+          const rel = path.relative(root, orphans[0]).replace(/\\/g, '/');
+          fail(`同一项目根已有缺 INDEX.md 的记忆层 ${orphans.join('、')}，不能在 ${explicitDir} 另建新层：\n`
+            + '  旧层里的进度会被永久遮蔽、此后所有命令都读不到。\n'
+            + `  在原位置恢复：kom init --dir ${rel}；或先合并/移走旧层再重跑`);
+        }
+        // 显式 --dir 指向候选残留层 = 用户已选定恢复目标；另一处只告警，不阻断
+        warn(`已按 --dir 选择恢复 ${memDir}；另一处残留 ${orphans.join('、')} 仍不会被读取，请合并或移走`);
       }
     }
   } else {

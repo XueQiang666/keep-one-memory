@@ -115,22 +115,11 @@ export function findOrphanMemProject(start) {
   return null;
 }
 
-// 向上找「有记忆目录但没 INDEX.md」的孤儿层：区分「未初始化」与「锚文件被误删」
+// 向上找「有记忆目录但没 INDEX.md」的孤儿层：与 init 共用同一选择器，
+// 体检提示、requireProject 报错和实际恢复目标必须指向同一层。
 export function findOrphanMemDir(start) {
-  let dir = path.resolve(start);
-  while (true) {
-    for (const d of ['.keep-memory', path.join('docs', 'memory')]) {
-      const cand = path.join(dir, d);
-      let isDir = false;
-      try { isDir = fs.statSync(cand).isDirectory(); } catch { continue; }
-      if (isDir && !exists(path.join(cand, 'INDEX.md'))) return cand;
-    }
-    // 与 findProject 同一边界：孤儿层也不能从嵌套仓库里越界向上认领
-    if (exists(path.join(dir, '.git'))) return null;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
+  const found = findOrphanMemProject(start);
+  return found ? found.memDir : null;
 }
 
 export function requireProject() {

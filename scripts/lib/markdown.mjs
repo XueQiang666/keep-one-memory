@@ -75,12 +75,42 @@ export function fenceStep(fence, text, indent = 0) {
   return null;
 }
 
+// HTML 注释剥离（逐行推进，comment 供下一行续用）：围栏内不调用——
+// 围栏里的注释是代码原文，不是 Markdown 注释。
+export function stripHtmlComments(raw, comment) {
+  let text = '';
+  let pos = 0;
+  while (pos < raw.length) {
+    if (comment) {
+      const end = raw.indexOf('-->', pos);
+      if (end < 0) break;
+      comment = false;
+      pos = end + 3;
+    } else {
+      const start = raw.indexOf('<!--', pos);
+      if (start < 0) { text += raw.slice(pos); break; }
+      text += raw.slice(pos, start) + ' ';
+      comment = true;
+      pos = start + 4;
+    }
+  }
+  return { text, comment };
+}
+
 // 逐行围栏归属：开闭行与围栏内行均为 true；行内代码、缩进代码块不算围栏。
+// 与 searchUnits 一样先剥离 HTML 注释，避免注释里的孤立围栏吞掉后续真实标题。
 export function fenceStates(lines) {
   let fence = null;
+  let comment = false;
   return lines.map(raw => {
     const was = !!fence;
-    fence = fenceStep(fence, raw, fence?.indent ?? 0);
+    let text = raw;
+    if (!fence) {
+      const stripped = stripHtmlComments(raw, comment);
+      text = stripped.text;
+      comment = stripped.comment;
+    }
+    fence = fenceStep(fence, text, fence?.indent ?? 0);
     return was || !!fence;
   });
 }
@@ -89,19 +119,12 @@ export function fenceStates(lines) {
 export function searchUnits(markdown, { adr = false } = {}) {
   let comment = false, fence = null;
   const rows = String(markdown).split(/\r?\n/).map((raw, i) => {
-    let text = '', pos = 0;
+    let text = raw;
     // 围栏内的 HTML 注释是代码原文，而不是 Markdown 注释。
-    if (fence) text = raw;
-    else while (pos < raw.length) {
-      if (comment) {
-        const end = raw.indexOf('-->', pos);
-        if (end < 0) break;
-        comment = false; pos = end + 3;
-      } else {
-        const start = raw.indexOf('<!--', pos);
-        if (start < 0) { text += raw.slice(pos); break; }
-        text += raw.slice(pos, start) + ' '; comment = true; pos = start + 4;
-      }
+    if (!fence) {
+      const stripped = stripHtmlComments(raw, comment);
+      text = stripped.text;
+      comment = stripped.comment;
     }
     const wasFence = !!fence;
     const codeIndent = fence?.indent ?? text.match(/^ */)[0].length;

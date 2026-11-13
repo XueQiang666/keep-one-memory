@@ -796,6 +796,28 @@ function G51() {
     assertIncludes('R-07 点名 docs/memory 残留', out, 'docs/memory');
     assertIncludes('R-07 给合并指引', out, '合并');
     assertIncludes('R-07 给指定恢复指引', out, '--dir');
+
+    // 显式选中其中一层 = 用户已决定合并方向，必须能真正完成恢复
+    const pick = kom(['init', '--dir', 'docs/memory'], s);
+    assert('R-07 显式指定候选可恢复', pick.code === 0, pick.out + pick.err);
+    assert('R-07 指定恢复补回 INDEX', read(path.join(s.proj, 'docs', 'memory', 'INDEX.md')) !== null);
+    assert('R-07 另一处残留原样保留', (read(path.join(s.proj, '.keep-memory', 'open-loops.md')) || '').includes('KEEPOLD'));
+    assert('R-07 指定恢复不碰另一处 INDEX', read(path.join(s.proj, '.keep-memory', 'INDEX.md')) === null);
+    assertIncludes('R-07 提示另一处残留未读', (pick.out + pick.err).replace(/\\/g, '/'), '另一处残留');
+  }
+
+  // R-07：体检提示与实际恢复层一致（空目录不挡含文件残留）
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    fs.mkdirSync(path.join(s.proj, '.keep-memory'), { recursive: true });
+    write(path.join(s.proj, 'docs', 'memory', 'decisions.md'), '# 旧决策\n');
+
+    const d = kom(['doctor'], s);
+    assertIncludes('R-07 体检指向实际恢复层', d.out.replace(/\\/g, '/'), 'docs/memory');
+    const r = kom(['init'], s);
+    assertIncludes('R-07 init 恢复体检所指层', r.out.replace(/\\/g, '/'), 'docs/memory');
+    assert('R-07 空 .keep-memory 不落 INDEX', read(path.join(s.proj, '.keep-memory', 'INDEX.md')) === null);
   }
 
   // R-07：显式 --dir 也不能在另一处残留之上另建遮蔽层
