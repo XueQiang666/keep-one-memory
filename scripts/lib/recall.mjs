@@ -19,6 +19,8 @@ import { relatedLayers } from './search.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, GLOBAL_TIMELINESS_DAYS } from './timeliness.mjs';
 import { findCrossProjectPatterns } from './cross.mjs';
+import { reflectReminder } from './reflect.mjs';
+import { coldFiles } from './hits.mjs';
 import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
 import { pointerPathProblems } from './wire.mjs';
 
@@ -194,6 +196,9 @@ export function cmdRecall() {
       const lp = path.join(d, 'open-loops.md');
       if (exists(lp)) console.log(`RELATED ${lp}`);
     }
+    // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次
+    const rr = reflectReminder(proj);
+    if (rr) console.log(`# ${rr}`);
     console.log('# 按需：glossary.md（生词/黑话时）、conventions.md（改代码风格前）、decisions.md（架构取舍前）、toolchain.md（环境命令）');
   } else {
     console.log('# 仅加载全局层；若当前目录是项目根，执行 kom init 建立项目记忆');
@@ -392,6 +397,15 @@ export function cmdStatus(args = {}) {
       warn(`接力棒 ${(st.bytes / 1024).toFixed(0)}KB 超预算（≈${Math.round(LOOPS_BUDGET_BYTES / 1024)}KB）：交付报告的归宿是 CHANGELOG/log/reviews，棒上留一行水位与指针；kom tidy 只搬机械可判的，语义压缩交 agent 在收尾时做`);
     }
   }
+  const { stats: hitS, cold } = coldFiles(proj);
+  if (hitS.total) {
+    info(`命中反馈（近 30 天）：${hitS.total} 次 / ${hitS.byFile.length} 个文件（kom log 正文写 hit: 文件:行 记引用）`);
+    if (cold.length) {
+      warn(`冷记忆 ${cold.length} 个（近 30 天零引用）：${cold.slice(0, 5).map(c => `${c.file}（${c.kb}KB）`).join('、')}——确认是否过期、该并条或该补索引`);
+    }
+  } else {
+    info('命中反馈：近 30 天无记录（kom log 正文写 hit: <文件>:<行> 即可累积，用来区分活记忆/冷记忆）');
+  }
   info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
   // 开场注入仪表：必读集每会话固定注入，超预算先收最大文件（每 KB 都乘以会话数）
   const load = loadSetBytes(proj);
@@ -410,6 +424,8 @@ export function cmdStatus(args = {}) {
     warn('还没有任何日志，完成任务后用 kom log "摘要" 记录');
   }
   if (pending > 0) warn('存在 [待确认] 条目，下次对话应向用户确认或删除');
+  const rrem = reflectReminder(proj);
+  if (rrem) warn(rrem);
   if (deprCount) warn(`决策有 ${deprCount} 条 [已废弃] 未轮转：kom tidy 机械搬入 ${DECISIONS_ARCHIVE_FILE}（查取舍时不必翻尸体，原文永不删）`);
 
   // 提升队列：项目层标 [待提升] 的条目机械列出。「是否同一模式、够不够第 3 次复现」是语义判断，

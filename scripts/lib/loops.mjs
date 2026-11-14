@@ -10,6 +10,7 @@ import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE } 
 import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
+import { recordHits } from './hits.mjs';
 
 // ---------- 焦点（open-loops 当前焦点）----------
 
@@ -211,6 +212,9 @@ export function cmdLog(text, args) {
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';
   const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`);
+  // 命中反馈（L2）：正文里的 hit: <文件>[:行] 记一次引用，供 status 区分活记忆/冷记忆。
+  // 记录失败不该让已成功的日志写入报错（反馈是附赠信号，不是主契约）。
+  try { recordHits(proj, summary); } catch { /* ignore */ }
   // 带 --focus 时指纹由 setFocus 回显（那才是链上最后一次写入）
   ok(`已记入 ${path.relative(proj.root, file)} → ${heading.replace('## ', '')}${args.options.focus !== undefined ? '' : freshVerNote(proj)}`);
   if (args.flags.open) info('记得同步更新 open-loops.md 的下一步与现场状态');

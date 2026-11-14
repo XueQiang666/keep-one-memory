@@ -261,6 +261,7 @@ export function cmdSearch(args) {
     }
     const state = `${hit.deprecated ? '已废弃' : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}`;
     const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}\n`
+      + `   id：${hit.t.label}:${hit.unit.start}\n`
       + `   路径：${clipped(hit.t.p, 400)}\n   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
       + snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat());
     if (size(output) + size(block) > bodyLimit) { budgetOmitted++; continue; }
@@ -279,6 +280,7 @@ export function cmdSearch(args) {
     }
   }
   output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；上限省略 ${limitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
+  output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:行> 即记一次命中（status 据此区分活记忆/冷记忆）';
   console.log(output);
   // 命中与无命中均属于读，保留版本基线刷新契约。
   if (proj && !readOnlyMode()) noteVer(proj, 'read', 'search');

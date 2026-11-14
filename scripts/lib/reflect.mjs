@@ -423,6 +423,43 @@ function cmdDismiss(args, proj) {
   touchActivity(proj);
 }
 
+// ---------- 反思时机提醒（R3）----------
+// 反思没有天然的触发点（不像批次有 close），全靠人记得跑 = 实际不会跑。
+// recall/status 这两个必经点读候选区最新快照日期，超 N 天轻推一次；可消音，防狼来了。
+export const REFLECT_REMIND_DAYS = 14;
+const REFLECT_DISMISS_FILE = '.remind-dismiss.json';
+
+// 最近一次 reflect 的日期（候选区快照文件名即日期）；从未跑过返回 null
+export function reflectLastRun(proj) {
+  const dir = path.join(proj.memDir, 'local', 'reflect');
+  let files = [];
+  try { files = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return null; }
+  return files.length ? files[files.length - 1].slice(0, 10) : null;
+}
+
+export function reflectRemindDismissed(proj) {
+  const raw = readText(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE));
+  if (!raw) return false;
+  try {
+    const w = JSON.parse(raw);
+    return typeof w.ts === 'number' && (Date.now() - w.ts) / 86400000 <= REFLECT_REMIND_DAYS;
+  } catch { return false; }
+}
+
+export function dismissReflectRemind(proj) {
+  writeText(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'reflect --stale-ok' }));
+}
+
+// 给 recall/status 的提示文本：无需提示时返回 null
+export function reflectReminder(proj) {
+  if (!proj || reflectRemindDismissed(proj)) return null;
+  const last = reflectLastRun(proj);
+  if (!last) return '本项目还没跑过 kom reflect（深度反思）：批次关闭后或每周跑一次，候选只报告、处置归 agent';
+  const gap = daysBetween(last, todayStr());
+  if (gap <= REFLECT_REMIND_DAYS) return null;
+  return `距上次 kom reflect ${gap} 天（${last}）：建议跑一次深度反思（kom reflect；--stale-ok 消音 ${REFLECT_REMIND_DAYS} 天）`;
+}
+
 // 全局层反思（--global，G3）：把项目层三检测器作用于 profile / coding-style / toolchain。
 // 只报告不自动改写——全局层是跨项目共享状态、写频数周级，自动改比漏改危险；
 // 语义层口径也不同：只认跨项目稳定的知识，项目专属内容应降级回项目层。
@@ -462,6 +499,14 @@ export function cmdReflect(args) {
       fail('--global 只出报告：不与 --apply / --words / --dismiss / --eval 同用（全局层不自动改写）');
     }
     cmdReflectGlobal();
+    return;
+  }
+  if (args.flags['stale-ok']) {
+    const proj = requireProject();
+    if (apply || words) fail('--stale-ok 只消音提醒，不跑检测；要检测请去掉 --stale-ok');
+    lockForCommand(proj.memDir, 'reflect --stale-ok');
+    dismissReflectRemind(proj);
+    ok(`反思提醒已消音 ${REFLECT_REMIND_DAYS} 天（写入新快照自然恢复提醒周期）`);
     return;
   }
   if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');

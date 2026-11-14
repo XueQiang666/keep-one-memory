@@ -441,6 +441,60 @@ function G59() {
   }
 }
 
+// ---------- 组 60：反思时机提醒（R3）与记忆命中反馈（L2）----------
+function G60() {
+  group('反思时机提醒与命中反馈（R3/L2）');
+
+  {
+    // R3：从未跑过 / 超 14 天 / 刚跑过 / 消音
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    assertIncludes('R3 从未跑过时提示', kom(['recall'], s).out, '还没跑过 kom reflect');
+
+    write(path.join(MEM(s), 'local', 'reflect', `${DAYS_AGO(30)}.md`), '# 旧快照\n');
+    assertIncludes('R3 超期提示', kom(['recall'], s).out, '距上次 kom reflect 30 天');
+
+    write(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`), '# 新快照\n');
+    assert('R3 刚跑过不提示', !kom(['recall'], s).out.includes('距上次 kom reflect'), '');
+
+    // 消音后即便超期也不再提示
+    fs.rmSync(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`), { force: true });
+    assert('R3 消音退出码 0', kom(['reflect', '--stale-ok'], s).code === 0);
+    assert('R3 消音后不再提示', !kom(['recall'], s).out.includes('距上次 kom reflect'), '');
+    assert('R3 消音不写记忆层快照', !fs.existsSync(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`)));
+  }
+
+  {
+    // L2：search 输出 id；log 写 hit: 记命中；status 统计活记忆与冷记忆
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'decisions.md'),
+      '# 决策\n\n### 2026-11-01 · 燃料账户口径\n\n- 决定：燃料账户按卷分配，单源口径\n');
+    write(path.join(MEM(s), 'glossary.md'),
+      `# 术语\n\n| 术语 | 含义 | 出处 |\n|---|---|---|\n| 燃料账户 | 预算池 | 2026-11-01 |\n\n${'补充说明行。'.repeat(80)}\n`);
+    const rs = kom(['search', '燃料账户'], s);
+    assertIncludes('L2 search 输出 id', rs.out, 'id：');
+    assertIncludes('L2 id 含文件与行', rs.out, 'decisions.md:');
+
+    const rl = kom(['log', '按 hit: .keep-memory/decisions.md:3 的决策执行', '--note'], s);
+    assert('L2 log 退出码 0', rl.code === 0, rl.out + rl.err);
+    const hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+    assert('L2 命中已落盘', hits.includes('decisions.md'), hits);
+
+    const st = kom(['status'], s);
+    assertIncludes('L2 status 命中统计', st.out, '命中反馈（近 30 天）：1 次');
+    assertIncludes('L2 冷记忆列出', st.out, '冷记忆');
+    assert('L2 被引用文件不算冷', !st.out.split('冷记忆')[1]?.includes('decisions.md'), st.out);
+
+    // 无 hit 的 log 不产生记录
+    kom(['log', '普通日志没有引用', '--note'], s);
+    const hits2 = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+    assert('L2 无 hit 不追加', (hits2.match(/decisions\.md/g) || []).length === 1, hits2);
+  }
+}
+
 export const groups = [
   { n: 53, fn: G53 },
   { n: 54, fn: G54 },
@@ -449,4 +503,5 @@ export const groups = [
   { n: 57, fn: G57 },
   { n: 58, fn: G58 },
   { n: 59, fn: G59 },
+  { n: 60, fn: G60 },
 ];
