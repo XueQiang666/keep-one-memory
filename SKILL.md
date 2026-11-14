@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.15
+version: 0.0.16
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,21 @@ version: 0.0.15
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.16 — 2026-11-15
+
+全局记忆与自我反思进化批次（memory-evolution，9 卡一次落地，权威文档 `docs/plan/2026-11-15-global-memory-self-improvement.md`）：
+
+- **R1 判噪留痕**：`kom reflect --dismiss <词条> [--reason]` 把语义层判定为噪声的缺词候选记入 `local/reflect/dismissed.json`，此后不再重复提；`--undismiss` 撤销、`--list-dismissed` 查看。防止同一批噪声每次重提导致整份报告被无视。
+- **G1 全局时效**：全局条目支持 `[待验证]` / `[已验证 YYYY-MM-DD]` / `[已过期 → 见 X]` 三种标记；`kom status` 统计 `[待验证]` 超 30 天、`[已过期]` 悬空指针（方括号可省略，手写漏括号也认）。约定见 memory-hygiene。
+- **L1 跨项目模式发现**：`kom status --cross` 扫已登记项目的 conventions/decisions，用 2-gram Jaccard 聚类提名「≥2 项目出现的同一模式」，已提升进全局层的不再提名；只提名，够不够第 3 次复现由 agent 判。
+- **L3 漏检账本消费端**：`kom reflect` 读近 30 天日志的 `miss:` 行按关键词计数，输出高频漏检 Top 5——把「攒 2 周/10 条后复盘」从人肉动作变成机械汇总。
+- **R2 反思质量度量**：`kom reflect --eval` 跑 `local/reflect/eval-queries.json` 固定查询集，输出每条命中位次与总命中率；检索核心抽 `searchMemory()` 与真实 search 同源，另写近似匹配会让度量与用户实际所见脱节。
+- **G2 全局层瘦身**：`kom tidy --global` 把 `[已废弃]` 超 8 条轮转到 `<文件>-archive.md`（只搬不删）、12KB 软预算预警、同主题多条列并条候选。
+- **G3 全局层反思**：`kom reflect --global` 对 profile/coding-style/toolchain 跑重复结论/待确认老化/时效统计，只报告不自动改写（跨项目共享状态）。
+- **R3 反思时机**：`recall` / `status` 读候选区最新快照，超 14 天或从未跑过时轻推一次；`kom reflect --stale-ok` 消音 14 天。
+- **L2 命中反馈**：`search` 每条结果带 `id：<文件>:<行>`；`kom log` 正文写 `hit: <文件>[:行]` 即记一次引用（`local/reflect/hits.jsonl`）；`status` 统计近 30 天命中分布并列出零引用的「冷记忆」。
+- 自测：新增组 56–60（`groups-f.mjs`）；全量回归见批次记录。
 
 ### 0.0.15 — 2026-11-15
 
