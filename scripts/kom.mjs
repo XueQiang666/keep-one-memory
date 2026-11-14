@@ -117,12 +117,15 @@ function usage() {
                              词面零命中时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，扩展来源随输出标注）
                              按相关性与状态排序，附来源/行号；最多20条、每文件5条、片段800码点、总输出12000码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
-  kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选
+  kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本
                              缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；--apply 机械应用：
                              重复结论的旧条目标 [已废弃]（保留最新，不删除、幂等），记当日日志审计；
                              --words 与 --apply 同用时把缺词候选登记为 glossary「待补定义」行（只登记不撰写，幂等、消毒管道字符）
                              --dismiss <词条> [--reason <原因>] 把判定为噪声的候选记入 local/reflect/dismissed.json，下次不再提
                              --undismiss <词条> 撤销；--list-dismissed 查看判噪记录
+                             --eval [--eval-file <路径>] 跑 local/reflect/eval-queries.json 固定查询集，输出命中位次与命中率
+                             --global 全局层反思（profile/coding-style/toolchain，只报告不自动改写）
+                             --stale-ok 反思时机提醒消音 14 天（不跑检测）
                              待确认永不自动改写，需 agent/用户处置；写路径走写锁 + 写前对账
    kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落
@@ -148,7 +151,7 @@ function usage() {
                              全局层瘦身（不依赖项目层）：[已废弃] 超 8 条轮转到 <文件>-archive.md
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
   kom focus "一句话" [--if-ver <指纹>]   只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」
-  kom log "摘要"             追加今日轨迹（默认进"完成"）
+  kom log "摘要"             追加今日轨迹（默认进"完成"）；正文写 hit: <文件>[:行] 记一次记忆命中
            [--note]          进"结论 / 踩坑"（知识类，不催焦点；与 --open 互斥）
            [--open]          进"未竟"（并提醒更新 open-loops）
            [--focus "…"]     顺带刷新 open-loops 当前焦点
