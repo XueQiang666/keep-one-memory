@@ -12,7 +12,9 @@
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集瘦身）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
-//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖）
+//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
+//                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注）
+//   node <skill目录>/scripts/kom.mjs reflect [--apply]    确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目）
 //   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
 //                                                         全局层沉淀跨项目偏好（只追加；停滞 14 天 recall/status 提醒，--stale-ok 不落条目只消音 30 天）
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
@@ -82,6 +84,7 @@ import { cmdFocus, cmdLog } from './lib/loops.mjs';
 import { cmdMemver } from './lib/memory.mjs';
 import { cmdPref } from './lib/prefs.mjs';
 import { cmdRecall, cmdStatus } from './lib/recall.mjs';
+import { cmdReflect } from './lib/reflect.mjs';
 import { cmdForget } from './lib/registry.mjs';
 import { cmdSearch } from './lib/search.mjs';
 import { cmdTidy } from './lib/tidy.mjs';
@@ -113,7 +116,11 @@ function usage() {
                              词面零命中时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，扩展来源随输出标注）
                              按相关性与状态排序，附来源/行号；最多20条、每文件5条、片段800码点、总输出12000码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
-  kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
+  kom reflect [--apply]      确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选
+                             缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；--apply 机械应用：
+                             重复结论的旧条目标 [已废弃]（保留最新，不删除、幂等），记当日日志审计
+                             待确认与缺词候选永不自动改写，需 agent/用户处置；写路径走写锁 + 写前对账
+   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落
                              coding-style、--tool 落 toolchain、缺省 profile）
                              --sec 可选：省略时落「其他偏好」节并回显现有节名供归类；
@@ -190,6 +197,7 @@ try {
     case 'status': cmdStatus(); break;
     case 'memver': cmdMemver(); break;
     case 'search': cmdSearch(args); break;
+    case 'reflect': cmdReflect(args); break;
     case 'pref': cmdPref(args.positional.join(' '), args); break;
     case 'tidy': cmdTidy(args); break;
     case 'focus': cmdFocus(args.positional.join(' '), args); break;

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  KOM, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write,
+  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, group, kom, read, sandbox, write,
 } from '../selftest-harness.mjs';
 
 // ---------- 组 53：search 的 glossary 查询扩展（R1）----------
@@ -102,20 +102,23 @@ function G54() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    // 三类候选原料：重复结论 / 老化待确认 / 缺词
+    // 三类候选原料：重复结论 / 老化待确认 / 缺词（引用术语需 ≥2 个日报文件）
     write(path.join(MEM(s), 'decisions.md'),
-      '# 决策\n\n### 2026-11-01 · 提交信息用中文\n\n- 背景：多人协作\n\n- 决定：type 用英文前缀\n\n'
-      + '### 2026-11-10 · 提交规范补充\n\n- 决定：提交信息用中文，type 用英文前缀\n');
+      '# 决策\n\n'
+      + `### ${DAYS_AGO(14)} · 提交规范\n\n- 背景：多人协作\n\n- 决定：提交信息用中文，type 用英文前缀\n\n`
+      + `### ${DAYS_AGO(3)} · 提交规范补充\n\n- 决定：提交信息用中文，type 用英文前缀\n`);
     write(path.join(MEM(s), 'open-loops.md'),
       '# 未竟事项\n\n## 当前焦点\n\n- [ ] 日常\n\n'
-      + `## 悬而未决\n\n- [ ] 疑似倾向 zod 做校验 [待确认]（${'2026-10-01'}）\n`);
-    write(path.join(MEM(s), 'log', '2026-11-15.md'),
-      '# 2026-11-15 工作日志\n\n## 结论 / 踩坑\n- 反复出现黑话「燃料池」但 glossary 没有该词\n');
+      + `## 悬而未决\n\n- [ ] 疑似倾向 zod 做校验 [待确认]（${DAYS_AGO(30)}）\n`);
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(2)}.md`),
+      `# ${DAYS_AGO(2)} 工作日志\n\n## 结论 / 踩坑\n- 反复出现黑话「燃料池」但 glossary 没有该词\n`);
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(1)}.md`),
+      `# ${DAYS_AGO(1)} 工作日志\n\n## 结论 / 踩坑\n- 燃料池口径再确认，仍用「燃料池」指代\n`);
     return s;
   };
 
   {
-    // dry-run：只产候选，不改记忆层
+    // 缺省（dry-run）：只产候选 + 写候选区，不改共享记忆层
     const s = setup();
     const before = read(path.join(MEM(s), 'decisions.md'));
     const r = kom(['reflect'], s);
@@ -124,16 +127,20 @@ function G54() {
     assertIncludes('R2 老化待确认候选', r.out, '[待确认]');
     assertIncludes('R2 缺词候选', r.out, '燃料池');
     assert('R2 dry-run 不改决策', read(path.join(MEM(s), 'decisions.md')) === before, '决策文件被修改');
+    assert('R2 候选区快照已写', read(path.join(MEM(s), 'local', 'reflect', TODAY + '.md')) !== null, '候选区文件缺失');
 
-    // --apply：三类机械操作落盘（合并=旧条目废弃化 + 保留；补词=glossary 追加）
+    // --apply：重复结论旧条目 [已废弃] 标记（保留最新，不删除）；待确认/缺词不自动改写
     const r2 = kom(['reflect', '--apply'], s);
     assert('R2 apply 退出码 0', r2.code === 0, r2.out + r2.err);
     const dec = read(path.join(MEM(s), 'decisions.md')) || '';
     const glo = read(path.join(MEM(s), 'glossary.md')) || '';
-    assert('R2 合并操作落盘', dec.includes('[已废弃'), dec);
-    assert('R2 只搬不删（旧决策正文保留）', dec.includes('背景：多人协作'), dec);
-    assertIncludes('R2 补词落盘', glo, '燃料池');
-    assert('R2 apply 幂等（重复申请无新增候选操作）', kom(['reflect', '--apply'], s).code === 0);
+    assert('R2 旧条目已标废弃', dec.includes(`[已废弃 ${TODAY}]`), dec);
+    assert('R2 最新条目原样保留', dec.includes(`### ${DAYS_AGO(3)} · 提交规范补充`), dec);
+    assert('R2 只标记不删除（旧正文保留）', dec.includes('背景：多人协作'), dec);
+    assert('R2 缺词候选不自动落表', !glo.includes('燃料池'), glo);
+    assert('R2 apply 幂等（重复申请无新增标记）', kom(['reflect', '--apply'], s).code === 0);
+    const dec2 = read(path.join(MEM(s), 'decisions.md')) || '';
+    assert('R2 幂等后废弃标记不翻倍', (dec2.match(/\[已废弃/g) || []).length === 1, dec2);
 
     // 无候选时不产噪、退出码 0
     const s2 = sandbox({ git: true });
