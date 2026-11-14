@@ -7,10 +7,39 @@ import { createHash } from 'node:crypto';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
+import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
 import { loadEditorEntries, pointerPathProblems } from './wire.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
+
+// 项目层 Markdown 内联链接死链盘点：`[文本](目标)` 且目标解析后不存在。
+// 跳过外链（scheme:）、纯锚点（#开头）、围栏内行；`file.md#锚` 剥锚后查文件。
+// 图片链接 `![…](…)` 同样命中正则，一并检查。不做 URL 解码以外的启发式，不联网。
+export function deadLocalLinks(memDir, files) {
+  const out = [];
+  for (const f of files) {
+    const p = path.join(memDir, f);
+    const md = readText(p);
+    if (md == null) continue;
+    const lines = md.split(/\r?\n/);
+    const fence = fenceStates(lines);
+    lines.forEach((line, i) => {
+      if (fence[i]) return;
+      for (const m of line.matchAll(/\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+        const raw = m[1];
+        if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z]:[\\/]/i.test(raw)) continue; // 外链（盘符路径除外）
+        if (raw.startsWith('#')) continue; // 纯锚点
+        const target = raw.split('#')[0];
+        if (!target) continue;
+        if (!exists(path.resolve(path.dirname(p), target))) {
+          out.push({ file: f, line: i + 1, target: raw });
+        }
+      }
+    });
+  }
+  return out;
+}
 
 // 已知的 skill 安装位置（用户级；项目级如 <proj>/.trae/skills 无法枚举，靠人跑 doctor）
 // 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错
@@ -200,6 +229,15 @@ export function cmdDoctor() {
       if (gap > 14) bad(`接力棒「最后更新」停在 ${lu[1]}（${gap} 天前）——若项目仍活跃，该刷新焦点了`);
       else info(`接力棒最后更新：${lu[1]}`);
     }
+    // 失效入口检查（P2 确定性有效性检查的子集，R3 卡）：项目层 Markdown 内联链接指向本机
+    // 不存在的文件/目录即报死链。只查「本地路径存在性」这一可可靠判断的事项：
+    // 外链（http/https/mailto）、纯锚点、代码围栏内一律不查，不联网。
+    const dead = deadLocalLinks(proj.memDir, ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md']);
+    for (const d of dead.slice(0, 10)) {
+      bad(`记忆内链接死链：${d.file}:${d.line} → ${d.target}（目标不存在）`);
+    }
+    if (dead.length > 10) bad(`另有 ${dead.length - 10} 个死链未逐条列出`);
+    if (!dead.length) ok('记忆层内联链接无死链');
     // 批次接力体检：多个批次自称在途且无指针 = 需人工 adopt；单孤儿跑 batch 子命令即自愈，只提示；
     // 指针有效时非当前批次的谎报文件（旧版 close 存档）降为提示
     const bDir = path.join(proj.memDir, 'batches');
