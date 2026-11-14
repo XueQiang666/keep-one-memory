@@ -306,10 +306,72 @@ function G57() {
   }
 }
 
+// ---------- 组 58：漏检账本消费端（L3）与反思质量度量（R2）----------
+function G58() {
+  group('漏检账本与反思质量度量（L3/R2）');
+
+  {
+    // L3：reflect 读近 30 天日志里的 miss 行，按关键词计数取 Top
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(1)}.md`),
+      '# 日志\n\n## 结论 / 踩坑\n'
+      + '- miss: 燃料账 → 期望命中 decisions 的燃料账户口径\n'
+      + '- miss: 燃料账 → 期望命中 glossary\n'
+      + '- miss: 批次水位 → 期望命中 open-loops\n');
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(40)}.md`),
+      '# 日志\n\n## 结论 / 踩坑\n- miss: 窗外的旧词 → 期望命中 x\n');
+    const r = kom(['reflect'], s);
+    assert('L3 reflect 退出码 0', r.code === 0, r.out + r.err);
+    assertIncludes('L3 漏检账本统计', r.out, '漏检账本（近 30 天）：3 条');
+    assertIncludes('L3 Top 词计数', r.out, '燃料账（2 次');
+    assert('L3 超窗日志不计', !r.out.includes('旧词'), r.out);
+
+    // 零账本不产噪
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    assert('L3 零账本不显示该节', !kom(['reflect'], s2).out.includes('漏检账本（近'), '');
+  }
+
+  {
+    // R2：固定查询集 eval，命中率与首位命中可对比
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'decisions.md'),
+      '# 决策\n\n### 2026-11-01 · 燃料账户口径\n\n- 决定：燃料账户按卷分配，单源口径\n');
+    const evalFile = path.join(MEM(s), 'local', 'reflect', 'eval-queries.json');
+    write(evalFile, JSON.stringify([
+      { q: '燃料账户', expect: 'decisions.md' },
+      { q: '绝不存在的查询词xyz', expect: 'decisions.md' },
+    ], null, 2));
+    const r = kom(['reflect', '--eval'], s);
+    assert('R2 eval 退出码 0', r.code === 0, r.out + r.err);
+    assertIncludes('R2 eval 有命中项', r.out, '✓');
+    assertIncludes('R2 eval 有未命中项', r.out, '✗');
+    assertIncludes('R2 eval 命中率', r.out, '命中率：1/2（50.0%）');
+    assert('R2 eval 不写入记忆层', !read(path.join(MEM(s), 'decisions.md')).includes('[已废弃'), '');
+
+    // 无查询集时给出格式指引
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    const r2 = kom(['reflect', '--eval'], s2);
+    assert('R2 无查询集提示', r2.out.includes('没有固定查询集'), r2.out);
+    assertIncludes('R2 给出格式示例', r2.out, '"q":"燃料账"');
+
+    // --eval 与 --apply 互斥
+    assert('R2 eval 与 apply 互斥', kom(['reflect', '--eval', '--apply'], s).code === 1);
+  }
+}
+
 export const groups = [
   { n: 53, fn: G53 },
   { n: 54, fn: G54 },
   { n: 55, fn: G55 },
   { n: 56, fn: G56 },
   { n: 57, fn: G57 },
+  { n: 58, fn: G58 },
 ];

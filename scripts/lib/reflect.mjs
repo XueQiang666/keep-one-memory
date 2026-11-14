@@ -12,6 +12,7 @@ import { lockForCommand } from './lock.mjs';
 import { fenceStates, glossaryTerms, itemBlocks } from './markdown.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
+import { searchMemory } from './search.mjs';
 import { touchActivity } from './registry.mjs';
 import { appendLog } from './loops.mjs';
 
@@ -176,12 +177,55 @@ export function findMissingTerms(proj) {
   return out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term)).slice(0, REFLECT_MISSING_CAP);
 }
 
+// ---------- 漏检账本消费端（L3）----------
+// 账本本身只是 `kom log --note "miss: <关键词> → 期望命中 <…>"` 的文本行（零代码约定），
+// 原先只有写入端没有消费端——「攒 2 周/10 条后复盘」全靠人记着。这里做机械汇总：
+// 读近 N 天日志里的 miss 行，按关键词计数取 Top K，复盘时直接看表。
+export const MISS_LEDGER_DAYS = 30;
+export const MISS_LEDGER_TOP = 5;
+
+export function findMissLedger(proj, days = MISS_LEDGER_DAYS) {
+  const logDir = path.join(proj.memDir, 'log');
+  let files = [];
+  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return { total: 0, top: [] }; }
+  const today = todayStr();
+  const counts = new Map();
+  let total = 0;
+  for (const f of files) {
+    const d = f.slice(0, 10);
+    if (daysBetween(d, today) > days) continue;
+    const md = readText(path.join(logDir, f));
+    if (!md) continue;
+    const lines = md.split(/\r?\n/);
+    const fence = fenceStates(lines);
+    lines.forEach((line, i) => {
+      if (fence[i]) return;
+      const m = line.match(/miss\s*[:：]\s*(.+)$/i);
+      if (!m) return;
+      total++;
+      // 关键词 = 冒号后到箭头前的那一段（没有箭头就整段），去引号与反引号
+      const kw = m[1].split(/→|->/)[0].replace(/[`「」『』"“”']/g, '').trim();
+      if (!kw) return;
+      const key = kw.toLowerCase();
+      if (!counts.has(key)) counts.set(key, { term: kw, count: 0, files: new Set() });
+      const e = counts.get(key);
+      e.count++;
+      e.files.add(f);
+    });
+  }
+  const top = [...counts.values()]
+    .map(x => ({ term: x.term, count: x.count, files: x.files.size }))
+    .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
+    .slice(0, MISS_LEDGER_TOP);
+  return { total, top };
+}
+
 // ---------- 报告渲染 ----------
 
-function buildReport(dups, stale, missing, dismissedCount = 0) {
+function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { total: 0, top: [] }) {
   const lines = [`# kom reflect — 确定性反思候选（${todayStr()}）`, ''];
-  if (!dups.length && !stale.length && !missing.length) {
-    lines.push('无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词均为零）。');
+  if (!dups.length && !stale.length && !missing.length && !missLedger.total) {
+    lines.push('无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本均为零）。');
     return lines.join('\n');
   }
   lines.push(`重复结论条目：${dups.length} 组（--apply 可机械废弃旧条目：标记 [已废弃] 保留最新，不删除）`);
@@ -197,6 +241,12 @@ function buildReport(dups, stale, missing, dismissedCount = 0) {
   lines.push('');
   lines.push(`glossary 缺词候选（供评估补词，不自动落表）：${missing.length} 个${dismissedCount ? `（另有 ${dismissedCount} 个已判噪，不再列出：--list-dismissed 查看）` : ''}`);
   for (const m of missing) lines.push(`  - ${m.term}（${m.kind}，${m.files} 个日报文件）`);
+  if (missLedger.total) {
+    lines.push('');
+    lines.push(`漏检账本（近 ${MISS_LEDGER_DAYS} 天）：${missLedger.total} 条${missLedger.top.length ? `；高频 Top ${missLedger.top.length}：` : ''}`);
+    for (const t of missLedger.top) lines.push(`  - ${t.term}（${t.count} 次，${t.files} 个日报）`);
+    lines.push('  复盘：同一关键词反复漏 = glossary 扩展救不动，才考虑向量（重开条件见选型复议文档）');
+  }
   lines.push('');
   lines.push('本命令不调用模型；--apply 只做重复结论的 [已废弃] 标记，其余候选需 agent/用户处置。');
   return lines.join('\n');
@@ -277,6 +327,49 @@ export function applyAppendMissingTerms(proj, missing, today) {
   return { added: rows.length };
 }
 
+// ---------- 反思质量度量（--eval，R2）----------
+// 固定查询集是唯一能回答「这次反思让记忆变好还是变坏」的机制：同一组真实检索场景，
+// 反思/补词前后各跑一次，命中率与首位命中可对比。查询集由使用方提供（local/，不入库）。
+export const EVAL_DEFAULT_FILE = 'local/reflect/eval-queries.json';
+export const EVAL_TOP_K = 5;
+
+function evalHitOf(h, expect) {
+  return h.t.label.includes(expect) || h.heading.includes(expect);
+}
+
+export function cmdEval(proj, args) {
+  const rel = String(args.options['eval-file'] || EVAL_DEFAULT_FILE).replace(/\\/g, '/');
+  const p = path.resolve(proj.memDir, rel);
+  const raw = readText(p);
+  if (!raw) {
+    info(`没有固定查询集：${rel}`);
+    console.log('  格式（JSON 数组，每条一个真实检索场景）：');
+    console.log('  [{"q":"燃料账","expect":"decisions.md"},{"q":"批次水位","expect":"open-loops.md"}]');
+    console.log(`  expect 匹配命中条目的文件名或标题文本；可选 "scope"/"all"/"top"（默认 top ${EVAL_TOP_K}）`);
+    console.log('  建好后 kom reflect --eval 输出命中率与首位命中；反思/补词前后各跑一次即可对比');
+    return;
+  }
+  let cases;
+  try { cases = JSON.parse(raw); } catch (e) { fail(`查询集不是合法 JSON：${rel}（${e.message}）`); }
+  if (!Array.isArray(cases) || !cases.length) fail(`查询集需为非空数组：${rel}`);
+  let pass = 0;
+  const lines = [`# kom reflect --eval — 反思质量度量（${todayStr()}）`, '', `查询集：${rel}（${cases.length} 条）`];
+  cases.forEach((c, i) => {
+    const q = String(c && c.q || '').trim();
+    const expect = String(c && c.expect || '').trim();
+    if (!q || !expect) { lines.push(`  ${i + 1}. ✗ 用例缺 q/expect：${JSON.stringify(c)}`); return; }
+    const k = Number.isFinite(c.top) && c.top > 0 ? c.top : EVAL_TOP_K;
+    const { hits } = searchMemory({ proj, kws: q.split(/\s+/).filter(Boolean), scope: c.scope || 'all', all: !!c.all });
+    const rank = hits.slice(0, k).findIndex(h => evalHitOf(h, expect));
+    if (rank >= 0) { pass++; lines.push(`  ${i + 1}. ✓ 「${q}」→ ${expect}（第 ${rank + 1} 位）`); }
+    else lines.push(`  ${i + 1}. ✗ 「${q}」→ ${expect}（top ${k} 未命中，共 ${hits.length} 处命中）`);
+  });
+  const rate = ((pass / cases.length) * 100).toFixed(1);
+  lines.push('', `命中率：${pass}/${cases.length}（${rate}%）`);
+  if (pass < cases.length) lines.push('未命中项要么补 glossary 词条，要么确认查询集期望本身是否合理；反思/补词后重跑对比');
+  console.log(lines.join('\n'));
+}
+
 // 判噪记录维护：独立于检测/应用，只写 local/（不是记忆层内容变更，不需要 --if-ver 对账）
 function cmdDismiss(args, proj) {
   const dismiss = (args.options.dismiss || '').trim();
@@ -323,6 +416,11 @@ export function cmdReflect(args) {
   const words = !!args.flags.words;
   if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
   const proj = requireProject();
+  if (args.flags.eval) {
+    if (apply || words) fail('--eval 是度量，不与 --apply/--words 同用');
+    cmdEval(proj, args);
+    return;
+  }
   if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) {
     cmdDismiss(args, proj);
     return;
@@ -335,8 +433,9 @@ export function cmdReflect(args) {
   const dups = findDuplicateGroups(proj);
   const stale = findStalePending(proj);
   const missing = findMissingTerms(proj);
+  const missed = findMissLedger(proj);
   const dismissedCount = Object.keys(readDismissed(proj)).length;
-  const report = buildReport(dups, stale, missing, dismissedCount);
+  const report = buildReport(dups, stale, missing, dismissedCount, missed);
   console.log(report);
 
   // 候选区快照（local/ 不入 git、不入 MEMVER；当日重跑覆盖刷新）

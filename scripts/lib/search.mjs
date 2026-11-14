@@ -166,13 +166,10 @@ export function expandKeywords(kws, terms) {
   return changed ? { alts, note } : null;
 }
 
-export function cmdSearch(args) {
-  const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive]（标题链＋条目内 AND；不区分大小写）');
-  const contentScope = args.options?.scope ?? 'all';
-  if (!SCOPES.includes(contentScope)) fail(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
-  const all = !!args.flags.all;
-  const proj = findProject(CWD);
+// 检索核心：目标枚举 + 标题链/条目 AND 匹配 + glossary 扩展重查。
+// 抽成纯读函数供 cmdSearch 渲染与 reflect --eval 复用——eval 必须与真实检索同源，
+// 另写一套「近似匹配」会让度量结果与用户实际看到的检索脱节。
+export function searchMemory({ proj, kws, scope = 'all', all = false }) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(GLOBAL_HOME, f) });
@@ -188,7 +185,6 @@ export function cmdSearch(args) {
       targets.push(...layerTargets(dir, `${row.name}/${row.mem}/`));
     }
   }
-  const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
   const unique = [];
   for (const target of targets) {
     if (!unique.some(t => samePath(t.p, target.p))) unique.push(targetMeta(target));
@@ -210,7 +206,7 @@ export function cmdSearch(args) {
     const flat = groups.flat();
     for (let order = 0; order < unique.length; order++) {
       const t = unique[order];
-      if (contentScope !== 'all' && !(contentScope === 'archive' ? t.archive : t.category === contentScope)) continue;
+      if (scope !== 'all' && !(scope === 'archive' ? t.archive : t.category === scope)) continue;
       const md = readText(t.p);
       if (md == null) {
         // 目标来自目录枚举，读不到只可能是权限/占用（Q1-02）：静默跳过会让「无命中」说谎
@@ -238,6 +234,18 @@ export function cmdSearch(args) {
   }
   hits.sort((a, b) => Number(a.deprecated) - Number(b.deprecated) || b.titleHits - a.titleHits ||
     b.phrase - a.phrase || Number(a.t.archive) - Number(b.t.archive) || a.order - b.order || a.unit.start - b.unit.start);
+  return { hits, expanded, usedAlts, skippedUnreadable, targets: unique, related };
+}
+
+export function cmdSearch(args) {
+  const kws = args.positional.map(w => w.trim()).filter(Boolean);
+  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive]（标题链＋条目内 AND；不区分大小写）');
+  const contentScope = args.options?.scope ?? 'all';
+  if (!SCOPES.includes(contentScope)) fail(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
+  const all = !!args.flags.all;
+  const proj = findProject(CWD);
+  const { hits, expanded, usedAlts, skippedUnreadable, related } = searchMemory({ proj, kws, scope: contentScope, all });
+  const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
 
   let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope} · 范围：${scope}\n`;
   output += `# 全局层：${clipped(GLOBAL_HOME, 500)}${proj ? ` · 项目层：${clipped(proj.memDir, 500)}` : ''}\n`;
