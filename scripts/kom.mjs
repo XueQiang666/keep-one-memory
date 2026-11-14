@@ -14,7 +14,7 @@
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
 //   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
 //                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注）
-//   node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目，--words 补词登记）
+//   node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目，--words 补词登记，--dismiss/--undismiss 判噪留痕）
 //   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
 //                                                         全局层沉淀跨项目偏好（只追加；停滞 14 天 recall/status 提醒，--stale-ok 不落条目只消音 30 天）
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
@@ -120,6 +120,8 @@ function usage() {
                              缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；--apply 机械应用：
                              重复结论的旧条目标 [已废弃]（保留最新，不删除、幂等），记当日日志审计；
                              --words 与 --apply 同用时把缺词候选登记为 glossary「待补定义」行（只登记不撰写，幂等、消毒管道字符）
+                             --dismiss <词条> [--reason <原因>] 把判定为噪声的候选记入 local/reflect/dismissed.json，下次不再提
+                             --undismiss <词条> 撤销；--list-dismissed 查看判噪记录
                              待确认永不自动改写，需 agent/用户处置；写路径走写锁 + 写前对账
    kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落

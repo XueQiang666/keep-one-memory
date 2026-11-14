@@ -103,12 +103,36 @@ export function findStalePending(proj) {
   return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 
+// ---------- 判噪留痕（--dismiss / --undismiss）----------
+// 语义层判定某候选是噪声后落这里，下次不再重复提——没有留痕的反思会越用越吵：
+// 同一批噪声每次重提，第三次起人就开始无视整份报告，真候选也被跳过。
+// 只写 local/（不入 git、不入 MEMVER），记录原因与日期，可撤销。
+const DISMISS_FILE = 'dismissed.json';
+
+export function dismissedPath(proj) {
+  return path.join(proj.memDir, 'local', 'reflect', DISMISS_FILE);
+}
+
+export function readDismissed(proj) {
+  const raw = readText(dismissedPath(proj));
+  if (!raw) return {};
+  try {
+    const o = JSON.parse(raw);
+    return o && typeof o.terms === 'object' && o.terms ? o.terms : {};
+  } catch { return {}; }
+}
+
+function writeDismissed(proj, terms) {
+  writeText(dismissedPath(proj), `${JSON.stringify({ updated: todayStr(), terms }, null, 2)}\n`);
+}
+
 // 缺词候选：ASCII 标识符（≥3 个日报文件）与「」引用术语（≥2 个日报文件），
 // 且尚未出现在 glossary.md 中。纯候选清单，供 agent 评估补词，不自动落表。
 export function findMissingTerms(proj) {
   const logDir = path.join(proj.memDir, 'log');
   let files = [];
   try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return []; }
+  const dismissed = new Set(Object.keys(readDismissed(proj)).map(k => k.toLowerCase()));
   const asciiFiles = new Map(); // token -> Set(日报文件)
   const quotedFiles = new Map();
   for (const f of files) {
@@ -140,12 +164,12 @@ export function findMissingTerms(proj) {
   const glossary = (readText(path.join(proj.memDir, 'glossary.md')) || '').toLowerCase();
   const out = [];
   for (const [t, set] of asciiFiles) {
-    if (set.size >= REFLECT_TOKEN_MIN_FILES && !glossary.includes(t.toLowerCase())) {
+    if (set.size >= REFLECT_TOKEN_MIN_FILES && !glossary.includes(t.toLowerCase()) && !dismissed.has(t.toLowerCase())) {
       out.push({ term: t, files: set.size, kind: '标识符' });
     }
   }
   for (const [t, set] of quotedFiles) {
-    if (set.size >= REFLECT_QUOTED_MIN_FILES && !glossary.includes(t.toLowerCase())) {
+    if (set.size >= REFLECT_QUOTED_MIN_FILES && !glossary.includes(t.toLowerCase()) && !dismissed.has(t.toLowerCase())) {
       out.push({ term: t, files: set.size, kind: '引用术语' });
     }
   }
@@ -154,7 +178,7 @@ export function findMissingTerms(proj) {
 
 // ---------- 报告渲染 ----------
 
-function buildReport(dups, stale, missing) {
+function buildReport(dups, stale, missing, dismissedCount = 0) {
   const lines = [`# kom reflect — 确定性反思候选（${todayStr()}）`, ''];
   if (!dups.length && !stale.length && !missing.length) {
     lines.push('无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词均为零）。');
@@ -171,7 +195,7 @@ function buildReport(dups, stale, missing) {
   for (const s of stale.slice(0, 10)) lines.push(`  - ${s.file}:${s.line}（${s.date}，${s.days} 天前）${s.text}`);
   if (stale.length > 10) lines.push(`  …另有 ${stale.length - 10} 条未逐条列出`);
   lines.push('');
-  lines.push(`glossary 缺词候选（供评估补词，不自动落表）：${missing.length} 个`);
+  lines.push(`glossary 缺词候选（供评估补词，不自动落表）：${missing.length} 个${dismissedCount ? `（另有 ${dismissedCount} 个已判噪，不再列出：--list-dismissed 查看）` : ''}`);
   for (const m of missing) lines.push(`  - ${m.term}（${m.kind}，${m.files} 个日报文件）`);
   lines.push('');
   lines.push('本命令不调用模型；--apply 只做重复结论的 [已废弃] 标记，其余候选需 agent/用户处置。');
@@ -253,11 +277,56 @@ export function applyAppendMissingTerms(proj, missing, today) {
   return { added: rows.length };
 }
 
+// 判噪记录维护：独立于检测/应用，只写 local/（不是记忆层内容变更，不需要 --if-ver 对账）
+function cmdDismiss(args, proj) {
+  const dismiss = (args.options.dismiss || '').trim();
+  const undismiss = (args.options.undismiss || '').trim();
+  if (args.flags['list-dismissed']) {
+    if (dismiss || undismiss) fail('--list-dismissed 不与 --dismiss/--undismiss 同用');
+    const terms = readDismissed(proj);
+    const keys = Object.keys(terms).sort();
+    if (!keys.length) { info('判噪记录为空：还没有候选被判定为噪声'); return; }
+    ok(`已判噪 ${keys.length} 条（这些词不会再出现在缺词候选里）：`);
+    for (const k of keys) {
+      const v = terms[k] || {};
+      console.log(`  - ${k}（${v.date || '无日期'}${v.reason ? `，${v.reason}` : ''}）`);
+    }
+    return;
+  }
+  if (dismiss && undismiss) fail('--dismiss 与 --undismiss 互斥：一次只处理一条');
+  const term = dismiss || undismiss;
+  if (!term) fail('用法：kom reflect --dismiss <词条> [--reason <原因>] | --undismiss <词条> | --list-dismissed');
+  if (dismiss && (args.flags.apply || args.flags.words)) fail('--dismiss 是判噪登记，不与 --apply/--words 同用');
+  lockForCommand(proj.memDir, 'reflect --dismiss');
+  const terms = readDismissed(proj);
+  const existing = Object.keys(terms).find(k => k.toLowerCase() === term.toLowerCase());
+  if (dismiss) {
+    if (existing) {
+      info(`「${existing}」已在判噪记录中（${terms[existing].date || '无日期'}），未重复写入；要改原因先 --undismiss`);
+      return;
+    }
+    const reason = oneline(args.options.reason || '').trim();
+    terms[term] = { date: todayStr(), reason };
+    writeDismissed(proj, terms);
+    ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；下次 reflect 不再列为缺词候选（--undismiss 可撤销）`);
+  } else {
+    if (!existing) fail(`判噪记录里没有「${term}」；当前 ${Object.keys(terms).length} 条，--list-dismissed 查看`);
+    delete terms[existing];
+    writeDismissed(proj, terms);
+    ok(`已撤销判噪：「${existing}」，下次 reflect 会重新列为候选`);
+  }
+  touchActivity(proj);
+}
+
 export function cmdReflect(args) {
   const apply = !!args.flags.apply;
   const words = !!args.flags.words;
   if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
   const proj = requireProject();
+  if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) {
+    cmdDismiss(args, proj);
+    return;
+  }
   if (apply) {
     // 写路径：与 focus/log 同一写锁 + 写前对账契约
     lockForCommand(proj.memDir, 'reflect');
@@ -266,7 +335,8 @@ export function cmdReflect(args) {
   const dups = findDuplicateGroups(proj);
   const stale = findStalePending(proj);
   const missing = findMissingTerms(proj);
-  const report = buildReport(dups, stale, missing);
+  const dismissedCount = Object.keys(readDismissed(proj)).length;
+  const report = buildReport(dups, stale, missing, dismissedCount);
   console.log(report);
 
   // 候选区快照（local/ 不入 git、不入 MEMVER；当日重跑覆盖刷新）

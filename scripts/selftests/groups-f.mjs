@@ -156,6 +156,25 @@ function G54() {
     const glo5 = read(path.join(MEM(s4), 'glossary.md')) || '';
     assert('W1 幂等不重复登记', (glo5.match(/待补定义/g) || []).length === 1, glo5);
 
+    // R1 判噪留痕：语义层判定为噪声的候选不再重复提，可撤销（防「越用越吵」）
+    const s5 = setup();
+    const r5d = kom(['reflect', '--dismiss', '燃料池', '--reason', '通用词，非项目黑话'], s5);
+    assert('R1 dismiss 退出码 0', r5d.code === 0, r5d.out + r5d.err);
+    assertIncludes('R1 dismiss 确认', r5d.out, '已判噪');
+    const r5 = kom(['reflect'], s5);
+    assert('R1 判噪后不再列为候选', !r5.out.includes('燃料池'), r5.out);
+    assertIncludes('R1 报告提示已判噪数', r5.out, '已判噪');
+    const l5 = kom(['reflect', '--list-dismissed'], s5);
+    assertIncludes('R1 判噪记录可列出', l5.out, '燃料池');
+    assertIncludes('R1 判噪记录带原因', l5.out, '通用词，非项目黑话');
+    kom(['reflect', '--dismiss', '燃料池'], s5);
+    const dj = read(path.join(MEM(s5), 'local', 'reflect', 'dismissed.json')) || '';
+    assert('R1 判噪幂等不重复写', (dj.match(/燃料池/g) || []).length === 1, dj);
+    assert('R1 undismiss 退出码 0', kom(['reflect', '--undismiss', '燃料池'], s5).code === 0);
+    assert('R1 撤销后重新列为候选', kom(['reflect'], s5).out.includes('燃料池'));
+    assert('R1 撤销不存在的词报错', kom(['reflect', '--undismiss', '不存在的词'], s5).code === 1);
+    assert('R1 dismiss 与 apply 互斥', kom(['reflect', '--dismiss', 'x', '--apply'], s5).code === 1);
+
     // 无候选时不产噪、退出码 0
     const s2 = sandbox({ git: true });
     kom(['init', '--global'], s2);

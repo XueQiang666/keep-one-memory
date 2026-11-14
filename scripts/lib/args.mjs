@@ -6,8 +6,8 @@ import { fail } from './base.mjs';
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words'];
+export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'reason'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
 // （自动瘦身、last-read 指纹、批次自动认领）。写命令在入口统一拒收。
@@ -26,7 +26,7 @@ export const CMD_SWITCHES = {
   status:  { options: [], flags: [] },
   memver:  { options: [], flags: [] },
   search:  { options: ['scope'], flags: ['all'] },
-  reflect: { options: ['if-ver'], flags: ['apply', 'words'] },
+  reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'reason'], flags: ['apply', 'words', 'list-dismissed'] },
   pref:    { options: ['src', 'sec'], flags: ['style', 'tool', 'stale-ok'] },
   tidy:    { options: ['days'], flags: ['dry-run'] },
   focus:   { options: ['if-ver'], flags: [] },
