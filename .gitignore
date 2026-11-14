@@ -40,3 +40,7 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 Desktop.ini
+.keep-memory/local/
+.keep-memory/.kom-writer.json
+.keep-memory/.kom-lastver.json
+.keep-memory/batches/.current

@@ -1,0 +1,2 @@
+# kom：追加型日志在分支并发合并时机械 union（保双方行；行序交错由 agent 顺手理平），其余记忆文件冲突仍按 sync-guide「分支并发」人工对账
+log/*.md merge=union
