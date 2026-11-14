@@ -227,8 +227,49 @@ function G55() {
   }
 }
 
+// ---------- 组 56：全局记忆时效标注（G1）----------
+function G56() {
+  group('全局记忆时效标注（G1）');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  const g = s.home;
+  write(path.join(g, 'toolchain.md'),
+    '# 工具链\n\n'
+    + `- ${DAYS_AGO(40)} · 旧结论待复核 [待验证]\n`
+    + `- ${DAYS_AGO(5)} · 新结论还没到期 [待验证]\n`
+    + `- ${DAYS_AGO(30)} · 已过期 → 见 ghost.md\n`
+    + `- ${DAYS_AGO(20)} · 已过期 → 见 ${DAYS_AGO(40)} 条\n`
+    + `- ${DAYS_AGO(3)} · 复核过的结论 [已验证 ${DAYS_AGO(2)}]\n`);
+  const r = kom(['status'], s);
+  assert('G1 status 退出码 0', r.code === 0, r.out + r.err);
+  assertIncludes('G1 待验证超期提醒', r.out, '[待验证] 超 30 天');
+  assert('G1 超期条目被点名', r.out.includes('旧结论待复核'), r.out);
+  assert('G1 未超期条目不报', !r.out.includes('新结论还没到期'), r.out);
+  assertIncludes('G1 悬空指针提醒', r.out, '悬空指针');
+  const expiredLines = r.out.split(/\r?\n/).filter(l => l.trimStart().startsWith('toolchain.md:') && l.includes('→ 见'));
+  assert('G1 只报悬空指针（有效日期指针不误报）', expiredLines.length === 1 && expiredLines[0].includes('ghost.md'), expiredLines.join(' | '));
+  assertIncludes('G1 已验证计数', r.out, '[已验证] 1 条');
+
+  // 无标记的全局层不产噪
+  const s2 = sandbox({ git: true });
+  kom(['init', '--global'], s2);
+  kom(['init'], s2);
+  const r2 = kom(['status'], s2);
+  assert('G1 无标记不产噪', !r2.out.includes('[待验证] 超'), r2.out);
+  assert('G1 无标记不报悬空', !r2.out.includes('悬空指针'), r2.out);
+}
+
+// ---------- 组 57：跨项目模式自动发现（L1）----------
+function G57() {
+  group('跨项目模式自动发现（L1）');
+}
+
 export const groups = [
   { n: 53, fn: G53 },
   { n: 54, fn: G54 },
   { n: 55, fn: G55 },
+  { n: 56, fn: G56 },
+  { n: 57, fn: G57 },
 ];

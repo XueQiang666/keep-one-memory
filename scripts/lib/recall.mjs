@@ -17,6 +17,7 @@ import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { relatedLayers } from './search.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
+import { scanGlobalTimeliness, GLOBAL_TIMELINESS_DAYS } from './timeliness.mjs';
 import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
 import { pointerPathProblems } from './wire.mjs';
 
@@ -313,6 +314,18 @@ export function cmdStatus() {
     }
     const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
     info(`已登记项目：${projects} 个`);
+    // 全局条目时效（G1）：只增不减的全局层靠标记 + 机械统计防「记忆腐烂」
+    const tl = scanGlobalTimeliness();
+    if (tl.pending.length) {
+      warn(`全局记忆 [待验证] 超 ${GLOBAL_TIMELINESS_DAYS} 天 ${tl.pending.length} 条：验证后标 [已验证 YYYY-MM-DD]，不成立标 [已过期 → 见 <替代>]`);
+      for (const p of tl.pending.slice(0, 5)) info(`  ${p.file}:${p.line}（${p.date}，${p.days} 天前）${p.text}`);
+      if (tl.pending.length > 5) info(`  …其余 ${tl.pending.length - 5} 条见标记处`);
+    }
+    if (tl.expired.length) {
+      warn(`全局记忆 [已过期] 悬空指针 ${tl.expired.length} 条：指向的替代条目不存在，补指针或改标 [已废弃]`);
+      for (const e of tl.expired.slice(0, 5)) info(`  ${e.file}:${e.line} → 见 ${e.target || '（空）'}`);
+    }
+    if (tl.verified) info(`全局记忆 [已验证] ${tl.verified} 条`);
   } else {
     warn('全局记忆未初始化 → kom init --global');
   }
