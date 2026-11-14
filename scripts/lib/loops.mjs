@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
@@ -44,6 +44,7 @@ export function setFocus(proj, text, opts = {}) {
   // 抢焦点告警：原焦点疑似并行会话的在途卡（「执行 …」且刚刷新 / 另一进程在场）时，替换前先提示
   const sus = opts.quiet ? null : parallelSessionSuspected(proj);
   const lines = md.split(/\r?\n/);
+  const eol = eolOf(md);
   const headIdx = lines.findIndex(l => /^##\s*当前焦点/.test(l));
   if (headIdx === -1) {
     warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
@@ -101,7 +102,7 @@ export function setFocus(proj, text, opts = {}) {
   if (luIdx !== -1) {
     lines[luIdx] = lines[luIdx].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
   }
-  const out = lines.join('\n');
+  const out = lines.join(eol);
   writeText(file, out.endsWith('\n') ? out : `${out}\n`);
   markWriter(proj, opts.quiet ? 'batch' : 'focus');
   if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
@@ -149,7 +150,9 @@ export function appendLog(proj, heading, entry) {
   if (!exists(file)) {
     writeText(file, LOG_SKELETON(todayStr()));
   }
-  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+  const rawLog = fs.readFileSync(file, 'utf8');
+  const eol = eolOf(rawLog);
+  const lines = rawLog.split(/\r?\n/);
   let headIdx = lines.findIndex(l => l.trim() === heading);
   if (headIdx === -1) {
     // 分区标题被手工改坏/删除时自愈补回，而不是让此后所有写入永久失败；
@@ -180,8 +183,8 @@ export function appendLog(proj, heading, entry) {
   const rebuilt = [...items];
   if (nextIdx < lines.length) rebuilt.push(''); // 与下一个分区之间留一个空行
   lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);
-  const out = lines.join('\n');
-  writeText(file, out.endsWith('\n') ? out : `${out}\n`);
+  const out = lines.join(eol);
+  writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
   return file;
 }
 

@@ -6,6 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { KOM_END, KOM_START, readForRewrite } from '../lib/base.mjs';
+import { dirManifest } from '../lib/doctor.mjs';
+import { LOCK_STALE_MS, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
+import { removeBlock, upsertBlock } from '../lib/wire.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -752,6 +756,235 @@ function G27() {
     assertIncludes('doctor 点名孤儿锚', d.out, '锚文件丢失');
     kom(['init'], s);
     assert('kom init 从模板补回 INDEX', read(path.join(MEM(s), 'INDEX.md')) !== null);
+  }
+
+  // ---------- Q1 批（2026-11-14）：读改写严格化 / 快照契约 / 目录清单不可读 ----------
+  {
+    // readForRewrite：不存在返回 null；不可读（目录占位 = EISDIR）必须抛 komRead
+    const dir = path.join(ROOT, 'q1-readforrewrite');
+    fs.mkdirSync(dir, { recursive: true });
+    assert('readForRewrite：缺失返回 null', readForRewrite(path.join(dir, 'nope.md')) === null);
+    let komRead = false;
+    try { readForRewrite(dir); } catch (e) { komRead = !!e.komRead; }
+    assert('readForRewrite：不可读抛 komRead', komRead);
+
+    // dirManifest：不可读交付物进 unreadable 清单，而不是静默漏计成「内容一致」
+    const fake = path.join(ROOT, 'q1-dirmanifest');
+    write(path.join(fake, 'scripts', 'kom.mjs'), 'x\n');
+    write(path.join(fake, 'docs', 'ignored.md'), 'y\n');
+    const realRead = fs.readFileSync;
+    fs.readFileSync = function (p, ...rest) {
+      const norm = String(p).replace(/\\/g, '/');
+      if (norm.endsWith('scripts/kom.mjs')) { const e = new Error('EACCES: denied'); e.code = 'EACCES'; throw e; }
+      return realRead.call(fs, p, ...rest);
+    };
+    let scan;
+    try { scan = dirManifest(fake); } finally { fs.readFileSync = realRead; }
+    assert('dirManifest 上报不可读交付物', scan.unreadable.includes('scripts/kom.mjs'), scan.unreadable.join(','));
+    assert('dirManifest 不把不可读当一致', !scan.man.has('scripts/kom.mjs'));
+  }
+
+  {
+    // harvest 候选区不可读 → 退出 1、原文（目录占位）不被覆盖
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const cand = path.join(MEM(s), 'local', 'harvest', `${TODAY}.md`);
+    fs.rmSync(cand, { force: true });
+    fs.mkdirSync(cand, { recursive: true });
+    const h = kom(['harvest'], s);
+    assert('harvest 候选区不可读退出 1', h.code === 1, h.out + h.err);
+    assertIncludes('harvest 候选区不可读报读取失败', h.out + h.err, '读取失败');
+    assert('harvest 不覆盖不可读候选区', fs.statSync(cand).isDirectory());
+  }
+
+  {
+    // wire 指令文件不可读 → 退出 1、不整文件覆盖
+    const s = sandbox();
+    kom(['init', '--global'], s);
+    const cm = claudeMd(s);
+    fs.rmSync(cm, { force: true });
+    fs.mkdirSync(cm, { recursive: true });
+    const w = kom(['wire'], s);
+    assert('wire 指令文件不可读退出 1', w.code === 1, w.out + w.err);
+    assertIncludes('wire 指令文件不可读报读取失败', w.out + w.err, '读取失败');
+    assert('wire 不覆盖不可读指令文件', fs.statSync(cm).isDirectory());
+  }
+
+  {
+    // forget 登记册不可读 → 退出 1，不谎报「无从退册」
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const reg = path.join(s.home, 'projects.md');
+    fs.rmSync(reg, { force: true });
+    fs.mkdirSync(reg, { recursive: true });
+    const f = kom(['forget'], s);
+    assert('forget 登记册不可读退出 1', f.code === 1, f.out + f.err);
+    assertIncludes('forget 报读取失败', f.out + f.err, '读取失败');
+    assert('forget 不谎报无从退册', !(f.out + f.err).includes('无从退册'), f.out + f.err);
+  }
+
+  {
+    // 源码契约：快照必须走严格读取；回滚文案不得默认「已回滚」；MEMVER 把不可读编进指纹
+    const src = scriptSource();
+    assert('batch done 快照改用严格读取',
+      /function batchTransition[\s\S]{0,500}?readTextOrThrow\(file\)/.test(src));
+    assert('batch done 回滚文案不再默认已回滚', !/let rolledBack = true/.test(src));
+    assert('MEMVER 不可读编入指纹', /UNREADABLE/.test(src));
+    assert('自动瘦身部分完成分支补登记写者', /自动瘦身部分完成[\s\S]{0,400}?markWriter\(proj, 'recall-tidy'\)/.test(src));
+  }
+
+  {
+    // Q1-04：写锁 token 归属——被 stale 接管后，旧持有者退出不得删掉接管者的锁
+    const dir = path.join(ROOT, 'q1-locktoken');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = lockFileFor(dir);
+    const got = tryAcquireLock(dir, 'q1-test');
+    assert('锁 token：抢锁成功', got.ok === true, JSON.stringify(got));
+    const mine = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert('锁文件含唯一 token', typeof mine.token === 'string' && mine.token.length > 8, mine.token);
+    const other = JSON.stringify({ pid: 999999, ts: Date.now(), token: 'other-holder', cmd: 'other' });
+    fs.writeFileSync(file, other, 'utf8'); // 模拟 B 判 stale 接管并重建锁
+    got.handle.release();
+    assert('旧持有者退出不删接管者的锁', fs.existsSync(file) && fs.readFileSync(file, 'utf8') === other);
+    fs.rmSync(file, { force: true });
+    const got2 = tryAcquireLock(dir, 'q1-test-2');
+    got2.handle.release();
+    assert('正常释放清除自己的锁', !fs.existsSync(file));
+    const legacy = JSON.stringify({ pid: 999999, ts: Date.now() - LOCK_STALE_MS - 1000, cmd: 'legacy' });
+    fs.writeFileSync(file, legacy, 'utf8');
+    const got3 = tryAcquireLock(dir, 'q1-test-3');
+    assert('无 token 旧锁可被接管（不死锁）', got3.ok === true, JSON.stringify(got3));
+    if (got3.ok) got3.handle.release();
+    fs.rmSync(file, { force: true });
+  }
+
+  {
+    // Q1-03：伪合并标记（只有标记没有正文）不构成已并入证据——先把全文补进月报，再删日报
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const dir = path.join(MEM(s), 'log');
+    write(path.join(dir, '2026-06-01.md'), '# 2026-06-01 工作日志\n\n## 完成\n- FAKEMARKDAY 原文\n');
+    write(path.join(dir, '2026-06.md'), '# 2026-06 工作日志（由 kom tidy 按月合并）\n\n<!-- kom-merge:2026-06-01.md -->\n');
+    const r = kom(['tidy'], s);
+    assert('伪标记：补全正文后日报才删', !fs.existsSync(path.join(dir, '2026-06-01.md')), r.out + r.err);
+    assertIncludes('伪标记：原文已补进月报', read(path.join(dir, '2026-06.md')) || '', 'FAKEMARKDAY 原文');
+  }
+
+  {
+    // Q1-03：引用行「> # 日期 工作日志」不构成「已并入」→ 正常合并，正文只出现一次
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const dir = path.join(MEM(s), 'log');
+    write(path.join(dir, '2026-06-02.md'), '# 2026-06-02 工作日志\n\n## 完成\n- QUOTEDAY 正文\n');
+    write(path.join(dir, '2026-06.md'), '# 2026-06 工作日志（由 kom tidy 按月合并）\n\n> # 2026-06-02 工作日志\n\n（引用示例，不是并入正文）\n');
+    kom(['tidy'], s);
+    const june = read(path.join(dir, '2026-06.md')) || '';
+    assert('引用行：日报已正常合并删除', !fs.existsSync(path.join(dir, '2026-06-02.md')));
+    assert('引用行：正文只出现一次', (june.match(/QUOTEDAY 正文/g) || []).length === 1, june);
+  }
+
+  {
+    // Q1-03：旧版无标记月报（原文已在月报）→ 不重复追加、日报补删（迁移路径）
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const dir = path.join(MEM(s), 'log');
+    const body = '# 2026-06-03 工作日志\n\n## 完成\n- LEGACYDAY 一条\n';
+    write(path.join(dir, '2026-06-03.md'), body);
+    write(path.join(dir, '2026-06.md'), `# 2026-06 工作日志（由 kom tidy 按月合并）\n\n${body}\n`);
+    kom(['tidy'], s);
+    const june = read(path.join(dir, '2026-06.md')) || '';
+    assert('旧月报：日报已补删', !fs.existsSync(path.join(dir, '2026-06-03.md')));
+    assert('旧月报：正文不重复', (june.match(/LEGACYDAY 一条/g) || []).length === 1, june);
+  }
+
+  {
+    // Q1-03：归档侧伪标记（无正文）→ 主文件不被清空、原文进归档（只搬不删）
+    const baton = TIDY_BATON.replace('- [x] 已完成勾行', '- [x] FORGEARC 待转存条目');
+    const s = tidySandbox(baton);
+    write(path.join(MEM(s), 'open-loops-archive.md'), '# 接力棒归档（open-loops-archive）\n\n<!-- kom-tidy:deadbeef00 -->\n');
+    kom(['tidy'], s);
+    const arc = read(path.join(MEM(s), 'open-loops-archive.md')) || '';
+    const loops = read(path.join(MEM(s), 'open-loops.md')) || '';
+    assert('伪归档标记：原文已进归档', arc.includes('FORGEARC 待转存条目'), arc);
+    assert('伪归档标记：主文件不再保留已转存条目', !loops.includes('FORGEARC 待转存条目'));
+  }
+
+  {
+    // Q3-05：指针块含 recall 但命令行格式不符 → doctor 必须退出 1 并提示重跑 wire（不能静默跳过）
+    const s = sandbox();
+    kom(['init', '--global'], s);
+    const cm = claudeMd(s);
+    fs.mkdirSync(path.dirname(cm), { recursive: true });
+    write(cm, `${KOM_START}\n- 每次会话开始，先读全局记忆并 \`recall\`（手写格式，不是生成格式）\n${KOM_END}\n`);
+    const d = kom(['doctor'], s);
+    assert('doctor 指针格式异常退出 1', d.code === 1, d.out + d.err);
+    assertIncludes('doctor 提示重跑 wire', d.out, '重跑 kom wire');
+    assertIncludes('doctor 点名命令行格式无法识别', d.out, '格式无法识别');
+  }
+
+  {
+    // Q3-03：CRLF 读改写必须保持行尾（prefs / loops / tidy 全域，不只 wire）
+    const s = sandbox();
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const prof = path.join(s.home, 'profile.md');
+    write(prof, (read(prof) || '').replace(/\r?\n/g, '\r\n'));
+    kom(['pref', 'CRLF 偏好保持', '--sec', '沟通', '--src', '自测'], s);
+    const prof2 = read(prof) || '';
+    assert('Q3-03 pref 保持 CRLF', prof2.includes('\r\n') && !/[^\r]\n/.test(prof2), JSON.stringify(prof2.slice(-100)));
+
+    const ol = path.join(MEM(s), 'open-loops.md');
+    write(ol, (read(ol) || '').replace(/\r?\n/g, '\r\n'));
+    kom(['focus', 'CRLF 焦点'], s);
+    const ol2 = read(ol) || '';
+    assert('Q3-03 focus 保持 CRLF', ol2.includes('\r\n') && !/[^\r]\n/.test(ol2), JSON.stringify(ol2.slice(-100)));
+
+    // tidy 的接力棒写路径：预置一条完成态旧项
+    const ol3 = ol2.replace(/(## 当前焦点[^\r\n]*\r\n)/, '$1\r\n- [x] 旧完成项 2026-01-01\r\n');
+    write(ol, ol3);
+    kom(['tidy'], s);
+    const ol4 = read(ol) || '';
+    assert('Q3-03 tidy 保持 CRLF', ol4.includes('\r\n') && !/[^\r]\n/.test(ol4), JSON.stringify(ol4.slice(-100)));
+  }
+
+  {
+    // Q3-04：重复指针块不可猜测合并——上游策略是整文件判残并拒写；关键是绝不覆盖丢正文
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kom-wire-'));
+    const one = `${KOM_START}\n旧指针行\n${KOM_END}`;
+    const f = path.join(dir, 'NOTES.md');
+    write(f, `# 用户标题\n\n${one}\n\n中间正文\n\n${one}\n`);
+    const st = upsertBlock(f, ['新指针行'], '# NOTES.md');
+    const txt = read(f) || '';
+    assert('Q3-04 多块视为残缺并拒写', st === 'broken' && (txt.match(/keep-one-memory:start/g) || []).length === 2, txt);
+    assert('Q3-04 拒写保留全部正文', txt.includes('中间正文') && txt.includes('用户标题'));
+    const g = path.join(dir, 'USER.md');
+    write(g, `# USER.md\n\n${one}\n`);
+    const st2 = removeBlock(g);
+    assert('Q3-04 用户同名标题文件 unwire 保留', st2 === 'removed' && fs.existsSync(g) && !(read(g) || '').includes('keep-one-memory'), st2);
+    const h = path.join(dir, 'AUTO.md');
+    write(h, `# AUTO.md\n\n<!-- kom:auto-created -->\n\n${one}\n`);
+    const st3 = removeBlock(h);
+    assert('Q3-04 自动创建空壳 unwire 仍删除', st3 === 'deleted' && !fs.existsSync(h), st3);
+  }
+
+  {
+    // 读写闭环：指针块与 recall 输出都必须有「收尾要写」，不能只教开场读（用户反馈的断链）
+    const s = sandbox({});
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    fs.mkdirSync(path.join(s.tools, '.claude'), { recursive: true });
+    kom(['wire'], s);
+    const globalMd = read(claudeMd(s)) || '';
+    const projectMd = read(path.join(s.proj, 'AGENTS.md')) || '';
+    assert('全局指针块含收尾要写', globalMd.includes('收尾要写') && globalMd.includes('log "<摘要>" --focus'), globalMd.slice(-200));
+    assert('项目 AGENTS 含收尾要写', projectMd.includes('收尾要写') && projectMd.includes('kom log'), projectMd.slice(-200));
+    assertIncludes('recall 末尾提示收尾要写', kom(['recall'], s).out, '收尾要写');
+    assertIncludes('recall 提示 log/focus 命令', kom(['recall'], s).out, 'kom log "<摘要>" --focus');
   }
 
   // ---------- 审计修复批：参数白名单 / focus 不蒸发内容 / MEMVER 排除 local/ / gitignore 创建 / harvest 脱敏 / drift 标签 / 文档锚定 ----------

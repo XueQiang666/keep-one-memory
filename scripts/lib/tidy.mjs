@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GLOBAL_HOME, exists, fail, info, nowTime, ok, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { DAY_MS, GLOBAL_HOME, collapseBlank, eolOf, exists, fail, info, nowTime, ok, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
@@ -125,9 +125,10 @@ export function tidyLoops(proj, opts = {}) {
   const file = path.join(proj.memDir, 'open-loops.md');
   const md = readText(file);
   if (!md) return null;
-  const cutoff = todayStr(new Date(Date.now() - days * 86400000)); // ISO 日期可直接字典序比较
-  const stubCutoff = todayStr(new Date(Date.now() - TIDY_STUB_DAYS * 86400000));
+  const cutoff = todayStr(new Date(Date.now() - days * DAY_MS)); // ISO 日期可直接字典序比较
+  const stubCutoff = todayStr(new Date(Date.now() - TIDY_STUB_DAYS * DAY_MS));
   const lines = md.split(/\r?\n/);
+  const eol = eolOf(md);
   const out = [];
   const rotated = [];
   let section = '';
@@ -189,19 +190,20 @@ export function tidyLoops(proj, opts = {}) {
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
   if (rotated.length) {
     const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-    const prev = readTextOrThrow(archivePath);
-    const archiveBody = rotated.join('\n');
+    const prev = readForRewrite(archivePath);
+    const archiveBody = rotated.join(eol);
     const marker = archiveMarker(archiveBody);
     // 同一批原文已归档过：只清主文件，不再追加（崩溃窗口重跑不产生重复块）
-    if (!prev || !prev.includes(marker)) {
-      const block = `${prev ? `${prev.replace(/\s*$/, '')}\n\n` : ARCHIVE_BANNER}`
-        + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（转出 ${rotated.length} 条：完成态 ${doneCount} · 焦点快照 ${snapshotCount} · 现场 ${sceneCount}）\n\n`
-        + `${marker}\n${archiveBody}\n`;
+    if (!prev || !prev.includes(archiveBody)) {
+      const banner = ARCHIVE_BANNER.split('\n').join(eol);
+      const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : banner}`
+        + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（转出 ${rotated.length} 条：完成态 ${doneCount} · 焦点快照 ${snapshotCount} · 现场 ${sceneCount}）${eol}${eol}`
+        + `${marker}${eol}${archiveBody}${eol}`;
       writeText(archivePath, block);
     }
   }
-  const body = out.join('\n');
-  writeText(file, body.endsWith('\n') ? body : `${body}\n`);
+  const body = out.join(eol);
+  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
   if (opts.label !== 'recall') markWriter(proj, 'tidy'); // recall 自己回显瘦身结果，不抢写者位（防自触并行提示）
   return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded };
 }
@@ -224,6 +226,7 @@ export function tidyDecisions(proj, opts = {}) {
   if (!md) return null;
   const lines = md.split(/\r?\n/);
   const fenced = fenceStates(lines); // 围栏内的 ### / ## 是代码原文，不是条目边界
+  const eol = eolOf(md);
   const keep = [];
   const moved = [];
   let cur = null; // 当前 ### 条目行集；null = 条目外（标题/引言/分组头）
@@ -251,17 +254,18 @@ export function tidyDecisions(proj, opts = {}) {
   if (opts.dryRun) return { moved: movedCount, bytes };
   // 先归档后改主文件：归档写失败时主文件未动；归档幂等标记防崩溃重跑重复转存
   const archivePath = path.join(proj.memDir, DECISIONS_ARCHIVE_FILE);
-  const prev = readTextOrThrow(archivePath);
-  const archiveBody = moved.join('\n').replace(/\s*$/, '');
+  const prev = readForRewrite(archivePath);
+  const archiveBody = moved.join(eol).replace(/\s*$/, '');
   const marker = archiveMarker(archiveBody);
-  if (!prev || !prev.includes(marker)) {
-    const block = `${prev ? `${prev.replace(/\s*$/, '')}\n\n` : DECISIONS_ARCHIVE_BANNER}`
-      + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（转出 ${movedCount} 条）\n\n`
-      + `${marker}\n${archiveBody}\n`;
+  if (!prev || !prev.includes(archiveBody)) {
+    const banner = DECISIONS_ARCHIVE_BANNER.split('\n').join(eol);
+    const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : banner}`
+      + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（转出 ${movedCount} 条）${eol}${eol}`
+      + `${marker}${eol}${archiveBody}${eol}`;
     writeText(archivePath, block);
   }
-  const body = keep.join('\n').replace(/\n{3,}/g, '\n\n');
-  writeText(file, body.endsWith('\n') ? body : `${body}\n`);
+  const body = collapseBlank(keep.join(eol), eol);
+  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
   if (opts.label !== 'recall') markWriter(proj, 'tidy-decisions');
   return { moved: movedCount, bytes };
 }
@@ -276,9 +280,10 @@ function trimDailyLog(dir, name, opts) {
   if (!md) return null;
   if (Buffer.byteLength(md, 'utf8') <= LOG_DAILY_CAP_BYTES) return null;
   let lines = md.split(/\r?\n/);
+  const eol = eolOf(md);
   const moved = [];
   for (let guard = 0; guard < 200; guard++) {
-    if (Buffer.byteLength(lines.join('\n'), 'utf8') <= LOG_DAILY_CAP_BYTES) break;
+    if (Buffer.byteLength(lines.join(eol), 'utf8') <= LOG_DAILY_CAP_BYTES) break;
     const sec = sectionBounds(lines, /^##\s*完成/);
     if (!sec) break;
     const blocks = itemBlocks(lines, sec.start, sec.end);
@@ -298,24 +303,40 @@ function trimDailyLog(dir, name, opts) {
   // 重跑只清主日志，不再追加第二份。
   const arcDir = path.join(dir, LOG_ARCHIVE_DIR);
   const arcFile = path.join(arcDir, name);
-  const prev = readTextOrThrow(arcFile);
-  const banner = `# ${date} 工作日志归档（完成分区早期条目，由 kom tidy 搬出）\n\n`
-    + '> 只搬不删：search 仍可命中；这些条目按时间早于主日志保留的条目。\n\n';
-  const archiveBody = moved.join('\n\n');
+  const prev = readForRewrite(arcFile);
+  const banner = `# ${date} 工作日志归档（完成分区早期条目，由 kom tidy 搬出）${eol}${eol}`
+    + `> 只搬不删：search 仍可命中；这些条目按时间早于主日志保留的条目。${eol}${eol}`;
+  const archiveBody = moved.join(eol + eol);
   const marker = archiveMarker(archiveBody);
-  if (!prev || !prev.includes(marker)) {
-    const block = `${prev ? `${prev.replace(/\s*$/, '')}\n\n` : banner}`
-      + `## ${nowTime()} kom tidy 转出（${moved.length} 条）\n\n${marker}\n${archiveBody}\n`;
+  if (!prev || !prev.includes(archiveBody)) {
+    const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : banner}`
+      + `## ${nowTime()} kom tidy 转出（${moved.length} 条）${eol}${eol}${marker}${eol}${archiveBody}${eol}`;
     writeText(arcFile, block);
   }
-  const body = lines.join('\n').replace(/\n{3,}/g, '\n\n');
-  writeText(file, body.endsWith('\n') ? body : `${body}\n`);
+  const body = collapseBlank(lines.join(eol), eol);
+  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
   return { date, moved: moved.length };
 }
 
 // 月度合并标记记录来源日期；删除前另核对全文。相同内容重跑只补删，
 // 日报后来补写则追加完整新版本，宁可保留历史重复也不丢原文。
 export function mergeMarker(name) { return `<!-- kom-merge:${name} -->`; }
+
+// 判重以「原文逐字在不在月报里」为准（Q1-03），标记只作可读线索：
+// 月报正文里出现同名注释（引用、示例、手工抄录）或只剩半截标记时，原文并未并入，
+// 此时若删日报就是「只删不搬」。日报首行含唯一日期标题，整段包含判断不会跨日误命中；
+// 旧版无标记月报同样命中，天然覆盖迁移路径，无需单独分支。
+export function monthlyHasDay(prev, raw) {
+  if (!prev) return false;
+  const body = String(raw || '').replace(/\s*$/, '');
+  return !!body && prev.includes(body);
+}
+
+// 标记行是否整行存在（行首严格匹配）：用于识别「有标记但正文缺失」的可疑半状态。
+export function hasMarkerLine(prev, marker) {
+  if (!prev) return false;
+  return prev.split(/\r?\n/).some(l => l.trim() === marker);
+}
 
 // 日志双阈值：① 单日超 16KB → 完成分区旧条目转存 log/archive/；
 // ② 单日 >90 天或日报总量 >512KB → 按月合并（字节触发只选 30 天以上，近期日报永不合并）。
@@ -335,8 +356,8 @@ export function tidyLogs(proj, opts = {}) {
   }
 
   // ② 月度合并
-  const cutoff = todayStr(new Date(Date.now() - LOG_MERGE_DAYS * 86400000));
-  const minAge = todayStr(new Date(Date.now() - LOG_MERGE_MIN_AGE_DAYS * 86400000));
+  const cutoff = todayStr(new Date(Date.now() - LOG_MERGE_DAYS * DAY_MS));
+  const minAge = todayStr(new Date(Date.now() - LOG_MERGE_MIN_AGE_DAYS * DAY_MS));
   const dailies = dailiesAll.filter(f => exists(path.join(dir, f)));
   const sizeOf = (f) => { try { return fs.statSync(path.join(dir, f)).size; } catch { return 0; } };
   const selected = new Set(dailies.filter(f => f.slice(0, 10) < cutoff));
@@ -367,11 +388,15 @@ export function tidyLogs(proj, opts = {}) {
   for (const [month, list] of byMonth) {
     const mp = path.join(dir, month);
     // 月度文件存在但不可读时绝不能当成空文件重建（B-05）
-    const prev = readTextOrThrow(mp);
+    const prev = readForRewrite(mp);
+    let eol = prev ? eolOf(prev) : '\n';
     const parts = [];
     let added = false;
     if (!prev) parts.push(`# ${month.replace(/\.md$/, '')} 工作日志（由 kom tidy 按月合并）`, '');
-    const deletable = [];
+    // 删除名单拆两支（Q1-03）：本轮新并入的，写完月报才能删；月报已确认有正文的，只补删。
+    // 未确认「正文真的在月报里」的日报一律不删——宁可留一天，也不能只删不搬。
+    const newlyMerged = [];
+    const alreadyMerged = [];
     for (const f of list.sort()) {
       const raw = readText(path.join(dir, f));
       if (raw == null) {
@@ -379,19 +404,30 @@ export function tidyLogs(proj, opts = {}) {
         warn(`日志合并：${f} 读取失败，本轮跳过（不删除，原文仍在）`);
         continue;
       }
-      // 日期标记只标来源，不能证明当前全文已保存：失败后补写的日报需保留完整新版本。
-      // 用整行边界核对全文，兼容旧月报；原文相同时只补删，不追加重复版本。
+      if (!prev && !added) eol = eolOf(raw); // 新建月报沿用首份日报的行尾
       const marker = mergeMarker(f);
       const body = raw.replace(/\s*$/, '');
-      const saved = prev != null && (`\n${prev}\n`).includes(`\n${body}\n`);
-      if (body && !saved) { parts.push(marker, body, ''); added = true; }
-      deletable.push(f);
+      if (monthlyHasDay(prev, raw)) {
+        alreadyMerged.push(f);
+        continue;
+      }
+      if (!body) {
+        // 空日报没有可并入的正文：删了就是净损失，留给人处理
+        warn(`日志合并：${f} 无有效正文，本轮跳过（不删除）`);
+        continue;
+      }
+      // 完整正文已补进月报后，日报即可删除；月报里只有标记/半截正文时，
+      // 上面的全文包含判断已保证会追加完整新版本（R-01），不会丢内容。
+      parts.push(marker, body, '');
+      added = true;
+      newlyMerged.push(f);
     }
     if (added) {
-      const out = (prev ? `${prev.replace(/\s*$/, '')}\n\n` : '') + parts.join('\n').replace(/\s*$/, '');
-      writeText(mp, `${out}\n`);
+      const out = (prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : '') + parts.join(eol).replace(/\s*$/, '');
+      writeText(mp, `${out}${eol}`);
     }
     // 先写月报后删日报（写失败时 fail 退出、日报未动）；删除失败只告警，下轮凭标记只补删
+    const deletable = added ? [...alreadyMerged, ...newlyMerged] : alreadyMerged;
     for (const f of deletable) {
       try {
         fs.rmSync(path.join(dir, f), { force: true });
@@ -417,6 +453,7 @@ export function trimLoopsBudget(proj, opts = {}) {
   if (!md) return { moved: 0 };
   const total = Buffer.byteLength(md, 'utf8');
   const lines = md.split(/\r?\n/);
+  const eol = eolOf(md);
   const nextSec = sectionBounds(lines, /^##\s*下一步/);
   const sceneSec = sectionBounds(lines, /^##\s*备注/);
   // 「备注」体积只算可转存部分（### 调试现场子分区在排查期永不动）：
@@ -484,21 +521,22 @@ export function trimLoopsBudget(proj, opts = {}) {
   if (opts.dryRun) return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
 
   const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-  const prev = readTextOrThrow(archivePath);
+  const prev = readForRewrite(archivePath);
   const detail = `「下一步」${nextMoved} 条 · 「备注」${sceneMoved} 条`;
-  const archiveBody = movedText.join('\n\n').replace(/\s*$/, '');
+  const archiveBody = movedText.join(eol + eol).replace(/\s*$/, '');
   const marker = archiveMarker(archiveBody);
-  if (!prev || !prev.includes(marker)) {
-    const block = `${prev ? `${prev.replace(/\s*$/, '')}\n\n` : ARCHIVE_BANNER}`
-      + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（棒超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB 硬预算 / 下一步 ${(LOOPS_NEXT_HARD_BYTES / 1024)}KB：转出 ${detail}）\n\n`
-      + `${marker}\n${archiveBody}\n`;
+  if (!prev || !prev.includes(archiveBody)) {
+    const banner = ARCHIVE_BANNER.split('\n').join(eol);
+    const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : banner}`
+      + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（棒超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB 硬预算 / 下一步 ${(LOOPS_NEXT_HARD_BYTES / 1024)}KB：转出 ${detail}）${eol}${eol}`
+      + `${marker}${eol}${archiveBody}${eol}`;
     writeText(archivePath, block);
   }
   const keep = lines.filter((_, i) => !moveIdx.has(i));
   const lu = keep.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
   if (lu !== -1) keep[lu] = keep[lu].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
-  const body = keep.join('\n').replace(/\n{3,}/g, '\n\n');
-  writeText(file, body.endsWith('\n') ? body : `${body}\n`);
+  const body = collapseBlank(keep.join(eol), eol);
+  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
   if (opts.label !== 'recall') markWriter(proj, 'tidy-budget');
   return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
 }
@@ -518,23 +556,32 @@ export function autoTidyAtRecall(proj, suspected) {
       : `# 自动瘦身跳过：${lockBusyText(got.holder)}`);
     return;
   }
+  const doneSteps = [];
+  let t = null;
+  let d = null;
+  let lg = null;
+  let tb = null;
   try {
-    const t = tidyLoops(proj, { label: 'recall' });
+    t = tidyLoops(proj, { label: 'recall' });
+    doneSteps.push('接力棒瘦身');
     if (t && t.moved) {
       console.log(`# 自动瘦身：转出 ${t.moved} 条（完成态 ${t.doneCount} · 过期焦点快照 ${t.snapshotCount} · 过期现场 ${t.sceneCount}）→ ${ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
       if (t.stubbed) console.log(`# 其中 ${t.stubbed} 条含待验收/待拍板 → 「下一步」留单行「待跟进」桩，处理完勾掉、下次自动归档`);
     }
     if (t && t.degraded) console.log(`# 桩降级：${t.degraded} 条「待跟进」桩超 ${TIDY_STUB_DAYS} 天未处理 → 降级为纯索引行（全文见归档；处理完勾掉下次自动转存）`);
-    const d = tidyDecisions(proj, { label: 'recall' });
+    d = tidyDecisions(proj, { label: 'recall' });
+    doneSteps.push('决策轮转');
     if (d && d.moved) {
       console.log(`# 决策轮转：${d.moved} 条 [已废弃] 整节（${(d.bytes / 1024).toFixed(1)}KB）→ ${DECISIONS_ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
     }
-    const lg = tidyLogs(proj, { label: 'recall' });
+    lg = tidyLogs(proj, { label: 'recall' });
+    doneSteps.push('日志瘦身/合并');
     for (const x of lg.trimmed || []) {
       console.log(`# 日志瘦身：${x.date} 超 ${(LOG_DAILY_CAP_BYTES / 1024) | 0}KB，「完成」分区早期 ${x.moved} 条 → log/${LOG_ARCHIVE_DIR}/${x.date}.md（结论/未竟未动）`);
     }
     if (lg.merged) console.log(`# 日志月度合并：${lg.merged} 个日报 → log/YYYY-MM.md（>${LOG_MERGE_DAYS} 天或日报总量超 ${(LOG_DAILY_TOTAL_BYTES / 1024) | 0}KB；search 命中不变）`);
-    const tb = trimLoopsBudget(proj, { label: 'recall' });
+    tb = trimLoopsBudget(proj, { label: 'recall' });
+    doneSteps.push('棒硬预算');
     if (tb.moved) console.log(`# 棒硬预算：超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条 → ${ARCHIVE_FILE}（全文见归档；语义压缩仍要收尾时做）`);
     const batonChanged = (t && (t.moved || t.degraded)) || tb.moved;
     if (batonChanged) {
@@ -550,8 +597,17 @@ export function autoTidyAtRecall(proj, suspected) {
       markWriter(proj, 'recall-tidy');
     }
   } catch (e) {
-    // recall 是开场入口：瘦身写失败只降级为提示，不能把整份清单一起吞掉
-    console.log(`# 自动瘦身跳过：${e && e.message ? e.message : e}`);
+    // recall 是开场入口：瘦身写失败只降级为提示，不能把整份清单一起吞掉。
+    // 但「跳过」必须区分是否已有前序步骤落盘（Q1-05）：瘦身无命令级事务，
+    // 报「跳过」会让用户以为零写入，实际已有半状态且写者未登记（后续被当成外部并行写）。
+    const why = e && e.message ? e.message : e;
+    if (doneSteps.length) {
+      console.log(`# 自动瘦身部分完成（已完成 ${doneSteps.length}/4 步：${doneSteps.join('、')}；后续步骤失败：${why}）`);
+      // 补登记写者：否则紧随其后的 focus / tidy 会把自家半状态判成外部并行写入
+      try { markWriter(proj, 'recall-tidy'); } catch { /* 登记失败不阻塞 recall */ }
+    } else {
+      console.log(`# 自动瘦身跳过：${why}`);
+    }
   } finally {
     // recall 很快结束；无论瘦身成功与否都提前放锁，别让紧随其后的写命令撞锁
     got.handle.release();

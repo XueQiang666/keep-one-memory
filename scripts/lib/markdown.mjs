@@ -4,11 +4,12 @@
 import { NEXT_ITEM_RE } from './base.mjs';
 
 // ---------- 结构契约（单点定义）----------
-// 分区的「边界」与「标题提取」拆成两条常量：边界只认 `##` + 至少一个空白（缩进行 / `##下一步`
-// 不算分区标题），提取在同一规则下取标题文本。各模块一律引用这里，不再内联 `^##\s+`——
-// 模板格式微调时只有一个改动点，status 计数与瘦身转存不会各认一种。
-export const SECTION_BOUNDARY_RE = /^##\s+/;
-export const SECTION_TITLE_RE = /^##\s+(.*)$/;
+// 分区的「边界」与「标题提取」拆成两条常量。边界认 `##` 后跟任意空白或不跟空白（`##下一步` 也算
+// 分区标题，Q2-02 口径统一），但排除 `###` 及更深；允许 Markdown 规定的 ≤3 个前导空格
+// （4 空格是代码块）。各模块的标题匹配一律作为 `sectionBounds(lines, /^##\s*<标题>/)` 的入参，
+// 边界判定只用本常量——模板格式微调时只有一个改动点，status 计数与瘦身转存不会各认一种。
+export const SECTION_BOUNDARY_RE = /^ {0,3}##(?!#)\s*/;
+export const SECTION_TITLE_RE = /^ {0,3}##(?!#)\s*(.*?)\s*$/;
 export const SUBSECTION_LINE_RE = /^###\s+/;
 export const ITEM_LINE_RE = NEXT_ITEM_RE;
 export const OPEN_CHECKBOX_RE = /^(?:-|\d+\.)\s*\[\s*\]/;

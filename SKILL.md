@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.11
+version: 0.0.12
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,14 @@ version: 0.0.11
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.12 — 2026-11-14
+
+- 指针块补「收尾写」：`kom wire` / `kom init` 写入全局与项目 AGENTS 的块同时包含「开场读」与「收尾要写（`kom log --focus` / `kom focus`）」，不再只教读不教写；`kom recall` 末尾固定提示收尾命令。
+- 读改写严格化：`readForRewrite` 仅「不存在」返回 null，归档 / 候选区 / 指令文件 / 登记册 / `batch done` 快照遇不可读一律拒绝覆盖；`search` / `doctor` / `memver` 显式报读取失败而非静默跳过。
+- 行尾与规模：`prefs` / `loops` / `tidy` 保留原 CRLF；`cmdBatch` 拆为 8 个子命令处理器（主体 41 行）；`groups-e` 按上游组注册调整保持单文件 <55KB。
+- 指针与体检：`wire` 自动创建文件带 `kom:auto-created` 标记，`unwire` 不再误删用户同名标题文件；`unwire` 与 `wire` 共用临时 KOM_HOME 护栏并支持 `--force`；`doctor` 对指针块含 recall 但格式不符时退出 1，junction 本体判定统一 `samePath`。
+- 自测守卫：依赖边 / SKILL 开关 / 白名单 / 开关表全部非零采集；worker `error` / 超时监听与 `KOM_SELFTEST_KEEP` 保留现场；组注册改棘轮，单组文件 55KB 预警。
 
 ### 0.0.11 — 2026-11-13
 

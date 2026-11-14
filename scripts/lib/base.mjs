@@ -14,6 +14,8 @@ export const GLOBAL_HOME = process.env.KOM_HOME
   : path.join(os.homedir(), '.keep-one-memory');
 export const TOOLS_HOME = process.env.KOM_TOOLS_HOME ? path.resolve(process.env.KOM_TOOLS_HOME) : os.homedir();
 export const GLOBAL_FILES = ['profile.md', 'coding-style.md', 'toolchain.md', 'projects.md'];
+// 一天的毫秒数：日期差/保留期计算统一定义，避免 86400000 散落各模块
+export const DAY_MS = 24 * 60 * 60 * 1000;
 export const PROJECT_FILES = ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md'];
 // 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
 // 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。
@@ -50,9 +52,10 @@ export function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
 }
 
-// 读改写前的严格读取：只有「不存在」返回 null；权限/占用/类型错误必须抛出，
-// 否则调用方会把不可读文件当成空文件覆盖写（B-05）。
-export function readTextOrThrow(p) {
+// 读改写场景统一入口（Q1-01 单例）：只有「不存在」返回 null；权限/占用/类型错误必须抛出，
+// 否则调用方会把不可读文件当成空文件覆盖写（B-05）。readTextOrThrow 是它的历史别名
+// （base 55 修复时引入，两者实现等价；新代码一律用 readForRewrite，逐处换名收敛中）。
+export function readForRewrite(p) {
   try { return fs.readFileSync(p, 'utf8'); }
   catch (e) {
     if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return null;
@@ -61,6 +64,7 @@ export function readTextOrThrow(p) {
     throw err;
   }
 }
+export const readTextOrThrow = readForRewrite;
 
 // 写失败分类报错：路径/权限/磁盘三类，给 agent 可读的中文失败原因，不抛英文堆栈
 export function writeErrMsg(e, p) {
@@ -123,9 +127,11 @@ export function writeText(p, content) {
   writeAtomic(p, content);
   WRITE_EPOCH++;
 }
-// 尽力而为的原子写（写者登记 / last-read / run 登记等机械状态）：失败不抛、不阻塞主流程
+// 尽力而为的原子写（写者登记 / last-read / run 登记等机械状态）：失败不抛、不阻塞主流程。
+// 返回值有意为 void——调用点不检查成败是设计取舍（机械状态丢了最多多一次重算），
+// 需要成败判断的写路径用 writeText（抛错由入口统一收口）。
 export function writeTextQuiet(p, content) {
-  try { writeAtomic(p, content); return true; } catch { return false; }
+  try { writeAtomic(p, content); } catch { /* 机械状态写失败只降级 */ }
 }
 export function exists(p) {
   try { fs.accessSync(p); return true; } catch { return false; }
@@ -142,7 +148,16 @@ export function nowTime(d = new Date()) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 export function daysBetween(a, b) {
-  return Math.round((new Date(b) - new Date(a)) / 86400000);
+  return Math.round((new Date(b) - new Date(a)) / DAY_MS);
+}
+// 行尾风格：读改写时沿用原文件（CRLF 文件不被整篇改成 LF），新建文件用 LF
+export function eolOf(text) {
+  return String(text || '').includes('\r\n') ? '\r\n' : '\n';
+}
+// 连续空行压到一空行（按传入行尾匹配，CRLF 文件不会被漏掉）
+export function collapseBlank(text, eol = '\n') {
+  const unit = eol === '\r\n' ? '\\r\\n' : '\\n';
+  return String(text || '').replace(new RegExp(`(?:${unit}){3,}`, 'g'), eol + eol);
 }
 export function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

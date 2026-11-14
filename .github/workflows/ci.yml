@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [18, 20]
+        node: [18, 20, 22]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -20,3 +20,13 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:serial
+      # 部署体检：干净 runner 没有用户全局层，先建 CI 专用最小全局层（不跑 wire，
+      # 避免把临时 KOM_HOME 写进真实编辑器配置被安全护栏拒收），否则 doctor 会误报缺文件。
+      - name: 初始化 CI 全局层
+        run: node -e "const fs=require('fs'),p=process.env.KOM_HOME;fs.mkdirSync(p,{recursive:true});for(const f of ['profile.md','coding-style.md','toolchain.md','projects.md'])fs.writeFileSync(p+'/'+f,'# '+f+'\n')"
+        env:
+          KOM_HOME: ${{ github.workspace }}/.ci-kom-home
+      - name: 部署体检
+        run: npm run doctor
+        env:
+          KOM_HOME: ${{ github.workspace }}/.ci-kom-home

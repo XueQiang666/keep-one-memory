@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { searchUnits, itemBlocks, sectionBounds } from '../lib/markdown.mjs';
 import { readTextOrThrow, writeText } from '../lib/base.mjs';
+import { samePath } from '../lib/project.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -584,6 +585,9 @@ function G46() {
   const missing = [];
   for (const [f, set] of deps) for (const d of set) if (!files.includes(d)) missing.push(`${f} → ${d}`);
   assert('本地 import 均指向存在的模块', missing.length === 0, missing.join('、'));
+  // Q2-03：守卫自身不能 0 采集——依赖边必须有非零下界
+  const edgeCount = [...deps.values()].reduce((n, s) => n + s.size, 0);
+  assert('依赖边采集非空', edgeCount > 0, `采集到 ${edgeCount} 条（文件 ${files.length}）`);
 
   const state = new Map(); // 1 = 访问中，2 = 已完成
   const cycles = [];
@@ -603,6 +607,13 @@ function G46() {
     .every(n => new RegExp(`export function ${n}\\(`).test(libSource('markdown.mjs'))));
   assert('公共常量模块齐全', ['ARCHIVE_FILE', 'DECISIONS_ARCHIVE_FILE', 'LOG_ARCHIVE_DIR']
     .every(n => new RegExp(`export const ${n}\\b`).test(libSource('paths.mjs'))));
+  // Q3-03：记忆层位置单点 / 登记册行判定单点 / 路径同一性单点
+  assert('记忆层位置常量单点定义', /export const MEM_DIR_RELS = \['\.keep-memory', 'docs\/memory'\]/.test(libSource('project.mjs'))
+    && /for \(const rel of MEM_DIR_RELS\)/.test(libSource('project.mjs')), 'findProject 未用 MEM_DIR_RELS');
+  assert('findOrphanMemDir 使用 MEM_DIR_RELS', /for \(const rel of MEM_DIR_RELS\)/.test(libSource('project.mjs')));
+  assert('recall 使用 MEM_DIR_RELS', /MEM_DIR_RELS/.test(libSource('recall.mjs')));
+  assert('registry isRow 只有一处定义', (libSource('registry.mjs').match(/const isRow =/g) || []).length === 1);
+  assert('samePath 大小写不敏感（Windows）', process.platform !== 'win32' || samePath('C:\\Temp\\A', 'c:\\temp\\a'));
 
   // 分层方向锁：读侧不反向依赖写侧命令层，机械瘦身不依赖读侧
   assert('tidy 不反向依赖 recall', !/from\s+['"]\.\/recall\.mjs['"]/.test(libSource('tidy.mjs')));
@@ -619,6 +630,8 @@ function G46() {
       .every(k => new RegExp(`export const ${k} =`).test(mdSrc)));
   assert('各模块不内联分区边界正则（markdown.mjs 之外）',
     files.filter(f => f !== 'markdown.mjs').every(f => !/\^##\\s\+/.test(libSource(f))));
+  const inlineTitleMatchers = files.filter(f => f !== 'markdown.mjs' && /\^##\\s\*/.test(libSource(f)));
+  assert('分区标题匹配变体已被采集（防守卫 0 采集）', inlineTitleMatchers.length > 0, inlineTitleMatchers.join(','));
   assert('firstOpenItem 与 status 计数共用 checkbox 规则',
     /OPEN_CHECKBOX_RE/.test((mdSrc.split('export function firstOpenItem')[1] || '').slice(0, 500)));
 
@@ -754,12 +767,12 @@ function G48() {
     const lock = lockFileFor(MEM(s));
     const r = kom(['recall'], s);
     assert('自动瘦身写失败 recall 仍成功', r.code === 0, r.out + r.err);
-    assertIncludes('自动瘦身写失败有降级提示', r.out, '自动瘦身跳过');
+    assertIncludes('自动瘦身写失败有降级提示', r.out, '自动瘦身部分完成');
     assertIncludes('recall 仍输出项目根', r.out, 'project_root');
     assert('写失败降级后锁已释放', !fs.existsSync(lock));
     fs.rmSync(arcPath, { recursive: true, force: true });
     const r2 = kom(['recall'], s);
-    assert('移除失败条件后自动瘦身恢复', !r2.out.includes('自动瘦身跳过'), r2.out);
+    assert('移除失败条件后自动瘦身恢复', !/自动瘦身(跳过|部分完成)/.test(r2.out), r2.out);
     assertIncludes('恢复后日志瘦身执行', r2.out, '日志瘦身');
   }
 
@@ -975,6 +988,10 @@ function G50() {
 
   const harness = read(path.join(scripts, 'selftest-harness.mjs')) || '';
   assert('公共夹具模块存在', /export function assert\(/.test(harness) && /export function sandbox\(/.test(harness));
+  // Q2-05：worker 必须有 error/timeout 兜底，沙箱清理必须 finally + KEEP 开关，失败信息含 spawn/信号
+  assert('worker 有 error 与超时监听', /ch\.on\('error'/.test(entry) && /KOM_SELFTEST_WORKER_TIMEOUT_MS/.test(entry), '缺少 worker 兜底');
+  assert('沙箱清理走 KEEP 开关', /KOM_SELFTEST_KEEP/.test(entry), '缺少 KEEP 开关');
+  assert('kom 失败信息含 spawn/信号原因', /\[spawn 失败\]/.test(harness) && /\[被信号终止\]/.test(harness));
 
   const dir = path.join(scripts, 'selftests');
   let mods = [];
@@ -982,13 +999,18 @@ function G50() {
   assert('分组文件已拆分', mods.length >= 4, mods.join(','));
   const all = mods.map(f => read(path.join(dir, f)) || '').join('\n');
   const regs = [...all.matchAll(/\{ n: (\d+), fn: G(\d+) \}/g)];
-  assert('52 组全部注册', regs.length === 52, String(regs.length));
+  // Q2-03：组注册改棘轮（≥50），新增组不再报错
+  assert('分组注册数不低于 50（棘轮，新增组不报错）', regs.length >= 50, String(regs.length));
   // 注册表按 n 排序后才交给入口执行；跨文件书写顺序不构成契约，这里同样排序后校验
   const nums = regs.map(m => ({ n: Number(m[1]), fn: Number(m[2]) })).sort((a, b) => a.n - b.n);
   assert('组号连续且函数名一致', nums.every((r, i) => r.n === i + 1 && r.fn === r.n),
     nums.slice(0, 8).map(r => r.n).join(','));
-  const big = mods.filter(f => Buffer.byteLength(read(path.join(dir, f)) || '') > 60 * 1024);
+  const sizeOfMod = (f) => Buffer.byteLength(read(path.join(dir, f)) || '');
+  const big = mods.filter(f => sizeOfMod(f) > 60 * 1024);
   assert('单组文件不再超 60KB', big.length === 0, big.join(','));
+  // Q2-03 预警线：55KB 起提示拆分（不判失败）
+  const warnBig = mods.filter(f => sizeOfMod(f) > 55 * 1024);
+  if (warnBig.length) console.log(`  ! 分组文件预警：${warnBig.map(f => `${f} ${(sizeOfMod(f) / 1024).toFixed(1)}KB`).join('、')}（>55KB，计划拆分）`);
 }
 
 export const groups = [

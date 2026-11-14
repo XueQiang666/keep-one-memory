@@ -3,11 +3,14 @@
 
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, fail, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, fail, info, isPlaceholderLine, ok, readForRewrite, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
 import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
 import { findProject, samePath } from './project.mjs';
+
+// 登记册表格行判定（登记与退册共用，逐字同源）：以 | 开头、不是 |---| 分隔行、不是 HTML 注释行
+const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
 
 // 项目登记表标记块：机器只读写这对标记之间的数据行，块外（人手写的行）不碰
 export const REG_START = '<!-- keep-one-memory:projects:start -->';
@@ -39,7 +42,6 @@ export function registerProject(root, memDir) {
   for (let i = 0; i < lines.length; i++) {
     if (/^\|[\s:|-]+\|\s*$/.test(lines[i]) && i > 0 && /^\|/.test(lines[i - 1])) { sepIdx = i; break; }
   }
-  const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
   // 同一项目 = 名字 + 路径都相同：同名不同路径（worktree / 另一 clone）是并列登记行，不覆盖——
   // 按名字覆盖会把另一工作区/另一机器的行悄悄换掉
   const rowMatches = (l) => {
@@ -160,10 +162,10 @@ export function cmdForget(args) {
   }
   const name = path.basename(root);
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
-  if (!readText(registerPath)) fail(`全局登记册不存在：${registerPath}（先 kom init --global）`);
+  if (!readForRewrite(registerPath)) fail(`全局登记册不存在：${registerPath}（先 kom init --global）`);
   // 退册是读-过滤-写：全局层共享文件，必须持锁（fail 的退出钩子会兜底释放）
   lockForCommand(GLOBAL_HOME, 'forget');
-  const md = readText(registerPath) || '';
+  const md = readForRewrite(registerPath) || '';
   const lines = md.split(/\r?\n/);
   const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
   if (!block) {
@@ -172,7 +174,6 @@ export function cmdForget(args) {
   }
   const mStart = block.start;
   const mEnd = block.end;
-  const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
   const match = (l, i) => isRow(l) && (l.split('|')[1] || '').trim() === name;
   let kept;
   let removed;

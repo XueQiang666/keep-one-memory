@@ -115,7 +115,11 @@ export function kom(args, s, opts = {}) {
       ...(opts.env || {}),
     },
   });
-  return { code: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+  const errParts = [r.stderr ?? ''];
+  // spawn 失败 / 信号终止时 status=null：把原因拼进 err，否则失败用例只剩「退出码 null」
+  if (r.error) errParts.push(`[spawn 失败] ${r.error.code || ''} ${r.error.message}`);
+  if (r.signal) errParts.push(`[被信号终止] ${r.signal}`);
+  return { code: r.status, out: r.stdout ?? '', err: errParts.filter(Boolean).join('\n') };
 }
 
 export const MEM = (s) => path.join(s.proj, '.keep-memory');

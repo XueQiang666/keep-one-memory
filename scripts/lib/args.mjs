@@ -2,7 +2,7 @@
 // 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
 
 
-import { fail, ok } from './base.mjs';
+import { fail } from './base.mjs';
 
 // ---------- 参数解析与入口 ----------
 
@@ -20,7 +20,7 @@ export function readOnlyMode() {
 export const CMD_SWITCHES = {
   init:    { options: ['dir'], flags: ['global'] },
   wire:    { options: [], flags: ['force'] },
-  unwire:  { options: [], flags: ['project'] },
+  unwire:  { options: [], flags: ['project', 'force'] },
   forget:  { options: ['dir'], flags: ['force'] },
   recall:  { options: [], flags: [] },
   status:  { options: [], flags: [] },

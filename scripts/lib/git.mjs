@@ -18,9 +18,8 @@ export function getGitRemote(root) {
 }
 
 // 最近一次 gitRun 的失败原因：区分「不是 git 仓库」与「git 不可用/超时」。
-// CLI 单线程执行，不需要为并发保留历史；调用方在返回 null 后立即读取。
+// CLI 单线程执行，不需要为并发保留历史；调用方在返回 null 后立即读取模块内变量。
 let lastGitError = null;
-export function lastGitFailure() { return lastGitError; }
 
 // git 命令封装：失败/非 git 目录返回 null，stderr 不外泄。
 // keepRaw：保留原始输出不 trim——`git status --porcelain` 的行首状态码可能带前导空格（" M path"），trim 会破坏解析

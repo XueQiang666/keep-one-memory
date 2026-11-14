@@ -6,14 +6,18 @@ import path from 'node:path';
 
 import { CWD, exists, fail, info, writeText } from './base.mjs';
 
+// 受支持的记忆层位置（唯一定义）：发现 / 孤儿检测 / init --dir / 姊妹工作区都从这里取。
+// 同一项目根只允许存在一层：两种位置都在自动发现范围内，同时存在时按 .keep-memory 优先——
+// 另一层会永远读不到（init 因此拒绝同根双层）。
+export const MEM_DIR_RELS = ['.keep-memory', 'docs/memory'];
+
 // 从 start 向上查找项目记忆目录（.keep-memory 优先，其次 docs/memory）
 export function findProject(start) {
   let dir = path.resolve(start);
   while (true) {
-    const dot = path.join(dir, '.keep-memory', 'INDEX.md');
-    if (exists(dot)) return { root: dir, memDir: path.join(dir, '.keep-memory') };
-    const docs = path.join(dir, 'docs', 'memory', 'INDEX.md');
-    if (exists(docs)) return { root: dir, memDir: path.join(dir, 'docs', 'memory') };
+    for (const rel of MEM_DIR_RELS) {
+      if (exists(path.join(dir, rel, 'INDEX.md'))) return { root: dir, memDir: path.join(dir, rel) };
+    }
     // git 仓库根是项目根的上限：嵌套仓库/独立子仓库不能向上继承外层记忆层。
     // 先查记忆层再查 .git，保证仓库根自己的记忆层仍能命中；非 git 目录维持原行为。
     if (exists(path.join(dir, '.git'))) return null;
@@ -55,10 +59,6 @@ export function samePath(a, b) {
   const nb = norm(b);
   return na === nb || (process.platform === 'win32' && na.toLowerCase() === nb.toLowerCase());
 }
-
-// 受支持的记忆层位置。同一项目根只允许存在一层：两种位置都在自动发现范围内，
-// 同时存在时按 .keep-memory 优先——另一层会永远读不到（init 因此拒绝同根双层）。
-export const MEM_DIR_RELS = ['.keep-memory', 'docs/memory'];
 
 // 同根「另一层」：有 INDEX.md 才算一层（空目录只是残留，不参与遮蔽）
 export function shadowedMemDirs(root, activeMemDir) {

@@ -14,7 +14,7 @@ import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, sectionBo
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
 import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
-import { findProject, samePath } from './project.mjs';
+import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { relatedLayers } from './search.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
@@ -30,7 +30,7 @@ export function siblingDigests(proj) {
     if (samePath(w.dir, proj.root)) continue;
     const info = { dir: w.dir, branch: w.branch || '未知', text: '' };
     let memDir = null;
-    for (const rel of ['.keep-memory', path.join('docs', 'memory')]) {
+    for (const rel of MEM_DIR_RELS) {
       const cand = path.join(w.dir, rel);
       if (exists(path.join(cand, 'INDEX.md'))) { memDir = cand; break; }
     }
@@ -256,6 +256,8 @@ export function cmdRecall() {
       }
     }
     if (!ro) noteVer(proj, 'read', 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
+    // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
+    console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }
 }
 

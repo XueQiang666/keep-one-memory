@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { exists, fail, info, nowTime, ok, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, exists, fail, info, nowTime, ok, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { requireProject } from './project.mjs';
 
@@ -27,6 +27,8 @@ export function stripKomBlocks(md) {
   for (const l of md.split(/\r?\n/)) {
     if (l.includes('keep-one-memory:start')) { skipping = true; continue; }
     if (l.includes('keep-one-memory:end')) { skipping = false; continue; }
+    // 纯 HTML 注释行（含 wire 的 kom:auto-created 标记）不算正文
+    if (!skipping && /^\s*<!--[\s\S]*-->\s*$/.test(l)) continue;
     if (!skipping) out.push(l);
   }
   const body = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -41,7 +43,7 @@ export function memFileInWindow(name, days) {
   if (!m) return true;
   const t = new Date(`${m[1]}T00:00:00`).getTime();
   if (Number.isNaN(t)) return true;
-  return Date.now() - t <= days * 86400000;
+  return Date.now() - t <= days * DAY_MS;
 }
 
 // 候选区机械脱敏（铁律 1 的落点，审计 D3）：私钥从 BEGIN 到匹配 END 逐行替换，
@@ -130,7 +132,7 @@ export function runHarvest(proj, days) {
     (redacted ? `> 已机械脱敏 ${redacted} 行疑似密钥/凭据（原文只在来源文件）。\n` : '') +
     '> 候选区：来源是项目内公开契约文件与 git 近史。agent 按 capture-rules 提炼进\n' +
     '> INDEX / glossary / conventions 后，本文件可归档或删除；它不是长期记忆层的正式部分。\n\n';
-  writeText(file, (readText(file) || '') + header + sec.join('\n'));
+  writeText(file, (readForRewrite(file) || '') + header + sec.join('\n'));
   return { file, found: found.length, commits: commits.length };
 }
 

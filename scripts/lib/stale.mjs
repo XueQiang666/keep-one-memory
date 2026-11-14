@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { GLOBAL_HOME, readText } from './base.mjs';
+import { DAY_MS, GLOBAL_HOME, readText } from './base.mjs';
 
 // 低写入是设计预期（提升要 3 项目复现），没有出口的提醒会变狼来了——真该沉淀时反而没人听。
 // 30 天后再恢复提醒
@@ -15,6 +15,6 @@ export function staleDismissed() {
   if (!raw) return false;
   try {
     const w = JSON.parse(raw);
-    return typeof w.ts === 'number' && (Date.now() - w.ts) / 86400000 <= STALE_DISMISS_DAYS;
+    return typeof w.ts === 'number' && (Date.now() - w.ts) / DAY_MS <= STALE_DISMISS_DAYS;
   } catch { return false; }
 }

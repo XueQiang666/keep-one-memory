@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { redactLines } from '../lib/harvest.mjs';
+import { BATCH_SWITCHES, BOOL_FLAGS, CMD_SWITCHES, VALUE_OPTIONS } from '../lib/args.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -276,9 +277,10 @@ function G28() {
     const vo = komSrc.match(/const VALUE_OPTIONS = \[([^\]]+)\]/)?.[1]?.match(/'([^']+)'/g)?.map(x => x.slice(1, -1)) ?? [];
     const bf = komSrc.match(/const BOOL_FLAGS = \[([^\]]+)\]/)?.[1]?.match(/'([^']+)'/g)?.map(x => x.slice(1, -1)) ?? [];
     const whitelist = [...vo, ...bf];
-    assert('文档锚定：parseArgs 白名单非空', whitelist.length >= 13, whitelist.join(' '));
+    assert('文档锚定：parseArgs 白名单非空', whitelist.length >= 21, whitelist.join(' '));
     const scriptBlock = skill.match(/## 脚本[\s\S]*?```bash([\s\S]*?)```/)?.[1] ?? '';
     const skillSwitches = [...scriptBlock.matchAll(/--([a-z-]+)/g)].map(m => m[1]);
+    assert('文档锚定：SKILL 脚本块可解析（防守卫 0 采集）', skillSwitches.length > 0, `采集到 ${skillSwitches.length} 个开关`);
     for (const sw of new Set(skillSwitches)) {
       assert(`文档锚定：SKILL.md 开关 --${sw} 在白名单内`, whitelist.includes(sw), `白名单：${whitelist.join(' ')}`);
     }
@@ -292,6 +294,22 @@ function G28() {
     const desc = skill.match(/^description: "(.*)"$/m)?.[1] ?? '';
     assert('文档锚定：description 只留触发条件（不含机制描述）', !!desc && !desc.includes('kom wire') && !desc.includes('指针'), desc);
     assert('文档锚定：description 保留触发短语', desc.includes('时调用'), desc);
+
+    // Q2-04：两张开关适用性表的契约断言（表结构自身，不依赖命令行为）
+    const cmdKeys = Object.keys(CMD_SWITCHES);
+    const batchKeys = Object.keys(BATCH_SWITCHES);
+    assert('CMD_SWITCHES 采集到 16 命令', cmdKeys.length === 16, cmdKeys.join(','));
+    assert('BATCH_SWITCHES 采集到 8 子命令', batchKeys.length === 8, batchKeys.join(','));
+    const known = new Set([...VALUE_OPTIONS, ...BOOL_FLAGS]);
+    const unknown = [];
+    for (const [k, rule] of Object.entries({ ...CMD_SWITCHES, ...BATCH_SWITCHES })) {
+      for (const sw of [...rule.options, ...rule.flags]) if (!known.has(sw)) unknown.push(`${k}.${sw}`);
+    }
+    assert('两张表的开关全部登记在白名单内', unknown.length === 0, unknown.join(','));
+    assert('两张表的开关均非空（除只读命令）',
+      CMD_SWITCHES.recall.options.length === 0 && BATCH_SWITCHES.list.options.length === 0
+      && cmdKeys.every(k => CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length > 0 || ['recall', 'status', 'memver', 'drift', 'doctor'].includes(k)),
+      cmdKeys.map(k => `${k}:${CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length}`).join(' '));
   }
 
   // ---------- 审计反馈修复批（2026-09-13）：止血——单行化 / 日志自愈 / days 严格 / 按命令开关 / 指纹回显 / close 状态行 ----------

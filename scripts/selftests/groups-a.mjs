@@ -336,6 +336,7 @@ function G5() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     kom(['log', '第一条'], s);
+    kom(['log', '第二条'], s);
     kom(['log', '踩坑结论', '--note'], s);
     kom(['log', '未竟事项', '--open'], s);
     const daily = read(path.join(MEM(s), 'log', `${TODAY}.md`));
@@ -349,7 +350,8 @@ function G5() {
     const conflict = kom(['log', '冲突落点', '--note', '--open'], s);
     assert('log --note 与 --open 互斥拒收', conflict.code === 1, conflict.out + conflict.err);
     assert('log 冲突拒收后日志未改', read(logPath) === beforeConflict);
-    assert('log 同日多条按序保留', done.indexOf('第一条') < done.lastIndexOf('第一条') || done.includes('第一条'));
+    assert('log 同日多条按序保留', done.indexOf('第一条') !== -1 && done.indexOf('第一条') < done.indexOf('第二条')
+      && (done.match(/第一条/g) || []).length === 1, done);
   }
 
   {

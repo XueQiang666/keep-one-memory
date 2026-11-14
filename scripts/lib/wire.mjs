@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, escapeRe, exists, fail, info, ok, readText, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, escapeRe, exists, fail, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
@@ -21,14 +21,36 @@ function blockState(content) {
     ? 'valid' : 'broken';
 }
 
+// 自动创建文件的标记：unwire 据此安全删除「纯指针文件」，不再靠 rest === '# 文件名' 猜测——
+// 用户自己写的同名标题文件不会被误删（Q3-04）。
+const AUTO_CREATED_MARK = '<!-- kom:auto-created -->';
+
+// 全局写入护栏（wire / unwire 共用）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时，
+// 多半是把测试环境变量带进了真实 shell——写入/删除都会把真实编辑器指针弄坏、必达通道静默断链。
+// 沙箱自测两边都在临时目录下不受影响；确要越线加 --force。
+function assertEditorWriteSafe(args, cmd) {
+  const underTmp = (p) => {
+    let real, tmp;
+    try { real = fs.realpathSync(p); } catch { real = path.resolve(p); }
+    try { tmp = fs.realpathSync(os.tmpdir()); } catch { tmp = path.resolve(os.tmpdir()); }
+    const rel = path.relative(tmp, real);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  if (underTmp(GLOBAL_HOME) && !underTmp(TOOLS_HOME) && !args.flags.force) {
+    fail(`拒写：KOM_HOME 指向系统临时目录（${GLOBAL_HOME}），而编辑器配置根（${TOOLS_HOME}）是真实目录——`
+      + `写入会把真实编辑器指针指向临时目录，全局偏好必达通道会静默断链。`
+      + `若为误带的测试环境变量：unset KOM_HOME 后重跑；确认要写：kom ${cmd} --force`);
+  }
+}
+
 // 向 markdown 文件 upsert 带标记的指针块；文件不存在时可用 newFileHeader 建新文件
 export function upsertBlock(file, blockLines, newFileHeader) {
   const blockFor = (eol) => [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
     ...blockLines, KOM_END].join(eol);
-  const content = readText(file);
+  const content = readForRewrite(file);
   if (content == null) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${blockFor('\n')}\n`);
+    writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${AUTO_CREATED_MARK}\n\n${blockFor('\n')}\n`);
     return 'created';
   }
   if (blockState(content) === 'broken') {
@@ -105,18 +127,7 @@ export function wireGlobal(args = {}) {
   // 护栏（P0 事故回归）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时——多半是把
   // 测试环境变量带进了真实 shell——写入会把真实编辑器指针指向临时目录，指针文件随后被清理
   // 就成死链、必达通道静默断链。沙箱自测两边都在临时目录下不受影响；确要越线加 --force
-  const underTmp = (p) => {
-    let real, tmp;
-    try { real = fs.realpathSync(p); } catch { real = path.resolve(p); }
-    try { tmp = fs.realpathSync(os.tmpdir()); } catch { tmp = path.resolve(os.tmpdir()); }
-    const rel = path.relative(tmp, real);
-    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-  };
-  if (underTmp(GLOBAL_HOME) && !underTmp(TOOLS_HOME) && !args.flags.force) {
-    fail(`拒写：KOM_HOME 指向系统临时目录（${GLOBAL_HOME}），而编辑器配置根（${TOOLS_HOME}）是真实目录——`
-      + `写入会把真实编辑器指针指向临时目录，全局偏好必达通道会静默断链。`
-      + `若为误带的测试环境变量：unset KOM_HOME 后重跑；确认要写：kom wire --force`);
-  }
+  assertEditorWriteSafe(args, 'wire');
   // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
   lockForCommand(GLOBAL_HOME, 'wire');
   if (process.env.KOM_HOME) {
@@ -138,6 +149,8 @@ export function wireGlobal(args = {}) {
       ? ['- 以下偏好内联自全局 profile「沟通与协作」（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：', ...inline]
       : []),
     `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
+    // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
+    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`，知识类用 \`--note\`。`,
   ];
   let wired = 0;
   const skipped = [];
@@ -185,10 +198,13 @@ export function pointerPathProblems() {
     const content = readText(e.file) || '';
     const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
     if (!m) continue;
-    const rest = m[1].replace(/`node [^`\n]*recall`/g, '');
+    // 剥掉所有 kom 命令行 span（recall / log / focus），剩余反引号 span 才当记忆文件路径验存活。
+    // 只剥 recall 会把新增的收尾命令误当路径，doctor 健康基线全红（0.0.10 回归）。
+    const rest = m[1].replace(/`node [^`\n]*kom\.mjs[^`\n]*`/g, '');
     for (const mm of rest.matchAll(/`([^`\n]+)`/g)) {
       const p = mm[1].trim();
-      if (p && !exists(p)) problems.push({ editor: e.name, path: p });
+      // CLI 开关（如 `--note`）不是路径；收尾说明里会带，跳过以免 doctor 误报
+      if (p && !p.startsWith('-') && !exists(p)) problems.push({ editor: e.name, path: p });
     }
   }
   return problems;
@@ -199,6 +215,8 @@ export function wireProjectAgents(root, memDir) {
   const lines = [
     `- 项目记忆（开工先读）：\`${rel}/INDEX.md\`（定位 / 常用命令 / 术语）与 \`${rel}/open-loops.md\`（进度接力棒，接着上次干）。`,
     `- 本项目约定见 \`${rel}/conventions.md\`；历史决策见 \`${rel}/decisions.md\`。`,
+    // 项目块同样要写「收尾」：只在开场读、收尾不写，接力棒与日志会停在旧水位（用户反馈的断链点）。
+    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：用 \`kom log "<摘要>" --focus "<下一步>"\`（或 \`kom focus "<焦点>"\`）更新 \`${rel}/open-loops.md\` 与当日 \`${rel}/log/\`；不写等于下次会话从旧水位开始。`,
     // 项目块随 git 走、跨机器共享，不写本机绝对路径；指向全局指针块里已写好的脚本路径（审计 D7）
     `- kom 脚本路径见本机全局指令文件（如 ~/.claude/CLAUDE.md）的 keep-one-memory 块；没有 Node 或找不到脚本时，直接读上述 Markdown 记忆即可，不阻塞。`,
   ];
@@ -265,10 +283,12 @@ export function removeBlock(file) {
   }
   const eol = content.includes('\r\n') ? '\r\n' : '\n';
   const re = new RegExp(`(?:\\r?\\n)?${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
-  const rest = content.replace(re, '').replace(/(?:\r?\n){3,}/g, eol + eol).trim();
+  const autoCreated = content.includes(AUTO_CREATED_MARK);
+  const rest = content.replace(re, '').replace(AUTO_CREATED_MARK, '')
+    .replace(/(?:\r?\n){3,}/g, eol + eol).trim();
   // 只有空壳（wire/init 自动创建的：无正文，或恰好只剩默认标题「# 文件名」）才删文件；
-  // 用户自己的内容哪怕只有一行标题也保留
-  if (!rest || rest === `# ${path.basename(file)}`) {
+  // 用户自己的内容哪怕只有一行标题也保留。autoCreated 标记避免把用户同名标题文件误删。
+  if (!rest || (autoCreated && rest === `# ${path.basename(file)}`)) {
     fs.rmSync(file, { force: true });
     return 'deleted';
   }
@@ -293,6 +313,7 @@ export function cmdUnwire(args) {
     info('项目记忆数据未删除（.keep-memory/）；重新接入跑 kom init');
     return;
   }
+  assertEditorWriteSafe(args, 'unwire');
   let touched = 0;
   let broken = 0;
   for (const e of loadEditorEntries()) {

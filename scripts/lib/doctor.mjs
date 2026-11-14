@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
-import { findOrphanMemDir, findProject, shadowedMemDirs } from './project.mjs';
+import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
 import { loadEditorEntries, pointerPathProblems } from './wire.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
@@ -33,6 +33,9 @@ export function isDeliverable(rel) {
 }
 export function dirManifest(root) {
   const man = new Map();
+  // 不可读的交付物必须显式上报（Q1-01）：静默漏计会让「拷贝过期 / 多余」的比对结果失真，
+  // 也会把「读不到」伪装成「内容一致」。调用方按 issues 计入体检失败。
+  const unreadable = [];
   const walk = (dir, rel) => {
     let entries = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -46,13 +49,13 @@ export function dirManifest(root) {
       } else if (e.isFile()) {
         if (!isDeliverable(r)) continue;
         const c = readText(p);
-        if (c == null) continue;
+        if (c == null) { unreadable.push(r); continue; }
         man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
       }
     }
   };
   walk(root, '');
-  return man;
+  return { man, unreadable };
 }
 
 export function cmdDoctor() {
@@ -62,17 +65,26 @@ export function cmdDoctor() {
 
   // 1) 部署新鲜度：junction 即时生效；普通拷贝整目录逐文件比对，过期即报（「写了但没生效」类事故的探测器）
   const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
-  const selfManifest = dirManifest(SKILL_DIR);
+  const selfScan = dirManifest(SKILL_DIR);
+  const selfManifest = selfScan.man;
+  if (selfScan.unreadable.length) {
+    bad(`本体（${SKILL_DIR}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
+  }
   for (const e of SKILL_INSTALL_DIRS) {
     const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
     if (!exists(inst)) continue;
     let real = null;
     try { real = fs.realpathSync(inst); } catch { /* keep null */ }
-    if (real && real === self) {
+    if (real && samePath(real, self)) {
       ok(`${e.name}：junction/本体 → 仓库内容即时生效`);
       continue;
     }
-    const copyMan = dirManifest(inst);
+    const copyScan = dirManifest(inst);
+    const copyMan = copyScan.man;
+    if (copyScan.unreadable.length) {
+      bad(`${e.name}：${inst} 有 ${copyScan.unreadable.length} 个交付物无法校验（读取失败：${copyScan.unreadable.slice(0, 4).join('、')}${copyScan.unreadable.length > 4 ? ' …' : ''}）`);
+      continue;
+    }
     if (!copyMan.has('scripts/kom.mjs')) {
       bad(`${e.name}：${inst} 缺 scripts/kom.mjs，安装不完整`);
       continue;
@@ -124,13 +136,15 @@ export function cmdDoctor() {
       if (!actual) {
         bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
       } else {
-        const same = process.platform === 'win32'
-          ? actual.toLowerCase() === expectReal.toLowerCase()
-          : actual === expectReal;
+        const same = samePath(actual, expectReal);
         if (!same) {
           bad(`${e.name}：指针块脚本指向旧副本（${scriptPath} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
         }
       }
+    } else if (m[1].includes('recall')) {
+      // 指针块里有 recall 却解析不出 `node … recall` 命令行：手写 / 旧格式，C-01 的 realpath 比对
+      // 会整段跳过（Q3-05）。不能因为「块存在」就报体检通过，必须提示重跑 wire。
+      bad(`${e.name}：指针块里的 recall 命令行格式无法识别（应为本工具生成的 \`node <路径> recall\`）→ 重跑 kom wire`);
     }
   }
   // 记忆文件路径死链（P0 事故形态）：指针指向的 profile/coding-style 不存在 = 必达通道断路，

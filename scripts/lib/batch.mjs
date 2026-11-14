@@ -239,6 +239,153 @@ export function batchAddCard(proj, id, desc) {
   saveBatch(b);
 }
 
+// ---------- batch 子命令处理器（cmdBatch 只做锁/CAS 与分发）----------
+
+function batchSubNew(proj, args) {
+  if (loadBatch(proj)) fail('已有进行中的批次（kom batch list 查看），先 close 再开新批次');
+  const name = args.positional[0];
+  if (!name || !name.trim()) fail('用法：kom batch new <名称> [--doc <权威文档>] [--force 覆盖同名已归档批次]');
+  const filename = batchCreate(proj, name, args.options.doc, args.flags.force);
+  ok(`批次已建立并设为当前：${filename}${freshVerNote(proj)}`);
+  if (args.options.doc) info(`权威文档：${args.options.doc}`);
+  info('kom batch add <卡号> <描述> 添加卡片；start → done 自动推进焦点水位');
+  touchActivity(proj);
+  noteVer(proj, 'write', 'batch new');
+}
+
+function batchSubAdopt(proj, args) {
+  // 跨机器接力的显式路径：.current 缺失且多个批次自称在途时人工指定认领哪个
+  const name = args.positional[0];
+  if (!name) fail('用法：kom batch adopt <批次文件名.md>（.current 缺失且多个批次自称在途时人工指定）');
+  assertBatchFilename(name);
+  const curNow = readText(path.join(batchesDir(proj), '.current'));
+  const curName = curNow ? curNow.trim() : '';
+  const curValid = isBareBatchName(curName);
+  if (curValid && exists(path.join(batchesDir(proj), curName))) {
+    fail(`已有当前批次 ${curName}（.current 有效），adopt 会把它静默清掉。`
+      + 'adopt 只用于指针缺失/失效的接力场景；要换批次先 close 当前批次');
+  }
+  const file = path.join(batchesDir(proj), name);
+  if (!exists(file)) fail(`批次文件不存在：${name}（批次文件在 ${path.join(path.relative(proj.root, proj.memDir), 'batches')} 下）`);
+  if (!batchFileInFlight(file)) fail(`${name} 头部不是「状态：进行中」，已关闭的批次不可认领`);
+  setCurrentBatch(proj, name);
+  ok(`已认领当前批次：${name}`);
+}
+
+function batchSubAdd(proj, b, args) {
+  const id = args.positional[0];
+  const desc = oneline(args.positional.slice(1).join(' '));
+  if (!id) fail('用法：kom batch add <卡号> <描述>');
+  batchAddCard(proj, id, desc);
+  ok(`已加卡：${id}${desc ? ` ${desc}` : ''}${freshVerNote(proj)}`);
+  noteVer(proj, 'write', 'batch add');
+}
+
+function batchSubStart(proj, b, args) {
+  const id = args.positional[0];
+  if (!id) fail('用法：kom batch start <卡号>');
+  const inFlight = b.cards.find(c => c.mark === '~');
+  if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
+  const card = b.cards.find(c => c.id === id);
+  if (!card) fail(`找不到卡片：${id}`);
+  if (card.mark === 'x') fail(`${id} 已完成`);
+  requireFocusReady(proj, `batch start ${id}`);
+  batchTransition(proj, b, 'start', () => {
+    setCardMark(b, id, '~');
+    saveBatch(b);
+    focusWatermark(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd());
+  });
+  touchActivity(proj);
+  noteVer(proj, 'write', 'batch start');
+}
+
+function batchSubDone(proj, b, args) {
+  const id = args.positional[0];
+  if (!id) fail('用法：kom batch done <卡号> [--ver <版本>] [--residue "<残留>"]');
+  const card = b.cards.find(c => c.id === id);
+  if (!card) fail(`找不到卡片：${id}`);
+  if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
+  requireFocusReady(proj, `batch done ${id}`);
+  let next;
+  batchTransition(proj, b, 'done', () => {
+    setCardMark(b, id, 'x');
+    if (args.options.residue) addResidueLine(b, id, args.options.residue);
+    saveBatch(b);
+    // 水位自动推进：done 的卡 + 版本/残留 → 下一步
+    const detail = [args.options.ver, args.options.residue].filter(Boolean).join('，');
+    const seg = `${id} ✅${detail ? `(${detail})` : ''}`;
+    next = b.cards.find(c => c.mark === ' ');
+    const residues = residueLines(b);
+    focusWatermark(proj, next
+      ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
+      : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`);
+  });
+  if (args.options.residue) info(`已记残留：${id} → ${args.options.residue}`);
+  info(next ? `下一卡：${next.id} ${next.desc}`.trim() : '批次卡片已全部完成，可 kom batch close');
+  touchActivity(proj);
+  noteVer(proj, 'write', 'batch done');
+}
+
+function batchSubResidue(proj, b, args) {
+  const id = args.positional[0];
+  const text = oneline(args.positional.slice(1).join(' '));
+  if (!id) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
+  if (args.flags.clear) {
+    b.lines = b.lines.filter(l => !l.startsWith(`- ${id}：`));
+    saveBatch(b);
+    // 与其它写子命令同一契约：清残留也是一次写——刷新活跃时间并续 last-read 指纹，
+    // 否则紧随其后的 batch add/done 会因指纹未续而被自己拒写
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch residue');
+    ok(`已清除 ${id} 的残留${freshVerNote(proj)}`);
+    return;
+  }
+  if (!text) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
+  addResidueLine(b, id, text);
+  saveBatch(b);
+  ok(`已记残留：${id} → ${text}${freshVerNote(proj)}`);
+  touchActivity(proj);
+  noteVer(proj, 'write', 'batch residue');
+}
+
+function batchSubList(b) {
+  console.log(`批次：${b.name}${b.doc ? `\n权威文档：${b.doc}` : ''}`);
+  for (const c of b.cards) {
+    const mark = c.mark === 'x' ? '✅' : c.mark === '~' ? '🔄' : '·';
+    console.log(`  ${mark} ${c.id}  ${c.desc}`);
+  }
+  const residues = residueLines(b);
+  if (residues.length) {
+    console.log('闭环残留：');
+    for (const l of residues) console.log(`  ${l}`);
+  } else {
+    console.log('闭环残留：无');
+  }
+}
+
+function batchSubClose(proj, b, args) {
+  const inFlight = b.cards.find(c => c.mark === '~');
+  if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 done 或明确放弃`);
+  const unchecked = b.cards.filter(c => c.mark === ' ');
+  if (unchecked.length && !args.flags.force) {
+    fail(`还有 ${unchecked.length} 卡未完成（${unchecked.map(c => c.id).join(' ')}）；确认放弃加 --force`);
+  }
+  requireFocusReady(proj, 'batch close');
+  const residues = residueLines(b);
+  batchTransition(proj, b, 'close', () => {
+    closeBatchState(b.lines, todayStr());
+    saveBatch(b);
+    appendLog(proj, '## 完成',
+      `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
+    fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true });
+    focusWatermark(proj, '无在途批次 → 见 open-loops「下一步」');
+  });
+  ok(`批次已关闭：${b.name}（摘要已记入今日日志）`);
+  if (residues.length) warn(`残留 ${residues.length} 条未清，明细见批次文件 ${path.basename(b.file)}`);
+  touchActivity(proj);
+  noteVer(proj, 'write', 'batch close');
+}
+
 export function cmdBatch(args) {
   const proj = requireProject();
   const sub = args.positional.shift();
@@ -256,38 +403,8 @@ export function cmdBatch(args) {
   // 写前 CAS：缺省用 last-read 指纹，显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
   if (sub !== 'list' && sub !== 'adopt') assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
 
-  if (sub === 'new') {
-    if (loadBatch(proj)) fail('已有进行中的批次（kom batch list 查看），先 close 再开新批次');
-    const name = args.positional[0];
-    if (!name || !name.trim()) fail('用法：kom batch new <名称> [--doc <权威文档>] [--force 覆盖同名已归档批次]');
-    const filename = batchCreate(proj, name, args.options.doc, args.flags.force);
-    ok(`批次已建立并设为当前：${filename}${freshVerNote(proj)}`);
-    if (args.options.doc) info(`权威文档：${args.options.doc}`);
-    info('kom batch add <卡号> <描述> 添加卡片；start → done 自动推进焦点水位');
-    touchActivity(proj);
-    noteVer(proj, 'write', 'batch new');
-    return;
-  }
-
-  if (sub === 'adopt') {
-    // 跨机器接力的显式路径：.current 缺失且多个批次自称在途时人工指定认领哪个
-    const name = args.positional[0];
-    if (!name) fail('用法：kom batch adopt <批次文件名.md>（.current 缺失且多个批次自称在途时人工指定）');
-    assertBatchFilename(name);
-    const curNow = readText(path.join(batchesDir(proj), '.current'));
-    const curName = curNow ? curNow.trim() : '';
-    const curValid = isBareBatchName(curName);
-    if (curValid && exists(path.join(batchesDir(proj), curName))) {
-      fail(`已有当前批次 ${curName}（.current 有效），adopt 会把它静默清掉。`
-        + `adopt 只用于指针缺失/失效的接力场景；要换批次先 close 当前批次`);
-    }
-    const file = path.join(batchesDir(proj), name);
-    if (!exists(file)) fail(`批次文件不存在：${name}（批次文件在 ${path.join(path.relative(proj.root, proj.memDir), 'batches')} 下）`);
-    if (!batchFileInFlight(file)) fail(`${name} 头部不是「状态：进行中」，已关闭的批次不可认领`);
-    setCurrentBatch(proj, name);
-    ok(`已认领当前批次：${name}`);
-    return;
-  }
+  if (sub === 'new') return batchSubNew(proj, args);
+  if (sub === 'adopt') return batchSubAdopt(proj, args);
 
   if (['add', 'start', 'done', 'residue'].includes(sub)) assertCardId(args.positional[0]);
 
@@ -303,125 +420,12 @@ export function cmdBatch(args) {
       : '没有进行中的批次，先 kom batch new <名称>');
   }
 
-  if (sub === 'add') {
-    const id = args.positional[0];
-    const desc = oneline(args.positional.slice(1).join(' '));
-    if (!id) fail('用法：kom batch add <卡号> <描述>');
-    batchAddCard(proj, id, desc);
-    ok(`已加卡：${id}${desc ? ` ${desc}` : ''}${freshVerNote(proj)}`);
-    noteVer(proj, 'write', 'batch add');
-    return;
-  }
-
-  if (sub === 'start') {
-    const id = args.positional[0];
-    if (!id) fail('用法：kom batch start <卡号>');
-    const inFlight = b.cards.find(c => c.mark === '~');
-    if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
-    const card = b.cards.find(c => c.id === id);
-    if (!card) fail(`找不到卡片：${id}`);
-    if (card.mark === 'x') fail(`${id} 已完成`);
-    requireFocusReady(proj, `batch start ${id}`);
-    batchTransition(proj, b, 'start', () => {
-      setCardMark(b, id, '~');
-      saveBatch(b);
-      focusWatermark(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd());
-    });
-    touchActivity(proj);
-    noteVer(proj, 'write', 'batch start');
-    return;
-  }
-
-  if (sub === 'done') {
-    const id = args.positional[0];
-    if (!id) fail('用法：kom batch done <卡号> [--ver <版本>] [--residue "<残留>"]');
-    const card = b.cards.find(c => c.id === id);
-    if (!card) fail(`找不到卡片：${id}`);
-    if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
-    requireFocusReady(proj, `batch done ${id}`);
-    let next;
-    batchTransition(proj, b, 'done', () => {
-      setCardMark(b, id, 'x');
-      if (args.options.residue) addResidueLine(b, id, args.options.residue);
-      saveBatch(b);
-      // 水位自动推进：done 的卡 + 版本/残留 → 下一步
-      const detail = [args.options.ver, args.options.residue].filter(Boolean).join('，');
-      const seg = `${id} ✅${detail ? `(${detail})` : ''}`;
-      next = b.cards.find(c => c.mark === ' ');
-      const residues = residueLines(b);
-      focusWatermark(proj, next
-        ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
-        : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`);
-    });
-    if (args.options.residue) info(`已记残留：${id} → ${args.options.residue}`);
-    info(next ? `下一卡：${next.id} ${next.desc}`.trim() : '批次卡片已全部完成，可 kom batch close');
-    touchActivity(proj);
-    noteVer(proj, 'write', 'batch done');
-    return;
-  }
-
-  if (sub === 'residue') {
-    const id = args.positional[0];
-    const text = oneline(args.positional.slice(1).join(' '));
-    if (!id) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
-    if (args.flags.clear) {
-      b.lines = b.lines.filter(l => !l.startsWith(`- ${id}：`));
-      saveBatch(b);
-      // 与其它写子命令同一契约：清残留也是一次写——刷新活跃时间并续 last-read 指纹，
-      // 否则紧随其后的 batch add/done 会因指纹未续而被自己拒写
-      touchActivity(proj);
-      noteVer(proj, 'write', 'batch residue');
-      ok(`已清除 ${id} 的残留${freshVerNote(proj)}`);
-      return;
-    }
-    if (!text) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
-    addResidueLine(b, id, text);
-    saveBatch(b);
-    ok(`已记残留：${id} → ${text}${freshVerNote(proj)}`);
-    touchActivity(proj);
-    noteVer(proj, 'write', 'batch residue');
-    return;
-  }
-
-  if (sub === 'list') {
-    console.log(`批次：${b.name}${b.doc ? `\n权威文档：${b.doc}` : ''}`);
-    for (const c of b.cards) {
-      const mark = c.mark === 'x' ? '✅' : c.mark === '~' ? '🔄' : '·';
-      console.log(`  ${mark} ${c.id}  ${c.desc}`);
-    }
-    const residues = residueLines(b);
-    if (residues.length) {
-      console.log('闭环残留：');
-      for (const l of residues) console.log(`  ${l}`);
-    } else {
-      console.log('闭环残留：无');
-    }
-    return;
-  }
-
-  if (sub === 'close') {
-    const inFlight = b.cards.find(c => c.mark === '~');
-    if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 done 或明确放弃`);
-    const unchecked = b.cards.filter(c => c.mark === ' ');
-    if (unchecked.length && !args.flags.force) {
-      fail(`还有 ${unchecked.length} 卡未完成（${unchecked.map(c => c.id).join(' ')}）；确认放弃加 --force`);
-    }
-    requireFocusReady(proj, 'batch close');
-    const residues = residueLines(b);
-    batchTransition(proj, b, 'close', () => {
-      closeBatchState(b.lines, todayStr());
-      saveBatch(b);
-      appendLog(proj, '## 完成',
-        `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
-      fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true });
-      focusWatermark(proj, '无在途批次 → 见 open-loops「下一步」');
-    });
-    ok(`批次已关闭：${b.name}（摘要已记入今日日志）`);
-    if (residues.length) warn(`残留 ${residues.length} 条未清，明细见批次文件 ${path.basename(b.file)}`);
-    touchActivity(proj);
-    noteVer(proj, 'write', 'batch close');
-    return;
-  }
+  if (sub === 'add') return batchSubAdd(proj, b, args);
+  if (sub === 'start') return batchSubStart(proj, b, args);
+  if (sub === 'done') return batchSubDone(proj, b, args);
+  if (sub === 'residue') return batchSubResidue(proj, b, args);
+  if (sub === 'list') return batchSubList(b);
+  if (sub === 'close') return batchSubClose(proj, b, args);
 
   fail(`未知子命令：batch ${sub}`);
 }

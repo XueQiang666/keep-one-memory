@@ -19,6 +19,13 @@ export const SEARCH_PER_FILE_SHOWN = 5;
 export const SEARCH_MAX_SHOWN = 20;
 export const SEARCH_SNIPPET_LIMIT = 800;
 export const SEARCH_STDOUT_LIMIT = 12000;
+// 片段渲染的三个预算参数（Q3-02 具名化）：省略标记预留 / 最短可展示剩余 / 命中词前上下文
+const SNIPPET_ELLIPSIS_RESERVE = 60;
+const SNIPPET_MIN_REMAIN = 24;
+const SNIPPET_CONTEXT_CHARS = 30;
+// 截断口径（Q3-03 显式标注，不强行统一）：search 按 Unicode 码点（Array.from）裁剪，
+// 保证不劈开代理对；recall 按 UTF-16 .length 做注入预算（与字节上限同量级即可）；
+// tidy 按句读/条目边界搬运，保语义完整。三者服务对象不同，统一反而会引入误裁。
 const SCOPES = ['all', 'decisions', 'open-loops', 'logs', 'batches', 'archive'];
 const points = text => Array.from(text);
 const size = text => points(text).length;
@@ -54,8 +61,8 @@ function snippet(unit, needles) {
     return text;
   };
   for (const line of scored) {
-    const remaining = SEARCH_SNIPPET_LIMIT - size(render(chosen)) - 60;
-    if (remaining < 24) continue;
+    const remaining = SEARCH_SNIPPET_LIMIT - size(render(chosen)) - SNIPPET_ELLIPSIS_RESERVE;
+    if (remaining < SNIPPET_MIN_REMAIN) continue;
     let display = line.text;
     if (size(display) > remaining) {
       const chars = points(display);
@@ -68,8 +75,8 @@ function snippet(unit, needles) {
         if (lowerOffset + width > first) break;
         lowerOffset += width; at++;
       }
-      const start = Math.max(0, at - 30);
-      display = (start ? '…[行内省略]' : '') + chars.slice(start, start + Math.max(1, remaining - 24)).join('') + '…[行内省略]';
+      const start = Math.max(0, at - SNIPPET_CONTEXT_CHARS);
+      display = (start ? '…[行内省略]' : '') + chars.slice(start, start + Math.max(1, remaining - SNIPPET_MIN_REMAIN)).join('') + '…[行内省略]';
     }
     const candidate = [...chosen, { ...line, display }];
     if (size(render(candidate)) <= SEARCH_SNIPPET_LIMIT) chosen.push({ ...line, display });
@@ -163,11 +170,16 @@ export function cmdSearch(args) {
     if (!unique.some(t => samePath(t.p, target.p))) unique.push(targetMeta(target));
   }
   const hits = [];
+  let skippedUnreadable = 0;
   for (let order = 0; order < unique.length; order++) {
     const t = unique[order];
     if (contentScope !== 'all' && !(contentScope === 'archive' ? t.archive : t.category === contentScope)) continue;
     const md = readText(t.p);
-    if (!md) continue;
+    if (md == null) {
+      // 目标来自目录枚举，读不到只可能是权限/占用（Q1-02）：静默跳过会让「无命中」说谎
+      if (exists(t.p)) skippedUnreadable++;
+      continue;
+    }
     const matching = searchUnits(md, { adr: t.category === 'decisions' }).filter(unit => {
       const hay = [...unit.headings.map(h => h.title), unit.text].join('\n').toLowerCase();
       return needles.every(k => hay.includes(k));
@@ -207,7 +219,14 @@ export function cmdSearch(args) {
     output += block; shown++; perFile.set(hit.t.p, (perFile.get(hit.t.p) || 0) + 1);
   }
   const filesHit = new Set(hits.map(h => h.t.p)).size;
-  if (!hits.length) output += `无命中：${clipped(kws.join('、'), 400)}（检索只覆盖共享记忆层，local/ 个人层与仓库代码不在范围内）\n`;
+  if (skippedUnreadable) {
+    output += `\n! 读取失败：跳过 ${skippedUnreadable} 个文件（权限不足或被占用），结果可能不完整\n`;
+  }
+  if (!hits.length) {
+    output += skippedUnreadable
+      ? `未找到命中，但有 ${skippedUnreadable} 个文件读不到——不能据此判定「记忆里没有」\n`
+      : `无命中：${clipped(kws.join('、'), 400)}（检索只覆盖共享记忆层，local/ 个人层与仓库代码不在范围内）\n`;
+  }
   output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；上限省略 ${limitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
   console.log(output);
   // 命中与无命中均属于读，保留版本基线刷新契约。

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, GLOBAL_HOME, WRITE_EPOCH, exists, fail, pidAlive, readText, todayStr, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, WRITE_EPOCH, exists, fail, pidAlive, readText, todayStr, warn, writeTextQuiet } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { gitBranch, gitRun } from './git.mjs';
 import { tryAcquireLock } from './lock.mjs';
@@ -29,6 +29,9 @@ export function memVersion(proj) {
   if (cached && cached.epoch === WRITE_EPOCH) return cached.value;
   let hash = createHash('md5');
   let latestMs = 0;
+  // 不可读文件不能从指纹里静默消失（Q1-02）：否则外部改动后 cur.ver 不变、assertVersion 放行。
+  // 处理：把「不可读」本身编进指纹（可读性变化 → 指纹变化），并把清单带出去供写前拒写与回显。
+  const unreadable = [];
   const skipRootFiles = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE]);
   const walk = (dir, rel) => {
     let entries = [];
@@ -46,7 +49,10 @@ export function memVersion(proj) {
       if (e.isDirectory()) walk(p, r);
       else if (e.isFile()) {
         const content = readText(p);
-        if (content == null) continue;
+        if (content == null) {
+          if (fs.existsSync(p)) { unreadable.push(r); hash.update(`${r}|UNREADABLE\n`); }
+          continue;
+        }
         const ch = createHash('md5').update(content).digest('hex').slice(0, 12);
         hash.update(`${r}|${ch}\n`);
         let st;
@@ -56,12 +62,12 @@ export function memVersion(proj) {
     }
   };
   walk(proj.memDir, '');
-  let value = { ver: '-', latest: '（空）' };
+  let value = { ver: '-', latest: '（空）', unreadable };
   if (latestMs) {
     const d = new Date(latestMs);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const latest = todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`;
-    value = { ver: hash.digest('hex').slice(0, 8), latest };
+    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable };
   }
   memCache.set(cacheKey, { epoch: WRITE_EPOCH, value });
   return value;
@@ -198,6 +204,10 @@ export function markWriter(proj, cmd) {
   });
 }
 
+// 写者登记与接力棒 mtime 的容忍窗口：markWriter 在写盘后跑，正常应有几毫秒到几百毫秒差，
+// 2 秒足够覆盖；超过说明登记来自更早的另一次写，不能解释这次刷新。
+const WRITER_TOLERANCE_MS = 2000;
+
 // 接力棒的这次刷新能否由本地写者登记解释——能解释说明是本地 kom 进程（多半就是本会话
 // 刚跑的 batch 流转）写的，不是外部并发写者，既不必告警也不必阻断。
 // 判据：登记时刻不早于接力棒写入时刻（markWriter 在写盘之后跑），且在窗口内。
@@ -208,7 +218,7 @@ export function batonWriteExplainedLocally(proj, batonMtimeMs) {
   try {
     const w = JSON.parse(wf);
     if (typeof w.ts !== 'number') return false;
-    return w.ts >= batonMtimeMs - 2000 && (Date.now() - w.ts) / 60000 <= PARALLEL_WINDOW_MIN;
+    return w.ts >= batonMtimeMs - WRITER_TOLERANCE_MS && (Date.now() - w.ts) / 60000 <= PARALLEL_WINDOW_MIN;
   } catch { return false; }
 }
 
@@ -257,6 +267,11 @@ export function assertVersion(proj, expected) {
   const want = String(expected || '').trim();
   if (!want) return;
   const cur = memVersion(proj);
+  // 有文件读不到时指纹本身不完整，「没变」不能作为放行依据（Q1-02）
+  if (cur.unreadable && cur.unreadable.length) {
+    fail(`无法校验 MEMVER：记忆层有 ${cur.unreadable.length} 个文件读取失败（${cur.unreadable.slice(0, 4).join('、')}${cur.unreadable.length > 4 ? ' …' : ''}）——`
+      + `先修复权限/占用后 kom recall 重读，再执行写入`);
+  }
   if (cur.ver !== want) {
     const lastBranch = readLastBranch(proj);
     const curBranch = proj ? gitBranch(proj.root) : null;
@@ -278,5 +293,8 @@ export function cmdMemver() {
   const mv = memVersion(proj);
   if (mv.ver === '-') fail('记忆层为空，无指纹');
   console.log(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
+  if (mv.unreadable && mv.unreadable.length) {
+    warn(`读取失败：${mv.unreadable.length} 个文件无法读取（${mv.unreadable.slice(0, 4).join('、')}${mv.unreadable.length > 4 ? ' …' : ''}），指纹不完整`);
+  }
   if (!readOnlyMode()) noteVer(proj, 'read', 'memver'); // 跑过 memver 即完成一次对账，随后的写可凭它缺省校验
 }

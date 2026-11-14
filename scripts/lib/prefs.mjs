@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { GLOBAL_HOME, exists, fail, info, ok, oneline, readText, readTextOrThrow, todayStr, writeText } from './base.mjs';
+import { GLOBAL_HOME, eolOf, exists, fail, info, ok, oneline, readText, readTextOrThrow, todayStr, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { sectionTitle } from './markdown.mjs';
 import { STALE_DISMISS_DAYS, STALE_DISMISS_FILE } from './stale.mjs';
@@ -53,7 +53,9 @@ export function cmdPref(text, args) {
   const p = path.join(GLOBAL_HOME, file);
   const sec = (args.options.sec || '').trim();
   // 读改写用严格读取：文件存在但不可读时拒绝覆盖（B-05）
-  const lines = (readTextOrThrow(p) || '').split(/\r?\n/);
+  const raw = readTextOrThrow(p) || '';
+  const eol = eolOf(raw);
+  const lines = raw.split(/\r?\n/);
   // --sec 省略时落「其他偏好」节：文档与用法都把它写成可选，代码强制必填会让
   // agent 按速查表调用必然失败。归类仍是 agent 的语义判断——落到中性节即可，
   // 需要归到具体节时补 --sec（同文查重、日期格式等机械行为一律不变）。
@@ -91,7 +93,7 @@ export function cmdPref(text, args) {
       if (k === hi && lines[hi + 1] !== '') lines.splice(hi + 1, 0, '');
     }
   }
-  writeText(p, lines.join('\n') + '\n');
+  writeText(p, lines.join(eol) + eol);
   // 写入新 pref = 偏好层确实有新增：清掉停滞消音，恢复正常的 14 天提醒周期。
   // 消音文件只是机械状态，清不掉不应让已成功的偏好写入失败。
   try { fs.rmSync(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), { force: true }); } catch { /* ignore */ }

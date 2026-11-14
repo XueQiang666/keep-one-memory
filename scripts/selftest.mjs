@@ -48,12 +48,18 @@ const wOpt = argvSelf.find(a => a.startsWith('--workers='));
 const WORKERS = Math.max(1, Math.min(8, Number(wOpt && wOpt.slice(10)) || Math.min(os.cpus().length, 6)));
 
 function printSummary(extra) {
-  console.log('----------------------------------------------------');
-  for (const f of stats.failures) console.log(`  ✗ ${f}`);
-  const secs = elapsedSecs().toFixed(1);
-  console.log(`自测完成：通过 ${stats.pass}，失败 ${stats.fail}（kom 子进程 ${stats.komCalls} 次 · 耗时 ${secs}s${extra || ''} · 沙箱：${ROOT}）`);
-  fs.rmSync(ROOT, { recursive: true, force: true });
-  process.exit(stats.fail ? 1 : 0);
+  try {
+    console.log('----------------------------------------------------');
+    for (const f of stats.failures) console.log(`  ✗ ${f}`);
+    const secs = elapsedSecs().toFixed(1);
+    console.log(`自测完成：通过 ${stats.pass}，失败 ${stats.fail}（kom 子进程 ${stats.komCalls} 次 · 耗时 ${secs}s${extra || ''} · 沙箱：${ROOT}）`);
+  } finally {
+    // 无论汇总本身是否抛错都清理沙箱；KOM_SELFTEST_KEEP=1 保留现场供排查
+    if (process.env.KOM_SELFTEST_KEEP !== '1') {
+      try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+    }
+    process.exit(stats.fail ? 1 : 0);
+  }
 }
 
 if (SERIAL) {
@@ -66,29 +72,46 @@ if (SERIAL) {
     const groups = GROUP_FNS.map((_, i) => i).filter(i => i % WORKERS === w);
     if (groups.length) plans.push({ w, groups });
   }
+  const WORKER_TIMEOUT_MS = Math.max(10000, Number(process.env.KOM_SELFTEST_WORKER_TIMEOUT_MS) || 600000);
   const results = await Promise.all(plans.map(c => new Promise((resolve) => {
     const res = path.join(ROOT, `result-w${c.w}.json`);
     const ch = spawn(process.execPath, [childPath], {
       stdio: 'inherit',
       env: { ...process.env, KOM_SELFTEST_GROUPS: c.groups.join('||'), KOM_SELFTEST_ROOT: ROOT, KOM_SELFTEST_RESULT: res },
     });
-    ch.on('exit', () => {
+    let settled = false;
+    let reason = '';
+    const finish = (why) => {
+      if (settled) return;
+      settled = true;
+      if (why && !reason) reason = why;
+      clearTimeout(timer);
       let r = null;
       try { r = JSON.parse(fs.readFileSync(res, 'utf8')); } catch { /* 崩溃无结果文件 */ }
-      resolve({ w: c.w, groups: c.groups, code: ch.exitCode, r });
-    });
+      resolve({ w: c.w, groups: c.groups, code: ch.exitCode, r, reason });
+    };
+    const timer = setTimeout(() => {
+      try { ch.kill('SIGKILL'); } catch { /* 已退出 */ }
+      finish(`超时（>${Math.round(WORKER_TIMEOUT_MS / 1000)}s）已终止`);
+    }, WORKER_TIMEOUT_MS);
+    ch.on('exit', () => finish(''));
+    // spawn 本身失败时不会触发 exit：必须监听 error 并结算，否则 Promise.all 永久挂起
+    ch.on('error', (e) => finish(`spawn 失败：${e.code || e.message}`));
   })));
   for (const r of results) {
     if (!r.r) {
       stats.fail++;
-      stats.failures.push(`worker ${r.w}（组 ${r.groups.map(i => i + 1).join(',')}）崩溃：无结果文件（退出码 ${r.code}）`);
+      stats.failures.push(`worker ${r.w}（组 ${r.groups.map(i => i + 1).join(',')}）${r.reason || `崩溃：无结果文件（退出码 ${r.code}）`}`);
       continue;
     }
     stats.pass += r.r.pass;
     stats.fail += r.r.fail;
     stats.komCalls += r.r.komCalls || 0;
     for (const f of r.r.failures) stats.failures.push(`[w${r.w}] ${f}`);
-    if (r.code !== 0 && !r.r.fail) {
+    if (r.reason) {
+      stats.fail++;
+      stats.failures.push(`worker ${r.w} ${r.reason}（自报通过 ${r.r.pass} / 失败 ${r.r.fail}）`);
+    } else if (r.code !== 0 && !r.r.fail) {
       stats.fail++;
       stats.failures.push(`worker ${r.w} 退出码 ${r.code} 但自报失败 0——异常中断`);
     }
