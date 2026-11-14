@@ -110,6 +110,7 @@ function usage() {
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
   kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
                              [--all] 扩到登记册全部项目层；[--scope all|decisions|open-loops|logs|batches|archive] 收窄内容类别
+                             词面零命中时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，扩展来源随输出标注）
                              按相关性与状态排序，附来源/行号；最多20条、每文件5条、片段800码点、总输出12000码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]

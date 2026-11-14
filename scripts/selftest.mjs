@@ -17,10 +17,11 @@ import { groups as groupsB } from './selftests/groups-b.mjs';
 import { groups as groupsC } from './selftests/groups-c.mjs';
 import { groups as groupsD } from './selftests/groups-d.mjs';
 import { groups as groupsE } from './selftests/groups-e.mjs';
+import { groups as groupsF } from './selftests/groups-f.mjs';
 
 // 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符：按 n 排序后注册。
 // 组数不硬编码——只校验组号从 1 连续到 N（缺号、重号都会让分片错位，必须报错）
-const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE].sort((a, b) => a.n - b.n);
+const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF].sort((a, b) => a.n - b.n);
 const nums = GROUPS.map(g => g.n);
 if (!nums.every((n, i) => n === i + 1)) {
   console.error(`分组注册不连续：${nums.join(',')}（应为 1..${nums.length}，检查 scripts/selftests/*.mjs 的 groups 导出）`);
@@ -33,8 +34,10 @@ function runGroups(indices) {
 }
 
 if (process.env.KOM_SELFTEST_GROUPS) {
-  // 子 worker：只跑分到的组，结果写 JSON 供父进程聚合
-  runGroups(process.env.KOM_SELFTEST_GROUPS.split('||').map(Number));
+  // 子 worker：只跑分到的组，结果写 JSON 供父进程聚合。
+  // 组号按注册表 n 值定位（不按数组下标）：分片协议按 n 分配，两者必须同一口径。
+  const wanted = new Set(process.env.KOM_SELFTEST_GROUPS.split('||').map(Number));
+  runGroups(GROUPS.map((g, i) => ({ i, n: g.n })).filter(g => wanted.has(g.n)).map(g => g.i));
   try {
     fs.writeFileSync(process.env.KOM_SELFTEST_RESULT,
       JSON.stringify({ ...stats, secs: elapsedSecs() }));

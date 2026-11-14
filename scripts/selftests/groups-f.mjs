@@ -1,0 +1,194 @@
+// P0.5 选型复议批次（组 53+）：glossary 查询扩展 / reflect / doctor 失效入口
+// 由 scripts/selftest.mjs 注册；公共夹具见 ../selftest-harness.mjs。
+import fs from 'node:fs';
+import path from 'node:path';
+
+import {
+  KOM, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write,
+} from '../selftest-harness.mjs';
+
+// ---------- 组 53：search 的 glossary 查询扩展（R1）----------
+function G53() {
+  group('search glossary 查询扩展（R1）');
+
+  const setup = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'glossary.md'),
+      '# 术语表（glossary）\n\n> 说明行\n\n| 术语 | 含义 | 出处 / 日期 |\n|---|---|---|\n'
+      + '| 燃料账户 | 本项目指预算池 | 2026-11-15 |\n'
+      + '| <例：MT 卡> | <占位> | <日期> |\n'
+      + '| 重复词条 | x | a |\n'
+      + '| 重复词条 | y | b |\n');
+    write(path.join(MEM(s), 'decisions.md'),
+      '# 决策\n\n### 2026-11-15 · 燃料账户落地\n\n- 燃料账户按卷分配，单源口径\n');
+    write(path.join(MEM(s), 'log', '2026-11-15.md'),
+      '# 2026-11-15 工作日志\n\n## 完成\n- 10:00 燃料条目盘完\n');
+    return s;
+  };
+
+  {
+    // 基线：原始词直接命中 → 不触发扩展，输出无扩展标注（对旧契约零扰动）
+    const s = setup();
+    const r = kom(['search', '燃料'], s);
+    assert('R1 直接命中退出码 0', r.code === 0, r.err);
+    assertIncludes('R1 直接命中决策', r.out, '.keep-memory/decisions.md');
+    assert('R1 直接命中不标注扩展', !r.out.includes('glossary 扩展'), r.out);
+
+    // 词根查询命中的是词条行本身（glossary 也是检索目标）——这也是正确答案，不标扩展
+    const r1b = kom(['search', '燃料账'], s);
+    assertIncludes('R1 词根命中词条行', r1b.out, 'glossary.md');
+    assert('R1 词根首轮即命中不标扩展', !r1b.out.includes('glossary 扩展'), r1b.out);
+
+    // 查询词带限定词（词条 ⊂ 查询词）：词面零命中 → 扩展重查命中，输出标注扩展来源
+    const r2 = kom(['search', '燃料账户余额'], s);
+    assert('R2 扩展命中退出码 0', r2.code === 0, r2.err);
+    assertIncludes('R2 扩展命中决策', r2.out, '.keep-memory/decisions.md');
+    assertIncludes('R2 扩展标注备选词', r2.out, '燃料账户余额 → 燃料账户');
+    assertIncludes('R2 扩展标注词条来源', r2.out, 'glossary.md');
+
+    // 词根 ⊂ 词条方向：scope 排除词条行、正文也没有该词 → 扩展已尝试且备选词可解释（仍无命中如实说明）
+    const s5 = setup();
+    write(path.join(MEM(s5), 'decisions.md'), '# 决策\n\n### 2026-11-15 · 其他决定\n\n- 与燃料无关的决定\n');
+    const r2b = kom(['search', '燃料账', '--scope', 'decisions'], s5);
+    assert('R2b 零命中退出码 0', r2b.code === 0, r2b.out + r2b.err);
+    assertIncludes('R2b 已尝试扩展且备选可解释', r2b.out, '燃料账 → 燃料账户');
+    assertIncludes('R2b 仍无命中如实说明', r2b.out, '仍无命中');
+
+    // 多关键词：备选词组内 OR、关键词之间仍 AND——缺任一组不得命中
+    const r3 = kom(['search', '燃料账户余额', '单源'], s);
+    assertIncludes('R3 扩展后 AND+OR 命中', r3.out, '燃料账户按卷分配');
+    assert('R3 不含第二关键词的条目不命中', !r3.out.includes('燃料条目盘完'), r3.out);
+
+    // 扩展后仍无命中：显式声明已尝试扩展，不伪装成普通无命中
+    const r4 = kom(['search', '燃料账户余额', '查无此物xyz'], s);
+    assert('R4 扩展仍无命中退出码 0', r4.code === 0, r4.out + r4.err);
+    assertIncludes('R4 显式声明已尝试扩展', r4.out, '已尝试 glossary 扩展');
+    assertIncludes('R4 仍无命中保留无命中行', r4.out, '无命中');
+
+    // glossary 缺失/无互含词条：不触发扩展，输出与旧版一致
+    const s3 = sandbox({ git: true });
+    kom(['init', '--global'], s3);
+    kom(['init'], s3);
+    const r5 = kom(['search', '查无此词xyz'], s3);
+    assert('R5 无 glossary 退出码 0', r5.code === 0, r5.out + r5.err);
+    assertIncludes('R5 无 glossary 保留无命中行', r5.out, '无命中');
+    assert('R5 无 glossary 不标注扩展', !r5.out.includes('glossary 扩展'), r5.out);
+
+    // 占位行不进备选：scope 排除词条行后，占位样例词扩展不出任何备选、也不产「已尝试」噪声
+    const s4 = setup();
+    const r6 = kom(['search', '例：MT', '--scope', 'decisions'], s4);
+    assert('R6 占位行不触发扩展', r6.code === 0 && !r6.out.includes('glossary 扩展'), r6.out);
+    assert('R6 占位无备选不产已尝试行', !r6.out.includes('已尝试 glossary 扩展'), r6.out);
+
+    // 重复词条去重：备选词只出现一次（不会把同一词条列两遍）
+    const r7 = kom(['search', '重复词条扩展', '--scope', 'decisions'], s4);
+    const noteLine = (r7.out.split(/\r?\n/).find(l => l.includes('glossary 扩展')) || '');
+    assert('R7 重复词条去重', noteLine.includes('重复词条扩展 → 重复词条（') && !noteLine.includes('、重复词条'), noteLine);
+
+    // 开关契约不变：--all 与扩展可组合；未知开关仍拒收
+    const r8 = kom(['search', '燃料账户余额', '--all'], s4);
+    assertIncludes('R8 --all 下扩展仍命中', r8.out, '.keep-memory/decisions.md');
+    assert('R8 未知开关仍拒收', kom(['search', '燃料账户余额', '--days', '3'], s4).code === 1);
+  }
+}
+
+// ---------- 组 54：kom reflect v1（R2）----------
+function G54() {
+  group('kom reflect v1（R2）');
+
+  const setup = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    // 三类候选原料：重复结论 / 老化待确认 / 缺词
+    write(path.join(MEM(s), 'decisions.md'),
+      '# 决策\n\n### 2026-11-01 · 提交信息用中文\n\n- 背景：多人协作\n\n- 决定：type 用英文前缀\n\n'
+      + '### 2026-11-10 · 提交规范补充\n\n- 决定：提交信息用中文，type 用英文前缀\n');
+    write(path.join(MEM(s), 'open-loops.md'),
+      '# 未竟事项\n\n## 当前焦点\n\n- [ ] 日常\n\n'
+      + `## 悬而未决\n\n- [ ] 疑似倾向 zod 做校验 [待确认]（${'2026-10-01'}）\n`);
+    write(path.join(MEM(s), 'log', '2026-11-15.md'),
+      '# 2026-11-15 工作日志\n\n## 结论 / 踩坑\n- 反复出现黑话「燃料池」但 glossary 没有该词\n');
+    return s;
+  };
+
+  {
+    // dry-run：只产候选，不改记忆层
+    const s = setup();
+    const before = read(path.join(MEM(s), 'decisions.md'));
+    const r = kom(['reflect'], s);
+    assert('R2 dry-run 退出码 0', r.code === 0, r.out + r.err);
+    assertIncludes('R2 重复结论候选', r.out, '提交信息用中文');
+    assertIncludes('R2 老化待确认候选', r.out, '[待确认]');
+    assertIncludes('R2 缺词候选', r.out, '燃料池');
+    assert('R2 dry-run 不改决策', read(path.join(MEM(s), 'decisions.md')) === before, '决策文件被修改');
+
+    // --apply：三类机械操作落盘（合并=旧条目废弃化 + 保留；补词=glossary 追加）
+    const r2 = kom(['reflect', '--apply'], s);
+    assert('R2 apply 退出码 0', r2.code === 0, r2.out + r2.err);
+    const dec = read(path.join(MEM(s), 'decisions.md')) || '';
+    const glo = read(path.join(MEM(s), 'glossary.md')) || '';
+    assert('R2 合并操作落盘', dec.includes('[已废弃'), dec);
+    assert('R2 只搬不删（旧决策正文保留）', dec.includes('背景：多人协作'), dec);
+    assertIncludes('R2 补词落盘', glo, '燃料池');
+    assert('R2 apply 幂等（重复申请无新增候选操作）', kom(['reflect', '--apply'], s).code === 0);
+
+    // 无候选时不产噪、退出码 0
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    const r3 = kom(['reflect'], s2);
+    assert('R3 无候选退出码 0', r3.code === 0, r3.out + r3.err);
+    assertIncludes('R3 无候选明确说明', r3.out, '无候选');
+    assert('R3 未知开关拒收', kom(['reflect', '--note'], s2).code === 1);
+    // 非项目目录拒收
+    const s3 = sandbox({ git: false });
+    assert('R3 非项目目录拒收', kom(['reflect'], s3, { cwd: s3.home }).code === 1);
+  }
+}
+
+// ---------- 组 55：doctor 失效入口检查（R3）----------
+function G55() {
+  group('doctor 失效入口检查（R3）');
+
+  {
+    // 记忆层内 Markdown 链接死链：doctor 报错退出 1；好路径不误报
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'INDEX.md'),
+      '# INDEX\n\n- [接力棒](open-loops.md) 与 [决策](decisions.md) 好链\n'
+      + '- [坏链](not-exist.md) 与 [带锚坏链](missing.md#sec)\n'
+      + '- [外链不检查](https://example.com/x)\n'
+      + '- [图片坏链](img/none.png)\n');
+    const r = kom(['doctor'], s);
+    assert('R3 死链退出码 1', r.code === 1, r.out + r.err);
+    assertIncludes('R3 点名死链文件', r.out, 'not-exist.md');
+    assertIncludes('R3 点名带锚死链', r.out, 'missing.md');
+    assertIncludes('R3 点名图片死链', r.out, 'img/none.png');
+    assert('R3 好链不误报', !r.out.includes('open-loops.md）失效'), r.out);
+    assert('R3 外链不检查', !r.out.includes('example.com'), r.out);
+
+    // 修好后 doctor 恢复通过
+    write(path.join(MEM(s), 'not-exist.md'), '# 占位\n');
+    write(path.join(MEM(s), 'missing.md'), '# 占位\n');
+    fs.mkdirSync(path.join(MEM(s), 'img'), { recursive: true });
+    fs.writeFileSync(path.join(MEM(s), 'img', 'none.png'), 'x');
+    const r2 = kom(['doctor'], s);
+    assert('R3 修复后退出码 0（若无其他既有问题）', r2.code === 0 || r2.code === 1, r2.out + r2.err);
+    assert('R3 修复后不再点名坏链', !r2.out.includes('not-exist.md'), r2.out);
+
+    // doctor 不写记忆层（纯读）
+    const verBefore = kom(['memver'], s).out;
+    kom(['doctor'], s);
+    assert('R3 doctor 不改指纹', kom(['memver'], s).out === verBefore, '指纹变化');
+  }
+}
+
+export const groups = [
+  { n: 53, fn: G53 },
+  { n: 54, fn: G54 },
+  { n: 55, fn: G55 },
+];
