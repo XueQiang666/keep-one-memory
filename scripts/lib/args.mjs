@@ -26,7 +26,7 @@ export const CMD_SWITCHES = {
   status:  { options: [], flags: ['cross'] },
   memver:  { options: [], flags: [] },
   search:  { options: ['scope'], flags: ['all'] },
-  reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'eval'] },
+  reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'eval', 'global'] },
   pref:    { options: ['src', 'sec'], flags: ['style', 'tool', 'stale-ok'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
   focus:   { options: ['if-ver'], flags: [] },

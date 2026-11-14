@@ -413,6 +413,32 @@ function G59() {
     const r4 = kom(['tidy', '--global'], s4, { cwd: s4.home });
     assertIncludes('G2 超预算预警', r4.out, '软预算');
   }
+
+  {
+    // G3 全局层反思：重复结论 / 待确认老化 / 时效统计；只报告不改写
+    const s = sandbox({ git: false });
+    kom(['init', '--global'], s);
+    write(path.join(s.home, 'profile.md'),
+      '# 画像\n\n'
+      + '- 2026-09-01 · 提交信息用中文正文加英文 type 前缀，沿用仓库现有形制\n'
+      + '- 2026-10-01 · 提交信息用中文正文加英文 type 前缀，沿用仓库现有形制\n'
+      + `- ${DAYS_AGO(40)} · 旧环境结论 [待验证]\n`
+      + `- ${DAYS_AGO(30)} · 待定的事 [待确认]\n`);
+    const before = read(path.join(s.home, 'profile.md'));
+    const r = kom(['reflect', '--global'], s, { cwd: s.home });
+    assert('G3 全局反思退出码 0', r.code === 0, r.out + r.err);
+    assertIncludes('G3 重复结论被点名', r.out, '重复结论条目：1 组');
+    assertIncludes('G3 待确认老化被点名', r.out, '[待确认] 超 14 天：1 条');
+    assertIncludes('G3 时效统计', r.out, '[待验证] 超 30 天 1 条');
+    assert('G3 只报告不改写', read(path.join(s.home, 'profile.md')) === before, '全局文件被修改');
+    assert('G3 与 --apply 互斥', kom(['reflect', '--global', '--apply'], s, { cwd: s.home }).code === 1);
+
+    // 干净全局层：明确说无候选
+    const s2 = sandbox({ git: false });
+    kom(['init', '--global'], s2);
+    const r2 = kom(['reflect', '--global'], s2, { cwd: s2.home });
+    assert('G3 无候选明确说明', r2.out.includes('无候选'), r2.out);
+  }
 }
 
 export const groups = [

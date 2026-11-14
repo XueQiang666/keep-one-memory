@@ -7,9 +7,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, eolOf, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { daysBetween, eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { GLOBAL_HOME } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { fenceStates, glossaryTerms, itemBlocks } from './markdown.mjs';
+import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
+import { GLOBAL_TIMELINESS_DAYS, scanGlobalTimeliness } from './timeliness.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { searchMemory } from './search.mjs';
@@ -69,12 +72,17 @@ function scanFileItems(memDir, f) {
 
 // 重复结论：同文件内归一化后全文一致的条目组（≥2 条）
 export function findDuplicateGroups(proj) {
+  return findDuplicateGroupsIn(proj.memDir, REFLECT_SCAN_FILES);
+}
+
+// 文件列表可变版本：项目层用 REFLECT_SCAN_FILES，全局层用 GLOBAL_CONTENT_FILES
+export function findDuplicateGroupsIn(memDir, files) {
   const groups = [];
-  for (const f of REFLECT_SCAN_FILES) {
-    const p = path.join(proj.memDir, f);
+  for (const f of files) {
+    const p = path.join(memDir, f);
     if (!readText(p)) continue;
     let byKey;
-    try { byKey = scanFileItems(proj.memDir, f); } catch { continue; }
+    try { byKey = scanFileItems(memDir, f); } catch { continue; }
     for (const [key, items] of byKey) {
       if (items.length >= 2) groups.push({ file: f, key, items });
     }
@@ -84,12 +92,16 @@ export function findDuplicateGroups(proj) {
 
 // [待确认] 老化：带日期且超过阈值天数的条目（需人工裁定，永不自动改写）
 export function findStalePending(proj) {
+  return findStalePendingIn(proj.memDir, REFLECT_SCAN_FILES);
+}
+
+export function findStalePendingIn(memDir, files) {
   const out = [];
-  for (const f of REFLECT_SCAN_FILES) {
-    const p = path.join(proj.memDir, f);
+  for (const f of files) {
+    const p = path.join(memDir, f);
     if (!readText(p)) continue;
     let byKey;
-    try { byKey = scanFileItems(proj.memDir, f); } catch { continue; }
+    try { byKey = scanFileItems(memDir, f); } catch { continue; }
     for (const items of byKey.values()) {
       for (const it of items) {
         if (!it.raw.includes('[待确认')) continue;
@@ -411,9 +423,47 @@ function cmdDismiss(args, proj) {
   touchActivity(proj);
 }
 
+// 全局层反思（--global，G3）：把项目层三检测器作用于 profile / coding-style / toolchain。
+// 只报告不自动改写——全局层是跨项目共享状态、写频数周级，自动改比漏改危险；
+// 语义层口径也不同：只认跨项目稳定的知识，项目专属内容应降级回项目层。
+export function cmdReflectGlobal() {
+  if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+  const files = GLOBAL_CONTENT_FILES;
+  const dups = findDuplicateGroupsIn(GLOBAL_HOME, files);
+  const stale = findStalePendingIn(GLOBAL_HOME, files);
+  const tl = scanGlobalTimeliness();
+  const lines = [`# kom reflect --global — 全局层反思候选（${todayStr()}）`, '', `全局目录：${GLOBAL_HOME}`];
+  if (!dups.length && !stale.length && !tl.pending.length && !tl.expired.length) {
+    lines.push('');
+    lines.push('无候选：全局层未发现重复结论 / 待确认老化 / 时效问题。');
+    console.log(lines.join('\n'));
+    return;
+  }
+  lines.push('');
+  lines.push(`重复结论条目：${dups.length} 组（人工并条：同文多条保留最新一条，旧条目标 [已废弃]）`);
+  for (const g of dups.slice(0, 10)) {
+    lines.push(`  - ${g.file} ${g.items.map(it => `行 ${it.line}${it.date ? `（${it.date}）` : ''}`).join(' 与 ')}：「${g.key.slice(0, 60)}」`);
+  }
+  lines.push(`[待确认] 超 ${REFLECT_STALE_DAYS} 天：${stale.length} 条`);
+  for (const s of stale.slice(0, 10)) lines.push(`  - ${s.file}:${s.line}（${s.date}，${s.days} 天前）${s.text}`);
+  lines.push(`时效：[待验证] 超 ${GLOBAL_TIMELINESS_DAYS} 天 ${tl.pending.length} 条；[已过期] 悬空 ${tl.expired.length} 条；[已验证] ${tl.verified} 条`);
+  for (const p of tl.pending.slice(0, 5)) lines.push(`  - 待验证 ${p.file}:${p.line}（${p.date}，${p.days} 天前）`);
+  for (const e of tl.expired.slice(0, 5)) lines.push(`  - 悬空 ${e.file}:${e.line} → 见 ${e.target || '（空）'}`);
+  lines.push('');
+  lines.push('全局层只报告不自动改写（跨项目共享状态）：重复条目人工并条；过期条目按 memory-hygiene 补 [已过期 → 见 X]；项目专属内容降级回项目层');
+  console.log(lines.join('\n'));
+}
+
 export function cmdReflect(args) {
   const apply = !!args.flags.apply;
   const words = !!args.flags.words;
+  if (args.flags.global) {
+    if (apply || words || args.options.dismiss || args.options.undismiss || args.flags['list-dismissed'] || args.flags.eval) {
+      fail('--global 只出报告：不与 --apply / --words / --dismiss / --eval 同用（全局层不自动改写）');
+    }
+    cmdReflectGlobal();
+    return;
+  }
   if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
   const proj = requireProject();
   if (args.flags.eval) {
