@@ -67,7 +67,7 @@ export function tidyGlobal(opts = {}) {
     // ③ 同主题并条候选：同文件内两条条目 2-gram 高相似，人工判断是否同一件事的多个版本
     const entries = entryIdx
       .map(i => ({ i, body: lines[i].trim().replace(ENTRY_RE, '').replace(/\s*·\s*出处：.*$/, '').trim() }))
-      .filter(e => e.body.length >= GLOBAL_DUP_MIN_LEN && !lines[e.i].includes('[已废弃'));
+      .filter(e => e.body.length >= GLOBAL_DUP_MIN_LEN && !lines[e.i].includes('[已废弃') && !/<[^>\n]{2,}>/.test(e.body));
     for (let a = 0; a < entries.length; a++) {
       for (let b = a + 1; b < entries.length; b++) {
         const sim = jaccard(grams(entries[a].body), grams(entries[b].body));

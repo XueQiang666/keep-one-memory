@@ -12,8 +12,9 @@ import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { registryRows } from './search.mjs';
 import { grams, jaccard } from './text-sim.mjs';
 
-// Jaccard 相似度下限：2-gram 对改写敏感，0.5 意味着「半数片段重合」——宁多提，人工判
-export const CROSS_SIM_MIN = 0.5;
+// Jaccard 相似度下限：2-gram 对改写敏感（同一句话换个说法通常 0.5 上下），
+// 真实跨项目模式多是「不同措辞表达同一原则」，0.4 才不会整批漏掉；宁多提，人工判。
+export const CROSS_SIM_MIN = 0.4;
 // 已在全局层的条目相似度下限（高于此视为已提升，不再提名）。
 // 0.55 是「同一句话的改写」量级（实测：两条意思相同的记忆层提交约定 2-gram 相似度 0.563），
 // 比跨项目聚类门槛 0.5 略高，避免把「相近但不同」误当已提升。
@@ -34,6 +35,9 @@ function entryBody(line) {
   t = t.replace(/^\d{4}-\d{2}-\d{2}\s*·?\s*/, '');
   t = t.replace(/\s*·\s*出处：[^·]*$/, '');
   t = t.replace(/\[待提升\]/g, '');
+  // 模板占位行（如 `- 背景：<面临什么问题>`）剥掉标签后仍剩「背景」二字，isPlaceholderLine 判不出来；
+  // 含 <…> 占位符的条目一律不算——真实条目不会用尖括号
+  if (/<[^>\n]{2,}>/.test(t)) return null;
   return oneline(t).trim();
 }
 
@@ -70,10 +74,11 @@ function globalEntries() {
   return out;
 }
 
-// 返回 [{ projects, sample, members }]：涉及 ≥2 个项目的相似条目簇，按项目数降序
+// 返回 { patterns: [{ projects, sample, members }], scanned: { projects, entries } }
 export function findCrossProjectPatterns() {
   const rows = registryRows();
-  if (rows.length < 2) return [];
+  const scanned = { projects: 0, entries: 0 };
+  if (rows.length < 2) return { patterns: [], scanned };
   const entries = [];
   const seen = new Set();
   for (const r of rows) {
@@ -83,7 +88,9 @@ export function findCrossProjectPatterns() {
     appendEntries(entries, r.name, memDir, 'conventions.md', false);
     appendEntries(entries, r.name, memDir, 'decisions.md', true);
   }
-  if (entries.length < 2) return [];
+  scanned.projects = seen.size;
+  scanned.entries = entries.length;
+  if (entries.length < 2) return { patterns: [], scanned };
 
   // 并查集：两两比较建边，连通分量即「同一模式」
   const parent = entries.map((_, i) => i);
@@ -118,5 +125,5 @@ export function findCrossProjectPatterns() {
     if (promoted.some(p => memberGrams.some(g => jaccard(g, p.grams) >= CROSS_PROMOTED_MIN))) continue;
     result.push({ projects, sample, members });
   }
-  return result.sort((a, b) => b.projects.length - a.projects.length || b.members.length - a.members.length);
+  return { patterns: result.sort((a, b) => b.projects.length - a.projects.length || b.members.length - a.members.length), scanned };
 }

@@ -18,7 +18,7 @@ import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { relatedLayers } from './search.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, GLOBAL_TIMELINESS_DAYS } from './timeliness.mjs';
-import { findCrossProjectPatterns } from './cross.mjs';
+import { findCrossProjectPatterns, CROSS_SIM_MIN } from './cross.mjs';
 import { reflectReminder } from './reflect.mjs';
 import { coldFiles } from './hits.mjs';
 import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
@@ -447,11 +447,11 @@ export function cmdStatus(args = {}) {
   // 跨项目模式自动发现（L1）：不等 [待提升] 手工标记，主动扫已登记项目的条目簇。
   // 语义门槛（够不够第 3 次复现、该不该提升）仍是 agent 判断——这里只保证「候选不靠谁想起来」。
   if (args.flags && args.flags.cross) {
-    const patterns = findCrossProjectPatterns();
+    const { patterns, scanned } = findCrossProjectPatterns();
     if (!patterns.length) {
-      info('跨项目模式候选：无（已登记项目的条目里未发现 ≥2 项目重复出现的模式）');
+      info(`跨项目模式候选：无（已扫描 ${scanned.projects} 个项目 / ${scanned.entries} 条条目，未发现 ≥${CROSS_SIM_MIN} 相似度的跨项目模式）`);
     } else {
-      warn(`跨项目模式候选 ${patterns.length} 组（同一模式 ≥2 项目出现）：复现够数就 kom pref 提升并摘标`);
+      warn(`跨项目模式候选 ${patterns.length} 组（同一模式 ≥2 项目出现；已扫 ${scanned.projects} 个项目 / ${scanned.entries} 条）：复现够数就 kom pref 提升并摘标`);
       patterns.slice(0, 5).forEach((p, i) => {
         info(`  ${i + 1}. ${p.projects.join(' / ')}：「${p.sample.length > 60 ? `${p.sample.slice(0, 60)}…` : p.sample}」`);
         for (const m of p.members.slice(0, 4)) info(`     ${m.project}/${m.file}:${m.line}`);
