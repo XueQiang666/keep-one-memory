@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.13
+version: 0.0.14
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,12 @@ version: 0.0.13
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.14 — 2026-11-15
+
+- `kom reflect` 补词机械落盘（收尾批次 W1 卡，闭环 0.0.13 的 R2 残留）：`--apply --words` 把缺词候选登记为 glossary 表尾「待补定义」行（只登记不撰写定义、幂等、管道字符消毒、登记行写明机械来源）；单独 `--words` 拒收（防误当预览）。
+- 词条解析 `glossaryTerms` 从 search.mjs 移至 markdown.mjs 公共单点（search 扩展与 reflect 补词共用，避免读侧跨命令依赖）。
+- 自测：组 54 增补词用例（登记/来源/幂等/单独拒收）；全量并行回归 1564 通过、0 失败。
 
 ### 0.0.13 — 2026-11-15
 
@@ -221,7 +227,7 @@ node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量仪表）
 node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；词面零命中时用项目 glossary 词条一次性同义扩展重查；类别 all|decisions|open-loops|logs|batches|archive
-node <skill目录>/scripts/kom.mjs reflect [--apply]  # 确定性反思：重复结论/[待确认]老化/缺词候选（--apply 机械废弃重复旧条目，其余只报告）
+node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选（--apply 机械废弃重复旧条目，--words 缺词登记「待补定义」行）
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）
