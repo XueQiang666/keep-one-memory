@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.12
+version: 0.0.13
 ---
 
 # Keep One Memory（kom）
@@ -18,6 +18,13 @@ version: 0.0.12
 - 版本号、更新日志与对应技能变更必须放在同一次 Git 提交中；用户要求 Git 提交时才提交，不因版本升级自行提交或推送。
 
 ## 更新日志
+
+### 0.0.13 — 2026-11-15
+
+- `search` 新增 glossary 查询扩展（复议 R1 卡）：词面零命中且查询词与项目 glossary 词条互含（双向包含，大小写不敏感）时，用备选词一次性重查；备选词之间 OR、原关键词之间仍 AND；输出头部 `! glossary 扩展` 行标注来源，扩展仍无命中显式说明；不做分词/模糊/同义词联想，glossary 缺失时行为与旧版一致。
+- 新增 `kom reflect` 确定性反思 v1（复议 R2 卡）：检测同文件重复结论条目、`[待确认]` 超 14 天条目、glossary 缺词候选（ASCII 标识符 ≥3 日报文件、「」引用术语 ≥2），报告写候选区 `local/reflect/<日期>.md`；`--apply` 只机械处置重复结论——旧条目插 `[已废弃 <今日>]` 保留最新、不删除、幂等，并记当日日志审计；走写锁 + 写前对账；不调用模型、不自动裁定冲突。缺词候选仅报告不自动落表（范围收敛，见批次残留）。
+- `doctor` 新增项目层 Markdown 内联链接死链检查（复议 R3 卡）：外链/纯锚点/围栏内不查、不联网，死链计入体检失败。
+- 自测：新增组 53–55（`groups-f.mjs`）；`KOM_SELFTEST_GROUPS` 子 worker 改按注册表 n 值定位组（原按下标，组号非连续数组位置时分片错位）；`CMD_SWITCHES` 命令数锚定 16 → 17。全量回归：并行 1556 / 串行 1565 通过、0 失败。
 
 ### 0.0.12 — 2026-11-14
 
@@ -213,7 +220,8 @@ node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 
 node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量仪表）
-node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；类别 all|decisions|open-loops|logs|batches|archive
+node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；词面零命中时用项目 glossary 词条一次性同义扩展重查；类别 all|decisions|open-loops|logs|batches|archive
+node <skill目录>/scripts/kom.mjs reflect [--apply]  # 确定性反思：重复结论/[待确认]老化/缺词候选（--apply 机械废弃重复旧条目，其余只报告）
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）

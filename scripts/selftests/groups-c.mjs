@@ -298,7 +298,7 @@ function G28() {
     // Q2-04：两张开关适用性表的契约断言（表结构自身，不依赖命令行为）
     const cmdKeys = Object.keys(CMD_SWITCHES);
     const batchKeys = Object.keys(BATCH_SWITCHES);
-    assert('CMD_SWITCHES 采集到 16 命令', cmdKeys.length === 16, cmdKeys.join(','));
+    assert('CMD_SWITCHES 采集到 17 命令', cmdKeys.length === 17, cmdKeys.join(','));
     assert('BATCH_SWITCHES 采集到 8 子命令', batchKeys.length === 8, batchKeys.join(','));
     const known = new Set([...VALUE_OPTIONS, ...BOOL_FLAGS]);
     const unknown = [];
