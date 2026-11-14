@@ -13,6 +13,7 @@ import { readOnlyMode } from './args.mjs';
 import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { requireProject } from './project.mjs';
+import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 
 // ---------- tidy（接力棒自动瘦身）----------
 
@@ -615,6 +616,17 @@ export function autoTidyAtRecall(proj, suspected) {
 }
 
 export function cmdTidy(args) {
+  const dry = !!args.flags['dry-run'];
+  // 全局层瘦身（G2）：不依赖项目层，故在 requireProject 之前分流
+  if (args.flags.global) {
+    const g = tidyGlobal({ dryRun: dry });
+    if (!g.files.length) {
+      warn('全局记忆未初始化或无内容文件 → kom init --global');
+      return;
+    }
+    reportGlobalTidy(g);
+    return;
+  }
   const proj = requireProject();
   let days = TIDY_DAYS_DEFAULT;
   if (args.options.days !== undefined) {
@@ -623,7 +635,6 @@ export function cmdTidy(args) {
       fail(`--days 需要 ≥0 的整数（0 = 全量转存），收到：${args.options.days}`);
     }
   }
-  const dry = !!args.flags['dry-run'];
   if (readOnlyMode() && dry) console.log('# 只读模式：tidy 按 --dry-run 执行');
   // 写锁：dry-run 只读不加锁；真实瘦身与其他写命令串行化（跨机器仍靠在场信号 + MEMVER）
   if (!dry) {

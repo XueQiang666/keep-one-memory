@@ -28,7 +28,7 @@ export const CMD_SWITCHES = {
   search:  { options: ['scope'], flags: ['all'] },
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'eval'] },
   pref:    { options: ['src', 'sec'], flags: ['style', 'tool', 'stale-ok'] },
-  tidy:    { options: ['days'], flags: ['dry-run'] },
+  tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
   focus:   { options: ['if-ver'], flags: [] },
   log:     { options: ['focus', 'if-ver'], flags: ['note', 'open'] },
   release: { options: ['doc', 'if-ver'], flags: [] },

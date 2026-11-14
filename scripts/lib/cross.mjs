@@ -10,6 +10,7 @@ import { GLOBAL_HOME, isPlaceholderLine, oneline, readText, stripComments } from
 import { fenceStates } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { registryRows } from './search.mjs';
+import { grams, jaccard } from './text-sim.mjs';
 
 // Jaccard 相似度下限：2-gram 对改写敏感，0.5 意味着「半数片段重合」——宁多提，人工判
 export const CROSS_SIM_MIN = 0.5;
@@ -37,19 +38,8 @@ function entryBody(line) {
 }
 
 // 归一化 + 连续 2 字片段集合（中文无词边界，2-gram 是最朴素的近似）
-function grams(text) {
-  const norm = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  const set = new Set();
-  for (let i = 0; i + 1 < norm.length; i++) set.add(norm.slice(i, i + 2));
-  return set;
-}
-
-function jaccard(a, b) {
-  if (!a.size || !b.size) return 0;
-  let inter = 0;
-  for (const x of a) if (b.has(x)) inter++;
-  return inter / (a.size + b.size - inter);
-}
+// 算法单点在 text-sim.mjs（global-tidy 的并条候选共用；避免 tidy 经 cross 依赖读侧）
+export { grams, jaccard } from './text-sim.mjs';
 
 function appendEntries(out, project, memDir, file, decisionsOnly) {
   const md = readText(path.join(memDir, file));

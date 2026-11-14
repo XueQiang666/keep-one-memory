@@ -367,6 +367,54 @@ function G58() {
   }
 }
 
+// ---------- 组 59：全局层瘦身（G2）与全局层反思（G3）----------
+function G59() {
+  group('全局层瘦身与全局反思（G2/G3）');
+
+  {
+    // G2 废弃轮转：8 条 [已废弃] 搬进归档，正文只留活条目
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    let md = '# 工具链\n\n## 其他偏好\n\n';
+    for (let i = 1; i <= 8; i++) md += `- 2026-0${Math.min(i, 9)}-01 · 过期结论${i} [已废弃 → 见新条]\n`;
+    md += '- 2026-11-01 · 记忆层改完要提交入库，只留在本机等于没写，换机器读不到\n';
+    md += '- 2026-11-02 · 记忆层改完必须提交入库，只留本机等于没写，换台机器读不到\n';
+    write(path.join(s.home, 'toolchain.md'), md);
+    const r = kom(['tidy', '--global', '--dry-run'], s);
+    assert('G2 dry-run 退出码 0', r.code === 0, r.out + r.err);
+    assertIncludes('G2 预演点名轮转', r.out, '预演');
+    assert('G2 dry-run 不写归档', !fs.existsSync(path.join(s.home, 'toolchain-archive.md')));
+    assert('G2 dry-run 不动主文件', read(path.join(s.home, 'toolchain.md')).includes('过期结论1'));
+
+    const r2 = kom(['tidy', '--global'], s);
+    assert('G2 实际执行退出码 0', r2.code === 0, r2.out + r2.err);
+    assert('G2 归档文件已生成', fs.existsSync(path.join(s.home, 'toolchain-archive.md')));
+    const arch = read(path.join(s.home, 'toolchain-archive.md')) || '';
+    assert('G2 归档含全部废弃条目', (arch.match(/过期结论/g) || []).length === 8, arch);
+    const keep = read(path.join(s.home, 'toolchain.md')) || '';
+    assert('G2 主文件已搬走废弃条目', !keep.includes('过期结论'), keep);
+    assert('G2 主文件保留活条目', keep.includes('记忆层改完'), keep);
+    assertIncludes('G2 报告同主题候选', r2.out, '同主题候选');
+
+    // 全局 tidy 不依赖项目目录
+    const s3 = sandbox({ git: false });
+    kom(['init', '--global'], s3);
+    const r3 = kom(['tidy', '--global'], s3, { cwd: s3.home });
+    assert('G2 无项目目录也可执行', r3.code === 0, r3.out + r3.err);
+    assertIncludes('G2 无废弃时明确说明', r3.out, '[已废弃]');
+
+    // G2 软预算预警
+    const s4 = sandbox({ git: false });
+    kom(['init', '--global'], s4);
+    let big = '# 画像\n\n';
+    for (let i = 0; i < 300; i++) big += `- 2026-01-${String((i % 28) + 1).padStart(2, '0')} · 第 ${i} 条很长的偏好记录用于把文件撑过软预算线，内容重复但行行不同编号 ${i}\n`;
+    write(path.join(s4.home, 'profile.md'), big);
+    const r4 = kom(['tidy', '--global'], s4, { cwd: s4.home });
+    assertIncludes('G2 超预算预警', r4.out, '软预算');
+  }
+}
+
 export const groups = [
   { n: 53, fn: G53 },
   { n: 54, fn: G54 },
@@ -374,4 +422,5 @@ export const groups = [
   { n: 56, fn: G56 },
   { n: 57, fn: G57 },
   { n: 58, fn: G58 },
+  { n: 59, fn: G59 },
 ];
