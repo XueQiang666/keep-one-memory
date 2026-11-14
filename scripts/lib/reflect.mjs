@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { daysBetween, eolOf, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { fenceStates, itemBlocks } from './markdown.mjs';
+import { fenceStates, glossaryTerms, itemBlocks } from './markdown.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -223,8 +223,40 @@ export function applyMergeDuplicates(proj, dups, today) {
 
 // ---------- 命令入口 ----------
 
+// 缺词候选登记为 glossary「待补定义」词条（--words）：只登记不撰写定义——定义必须 agent 补。
+// 追加到表格末尾，管道字符消毒（| 会劈列），幂等（已有同名词条跳过），登记行写明机械来源。
+export function applyAppendMissingTerms(proj, missing, today) {
+  if (!missing.length) return { added: 0 };
+  const p = path.join(proj.memDir, 'glossary.md');
+  const md = readForRewrite(p);
+  const lines = md.split(/\r?\n/);
+  const eol = eolOf(md);
+  const existing = new Set(glossaryTerms(proj).map(t => t.toLowerCase()));
+  const rows = [];
+  for (const m of missing) {
+    const term = m.term.replace(/\|/g, '¦').replace(/\r?\n/g, ' ').trim();
+    if (!term || existing.has(term.toLowerCase())) continue;
+    rows.push(`| ${term} | （待补定义：${m.kind}，${m.files} 个日报文件出现；${today} 反思登记） | ${today} / kom reflect --words |`);
+  }
+  if (!rows.length) return { added: 0 };
+  // 追加位置：最后一条表格数据行之后（表尾），保持表格连续；找不到数据行则退化为文末
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim().startsWith('|') && !/^\|[\s:|-]+\|\s*$/.test(lines[i].trim())) at = i;
+  }
+  const insert = rows;
+  if (at >= 0) lines.splice(at + 1, 0, ...insert);
+  else { lines.push(...insert); }
+  let out = lines.join(eol);
+  if (!out.endsWith('\n')) out += eol;
+  writeText(p, out);
+  return { added: rows.length };
+}
+
 export function cmdReflect(args) {
   const apply = !!args.flags.apply;
+  const words = !!args.flags.words;
+  if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
   const proj = requireProject();
   if (apply) {
     // 写路径：与 focus/log 同一写锁 + 写前对账契约
@@ -245,18 +277,24 @@ export function cmdReflect(args) {
     noteVer(proj, 'read', 'reflect');
     return;
   }
-  if (!dups.length) {
+  if (!dups.length && !words) {
     ok('无重复结论条目可合并（--apply 未做任何改动）');
     return;
   }
   // 无跨文件事务（与 tidy 同边界）：逐文件原子写，中途失败已落盘的标记不回滚，重跑幂等
   const { marked, touched } = applyMergeDuplicates(proj, dups, todayStr());
+  const wordsNote = words ? applyAppendMissingTerms(proj, missing, todayStr()) : { added: 0 };
   if (marked > 0) {
     appendLog(proj, '## 完成', `- ${nowTime()} kom reflect --apply 废弃重复结论 ${marked} 组（${touched.join('、')}，保留各组最新一条）`);
   }
   ok(`已废弃 ${marked} 组重复结论的旧条目：${touched.join('、')}${freshVerNote(proj)}`);
+  if (words) {
+    if (wordsNote.added > 0) ok(`glossary 已登记 ${wordsNote.added} 个「待补定义」词条（定义需 agent 撰写补全）`);
+    else info('缺词候选均已在 glossary 中或无可登记词条，未追加');
+  } else if (missing.length) {
+    info(`另有 ${missing.length} 个缺词候选，需补词时跑 kom reflect --apply --words`);
+  }
   if (stale.length) info(`另有 ${stale.length} 条 [待确认] 超 ${REFLECT_STALE_DAYS} 天，需人工裁定（未自动改写）`);
-  if (missing.length) info(`另有 ${missing.length} 个缺词候选，供补 glossary（未自动落表）`);
   touchActivity(proj);
   noteVer(proj, 'write', 'reflect');
 }

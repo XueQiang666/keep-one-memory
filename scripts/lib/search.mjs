@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
-import { fenceStates, markerBlock, searchUnits } from './markdown.mjs';
+import { fenceStates, glossaryTerms, markerBlock, searchUnits } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { findProject, samePath } from './project.mjs';
@@ -145,29 +145,7 @@ export function registryRows() {
 // 动机（漏检账本）：检索只做字面子串，「换了说法/加了限定词」的查询会整词漏检。
 // 扩展只在词面零命中时做一次：备选词必须能在项目 glossary 表里指认，
 // 不做分词、模糊匹配或同义词联想——可解释性优先于召回率。
-
-// 词条来源：项目层 glossary.md 的数据表格行；模板占位行（<…>）与围栏内行不算，去重后上限 200。
-export function glossaryTerms(proj) {
-  if (!proj) return [];
-  const md = readText(path.join(proj.memDir, 'glossary.md'));
-  if (!md) return [];
-  const lines = md.split(/\r?\n/);
-  const fence = fenceStates(lines);
-  const out = [];
-  const seen = new Set();
-  for (let i = 0; i < lines.length && out.length < 200; i++) {
-    if (fence[i]) continue;
-    const line = lines[i].trim();
-    if (!line.startsWith('|') || /^\|[\s:|-]+\|\s*$/.test(line)) continue;
-    const term = (line.split('|')[1] || '').trim();
-    if (!term || term === '术语' || isPlaceholderLine(term)) continue;
-    const key = term.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(term);
-  }
-  return out;
-}
+// 词条解析 glossaryTerms 单点在 markdown.mjs（与 reflect 补词共用）。
 
 // 备选词生成：查询词与词条双向包含（kw ⊂ 词条 或 词条 ⊂ kw，大小写不敏感）即互为备选。
 // 每词最多 EXPAND_ALTS_PER_KW 个，不递归扩展；一个备选都没生成时返回 null（不触发扩展）。

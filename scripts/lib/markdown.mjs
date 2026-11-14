@@ -1,7 +1,8 @@
 // markdown.mjs — Markdown 结构解析：结构契约（单点定义）/ 分区边界 / 顶层条目块 / 取首个未勾项 / 机器标记块
 // 从 recall / tidy / memory / registry / search 的重复实现收敛而来；零依赖，Node 18+。
 
-import { NEXT_ITEM_RE } from './base.mjs';
+import { NEXT_ITEM_RE, isPlaceholderLine, readText } from './base.mjs';
+import path from 'node:path';
 
 // ---------- 结构契约（单点定义）----------
 // 分区的「边界」与「标题提取」拆成两条常量。边界认 `##` 后跟任意空白或不跟空白（`##下一步` 也算
@@ -210,4 +211,29 @@ export function markerBlock(lines, startToken, endToken) {
   const end = lines.findIndex(l => l.includes(endToken));
   if (start === -1 || end === -1 || end < start) return null;
   return { start, end };
+}
+
+// ---------- glossary 词条解析（公共单点：search 扩展与 reflect 补词共用） ----------
+
+// 词条来源：项目层 glossary.md 的数据表格行；模板占位行（<…>）与围栏内行不算，去重后上限 200。
+export function glossaryTerms(proj) {
+  if (!proj) return [];
+  const md = readText(path.join(proj.memDir, 'glossary.md'));
+  if (!md) return [];
+  const lines = md.split(/\r?\n/);
+  const fence = fenceStates(lines);
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < lines.length && out.length < 200; i++) {
+    if (fence[i]) continue;
+    const line = lines[i].trim();
+    if (!line.startsWith('|') || /^\|[\s:|-]+\|\s*$/.test(line)) continue;
+    const term = (line.split('|')[1] || '').trim();
+    if (!term || term === '术语' || isPlaceholderLine(term)) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(term);
+  }
+  return out;
 }

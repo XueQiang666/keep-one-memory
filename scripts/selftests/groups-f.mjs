@@ -142,6 +142,20 @@ function G54() {
     const dec2 = read(path.join(MEM(s), 'decisions.md')) || '';
     assert('R2 幂等后废弃标记不翻倍', (dec2.match(/\[已废弃/g) || []).length === 1, dec2);
 
+    // --apply --words：缺词候选登记为 glossary「待补定义」行（只登记不撰写，幂等）
+    const s4 = setup();
+    const r4w = kom(['reflect', '--apply', '--words'], s4);
+    assert('W1 apply+words 退出码 0', r4w.code === 0, r4w.out + r4w.err);
+    const glo4 = read(path.join(MEM(s4), 'glossary.md')) || '';
+    assertIncludes('W1 待补定义行落盘', glo4, '燃料池');
+    assertIncludes('W1 登记行写明来源', glo4, 'kom reflect --words');
+    assert('W1 只登记不撰写（定义留待补）', glo4.includes('待补定义'), glo4);
+    assert('W1 单独 --words 拒收', kom(['reflect', '--words'], s4).code === 1);
+    // 幂等：再跑一遍不追加第二行
+    kom(['reflect', '--apply', '--words'], s4);
+    const glo5 = read(path.join(MEM(s4), 'glossary.md')) || '';
+    assert('W1 幂等不重复登记', (glo5.match(/待补定义/g) || []).length === 1, glo5);
+
     // 无候选时不产噪、退出码 0
     const s2 = sandbox({ git: true });
     kom(['init', '--global'], s2);
