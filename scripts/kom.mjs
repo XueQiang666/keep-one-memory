@@ -109,7 +109,8 @@ function usage() {
   kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读）
-  kom status                 两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积）
+  kom status [--cross]       两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
+                             --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
   kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
                              [--all] 扩到登记册全部项目层；[--scope all|decisions|open-loops|logs|batches|archive] 收窄内容类别
@@ -197,7 +198,7 @@ try {
     case 'unwire': cmdUnwire(args); break;
     case 'forget': cmdForget(args); break;
     case 'recall': cmdRecall(); break;
-    case 'status': cmdStatus(); break;
+    case 'status': cmdStatus(args); break;
     case 'memver': cmdMemver(); break;
     case 'search': cmdSearch(args); break;
     case 'reflect': cmdReflect(args); break;

@@ -18,6 +18,7 @@ import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { relatedLayers } from './search.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, GLOBAL_TIMELINESS_DAYS } from './timeliness.mjs';
+import { findCrossProjectPatterns } from './cross.mjs';
 import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
 import { pointerPathProblems } from './wire.mjs';
 
@@ -290,7 +291,7 @@ export function countTableRows(md) {
   return Math.max(0, n - 1);
 }
 
-export function cmdStatus() {
+export function cmdStatus(args = {}) {
   const today = todayStr();
   console.log('keep-one-memory 状态');
   console.log(`  全局目录：${GLOBAL_HOME}`);
@@ -425,6 +426,22 @@ export function cmdStatus() {
     warn(`提升队列 ${promo.length} 条（[待提升]）：复现够数就 kom pref "<结论>" 提升进全局层并摘标`);
     for (const l of promo.slice(0, 5)) info(l.length > 110 ? `${l.slice(0, 110)}…` : l);
     if (promo.length > 5) info(`…其余 ${promo.length - 5} 条见标记处`);
+  }
+
+  // 跨项目模式自动发现（L1）：不等 [待提升] 手工标记，主动扫已登记项目的条目簇。
+  // 语义门槛（够不够第 3 次复现、该不该提升）仍是 agent 判断——这里只保证「候选不靠谁想起来」。
+  if (args.flags && args.flags.cross) {
+    const patterns = findCrossProjectPatterns();
+    if (!patterns.length) {
+      info('跨项目模式候选：无（已登记项目的条目里未发现 ≥2 项目重复出现的模式）');
+    } else {
+      warn(`跨项目模式候选 ${patterns.length} 组（同一模式 ≥2 项目出现）：复现够数就 kom pref 提升并摘标`);
+      patterns.slice(0, 5).forEach((p, i) => {
+        info(`  ${i + 1}. ${p.projects.join(' / ')}：「${p.sample.length > 60 ? `${p.sample.slice(0, 60)}…` : p.sample}」`);
+        for (const m of p.members.slice(0, 4)) info(`     ${m.project}/${m.file}:${m.line}`);
+      });
+      if (patterns.length > 5) info(`  …其余 ${patterns.length - 5} 组未逐条列出`);
+    }
   }
 
   // 批次接力体检：.current 不入 git，clone 后可能缺失；多个批次自称在途 = 需要人工裁决。

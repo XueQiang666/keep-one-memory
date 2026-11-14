@@ -264,6 +264,46 @@ function G56() {
 // ---------- 组 57：跨项目模式自动发现（L1）----------
 function G57() {
   group('跨项目模式自动发现（L1）');
+
+  {
+    // 两个项目写同一条约定，应被提名；已提升进全局层的不再提
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const p2 = path.join(s.dir, 'proj2');
+    fs.mkdirSync(path.join(p2, '.keep-memory'), { recursive: true });
+    write(path.join(p2, '.keep-memory', 'conventions.md'),
+      '# 约定\n\n- 2026-10-01 · 记忆层改完要提交入库，只留在本机等于没写，换机器就读不到\n');
+    write(path.join(MEM(s), 'conventions.md'),
+      '# 约定\n\n- 2026-10-02 · 记忆层改完必须提交入库，只留本机等于没写，换台机器读不到\n'
+      + '- 2026-10-03 · 本项目专用的构建命令用 make build\n');
+    // 登记册写两行（模拟已登记的两个项目）
+    write(path.join(s.home, 'projects.md'),
+      '# 项目登记\n\n| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 |\n|---|---|---|---|---|---|\n'
+      + '<!-- keep-one-memory:projects:start -->\n'
+      + `| ${path.basename(p2)} | ${p2} | - | .keep-memory | - | 2026-11-15 |\n`
+      + `| ${path.basename(s.proj)} | ${s.proj} | - | .keep-memory | - | 2026-11-15 |\n`
+      + '<!-- keep-one-memory:projects:end -->\n');
+    const r = kom(['status', '--cross'], s);
+    assert('L1 status --cross 退出码 0', r.code === 0, r.out + r.err);
+    assertIncludes('L1 跨项目模式被提名', r.out, '跨项目模式候选');
+    assert('L1 提名内容含记忆层提交类条目', r.out.includes('记忆层改完'), r.out);
+    assert('L1 单项目独有条目不提名', !r.out.includes('make build'), r.out);
+    assertIncludes('L1 列出涉及项目', r.out, path.basename(p2));
+
+    // 已提升进全局层的不再提名
+    write(path.join(s.home, 'profile.md'),
+      '# 用户画像\n\n- 2026-10-02 · 记忆层改完必须提交入库，只留本机等于没写，换台机器读不到\n');
+    const r2 = kom(['status', '--cross'], s);
+    assert('L1 已提升条目不重复提名', !r2.out.includes('记忆层改完'), r2.out);
+
+    // 项目不足两个时明确说明
+    const s2 = sandbox({ git: true });
+    kom(['init', '--global'], s2);
+    kom(['init'], s2);
+    const r3 = kom(['status', '--cross'], s2);
+    assert('L1 单项目明确说明无候选', r3.out.includes('跨项目模式候选：无'), r3.out);
+  }
 }
 
 export const groups = [
