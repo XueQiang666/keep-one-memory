@@ -1,0 +1,209 @@
+// lifecycle.mjs — 条目生命周期（M9 / D-06 后半，0.0.29）
+// 冷判定：「最近 N 天没有被检索展示过」的在效条目。D-06 只做了文件级（recall 落会话标记），
+// 这里降到条目级。数据全部来自既有信号区，不新建 sink：
+//   presented.jsonl 的 search 行（M2 建的条目级展示账，f+fp 与 search 输出同源）
+//   + 正文条目本身（searchUnits 枚举，指纹用同一把 unitFingerprint——否则对不上展示账）。
+// 边界（评审档 §6 M9 / §9 反模式，一条都不能破）：
+//   ① 只列出「≥N 天无 presented 且未废弃」的条目供 agent 判断；不评分、不排序、不自动处置——
+//      冷 ≠ 无用（预防性记忆本就不常被引用），任何按 presented 排记忆价值的做法都是反模式。
+//   ② 冷窗口 = lifecycle.coldDays（默认 90），与展示账保留期 presentedKeepDays（默认 90）对齐：
+//      窗口内的展示必在账上，「账上没有」与「最近 90 天没展示」等价。coldDays 调大超过账期时，
+//      窗口外的展示记录已被裁剪，输出必须注明这个口径差（否则误报冷）。
+//   ③ 只扫项目层数据文件：log/ 是轨迹（生命周期归 tidy/merge）、归档是历史（不翻旧账）、
+//      全局层恒定注入（presented 不产生区分，评审档 §13.4），都不在条目生命周期范围。
+//   ④ 展示账为空时冷判定退化为「从未被展示」口径——必须显式交代，不冒充实数据。
+// 零依赖，Node 18+。
+
+import path from 'node:path';
+
+import { PROJECT_FILES, daysBetween, oneline, readText, todayStr } from './base.mjs';
+import { searchUnits, unitFingerprint } from './markdown.mjs';
+import { readPresented } from './presented.mjs';
+import { cfgInt } from './config.mjs';
+import { appendMetric } from './metrics.mjs';
+
+// 与 REFLECT_SCAN_FILES 的差异：多 glossary（表格词条也是可被检索展示的条目）。
+// 归档与 log 不在此列（见文件头 ③）。
+export const LIFECYCLE_SCAN_FILES = PROJECT_FILES;
+
+// 展示过的条目：Map('文件名|指纹' → 最近展示 ts)。只认本项目层的展示记录——
+// search 行的 items.f 是带前缀的 label（全局/、关联层[..]、其他项目名），同名文件不能跨层互认。
+export function presentedEntryMap(proj, rows = null) {
+  const list = rows || readPresented(proj, 0);
+  const relPrefix = `${path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.'}/`.toLowerCase();
+  const map = new Map();
+  let searchRows = 0;
+  for (const row of list) {
+    if (row.cmd !== 'search') continue;
+    searchRows++;
+    for (const it of row.items || []) {
+      const f = String(it.f || '');
+      if (!f.toLowerCase().startsWith(relPrefix)) continue;
+      const fp = String(it.fp || '').toLowerCase();
+      if (!fp) continue;
+      const key = `${path.basename(f).toLowerCase()}|${fp}`;
+      const prev = map.get(key);
+      const ts = String(row.ts || '');
+      if (!prev || ts > prev) map.set(key, ts);
+    }
+  }
+  return { map, searchRows };
+}
+
+// 枚举数据文件的检索单元：与 searchMemory 同源（searchUnits + unitFingerprint），
+// 否则指纹对不上展示账。created 取单元正文第一个日期（生命周期是粗粒度信号，够用）。
+export function enumerateEntries(proj, scan = null) {
+  const rows = [];
+  for (const f of LIFECYCLE_SCAN_FILES) {
+    const md = readText(path.join(proj.memDir, f));
+    if (md == null) continue;
+    if (scan) scan.files++;
+    for (const u of searchUnits(md)) {
+      if (scan) scan.entries++;
+      const dm = u.text.match(/\d{4}-\d{2}-\d{2}/);
+      rows.push({
+        file: f,
+        line: u.start,
+        fp: unitFingerprint(u),
+        date: dm ? dm[0] : null,
+        deprecated: !!u.deprecated,
+        text: oneline(u.text).slice(0, 80),
+      });
+    }
+  }
+  return rows;
+}
+
+// 冷判定主扫描。返回：
+//   cold            冷条目（按文件+行号稳定序，不评分不排序）
+//   undated         无日期条目数（无法判龄，不计入冷）
+//   tooYoung        未满龄条目数
+//   presentedHits   已满龄但展示账有记录（不冷）条目数
+//   deprecatedCount 已废弃条目数（不参与冷判定）
+//   entries / files 扫描量
+//   searchRows      展示账条目级（search）行数；0 = 展示账为空（口径退化为「从未被展示」）
+//   coldDays / cap  本次生效的阈值
+export function scanEntryLifecycle(proj, scan = null) {
+  const coldDays = cfgInt(proj, 'lifecycle.coldDays');
+  const cap = cfgInt(proj, 'lifecycle.coldCap');
+  const rows = enumerateEntries(proj, scan);
+  const { map, searchRows } = presentedEntryMap(proj);
+  const today = todayStr();
+  const cold = [];
+  let undated = 0, tooYoung = 0, presentedHits = 0, deprecatedCount = 0;
+  for (const r of rows) {
+    if (r.deprecated) { deprecatedCount++; continue; }
+    if (!r.date) { undated++; continue; }
+    const days = daysBetween(r.date, today);
+    if (days < coldDays) { tooYoung++; continue; }
+    if (map.has(`${r.file.toLowerCase()}|${r.fp}`)) { presentedHits++; continue; }
+    cold.push({ ...r, days });
+  }
+  return {
+    cold, undated, tooYoung, presentedHits, deprecatedCount,
+    entries: rows.length, files: LIFECYCLE_SCAN_FILES.length,
+    searchRows, shown: map.size, coldDays, cap,
+  };
+}
+
+// 冷列表段（主报告用）：有冷条目才列详情；无论是否为零，扫描量行已带计数（M0-b 不变量）。
+export function formatLifecycleSection(life) {
+  const lines = [];
+  const note = life.searchRows
+    ? `展示账条目级 ${life.searchRows} 行（命中 ${life.shown} 条）`
+    : '展示账条目级 0 行——search 尚无非只读调用，冷判定当前退化为「从未被展示」口径';
+  if (!life.cold.length) {
+    lines.push(`条目生命周期：冷条目 0（扫描 ${life.files} 文件/${life.entries} 条目；${note}）。`);
+    return lines;
+  }
+  lines.push(`条目生命周期（≥${life.coldDays} 天无检索展示且未废弃，供判断、不评分不排序不处置）：${life.cold.length} 条`
+    + `${life.cold.length > life.cap ? `（只列前 ${life.cap}）` : ''}`);
+  for (const c of life.cold.slice(0, life.cap)) {
+    lines.push(`  - ${c.file}:${c.line}（${c.date}，${c.days} 天前）fp=${c.fp}「${c.text}」`);
+  }
+  if (life.undated) lines.push(`  无日期条目 ${life.undated} 条：无法判龄，未计入冷判定`);
+  if (life.searchRows && life.presentedHits) {
+    lines.push(`  已满龄但展示账有记录 ${life.presentedHits} 条：不算冷`);
+  }
+  lines.push(`  ↳ 冷 ≠ 无用（${note}）；是否归并 / 废弃 / 保留由 agent 判断，脚本不处置`);
+  return lines;
+}
+
+// 单条查询（--cold <id>）：id = 指纹（≥6 位前缀）或 `文件名:指纹`。指纹随内容变——
+// 对不上时指回 kom search 拿最新 id，而不是报「不存在」（条目可能还在，只是变了）。
+export function cmdCold(proj, args) {
+  const life = scanEntryLifecycle(proj);
+  const query = String(args.positional[0] || '').trim();
+  if (!query) {
+    const out = [`# kom reflect --cold — 条目生命周期（冷判定：≥${life.coldDays} 天无检索展示且未废弃，${todayStr()}）`];
+    out.push(`# 扫描量：${life.files} 文件 / ${life.entries} 条目 · 展示账条目级 ${life.searchRows} 行（命中 ${life.shown} 条）· 冷 ${life.cold.length} · 未满龄 ${life.tooYoung} · 已废弃 ${life.deprecatedCount} · 无日期 ${life.undated}`);
+    out.push('# 口径：冷 ≠ 无用（预防性记忆本就不常被引用）；只列出供判断，不评分、不排序、不自动处置');
+    if (!life.searchRows) {
+      out.push('! 展示账为空：search 尚无非只读调用，「冷」当前等价于「从未被展示」——先 kom search <关键词> 积累展示账再判冷更准');
+    }
+    if (life.cold.length) {
+      out.push(`冷条目 ${life.cold.length} 条${life.cold.length > life.cap ? `（只列前 ${life.cap}，lifecycle.coldCap）` : ''}：`);
+      for (const c of life.cold.slice(0, life.cap)) {
+        out.push(`  - ${c.file}:${c.line}（${c.date}，${c.days} 天前）fp=${c.fp}「${c.text}」`);
+      }
+    } else {
+      out.push(life.presentedHits
+        ? `冷条目 0：满龄条目都有展示记录（${life.presentedHits} 条在账）。`
+        : '冷条目 0：当前没有满龄（≥' + life.coldDays + ' 天）且未废弃的条目。');
+    }
+    if (life.searchRows && life.presentedHits) out.push(`已满龄但展示账有记录 ${life.presentedHits} 条：不算冷`);
+    if (life.undated) out.push(`无日期条目 ${life.undated} 条：无法判龄，未计入冷判定`);
+    console.log(out.join('\n'));
+    try {
+      appendMetric(proj, {
+        cmd: 'cold', window: life.coldDays, cold: life.cold.length, undated: life.undated,
+        entries: life.entries, searchRows: life.searchRows, shown: life.shown,
+      });
+    } catch { /* 指标落盘失败不阻塞查询 */ }
+    return;
+  }
+  const rows = enumerateEntries(proj);
+  const { map } = presentedEntryMap(proj);
+  const today = todayStr();
+  let file = null, fpQuery = query;
+  const ci = query.indexOf(':');
+  if (ci > 0) { file = query.slice(0, ci).toLowerCase(); fpQuery = query.slice(ci + 1); }
+  if (fpQuery.length < 6) {
+    console.error(`id 至少要 6 位指纹前缀（收到「${query}」）：完整 id 在 kom search 结果的「id：」行`);
+    process.exitCode = 1;
+    return;
+  }
+  const hits = rows.filter(r => r.fp.startsWith(fpQuery.toLowerCase()) && (!file || r.file.toLowerCase() === file));
+  if (!hits.length) {
+    console.error(`id「${query}」未命中任何条目：指纹随内容改变而变，用 kom search <关键词> 取最新 id 再查`);
+    process.exitCode = 1;
+    return;
+  }
+  const out = [`# kom reflect --cold ${query} — 条目判定（阈值 ≥${life.coldDays} 天无检索展示）`];
+  out.push(`# 扫描量：${life.files} 文件 / ${rows.length} 条目 · 展示账条目级 ${life.searchRows} 行 · 命中 ${life.shown} 条 · 冷 ${life.cold.length}`);
+  for (const r of hits) {
+    const shownTs = map.get(`${r.file.toLowerCase()}|${r.fp}`);
+    const verdict = r.deprecated
+      ? '已废弃：不参与冷判定'
+      : !r.date
+        ? '无法判龄（条目无日期）'
+        : `${daysBetween(r.date, today) < life.coldDays
+          ? `不冷：创建 ${r.date}，未满 ${life.coldDays} 天`
+          : shownTs
+            ? `不冷：展示账最近 ${String(shownTs).slice(0, 10)} 有展示`
+            : `冷：创建 ${r.date}（${daysBetween(r.date, today)} 天前），展示账无记录`}`;
+    out.push(`- ${r.file}:${r.line} fp=${r.fp}${r.date ? `（${r.date}）` : ''}${r.deprecated ? ' [已废弃]' : ''}`);
+    out.push(`  判定：${verdict}`);
+    out.push(`  「${r.text}」`);
+  }
+  if (hits.length > 1) out.push(`（${hits.length} 个条目共享该指纹前缀，已全部列出）`);
+  out.push('冷 ≠ 无用：预防性记忆本就不常被引用；是否归并/废弃/保留由 agent 判断，脚本不处置。');
+  console.log(out.join('\n'));
+  // 与 --replay 同类：只读 + 只落指标账（KOM_READ_ONLY 在入口拒收）。
+  try {
+    appendMetric(proj, {
+      cmd: 'cold', window: life.coldDays, cold: life.cold.length, undated: life.undated,
+      entries: rows.length, searchRows: life.searchRows, shown: life.shown,
+    });
+  } catch { /* 指标落盘失败不阻塞查询 */ }
+}

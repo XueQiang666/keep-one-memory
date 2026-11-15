@@ -4,8 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText, todayStr, writeText } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
+import { appendMetric } from './metrics.mjs';
+import { recordPresented } from './presented.mjs';
 import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
@@ -29,7 +31,7 @@ const SNIPPET_CONTEXT_CHARS = 30;
 // 保证不劈开代理对；recall 按 UTF-16 .length 做注入预算（与字节上限同量级即可）；
 // tidy 按句读/条目边界搬运，保语义完整。三者服务对象不同，统一反而会引入误裁。
 const SCOPES = ['all', 'decisions', 'open-loops', 'logs', 'batches', 'archive'];
-// 规模观测落点（local/ 个人层，不入 MEMVER）：status 据此报「最近一次 search 解析量」
+// 规模观测旧落点（local/ 个人层，不入 MEMVER）：0.0.23 起改写 metrics.jsonl，这里只保留回退读
 export const SEARCH_STATS_FILE = 'local/reflect/search-stats.json';
 const points = text => Array.from(text);
 const size = text => points(text).length;
@@ -321,6 +323,8 @@ export function cmdSearch(args) {
   if (usedAlts) output += `! glossary 扩展：${clipped(expanded.note.join('；'), 400)}（备选词 OR、原关键词 AND；词条来源 项目层 glossary.md）\n`;
   const perFile = new Map();
   let shown = 0, limitOmitted = 0, budgetOmitted = 0;
+  // 展示账（M2）：只记真正进了输出的条目——被上限/预算省掉的没端到眼前，不能算「展示过」
+  const shownItems = [];
   // 结尾预留独立预算；所有输出一次提交，包含 console.log 的末尾换行。
   const bodyLimit = SEARCH_STDOUT_LIMIT - 400;
   for (let rank = 0; rank < hits.length; rank++) {
@@ -335,6 +339,7 @@ export function cmdSearch(args) {
       + snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat());
     if (size(output) + size(block) > bodyLimit) { budgetOmitted++; continue; }
     output += block; shown++; perFile.set(hit.t.p, (perFile.get(hit.t.p) || 0) + 1);
+    shownItems.push({ f: hit.t.label, fp: unitFingerprint(hit.unit), r: rank + 1 });
   }
   const filesHit = new Set(hits.map(h => h.t.p)).size;
   if (skippedUnreadable) {
@@ -363,11 +368,18 @@ export function cmdSearch(args) {
   }
   output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:指纹> 即记一次命中（status 据此区分活记忆/冷记忆；旧行号写法仍认）';
   console.log(output);
-  // 命中与无命中均属于读，保留版本基线刷新契约。
+  // 观测落盘（M1/M2）：聚合进 metrics、明细进 presented；两者都是附赠信号，不阻塞检索。
+  // 只读模式不写（与既有契约一致）；eval 走 searchMemory 不经过这里，因此不会污染展示账。
   if (proj && !readOnlyMode()) {
     try {
-      writeText(path.join(proj.memDir, SEARCH_STATS_FILE),
-        JSON.stringify({ date: todayStr(), files: parsedFiles, bytes: parsedBytes }));
+      appendMetric(proj, {
+        cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,
+        hits: hits.length, shown,
+      });
+      recordPresented(proj, {
+        cmd: 'search', level: 'entry', q: kws.join(' '),
+        hits: hits.length, shown, items: shownItems,
+      });
     } catch { /* 观测落盘是附赠信号，不阻塞检索 */ }
     noteVer(proj, 'read', 'search');
   }

@@ -8,7 +8,8 @@ import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, inf
 import { readOnlyMode } from './args.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
-import { LOG_INJECT_CAP_BYTES, NEXT_INJECT_CAP } from './limits.mjs';
+import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
+import { cfgInt } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
 import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
@@ -16,13 +17,16 @@ import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
 import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayers } from './search.mjs';
+import { lastMetric, readMetrics } from './metrics.mjs';
+import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
 import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
-import { scanGlobalTimeliness, GLOBAL_TIMELINESS_DAYS } from './timeliness.mjs';
-import { findCrossProjectPatterns, CROSS_SIM_MIN } from './cross.mjs';
-import { evalCoverage, reflectReminder } from './reflect.mjs';
+import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
+import { findCrossProjectPatterns, crossSimMin } from './cross.mjs';
+import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
+import { evalCoverage, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect.mjs';
 import { coldFiles } from './hits.mjs';
-import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
+import { autoTidyAtRecall, decisionsWarnBytes, loadBudgetBytes, loadSetBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 
 // ---------- recall ----------
@@ -83,7 +87,7 @@ export function sceneDeclaration(proj) {
 // 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。>6KB 时 recall 只输出
 // 焦点 / 下一步前 12 条 / 现场，全文按需读——摘要省的是每会话全量注入的固定成本，
 // 不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
-export const BATON_DIGEST_BYTES = 6 * 1024;
+// 阈值单点：config.defaults.json · budget.batonDigestKB（项目参数）
 export const BATON_DIGEST_NEXT = 12;
 export const BATON_DIGEST_CLIP = 120;
 
@@ -99,10 +103,10 @@ export function batonDigest(proj) {
   const md = readText(file);
   if (!md) return null;
   const bytes = Buffer.byteLength(md, 'utf8');
-  if (bytes <= BATON_DIGEST_BYTES) return null;
+  if (bytes <= cfgInt(proj, 'budget.batonDigestKB') * 1024) return null;
   const lines = md.split(/\r?\n/);
   const kb = `${(bytes / 1024).toFixed(1)}KB`;
-  const out = [`PROJECT ${file}（摘要注入：${kb} > 6KB；全文按需读）`];
+  const out = [`PROJECT ${file}（摘要注入：${kb} > ${cfgInt(proj, 'budget.batonDigestKB')}KB；全文按需读）`];
 
   const focusSec = sectionBounds(lines, /^##\s*当前焦点/);
   const focus = focusSec
@@ -157,8 +161,19 @@ export function cmdRecall() {
     console.log('# project: 未找到项目记忆（向上未发现 .keep-memory/INDEX.md）');
   }
 
-  const emit = (tag, p) => { if (exists(p)) console.log(`${tag} ${p}`); };
-  for (const f of ['profile.md', 'coding-style.md']) emit('GLOBAL ', path.join(GLOBAL_HOME, f));
+  // 展示账（M2）：只记「真的进了输出」的文件；全局两件恒定注入，只计字节不单列条目
+  const shown = [];
+  let globalB = 0;
+  const sizeOf = (p) => { try { return fs.statSync(p).size; } catch { return 0; } };
+  const emit = (tag, p) => {
+    if (!exists(p)) return false;
+    console.log(`${tag} ${p}`);
+    return true;
+  };
+  for (const f of ['profile.md', 'coding-style.md']) {
+    const p = path.join(GLOBAL_HOME, f);
+    if (emit('GLOBAL ', p)) globalB += sizeOf(p);
+  }
   // 指针自检（每会话必经点的轻体检）：编辑器指针块里的记忆路径死链 = 必达通道断路——
   // doctor 会点名，但「记得跑 doctor」不可靠，正常时这里零输出
   const ptrBad = pointerPathProblems();
@@ -182,17 +197,25 @@ export function cmdRecall() {
   if (proj) {
     // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + INDEX/接力棒 + 近 1 日志）。
     // glossary 降为按需——无生词不必读；必读集的 token 成本乘以全部会话数，status 有仪表盯总量
-    emit('PROJECT', path.join(proj.memDir, 'INDEX.md'));
+    const indexPath = path.join(proj.memDir, 'INDEX.md');
+    if (emit('PROJECT', indexPath)) shown.push({ f: 'INDEX.md', b: sizeOf(indexPath) });
+    const loopsPath = path.join(proj.memDir, 'open-loops.md');
     const dig = batonDigest(proj);
-    if (dig) console.log(dig);
-    else emit('PROJECT', path.join(proj.memDir, 'open-loops.md'));
+    if (dig) {
+      console.log(dig);
+      shown.push({ f: 'open-loops.md', b: sizeOf(loopsPath), mode: 'digest' });
+    } else if (emit('PROJECT', loopsPath)) {
+      shown.push({ f: 'open-loops.md', b: sizeOf(loopsPath) });
+    }
     // 注入上限（不截内容，改道指令）：日志超限只读文末（结论多在末尾分区）；「下一步」超限
     // 只处理前 N 条。全文与余量按需——上限拦的是无意识全量注入，不是信息本身
     for (const l of recentLogs(proj.memDir, 1)) {
       console.log(`LOG    ${l}`);
+      shown.push({ f: `log/${path.basename(l)}`, b: sizeOf(l) });
       const sz = fs.statSync(l).size;
-      if (sz > LOG_INJECT_CAP_BYTES) {
-        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(LOG_INJECT_CAP_BYTES / 1024) | 0}KB——开场只读文末最近 80 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);
+      const logCap = logInjectCapBytes(proj);
+      if (sz > logCap) {
+        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(logCap / 1024) | 0}KB——开场只读文末最近 ${cfgInt(proj, 'budget.logTailLines')} 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);
       }
     }
     // 近 7 天摘要：只注入最近 1 篇是稳态，但隔几天回来会漏掉中间结论——补 7 天窗口内
@@ -225,17 +248,35 @@ export function cmdRecall() {
     const wrap = wrapupNote(proj);
     if (wrap) console.log(`# ${wrap}`);
     const ns = loopsStats(proj);
-    if (!dig && ns && ns.next > NEXT_INJECT_CAP) {
-      console.log(`# 「下一步」${ns.next} 条超开场上限 ${NEXT_INJECT_CAP} 条：开场只按文件顺序处理前 ${NEXT_INJECT_CAP} 条，其余留待收尾用 kom tidy 收口`);
+    const nextCap = nextInjectCap(proj);
+    if (!dig && ns && ns.next > nextCap) {
+      console.log(`# 「下一步」${ns.next} 条超开场上限 ${nextCap} 条：开场只按文件顺序处理前 ${nextCap} 条，其余留待收尾用 kom tidy 收口`);
     }
     for (const d of relatedLayers(proj)) {
       const lp = path.join(d, 'open-loops.md');
       if (exists(lp)) console.log(`RELATED ${lp}`);
     }
-    // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次
+    // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次。
+    // 先给「上次跑成什么样」（M0-c），再按新信号决定要不要催（M0-d）——只看日期会催空跑。
+    const rsLine = formatReflectSummary(reflectLastSummary(proj));
+    if (rsLine) console.log(`# ${rsLine}`);
     const rr = reflectReminder(proj);
     if (rr) console.log(`# ${rr}`);
-    console.log('# 按需：glossary.md（生词/黑话时）、conventions.md（改代码风格前）、decisions.md（架构取舍前）、toolchain.md（环境命令）');
+    // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
+    console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
+    // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
+    if (!ro) {
+      try {
+        const last = lastPresentedMs(proj, 'recall');
+        if (!last || Date.now() - last > RECALL_DEDUPE_MS) {
+          recordPresented(proj, {
+            cmd: 'recall', level: 'session', items: shown,
+            totalB: globalB + shown.reduce((n, x) => n + (x.b || 0), 0),
+            sum7: weekRows.length ? weekDays.length : 0,
+          });
+        }
+      } catch { /* 会话标记是附赠信号，不阻塞开场 */ }
+    }
   } else {
     console.log('# 仅加载全局层；若当前目录是项目根，执行 kom init 建立项目记忆');
   }
@@ -357,9 +398,10 @@ export function cmdStatus(args = {}) {
     const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
     info(`已登记项目：${projects} 个`);
     // 全局条目时效（G1）：只增不减的全局层靠标记 + 机械统计防「记忆腐烂」
-    const tl = scanGlobalTimeliness();
+    const tlScan = { files: 0, entries: 0 };
+    const tl = scanGlobalTimeliness(tlScan);
     if (tl.pending.length) {
-      warn(`全局记忆 [待验证] 超 ${GLOBAL_TIMELINESS_DAYS} 天 ${tl.pending.length} 条：验证后标 [已验证 YYYY-MM-DD]，不成立标 [已过期 → 见 <替代>]`);
+      warn(`全局记忆 [待验证] 超 ${timelinessDays()} 天 ${tl.pending.length} 条：验证后标 [已验证 YYYY-MM-DD]，不成立标 [已过期 → 见 <替代>]`);
       for (const p of tl.pending.slice(0, 5)) info(`  ${p.file}:${p.line}（${p.date}，${p.days} 天前）${p.text}`);
       if (tl.pending.length > 5) info(`  …其余 ${tl.pending.length - 5} 条见标记处`);
     }
@@ -368,6 +410,10 @@ export function cmdStatus(args = {}) {
       for (const e of tl.expired.slice(0, 5)) info(`  ${e.file}:${e.line} → 见 ${e.target || '（空）'}`);
     }
     if (tl.verified) info(`全局记忆 [已验证] ${tl.verified} 条`);
+    // 零候选必须自证扫过（M0-b）：没这行时「0 条」与「没扫」在输出上完全一样
+    if (!tl.pending.length && !tl.expired.length) {
+      info(`全局时效：扫描 ${tlScan.files} 文件 / ${tlScan.entries} 条目，无超期条目与失效指针`);
+    }
   } else {
     warn('全局记忆未初始化 → kom init --global');
   }
@@ -385,13 +431,18 @@ export function cmdStatus(args = {}) {
   const mv = memVersion(proj);
   if (mv.ver !== '-') info(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
   // 规模观测（D-18）：先让「每次遍历/解析多少」可见，实测触发阈值再谈缓存优化
+  // M1：优先读指标账本最后一条；旧 search-stats.json 保留一个版本做回退（老项目没跑过新版 search）
   let searchStat = null;
-  try {
-    const o = JSON.parse(readText(path.join(proj.memDir, SEARCH_STATS_FILE)) || '');
-    if (o && typeof o.files === 'number' && typeof o.bytes === 'number') searchStat = o;
-  } catch { /* 没跑过 search 或文件坏了：按无记录展示 */ }
+  const mSearch = lastMetric(proj, 'search');
+  if (mSearch && typeof mSearch.files === 'number' && typeof mSearch.bytes === 'number') searchStat = mSearch;
+  else {
+    try {
+      const o = JSON.parse(readText(path.join(proj.memDir, SEARCH_STATS_FILE)) || '');
+      if (o && typeof o.files === 'number' && typeof o.bytes === 'number') searchStat = o;
+    } catch { /* 两个账都没有：按无记录展示 */ }
+  }
   info(`规模观测：MEMVER 遍历 ${mv.files || 0} 文件 / ${((mv.bytes || 0) / 1024).toFixed(1)}KB；`
-    + `最近 search 解析 ${searchStat ? `${searchStat.date || '?'} · ${searchStat.files} 文件 / ${(searchStat.bytes / 1024).toFixed(1)}KB` : '无记录'}`);
+    + `最近 search 解析 ${searchStat ? `${searchStat.date || String(searchStat.ts || '').slice(0, 10) || '?'} · ${searchStat.files} 文件 / ${(searchStat.bytes / 1024).toFixed(1)}KB` : '无记录'}`);
   if (args.flags && args.flags['wrapup-ok']) {
     if (readOnlyMode()) warn('只读模式下不写消音标记（KOM_READ_ONLY=1）');
     else {
@@ -427,8 +478,8 @@ export function cmdStatus(args = {}) {
   const decKB = (Buffer.byteLength(decMd, 'utf8') / 1024).toFixed(1);
   // 决策库预警线（B4）：按需层不乘会话数，但每次查证取舍的读档成本随体积线性涨；
   // 轮转只收 [已废弃]，活决策的语义归并/年代归档是收尾时的人肉活——先让水位可见
-  if (Buffer.byteLength(decMd, 'utf8') > DECISIONS_WARN_BYTES) {
-    warn(`决策库 ${decKB}KB 超 ${(DECISIONS_WARN_BYTES / 1024) | 0}KB 预警线：[已废弃] 交 kom tidy 轮转；活决策的归并/年代归档在收尾时做`);
+  if (Buffer.byteLength(decMd, 'utf8') > decisionsWarnBytes(proj)) {
+    warn(`决策库 ${decKB}KB 超 ${(decisionsWarnBytes(proj) / 1024) | 0}KB 预警线：[已废弃] 交 kom tidy 轮转；活决策的归并/年代归档在收尾时做`);
   }
   // 未竟事项计数：勾选框条目（`- [ ]` 或有序写法 `1. [ ]`），过滤模板占位行。
   // 列表格式识别与 tidyLoops / trimLoopsBudget 保持一致（NEXT_ITEM_RE 同族）——
@@ -450,25 +501,38 @@ export function cmdStatus(args = {}) {
   const st = loopsStats(proj);
   if (st) {
     info(`接力棒 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条`);
-    if (st.bytes > LOOPS_BUDGET_BYTES) {
-      warn(`接力棒 ${(st.bytes / 1024).toFixed(0)}KB 超预算（≈${Math.round(LOOPS_BUDGET_BYTES / 1024)}KB）：交付报告的归宿是 CHANGELOG/log/reviews，棒上留一行水位与指针；kom tidy 只搬机械可判的，语义压缩交 agent 在收尾时做`);
+    if (st.bytes > loopsBudgetBytes(proj)) {
+      warn(`接力棒 ${(st.bytes / 1024).toFixed(0)}KB 超预算（≈${Math.round(loopsBudgetBytes(proj) / 1024)}KB）：交付报告的归宿是 CHANGELOG/log/reviews，棒上留一行水位与指针；kom tidy 只搬机械可判的，语义压缩交 agent 在收尾时做`);
     }
   }
   const { stats: hitS, cold } = coldFiles(proj);
   if (hitS.total) {
-    info(`命中反馈（近 30 天）：${hitS.total} 次 / ${hitS.byFile.length} 个文件（kom log 正文写 hit: 文件:行 记引用）`);
+    info(`命中反馈（近 30 天）：${hitS.total} 次 / ${hitS.byFile.length} 个文件（kom log 正文写 hit: <文件>[:<指纹>] 记引用）`);
     if (cold.length) {
       warn(`冷记忆 ${cold.length} 个（近 30 天零引用）：${cold.slice(0, 5).map(c => `${c.file}（${c.kb}KB）`).join('、')}——确认是否过期、该并条或该补索引`);
     }
   } else {
-    info('命中反馈：近 30 天无记录（kom log 正文写 hit: <文件>:<行> 即可累积，用来区分活记忆/冷记忆）');
+    info('命中反馈：近 30 天无记录（kom log 正文写 hit: <文件>[:<指纹>] 即可累积，用来区分活记忆/冷记忆）');
+  }
+  // 展示-使用账本（M1/M2）：presented 是分母，used 分显式与文件级自动两档，永不合并成单一命中率
+  const pRows = readPresented(proj, 30);
+  if (pRows.length) {
+    const searches = pRows.filter(r => r.cmd === 'search');
+    const recalls = pRows.filter(r => r.cmd === 'recall').length;
+    const shownN = searches.reduce((n, r) => n + (Number(r.shown) || 0), 0);
+    const autoUsed = readMetrics(proj, 30)
+      .filter(m => m.cmd === 'log').reduce((n, m) => n + (Number(m.usedAuto) || 0), 0);
+    info(`展示信号（近 30 天）：recall ${recalls} 次 · search ${searches.length} 次 / 展示 ${shownN} 条`
+      + ` · 自动文件级命中 ${autoUsed} 次（显式命中见上一行）`);
+  } else {
+    info('展示信号：近 30 天无记录（recall / search 跑过即累积；只读模式不写）');
   }
   info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
   // 开场注入仪表：必读集每会话固定注入，超预算先收最大文件（每 KB 都乘以会话数）
   const load = loadSetBytes(proj);
-  info(`开场注入 ${(load.bytes / 1024).toFixed(1)}KB / 软预算 ${Math.round(LOAD_BUDGET_BYTES / 1024)}KB（最大 ${load.top.name} ${(load.top.bytes / 1024).toFixed(1)}KB）`);
-  if (load.bytes > LOAD_BUDGET_BYTES) {
-    warn(`开场注入 ${(load.bytes / 1024).toFixed(0)}KB 超软预算（≈${Math.round(LOAD_BUDGET_BYTES / 1024)}KB）：先收 ${load.top.name}——机械轮转交 kom tidy，语义压缩交 agent 收尾时做`);
+  info(`开场注入 ${(load.bytes / 1024).toFixed(1)}KB / 软预算 ${Math.round(loadBudgetBytes(proj) / 1024)}KB（最大 ${load.top.name} ${(load.top.bytes / 1024).toFixed(1)}KB）`);
+  if (load.bytes > loadBudgetBytes(proj)) {
+    warn(`开场注入 ${(load.bytes / 1024).toFixed(0)}KB 超软预算（≈${Math.round(loadBudgetBytes(proj) / 1024)}KB）：先收 ${load.top.name}——机械轮转交 kom tidy，语义压缩交 agent 收尾时做`);
   }
   if (logs.length) {
     const last = path.basename(logs[logs.length - 1], '.md');
@@ -483,14 +547,32 @@ export function cmdStatus(args = {}) {
   if (pending > 0) warn('存在 [待确认] 条目，下次对话应向用户确认或删除');
   const wrap = wrapupNote(proj);
   if (wrap) warn(wrap);
-  // 反思质量度量覆盖：查询集条数与最近一次命中率——没有这行，「eval 是否在跑」不可见
+  // 反思质量度量覆盖：查询集条数与最近一次分数。只报总命中率会把 canary 混进主分，
+  // 所以 v2 指标拆成任务类 / 负例；查询集换了（set 变了）就不与上次比。
   const ev = evalCoverage(proj);
   if (ev) {
-    info(`eval 查询集：自建 ${ev.user} 条 / 自动生成 ${ev.generated} 条`
-      + `${ev.last ? `；最近 ${ev.last.date} 命中率 ${ev.last.pass}/${ev.last.total}（${ev.last.rate}%）` : '；还没跑过（kom reflect --eval）'}`);
+    let tail = '；还没跑过（kom reflect --eval）';
+    if (ev.last) {
+      const l = ev.last;
+      const v2 = typeof l.taskT === 'number';
+      let delta = '';
+      if (v2 && ev.prev && typeof ev.prev.taskT === 'number') {
+        if (ev.prev.set && l.set && ev.prev.set !== l.set) delta = '（查询集已换，不与上次比）';
+        else {
+          const d = l.taskP - ev.prev.taskP;
+          if (d !== 0) delta = `（较上次 ${d > 0 ? '+' : ''}${d}）`;
+        }
+      }
+      const neg = v2 && l.negT ? ` · 负例 ${l.negP}/${l.negT}` : '';
+      const main = v2 ? `任务类 ${l.taskP}/${l.taskT}` : `${l.pass}/${l.total}（旧口径）`;
+      tail = `；最近 ${l.date} ${main}${delta}${neg}`;
+    }
+    info(`eval 查询集：自建 ${ev.user} 条 / 自动生成 ${ev.generated} 条${tail}`);
   } else {
-    info('eval 查询集：无（kom reflect --eval 会自动从 decisions/conventions/glossary 生成种子）');
+    info('eval 查询集：无（kom reflect --eval 会从任务侧信号生成并冻结一套）');
   }
+  const rsLine = formatReflectSummary(reflectLastSummary(proj));
+  if (rsLine) info(rsLine);
   const rrem = reflectReminder(proj);
   if (rrem) warn(rrem);
   if (deprCount) warn(`决策有 ${deprCount} 条 [已废弃] 未轮转：kom tidy 机械搬入 ${DECISIONS_ARCHIVE_FILE}（查取舍时不必翻尸体，原文永不删）`);
@@ -516,7 +598,7 @@ export function cmdStatus(args = {}) {
   if (args.flags && args.flags.cross) {
     const { patterns, scanned } = findCrossProjectPatterns();
     if (!patterns.length) {
-      info(`跨项目模式候选：无（已扫描 ${scanned.projects} 个项目 / ${scanned.entries} 条条目，未发现 ≥${CROSS_SIM_MIN} 相似度的跨项目模式）`);
+      info(`跨项目模式候选：无（已扫描 ${scanned.projects} 个项目 / ${scanned.entries} 条条目，未发现 ≥${crossSimMin()} 相似度的跨项目模式）`);
     } else {
       warn(`跨项目模式候选 ${patterns.length} 组（同一模式 ≥2 项目出现；已扫 ${scanned.projects} 个项目 / ${scanned.entries} 条）：复现够数就 kom pref 提升并摘标`);
       patterns.slice(0, 5).forEach((p, i) => {
@@ -526,6 +608,13 @@ export function cmdStatus(args = {}) {
       });
       if (patterns.length > 5) info(`  …其余 ${patterns.length - 5} 组未逐条列出`);
     }
+    // 判噪回流候选（M4）：跨项目判过的噪声不该等人想起来跑 --global 才看见
+    try {
+      const cd = crossDismissCandidates();
+      if (cd.rows.length) {
+        warn(`跨项目判噪回流 ${cd.rows.length} 个词（≥${learnedMinProjects()} 个项目判噪）：kom reflect --global 查看，确认后 --learn <词> 让所有项目不再提名`);
+      }
+    } catch { /* 摘要读不到不影响跨项目模式 */ }
   }
 
   // 批次接力体检：.current 不入 git，clone 后可能缺失；多个批次自称在途 = 需要人工裁决。

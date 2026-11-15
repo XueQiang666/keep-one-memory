@@ -296,7 +296,8 @@ function G4() {
     assert('recall 取最新的那份日志', logs[0] === `${TODAY}.md`, JSON.stringify(logs));
     assert('recall 月度日志不进必读（旧月度不入选）', !logs.includes('2025-01.md'), JSON.stringify(logs));
     assert('recall glossary 不进必读', !r.out.split('\n').some(l => l.startsWith('PROJECT') && l.includes('glossary.md')));
-    assertIncludes('recall 按需行列 glossary', r.out, '按需：glossary.md（生词/黑话时）');
+    assertIncludes('recall 按需行引导检索与直接读', r.out, '按需：kom search <关键词>');
+    assertIncludes('recall 按需行仍列出按需文件', r.out, 'glossary.md / conventions.md / decisions.md / toolchain.md');
 
     // 只剩月度 + 更旧月度：月度文件本身可被发现（近 1 = 取最新一个月）
     const s2 = sandbox({ git: true });

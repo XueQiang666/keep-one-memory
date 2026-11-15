@@ -157,6 +157,11 @@ export function todayStr(d = new Date()) {
 export function nowTime(d = new Date()) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
+// 本地时间戳（秒级、无时区后缀、可按字典序排序）：信号账本用。
+// 有意不用 toISOString()——它按 UTC 截日，东八区凌晨会把「今天」记成昨天。
+export function nowStamp(d = new Date()) {
+  return `${todayStr(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
 export function daysBetween(a, b) {
   return Math.round((new Date(b) - new Date(a)) / DAY_MS);
 }

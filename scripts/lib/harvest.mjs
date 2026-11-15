@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DAY_MS, exists, fail, info, nowTime, ok, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { requireProject } from './project.mjs';
+import { cfgInt } from './config.mjs';
 
 // ---------- 采集（harvest）—— 收割项目内公开契约的现成知识，作为记忆种子 ----------
 
@@ -18,7 +19,7 @@ export const HARVEST_FILES = [
 export const HARVEST_DIRS = [['.cursor/rules', /\.mdc$/], ['.clinerules', /\.md$/]];
 // 其他工具写进项目仓库的记忆目录（纯 Markdown、随 git 走，同属公开契约）
 export const HARVEST_MEM_DIRS = [['.workbuddy/memory', /\.md$/]];
-export const HARVEST_MAX_LINES = 120;
+// 单文件输出上限是项目参数（budget.harvestLines）：交接材料是摘要，不是原文再抄一遍。
 
 // 剔除 kom 指针块后的正文；正文为空或只剩标题行（如 kom 自己创建的 "# AGENTS.md"）则不算可采集
 export function stripKomBlocks(md) {
@@ -115,8 +116,9 @@ export function runHarvest(proj, days) {
     const r = redactLines(f.body.split(/\r?\n/));
     redacted += r.hits;
     let body = r.out;
-    if (body.length > HARVEST_MAX_LINES) {
-      body = body.slice(0, HARVEST_MAX_LINES).concat(['', `（已截断，完整原文见 ${f.name}）`]);
+    const maxLines = cfgInt(proj, 'budget.harvestLines');
+    if (body.length > maxLines) {
+      body = body.slice(0, maxLines).concat(['', `（已截断，完整原文见 ${f.name}）`]);
     }
     sec.push(`### ${f.name}`, '', body.join('\n'), '');
   }

@@ -12,12 +12,19 @@ import { entryBody } from './entries.mjs';
 import { fenceStates } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { registryRows } from './search.mjs';
-import { SIMILARITY_TIERS, grams, jaccard } from './text-sim.mjs';
+import { grams, jaccard } from './text-sim.mjs';
+import { cfgNum } from './config.mjs';
 
 // 跨项目聚类取 related 档（不同措辞表达同一原则；宁多提，人工判）。
-export const CROSS_SIM_MIN = SIMILARITY_TIERS.related;
+// 单点在 config.defaults.json（scope=global）：默认值必须等于 SIMILARITY_TIERS.related，
+// 组 78 有断言守住漂移；项目配置不能覆盖它。
+export function crossSimMin() {
+  return cfgNum(null, 'cross.simMin');
+}
 // 已在全局层的条目取 rewrite 档（同一句话的改写量级，避免把「相近但不同」误当已提升）。
-export const CROSS_PROMOTED_MIN = SIMILARITY_TIERS.rewrite;
+export function crossPromotedMin() {
+  return cfgNum(null, 'cross.promotedMin');
+}
 // 条目本体最短长度（去标点后）：太短的条目片段重合无意义
 export const CROSS_MIN_LEN = 12;
 
@@ -81,7 +88,7 @@ export function findCrossProjectPatterns() {
     for (let j = i + 1; j < entries.length; j++) {
       if (entries[i].project === entries[j].project) continue; // 同项目内不算跨项目
       const s = jaccard(entries[i].grams, entries[j].grams);
-      if (s >= CROSS_SIM_MIN) { union(i, j); pairSim.set(`${i}:${j}`, s); }
+      if (s >= crossSimMin()) { union(i, j); pairSim.set(`${i}:${j}`, s); }
     }
   }
 
@@ -104,7 +111,7 @@ export function findCrossProjectPatterns() {
     // 已提升判定：簇内任一条与全局条目高度相似即跳过（避免反复提名已经进全局层的东西）。
     // 用全部成员而非代表条：代表条是「最短」，未必与全局那条是同一种改写。
     const memberGrams = members.map(m => grams(m.text));
-    if (promoted.some(p => memberGrams.some(g => jaccard(g, p.grams) >= CROSS_PROMOTED_MIN))) continue;
+    if (promoted.some(p => memberGrams.some(g => jaccard(g, p.grams) >= crossPromotedMin()))) continue;
     const key = candidateKey('cross', sample);
     if (isDismissed(dismissed, key)) continue;
     result.push({ key, projects, sample, members });

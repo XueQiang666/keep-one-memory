@@ -13,14 +13,22 @@ import { entryBody } from './entries.mjs';
 import { lockForCommand } from './lock.mjs';
 import { archiveMarker } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
-import { SIMILARITY_TIERS, grams, jaccard } from './text-sim.mjs';
+import { grams, jaccard } from './text-sim.mjs';
+import { cfgInt, cfgNum } from './config.mjs';
 
-// 单文件软预算：全局层是每会话全量注入，不是档案柜
-export const GLOBAL_BUDGET_BYTES = 12 * 1024;
+// 单文件软预算：全局层是每会话全量注入，不是档案柜。
+// 三个跨项目参数的单点都在 config.defaults.json（scope=global），项目配置不可覆盖。
+export function globalBudgetBytes() {
+  return cfgInt(null, 'global.budgetKB') * 1024;
+}
 // [已废弃] 攒够这么多条才轮转：太少就搬会让归档文件碎成一堆，也增加写风险
-export const GLOBAL_DEPRECATED_THRESHOLD = 8;
+export function globalDeprecatedThreshold() {
+  return cfgInt(null, 'global.deprecatedThreshold');
+}
 // 同主题并条候选：相似度取 rewrite 档（同一句话的改写），最短长度防短片段巧合
-export const GLOBAL_DUP_SIM = SIMILARITY_TIERS.rewrite;
+export function globalDupSim() {
+  return cfgNum(null, 'global.dupSim');
+}
 export const GLOBAL_DUP_MIN_LEN = 20;
 
 const ENTRY_RE = /^-\s+\d{4}-\d{2}-\d{2}\s·/;
@@ -52,12 +60,12 @@ export function tidyGlobal(opts = {}) {
       f,
       bytes: Buffer.byteLength(md, 'utf8'),
       deprecated: deprecatedIdx.length,
-      overBudget: Buffer.byteLength(md, 'utf8') > GLOBAL_BUDGET_BYTES,
+      overBudget: Buffer.byteLength(md, 'utf8') > globalBudgetBytes(),
     });
     // ① 废弃轮转：整行搬到 <name>-archive.md（只搬不删：主文件移除该行，归档保留原文）。
     // 归档读取走严格边界：不可读时拒绝覆盖历史；同批原文已归档（归档成功、主文件没写成）
     // 则只清主文件、不再追加——与项目层 tidy 同一幂等契约。
-    if (deprecatedIdx.length >= GLOBAL_DEPRECATED_THRESHOLD) {
+    if (deprecatedIdx.length >= globalDeprecatedThreshold()) {
       const movedLines = deprecatedIdx.map(i => lines[i]);
       const archiveName = f.replace(/\.md$/, '-archive.md');
       const ap = path.join(GLOBAL_HOME, archiveName);
@@ -88,7 +96,7 @@ export function tidyGlobal(opts = {}) {
     for (let a = 0; a < entries.length; a++) {
       for (let b = a + 1; b < entries.length; b++) {
         const sim = jaccard(grams(entries[a].body), grams(entries[b].body));
-        if (sim >= GLOBAL_DUP_SIM) {
+        if (sim >= globalDupSim()) {
           const key = candidateKey('dup', [entries[a].body, entries[b].body].sort().join('\n'));
           if (!isDismissed(dismissed, key)) {
             report.dupCandidates.push({ f, lineA: entries[a].i + 1, lineB: entries[b].i + 1, sim, key });
@@ -107,15 +115,15 @@ export function reportGlobalTidy(r) {
     for (const x of r.rotated) ok(`全局废弃轮转${dry}：[已废弃] ${x.count} 条 ${x.f} → ${x.to}（只搬不删）`);
   } else {
     const totalDepr = r.files.reduce((n, x) => n + x.deprecated, 0);
-    info(`全局 [已废弃] ${totalDepr} 条（单文件攒够 ${GLOBAL_DEPRECATED_THRESHOLD} 条才轮转）`);
+    info(`全局 [已废弃] ${totalDepr} 条（单文件攒够 ${globalDeprecatedThreshold()} 条才轮转）`);
   }
   for (const x of r.files) {
     const kb = (x.bytes / 1024).toFixed(1);
-    if (x.overBudget) warn(`${x.f}: ${kb}KB 超 ${(GLOBAL_BUDGET_BYTES / 1024) | 0}KB 软预算：先轮转 [已废弃]、再并条，最后才考虑人工压缩`);
-    else info(`${x.f}: ${kb}KB / 预算 ${(GLOBAL_BUDGET_BYTES / 1024) | 0}KB`);
+    if (x.overBudget) warn(`${x.f}: ${kb}KB 超 ${(globalBudgetBytes() / 1024) | 0}KB 软预算：先轮转 [已废弃]、再并条，最后才考虑人工压缩`);
+    else info(`${x.f}: ${kb}KB / 预算 ${(globalBudgetBytes() / 1024) | 0}KB`);
   }
   if (r.dupCandidates.length) {
-    warn(`全局同主题候选 ${r.dupCandidates.length} 对（相似度 ≥${GLOBAL_DUP_SIM}）：人工判断是否同一件事的多个版本，并条或标 [已废弃]`);
+    warn(`全局同主题候选 ${r.dupCandidates.length} 对（相似度 ≥${globalDupSim()}）：人工判断是否同一件事的多个版本，并条或标 [已废弃]`);
     for (const d of r.dupCandidates.slice(0, 5)) info(`  ${d.f}:${d.lineA} 与 :${d.lineB}（相似度 ${d.sim.toFixed(2)}，key ${d.key}）`);
     if (r.dupCandidates.length > 5) info(`  …其余 ${r.dupCandidates.length - 5} 对见标记处`);
     info('  否决某对候选：kom reflect --dismiss <key> --reason "<不是同一主题>"');

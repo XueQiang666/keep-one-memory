@@ -11,6 +11,8 @@ import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspec
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 import { recordHits } from './hits.mjs';
+import { appendMetric, lastMetric } from './metrics.mjs';
+import { readPresented, usedFilesFromText } from './presented.mjs';
 
 // ---------- 焦点（open-loops 当前焦点）----------
 
@@ -214,12 +216,27 @@ export function cmdLog(text, args) {
   const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`);
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。
+  let explicitHits = 0;
   try {
     const hit = recordHits(proj, summary);
+    explicitHits = hit.recorded;
     if (hit.invalid.length) {
       warn(`命中记账跳过 ${hit.invalid.length} 条（目标不存在或条目指纹未命中）：${hit.invalid.slice(0, 3).map(h => h.file).join('、')}——hit: 后写记忆层内相对路径 + search 输出的指纹`);
     }
   } catch { /* 反馈是附赠信号，不是主契约 */ }
+  // 展示-使用派生（M2）：窗口取「上次 log 之后」与「24 小时内」的较晚者——
+  // 一次工作里先检索后收尾，展示账才有资格被这次日志认领。文件级匹配只认检索展示过的文件，
+  // recall 的必读集恒在注入，不参与使用率；条目级不做自动匹配。
+  try {
+    const prevLog = lastMetric(proj, 'log');
+    const floor = Math.max(prevLog ? Date.parse(prevLog.ts) || 0 : 0, Date.now() - 24 * 3600e3);
+    const rows = readPresented(proj, 0).filter(r => (Date.parse(r.ts) || 0) >= floor);
+    const used = usedFilesFromText(rows, summary);
+    appendMetric(proj, {
+      cmd: 'log', presented: used.presented, presentedFiles: used.presentedFiles,
+      usedExplicit: explicitHits, usedAuto: used.used.length, usedFiles: used.used,
+    });
+  } catch { /* 派生信号失败不影响日志写入 */ }
   // 带 --focus 时指纹由 setFocus 回显（那才是链上最后一次写入）
   ok(`已记入 ${path.relative(proj.root, file)} → ${heading.replace('## ', '')}${args.options.focus !== undefined ? '' : freshVerNote(proj)}`);
   if (args.flags.open) info('记得同步更新 open-loops.md 的下一步与现场状态');

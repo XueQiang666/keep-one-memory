@@ -298,7 +298,7 @@ function G28() {
     // Q2-04：两张开关适用性表的契约断言（表结构自身，不依赖命令行为）
     const cmdKeys = Object.keys(CMD_SWITCHES);
     const batchKeys = Object.keys(BATCH_SWITCHES);
-    assert('CMD_SWITCHES 采集到 17 命令', cmdKeys.length === 17, cmdKeys.join(','));
+    assert('CMD_SWITCHES 采集到 19 命令', cmdKeys.length === 19, cmdKeys.join(','));
     assert('BATCH_SWITCHES 采集到 8 子命令', batchKeys.length === 8, batchKeys.join(','));
     const known = new Set([...VALUE_OPTIONS, ...BOOL_FLAGS]);
     const unknown = [];
@@ -308,7 +308,7 @@ function G28() {
     assert('两张表的开关全部登记在白名单内', unknown.length === 0, unknown.join(','));
     assert('两张表的开关均非空（除只读命令）',
       CMD_SWITCHES.recall.options.length === 0 && BATCH_SWITCHES.list.options.length === 0
-      && cmdKeys.every(k => CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length > 0 || ['recall', 'status', 'memver', 'drift', 'doctor'].includes(k)),
+      && cmdKeys.every(k => CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length > 0 || ['recall', 'status', 'memver', 'drift', 'doctor', 'improve'].includes(k)),
       cmdKeys.map(k => `${k}:${CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length}`).join(' '));
   }
 

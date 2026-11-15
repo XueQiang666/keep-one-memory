@@ -13,37 +13,35 @@ import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspec
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { requireProject } from './project.mjs';
 import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
+import { cfgInt } from './config.mjs';
 
 // ---------- tidy（接力棒自动瘦身）----------
 
-// 棒是每个新会话全量注入的工作内存，不是档案柜。预算按字节而不是条数：
-// 12 条 × 1.3KB = 15.7KB，按条数控制会让长条目整批绕过硬预算（只涨不收）。
-export const LOOPS_BUDGET_BYTES = 12 * 1024;
-export const LOOPS_HARD_BYTES = 14 * 1024;
+// 预算与阈值单点在 config.defaults.json（M5）；这里只做 KB → 字节换算。
+// 棒是每个新会话全量注入的工作内存，不是档案柜：按字节而不是条数，
+// 否则长条目会整批绕过硬预算（只涨不收）。
+export const loopsBudgetBytes = (proj) => cfgInt(proj, 'budget.loopsKB') * 1024;
+export const loopsHardBytes = (proj) => cfgInt(proj, 'budget.loopsHardKB') * 1024;
 // 「下一步」单独预算：整棒超限时优先收它；新条目在顶部，从底部（最旧）起转存
-export const LOOPS_NEXT_HARD_BYTES = 8 * 1024;
+export const loopsNextHardBytes = (proj) => cfgInt(proj, 'budget.loopsNextHardKB') * 1024;
 // 「备注 / 现场状态」只剩最新一条有用；超预算时旧日期条目转存（无日期行保留）
-export const LOOPS_SCENE_HARD_BYTES = 2 * 1024;
+export const loopsSceneHardBytes = (proj) => cfgInt(proj, 'budget.loopsSceneHardKB') * 1024;
 // 至少留一条「下一步」：全搬走等于把接力棒清空，语义归并仍要收尾时做
 export const LOOPS_NEXT_KEEP_MIN = 1;
-// 过期阈值：换防快照在写下那一刻就被当前焦点取代，3 天覆盖停等节奏与周末间隙；
-// 活环（待验收/待拍板）转存时留单行桩，不会因过期而失去露面权。--days 0 全量转存。
-export const TIDY_DAYS_DEFAULT = 3;
+// 过期阈值（tidy.days）：换防快照在写下那一刻就被当前焦点取代，默认 3 天覆盖停等节奏
+// 与周末间隙；活环（待验收/待拍板）转存时留单行桩，不会因过期而失去露面权。0 = 全量转存。
+export const tidyDays = (proj) => cfgInt(proj, 'tidy.days');
 // 活环关键词：命中即留桩。收窄到停等节奏的固定词汇，宁可漏（INDEX/焦点该兜住活环）不误桩
 export const TIDY_PENDING_RE = /待(用户|真机)?验收|待拍板|待用户令|待令|待放行|待过目|待复验|等[^。；]{0,8}(放行|拍板|令)/;
-// 桩降级阈值（与 --days 无关的另一条时间轴）：留桩 14 天未处理降级为纯索引行——
-// 桩不匹配任何转存形态会永驻棒上，处理完勾掉的纪律给了 14 天窗口就该机械兜底
-export const TIDY_STUB_DAYS = 14;
+// 桩降级阈值（tidy.stubDays，与 --days 无关的另一条时间轴）：留桩超期未处理降级为纯索引行——
+// 桩不匹配任何转存形态会永驻棒上，处理完勾掉的纪律给了窗口就该机械兜底
+export const tidyStubDays = (proj) => cfgInt(proj, 'tidy.stubDays');
 // 决策库体积预警线（只告警，轮转口径见 tidyDecisions）
-export const DECISIONS_WARN_BYTES = 48 * 1024;
+export const decisionsWarnBytes = (proj) => cfgInt(proj, 'budget.decisionsWarnKB') * 1024;
 // 日志双阈值（按体积，不只看天数）：
 // ① 单日日志超 16KB → 「完成」分区最早条目转存 log/archive/（结论/未竟不动）；
 // ② 日报总量超 512KB 或单日超过 90 天才按月合并。字节触发只选 30 天以上的日报，
 //    最近一个月的日报永不合并——合并是目录卫生，不能吃掉开场要读的近期轨迹。
-export const LOG_MERGE_DAYS = 90;
-export const LOG_DAILY_CAP_BYTES = 16 * 1024;
-export const LOG_DAILY_TOTAL_BYTES = 512 * 1024;
-export const LOG_MERGE_MIN_AGE_DAYS = 30;
 export const LOG_DAILY_KEEP_MIN = 3;
 
 export const ARCHIVE_BANNER = `# 接力棒归档（open-loops-archive）
@@ -88,7 +86,7 @@ export function loopsStats(proj) {
 // 必读集每个新会话固定注入一次，超出的每 KB 都乘以会话数；按需层（glossary/conventions/
 // decisions/toolchain）只在用到时读一次，不乘会话数——不计入。软预算只告警不硬拦：
 // 机械轮转交 kom tidy，语义压缩交 agent 在收尾时做（先收最大文件）
-export const LOAD_BUDGET_BYTES = 20 * 1024;
+export const loadBudgetBytes = (proj) => cfgInt(proj, 'budget.loadKB') * 1024;
 
 export function loadSetBytes(proj) {
   const files = [
@@ -116,12 +114,12 @@ export function loadSetBytes(proj) {
 // 不碰「当前焦点」（setFocus 专属）、不碰编号长条目与无日期行——语义判断交给人/agent（status 体积报告指路）。
 // 缩进子行随父转存；「### 调试现场」等子分区在排查期永不动。返回 null = 棒不存在。
 export function tidyLoops(proj, opts = {}) {
-  const days = opts.days ?? TIDY_DAYS_DEFAULT;
+  const days = opts.days ?? tidyDays(proj);
   const file = path.join(proj.memDir, 'open-loops.md');
   const md = readText(file);
   if (!md) return null;
   const cutoff = todayStr(new Date(Date.now() - days * DAY_MS)); // ISO 日期可直接字典序比较
-  const stubCutoff = todayStr(new Date(Date.now() - TIDY_STUB_DAYS * DAY_MS));
+  const stubCutoff = todayStr(new Date(Date.now() - tidyStubDays(proj) * DAY_MS));
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const out = [];
@@ -265,20 +263,26 @@ export function tidyDecisions(proj, opts = {}) {
   return { moved: movedCount, bytes };
 }
 
+// 日志类预算：同时被 tidyLogs / recall 报告使用，数值单点在 config.defaults.json
+const logDailyCapBytes = (proj) => cfgInt(proj, 'budget.logDailyCapKB') * 1024;
+const logTotalBytes = (proj) => cfgInt(proj, 'budget.logTotalKB') * 1024;
+const logMergeDays = (proj) => cfgInt(proj, 'budget.logMergeDays');
+const logMergeMinAgeDays = (proj) => cfgInt(proj, 'budget.logMergeMinAgeDays');
+
 // 单日日志超预算：只搬「完成」分区最早的条目（结论/未竟/现场不动）。
 // 日志按时间追加，最早条目在最上面；保留最近的（结论多在文末分区，近期流水才有现场价值）。
-// 一直搬到文件 ≤ LOG_DAILY_CAP_BYTES 或只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
+// 一直搬到文件 ≤ logDailyCapBytes(proj) 或只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
 // 连续几次 tidy 不会把完成分区搬空。返回 null = 未超限/无条目可搬。
-function trimDailyLog(dir, name, opts) {
+function trimDailyLog(dir, name, opts, capBytes) {
   const file = path.join(dir, name);
   const md = readText(file);
   if (!md) return null;
-  if (Buffer.byteLength(md, 'utf8') <= LOG_DAILY_CAP_BYTES) return null;
+  if (Buffer.byteLength(md, 'utf8') <= capBytes) return null;
   let lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const moved = [];
   for (let guard = 0; guard < 200; guard++) {
-    if (Buffer.byteLength(lines.join(eol), 'utf8') <= LOG_DAILY_CAP_BYTES) break;
+    if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;
     const sec = sectionBounds(lines, /^##\s*完成/);
     if (!sec) break;
     const blocks = itemBlocks(lines, sec.start, sec.end);
@@ -346,25 +350,25 @@ export function tidyLogs(proj, opts = {}) {
   // ① 单日裁剪（先剪后并：合并后的月度文件不再开场加载，但单日日志是当天的必读件）
   const trimmed = [];
   for (const f of dailiesAll) {
-    const t = trimDailyLog(dir, f, opts);
+    const t = trimDailyLog(dir, f, opts, logDailyCapBytes(proj));
     if (t) trimmed.push(t);
   }
 
   // ② 月度合并
-  const cutoff = todayStr(new Date(Date.now() - LOG_MERGE_DAYS * DAY_MS));
-  const minAge = todayStr(new Date(Date.now() - LOG_MERGE_MIN_AGE_DAYS * DAY_MS));
+  const cutoff = todayStr(new Date(Date.now() - logMergeDays(proj) * DAY_MS));
+  const minAge = todayStr(new Date(Date.now() - logMergeMinAgeDays(proj) * DAY_MS));
   const dailies = dailiesAll.filter(f => exists(path.join(dir, f)));
   const sizeOf = (f) => { try { return fs.statSync(path.join(dir, f)).size; } catch { return 0; } };
   const selected = new Set(dailies.filter(f => f.slice(0, 10) < cutoff));
   // >90 天日报本来就要移走，不能计入「剩余体积」——否则会为了凑 512KB 多并 30–90 天的日报，
   // 而并掉 >90 天后实际体积早已回落到阈值内
   let total = dailies.reduce((n, f) => n + (selected.has(f) ? 0 : sizeOf(f)), 0);
-  if (total > LOG_DAILY_TOTAL_BYTES) {
+  if (total > logTotalBytes(proj)) {
     for (const f of dailies) {
       if (selected.has(f) || f.slice(0, 10) >= minAge) continue;
       selected.add(f);
       total -= sizeOf(f);
-      if (total <= LOG_DAILY_TOTAL_BYTES) break;
+      if (total <= logTotalBytes(proj)) break;
     }
   }
   if (!selected.size) {
@@ -462,8 +466,8 @@ export function trimLoopsBudget(proj, opts = {}) {
   const secBytes = (s) => (s ? Buffer.byteLength(lines.slice(s.start, s.end).join('\n'), 'utf8') : 0);
   const nextBytes = secBytes(nextSec);
   const sceneBytes = sceneSec ? Buffer.byteLength(lines.slice(sceneSec.start, sceneEnd).join('\n'), 'utf8') : 0;
-  const over = Math.max(0, total - LOOPS_HARD_BYTES);
-  if (!over && nextBytes <= LOOPS_NEXT_HARD_BYTES && sceneBytes <= LOOPS_SCENE_HARD_BYTES) {
+  const over = Math.max(0, total - loopsHardBytes(proj));
+  if (!over && nextBytes <= loopsNextHardBytes(proj) && sceneBytes <= loopsSceneHardBytes(proj)) {
     return { moved: 0, nextMoved: 0, sceneMoved: 0 };
   }
 
@@ -476,8 +480,8 @@ export function trimLoopsBudget(proj, opts = {}) {
   // 条目行兼容有序（N. ）与无序（- ）；缩进子行随父，空行与散文行原位保留。
   if (nextSec && nextBytes > 0) {
     const budget = over > 0
-      ? Math.max(1024, LOOPS_NEXT_HARD_BYTES - over) // 整棒超限：先按溢出量压低下一步预算
-      : LOOPS_NEXT_HARD_BYTES;
+      ? Math.max(1024, loopsNextHardBytes(proj) - over) // 整棒超限：先按溢出量压低下一步预算
+      : loopsNextHardBytes(proj);
     const blocks = itemBlocks(lines, nextSec.start, nextSec.end);
     let acc = 0;
     let keep = 0;
@@ -496,14 +500,14 @@ export function trimLoopsBudget(proj, opts = {}) {
 
   // ② 「备注」：超 2KB 只留最新一天的带日期行（同一天多条都保留）；无日期行不搬。
   // 「### 调试现场」子分区在排查期永不动。
-  if (sceneSec && sceneBytes > LOOPS_SCENE_HARD_BYTES) {
+  if (sceneSec && sceneBytes > loopsSceneHardBytes(proj)) {
     const dated = itemBlocks(lines, sceneSec.start, sceneEnd)
       .map(b => ({ b, d: (b.text.match(/\d{4}-\d{2}-\d{2}/) || [])[0] }))
       .filter(x => x.d);
     const newest = dated.reduce((m, x) => (m && m >= x.d ? m : x.d), null);
     let removed = 0;
     for (const x of dated) {
-      if (sceneBytes - removed <= LOOPS_SCENE_HARD_BYTES) break;
+      if (sceneBytes - removed <= loopsSceneHardBytes(proj)) break;
       if (x.d === newest) continue; // 最新一天整个批次都算现场
       sceneMoved++;
       removed += Buffer.byteLength(x.b.text, 'utf8') + 1;
@@ -523,7 +527,7 @@ export function trimLoopsBudget(proj, opts = {}) {
   if (!prev || !prev.includes(archiveBody)) {
     const banner = ARCHIVE_BANNER.split('\n').join(eol);
     const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : banner}`
-      + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（棒超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB 硬预算 / 下一步 ${(LOOPS_NEXT_HARD_BYTES / 1024)}KB：转出 ${detail}）${eol}${eol}`
+      + `## ${todayStr()} ${nowTime()} ${opts.label || 'tidy'}（棒超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算 / 下一步 ${(loopsNextHardBytes(proj) / 1024)}KB：转出 ${detail}）${eol}${eol}`
       + `${marker}${eol}${archiveBody}${eol}`;
     writeText(archivePath, block);
   }
@@ -563,7 +567,7 @@ export function autoTidyAtRecall(proj, suspected) {
       console.log(`# 自动瘦身：转出 ${t.moved} 条（完成态 ${t.doneCount} · 过期焦点快照 ${t.snapshotCount} · 过期现场 ${t.sceneCount}）→ ${ARCHIVE_FILE}（只搬不删；归档不进开场加载）`);
       if (t.stubbed) console.log(`# 其中 ${t.stubbed} 条含待验收/待拍板 → 「下一步」留单行「待跟进」桩，处理完勾掉、下次自动归档`);
     }
-    if (t && t.degraded) console.log(`# 桩降级：${t.degraded} 条「待跟进」桩超 ${TIDY_STUB_DAYS} 天未处理 → 降级为纯索引行（全文见归档；处理完勾掉下次自动转存）`);
+    if (t && t.degraded) console.log(`# 桩降级：${t.degraded} 条「待跟进」桩超 ${tidyStubDays(proj)} 天未处理 → 降级为纯索引行（全文见归档；处理完勾掉下次自动转存）`);
     d = tidyDecisions(proj, { label: 'recall' });
     doneSteps.push('决策轮转');
     if (d && d.moved) {
@@ -572,17 +576,17 @@ export function autoTidyAtRecall(proj, suspected) {
     lg = tidyLogs(proj, { label: 'recall' });
     doneSteps.push('日志瘦身/合并');
     for (const x of lg.trimmed || []) {
-      console.log(`# 日志瘦身：${x.date} 超 ${(LOG_DAILY_CAP_BYTES / 1024) | 0}KB，「完成」分区早期 ${x.moved} 条 → log/${LOG_ARCHIVE_DIR}/${x.date}.md（结论/未竟未动）`);
+      console.log(`# 日志瘦身：${x.date} 超 ${(logDailyCapBytes(proj) / 1024) | 0}KB，「完成」分区早期 ${x.moved} 条 → log/${LOG_ARCHIVE_DIR}/${x.date}.md（结论/未竟未动）`);
     }
-    if (lg.merged) console.log(`# 日志月度合并：${lg.merged} 个日报 → log/YYYY-MM.md（>${LOG_MERGE_DAYS} 天或日报总量超 ${(LOG_DAILY_TOTAL_BYTES / 1024) | 0}KB；search 命中不变）`);
+    if (lg.merged) console.log(`# 日志月度合并：${lg.merged} 个日报 → log/YYYY-MM.md（>${logMergeDays(proj)} 天或日报总量超 ${(logTotalBytes(proj) / 1024) | 0}KB；search 命中不变）`);
     tb = trimLoopsBudget(proj, { label: 'recall' });
     doneSteps.push('棒硬预算');
-    if (tb.moved) console.log(`# 棒硬预算：超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条 → ${ARCHIVE_FILE}（全文见归档；语义压缩仍要收尾时做）`);
+    if (tb.moved) console.log(`# 棒硬预算：超 ${(loopsHardBytes(proj) / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条 → ${ARCHIVE_FILE}（全文见归档；语义压缩仍要收尾时做）`);
     const batonChanged = (t && (t.moved || t.degraded)) || tb.moved;
     if (batonChanged) {
       const after = loopsStats(proj);
-      if (after && after.bytes > LOOPS_HARD_BYTES) {
-        console.log(`# 瘦身后接力棒仍 ${(after.bytes / 1024).toFixed(1)}KB 超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB：剩余大条目 / 焦点 / 悬而未决不机械搬，收尾时做语义压缩`);
+      if (after && after.bytes > loopsHardBytes(proj)) {
+        console.log(`# 瘦身后接力棒仍 ${(after.bytes / 1024).toFixed(1)}KB 超 ${(loopsHardBytes(proj) / 1024) | 0}KB：剩余大条目 / 焦点 / 悬而未决不机械搬，收尾时做语义压缩`);
       }
     }
     // 瘦身也是写：登记写者，让后续命令能把这次接力棒刷新解释为「本会话自己的自动瘦身」。
@@ -622,7 +626,7 @@ export function cmdTidy(args) {
     return;
   }
   const proj = requireProject();
-  let days = TIDY_DAYS_DEFAULT;
+  let days = tidyDays(proj);
   if (args.options.days !== undefined) {
     days = Number(args.options.days);
     if (!Number.isInteger(days) || days < 0) {
@@ -655,11 +659,11 @@ export function cmdTidy(args) {
   if (!r) warn('open-loops.md 不存在，无棒可瘦');
   if (r && !r.moved && !r.degraded && !tb.moved) {
     const st = loopsStats(proj);
-    if (st && st.bytes > LOOPS_HARD_BYTES) {
+    if (st && st.bytes > loopsHardBytes(proj)) {
       // 焦点 / 悬而未决 / 单条超预算的大条目不在机械可搬范围：如实点名，不能宣称「在硬预算内」
-      warn(`接力棒无需机械瘦身，但 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB 硬预算：剩余在「当前焦点 / 悬而未决」或不可机械搬的大条目，语义压缩放在收尾`);
+      warn(`接力棒无需机械瘦身，但 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余在「当前焦点 / 悬而未决」或不可机械搬的大条目，语义压缩放在收尾`);
     } else {
-      info(`接力棒无需瘦身：完成态勾行、超 ${days} 天的「接自焦点」快照与现场条目均无，体积在 ${(LOOPS_HARD_BYTES / 1024) | 0}KB 硬预算内`);
+      info(`接力棒无需瘦身：完成态勾行、超 ${days} 天的「接自焦点」快照与现场条目均无，体积在 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算内`);
     }
     if (st) info(`当前体积 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（${(st.nextBytes / 1024).toFixed(1)}KB）`);
   }
@@ -668,7 +672,7 @@ export function cmdTidy(args) {
     ok(`接力棒瘦身${dry ? '预演' : ''}：转出 ${r.moved} 条（完成态 ${r.doneCount} · 焦点快照 ${r.snapshotCount} · 现场 ${r.sceneCount}）→ ${dest}`);
     if (r.stubbed) info(`其中 ${r.stubbed} 条含待验收/待拍板 → 已留单行「待跟进」桩：处理完勾掉，下次 tidy 自动归档`);
   }
-  if (r && r.degraded) info(`桩降级${dry ? '（预演）' : ''}：${r.degraded} 条「待跟进」桩超 ${TIDY_STUB_DAYS} 天未处理 → 降级为纯索引行（全文见归档）`);
+  if (r && r.degraded) info(`桩降级${dry ? '（预演）' : ''}：${r.degraded} 条「待跟进」桩超 ${tidyStubDays(proj)} 天未处理 → 降级为纯索引行（全文见归档）`);
   if (d && d.moved) {
     ok(`决策轮转${dry ? '预演' : ''}：${d.moved} 条 [已废弃] 整节（${(d.bytes / 1024).toFixed(1)}KB）→ ${dry ? '（预演，未写盘）' : DECISIONS_ARCHIVE_FILE}`);
   } else if (d) {
@@ -677,12 +681,12 @@ export function cmdTidy(args) {
   for (const x of lg.trimmed || []) {
     ok(`日志单日超限${dry ? '（预演）' : ''}：${x.date} 「完成」分区早期 ${x.moved} 条 → ${dry ? '（预演，未写盘）' : `log/${LOG_ARCHIVE_DIR}/${x.date}.md`}`);
   }
-  if (lg.merged) ok(`日志月度合并${dry ? '预演' : ''}：${lg.merged} 个日报 → log/YYYY-MM.md（>${LOG_MERGE_DAYS} 天或总量超 ${(LOG_DAILY_TOTAL_BYTES / 1024) | 0}KB；search 命中不变）`);
-  if (tb.moved) ok(`棒硬预算${dry ? '（预演）' : ''}：超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条${dry ? '' : ` → ${ARCHIVE_FILE}`}（只搬不删，归档可捞回）`);
+  if (lg.merged) ok(`日志月度合并${dry ? '预演' : ''}：${lg.merged} 个日报 → log/YYYY-MM.md（>${logMergeDays(proj)} 天或总量超 ${(logTotalBytes(proj) / 1024) | 0}KB；search 命中不变）`);
+  if (tb.moved) ok(`棒硬预算${dry ? '（预演）' : ''}：超 ${(loopsHardBytes(proj) / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条${dry ? '' : ` → ${ARCHIVE_FILE}`}（只搬不删，归档可捞回）`);
   if (!dry && r && (r.moved || r.degraded || tb.moved)) {
     const st = loopsStats(proj);
-    if (st && st.bytes > LOOPS_HARD_BYTES) {
-      warn(`瘦身后接力棒 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(LOOPS_HARD_BYTES / 1024) | 0}KB 硬预算：剩余大条目 / 焦点 / 悬而未决不被机械搬，收尾时做语义压缩`);
+    if (st && st.bytes > loopsHardBytes(proj)) {
+      warn(`瘦身后接力棒 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余大条目 / 焦点 / 悬而未决不被机械搬，收尾时做语义压缩`);
     }
   }
   if (!dry && ((r && (r.moved || r.degraded)) || (d && d.moved) || (lg.trimmed || []).length || lg.merged || tb.moved)) noteVer(proj, 'write', 'tidy');

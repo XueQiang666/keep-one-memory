@@ -14,7 +14,10 @@
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
 //   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
 //                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注）
-//   node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目，--words 补词登记，--dismiss/--undismiss 判噪留痕）
+//   node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目，--words 补词登记，--dismiss/--undismiss 判噪留痕，--learn/--unlearn 学习停用词跨项目回流）
+//   node <skill目录>/scripts/kom.mjs config [list|log|<参数名>]  参数现值与来源（默认/项目覆盖/跨项目锁定）
+//   node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（写调参账本）
+//   node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"         撤销覆盖，回默认值
 //   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
 //                                                         全局层沉淀跨项目偏好（只追加；停滞 14 天 recall/status 提醒，--stale-ok 不落条目只消音 30 天）
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
@@ -56,7 +59,9 @@
 //   markdown    Markdown 结构契约单点（分区/子分区/条目/勾选框/最后更新）/ 条目块 / 首个未勾项 / 机器标记块
 //   logs        日志命名排序 / 最近 N 篇（recall 与 tidy 共用，避免反向依赖）
 //   paths       归档文件名/目录常量（search / recall / tidy 共用）
-//   limits      读侧开场注入上限
+//   config      参数默认值单点 / 项目覆盖校验 / 调参账本（阈值与预算都从这里取）
+//   improve     只读改进提案（M7）：五证据面汇总，每条建议必须带证据键，无证据模板拒收
+//   limits      读侧开场注入上限（数值来自 config）
 //   stale       全局偏好停滞提醒消音
 //   batch-state 批次文件状态判定（recall / doctor / batch 共用）
 //   git         git 只读探测
@@ -77,6 +82,8 @@
 import { fail } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
+import { cmdConfig } from './lib/config.mjs';
+import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdInit } from './lib/init.mjs';
@@ -121,17 +128,34 @@ function usage() {
                              词面零命中或命中少于 3 条时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，结果合并去重、来源随输出标注）
                              按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多20条、每文件5条、片段800码点、总输出12000码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
-  kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本
-                             缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；--apply 机械应用：
+   kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本
+                             --replay  漏检重放（M6）：对近 30 天 miss 行逐条重跑 searchMemory，输出「已修复（第 N 位）/ 仍漏 / 无法重放」+ 复发查询；结果落 metrics；零 miss 时兜底跑冻结 eval 查询集的任务类用例
+                             缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；报告首行固定打印扫描量（零候选也打，区分「干净」与「没跑」）；--apply 机械应用：
                              重复结论的旧条目标 [已废弃]（保留最新，不删除、幂等），记当日日志审计；
                              --words 与 --apply 同用时把缺词候选登记为 glossary「待补定义」行（只登记不撰写，幂等、消毒管道字符）
                              --dismiss <词条> [--reason <原因>] 把判定为噪声的候选记入 local/reflect/dismissed.json，下次不再提
                              --undismiss <词条> 撤销；--list-dismissed 查看判噪记录
-                             --eval [--eval-file <路径>] 跑 local/reflect/eval-queries.json 固定查询集，输出命中位次与命中率
+                             判噪回流：项目判噪词表会导出成全局匿名摘要（词 + 日期，不含原因正文）；
+                             同一词在 ≥2 个项目被判噪后，--global 列出可确认项；
+                             --learn <词> [--reason <原因>] 确认进学习停用词（所有项目不再提名）
+                             --unlearn <词> 撤销；--list-learned 查看学习表（含来源项目与当前判噪数）
+                             --eval [--eval-file <路径>] [--regen] 跑固定查询集（任务类主分 / canary / 负例分列）；
+                                   自动生成的那份生成即冻结，--regen 才重建（重建后与历史分数不可比）
                              --global 全局层反思（profile/coding-style/toolchain，只报告不自动改写）
-                             --stale-ok 反思时机提醒消音 14 天（不跑检测）
+                             --stale-ok 反思提醒消音 14 天（提醒由新信号触发：新条目 / 新判噪 / 新 miss；不跑检测）
                              待确认永不自动改写，需 agent/用户处置；写路径走写锁 + 写前对账
-   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
+   kom config [list|<参数名>]  参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）；参数默认值单点在 config.defaults.json
+  kom config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（scope=project），写 local/reflect/tuning.jsonl
+  kom config unset <参数名> --basis "<原因>"         撤销覆盖，回默认值（同样记账）
+                             跨项目参数（cross.* / global.* / learned.* / reflect.stopwords）只能改 config.defaults.json
+                             单点，写进项目配置直接报错——静默忽略会让人以为阈值已经改了
+  kom config log             查看调参账本（日期 / 参数 / 旧值 → 新值 / 依据）
+  kom improve                只读改进提案（M7）：汇总 metrics/候选/判噪/漏检/部署五证据面，
+                             生成「证据 → 建议 → 验收 → 回滚」四段式提案；每条建议必须引用
+                             证据键（term= / set= / file: / date=），无证据的规则模板拒收；
+                             提案 0 条时逐条交代证据量与门槛（零提案 ≠ 零扫描）。只落 metrics，
+                             不改写任何记忆；KOM_READ_ONLY=1 拒收（与 --eval 同类）
+  kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落
                              coding-style、--tool 落 toolchain、缺省 profile）
                              --sec 可选：省略时落「其他偏好」节并回显现有节名供归类；
@@ -193,9 +217,10 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor']);
 if (cmd && readOnlyMode()) {
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
+  else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / status / memver / search / drift / doctor / batch list / tidy --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / status / memver / search / drift / doctor / config 查看 / batch list / tidy --dry-run；写命令已被拒收');
   }
 }
 
@@ -212,6 +237,8 @@ try {
     case 'memver': cmdMemver(); break;
     case 'search': cmdSearch(args); break;
     case 'reflect': cmdReflect(args); break;
+    case 'config': cmdConfig(args); break;
+    case 'improve': cmdImprove(args); break;
     case 'pref': cmdPref(args.positional.join(' '), args); break;
     case 'tidy': cmdTidy(args); break;
     case 'focus': cmdFocus(args.positional.join(' '), args); break;

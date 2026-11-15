@@ -78,13 +78,14 @@ export function scriptSource() {
 }
 
 // 每例一个独立沙箱：home=全局记忆、tools=编辑器配置根、proj=git 项目
-export function sandbox({ git = false } = {}) {
+// name 可换项目目录名：跨项目用例需要同一全局层下几个可区分的项目名（默认都叫 proj）
+export function sandbox({ git = false, name = 'proj' } = {}) {
   const dir = fs.mkdtempSync(path.join(ROOT, 't-'));
   const s = {
     dir,
     home: path.join(dir, 'home'),
     tools: path.join(dir, 'tools'),
-    proj: path.join(dir, 'proj'),
+    proj: path.join(dir, name),
   };
   fs.mkdirSync(s.home, { recursive: true });
   fs.mkdirSync(s.tools, { recursive: true });

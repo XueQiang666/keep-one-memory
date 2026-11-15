@@ -2,6 +2,43 @@
 
 > 开场只读 SKILL.md 的核心命令块；本文件是参数、边界行为与恢复路径的细节，按需加载。
 > 所有命令都从 `<skill目录>/scripts/kom.mjs` 执行；`<skill目录>` 的解析见 SKILL.md「脚本」。
+> 文中阈值 / 预算数字都是**默认值**：`kom config` 看现值与来源，项目参数可在 `.keep-memory/config.json` 覆盖。
+
+## 改进提案（improve）
+
+| 命令 | 说明 |
+|---|---|
+| `improve` | 只读改进提案（0.0.28，M7）：汇总五个证据面——metrics（`improve.windowDays`（默认 90）内的 eval 分数趋势 / replay 残留 / reflect 候选数）、reflect 候选（重复结论 / `[待确认]` 积压 ≥`improve.staleMin`（默认 3）/ 缺词候选）、漏检账本复发词、跨项目判噪回流、部署漂移（doctor 维度的只读子集）——生成「证据 → 建议 → 验收 → 回滚」四段式提案。**每条建议必须引用证据键**（`term= / set= / file: / date=`），证据行能在对应账本里复核；无证据的规则模板拒收（代码级硬检查）。九条规则：IMP-EVAL-DROP（同 set 相邻两行任务类下降 → 先查调参账本）/ IMP-GLOSSARY / IMP-MISS-REPEAT / IMP-REPLAY-STILL / IMP-LEARNED / IMP-DUP / IMP-STALE / IMP-TUNING-UNMEASURED（调参后无 eval 行）/ IMP-DEPLOY。提案 0 条时逐条交代每条规则的证据量与门槛——零提案 ≠ 零扫描。只读：不改写任何记忆、不动 memver；落 `metrics.jsonl`（`cmd:"improve"`，rules/suggestions/byRule），因此 `KOM_READ_ONLY=1` 拒收（与 `--eval` 同类） |
+
+## 版本质量闸（M8）
+
+`docs/quality/`（git 内，`local/` 被 gitignore 进不了 CI，fixture 放这里正是为此）：
+
+- `fixture/memory/`：最小记忆层（decisions / glossary / open-loops / log/2026-11-01.md）。
+- `fixture/eval-queries.json`：冻结查询集（`set: quality-fixture-v1`，schema 2；任务 3 / canary 1 / neg 1）。**改题面必须重新记账**。
+- `history.jsonl`：每版本一行期望分数（`{version,date,set,taskP,taskT,canaryP,canaryT,negP,negT,note?}`）。
+- `npm run quality:record`：开发者在临时沙箱用 fixture 跑一次 eval 并与末行对比——同分不追加（幂等），漂移则追加新行（带 `--note`）；CI 不跑它。
+
+组 81 在 `npm test` 内完成闸判定：沙箱装载 fixture → 跑 `reflect --eval --eval-file` → 断言分数等于 history 末行（任务类 / canary / neg / set 四项）——引擎或 fixture 改动导致漂移即 CI 红。另含两路变异测试证明闸真的会红：删 fixture glossary 一行、改题面 expect。
+
+## 参数（config）
+
+默认值单点在技能目录的 `config.defaults.json`；`scope=project` 的参数可在 `.keep-memory/config.json` 用扁平 `{ "键": 值 }` 覆盖，`scope=global` 的只能改默认值文件。代码不写同义字面量，组 78 有源码扫描断言。
+
+| 命令 | 说明 |
+|---|---|
+| `config [list]` | 列出全部参数与现值：项目可覆盖组显示「默认 / 项目」来源，跨项目组标「锁定」；同时报项目覆盖文件与调参账本条数 |
+| `config <参数名>` | 单项详情：类型、范围、scope、默认理由、覆盖状态、最近一次调参记录。参数名支持唯一后缀（`staleDays` → `reflect.staleDays`） |
+| `config set <参数名> <值> --basis "<依据指标>"` | 覆盖项目参数：校验 scope / 类型 / 范围 / 参数间关系后写入 `.keep-memory/config.json`，并追加账本。`--basis` 必填（少于 4 字拒收）——没有依据的调参只是流水。跨项目参数、未知参数、矛盾组合（硬预算 < 软预算等）一律拒收 |
+| `config unset <参数名> --basis "<原因>"` | 删除项目覆盖、回默认值，同样记账。本来就未覆盖时幂等成功且不重复记账 |
+| `config log` | 打印调参账本 `local/reflect/tuning.jsonl`：日期 / 参数 / 旧值 → 新值 / 依据（`unset` 标「撤销覆盖」） |
+
+```json
+// .keep-memory/config.json —— 覆盖是项目契约的一部分，建议随仓库提交
+{ "reflect.staleDays": 7, "budget.nextInjectItems": 8 }
+```
+
+账本在本机 `local/`（不入 git、不入 MEMVER）。回滚 = `config unset` 一行，或把值改回旧值；两种都会再记一笔，历史不覆盖。刻意不外置的常量（事件去重窗口、至少留一条「下一步」等）列在 `config.defaults.json` 的 `fixed` 段并附理由。
 
 ## 初始化与指针
 
@@ -22,23 +59,27 @@
 
 | 命令 | 说明 |
 |---|---|
-| `recall` | 开场应读文件清单（必读集：全局偏好 2 + INDEX + 接力棒 + 近 1 日志）；输出 git 现场（分支 / 未提交 / 未推 / 最后提交）、MEMVER 指纹、指针自检；接力棒 >6KB 摘要注入（焦点 + 下一步前 12 条 + 现场，全文按需读）；同仓库姊妹 worktree 以 `SIBLING` 行列出分支 / 焦点 / MEMVER / 最后修改，另一工作区刚写过焦点另有「跨工作区在场」提示；加载时自动跑机械瘦身 |
-| `status [--cross] [--wrapup-ok]` | 两层记忆健康度与新鲜度：开场注入量仪表、全局最后更新、决策库预警线、接力棒体积、「下一步」条数、未竟计数、全局条目标记统计（`[待验证]` 超 30 天 / `[已过期]` 悬空指针 / `[已验证]` 计数）、近 30 天命中反馈与冷记忆。`--cross` 加扫已登记项目的跨项目模式候选（conventions/decisions 条目 2-gram 聚类，相似度 ≥0.5 且 ≥2 项目出现；已提升进全局层的不提名；只提名，够不够第 3 次复现由 agent 判）；`--wrapup-ok` 给「今天有记忆写入但无今日日志」的收尾提醒消音 3 天（recall 同样提示；写今日日志后自然消失） |
+| `recall` | 开场应读文件清单（必读集：全局偏好 2 + INDEX + 接力棒 + 近 1 日志）；输出 git 现场（分支 / 未提交 / 未推 / 最后提交）、MEMVER 指纹、指针自检；接力棒超 `budget.batonDigestKB`（默认 6KB）摘要注入（焦点 + 下一步前 `budget.nextInjectItems` 条（默认 12）+ 现场，全文按需读）；同仓库姊妹 worktree 以 `SIBLING` 行列出分支 / 焦点 / MEMVER / 最后修改，另一工作区刚写过焦点另有「跨工作区在场」提示；加载时自动跑机械瘦身。另输出一行反思摘要「上次反思 <日期>（N 天前）· 候选 N（重复/老化/缺词/漏检）· 扫描 N 文件/M 条目」——只有候选数没有扫描量时，0 既可能是干净也可能是没跑；末行引导 `kom search <关键词>`（条目级、带 id）或直接读按需文件。非只读模式落一行展示账 `local/reflect/presented.jsonl`（文件级会话标记 + 注入成本；10 分钟内重复调用只记一次，只读模式不写，不入 MEMVER） |
+| `status [--cross] [--wrapup-ok]` | 两层记忆健康度与新鲜度：开场注入量仪表、全局最后更新、决策库预警线、接力棒体积、「下一步」条数、未竟计数、全局条目标记统计（`[待验证]` 超 `global.timelinessDays`（默认 30 天）/ `[已过期]` 悬空指针 / `[已验证]` 计数；`[待验证]` 容错——无方括号、全角括号、带冒号都认，但「标 [待验证]」这类讲用法的条目不误报）、近 30 天命中反馈与冷记忆、上次反思摘要（日期 / 候选 / 扫描量）。全局时效零候选时打印「扫描 N 文件 / M 条目」，零候选与没扫可分。`--cross` 加扫已登记项目的跨项目模式候选（conventions/decisions 条目 2-gram 聚类，相似度 ≥0.5 且 ≥2 项目出现；已提升进全局层的不提名；只提名，够不够第 3 次复现由 agent 判）；存在跨项目判噪候选时另补一行「跨项目判噪回流 N 个词」并指路 `kom reflect --global` / `--learn`；`--wrapup-ok` 给「今天有记忆写入但无今日日志」的收尾提醒消音 3 天（recall 同样提示；写今日日志后自然消失）。M1 起「最近 search 解析」读 `local/reflect/metrics.jsonl` 最后一条（旧 `search-stats.json` 回退读）；另报「展示信号（近 30 天）：recall N 次 · search N 次 / 展示 N 条 · 自动文件级命中 N 次」，显式命中与自动推断分列不合并 |
 | `memver` | 只输出 MEMVER 指纹（写前对账的轻量检查） |
 
 ## 检索与沉淀
 
 | 命令 | 说明 |
 |---|---|
-| `search <关键词…> [--all] [--scope <类别>] [--since <日期>] [--until <日期>]` | 跨层检索：全局 4 文件 + 项目 5 文件 + 全部日志、归档及批次卡，自动覆盖 INDEX 关联层；`--all` 扩到登记册全部项目层；标题链＋条目内多词 AND、不区分大小写；`--since/--until`（`YYYY-MM-DD`，可单用）按时间过滤——日志/日志归档/批次按文件名日期，其他文件按条目内首个 `YYYY-MM-DD`，无日期条目排除并在输出中计数，月报按「与区间相交」算；词面零命中或命中少于 3 条且项目 glossary 有互含词条时自动做一次性扩展重查并合并去重（见下文「glossary 扩展」）；结果被上限/预算截断时给「继续查看」入口并点名最大来源；每条结果带 `id：<文件>:<条目内容指纹>`（行号照旧展示，但不再作为 id），供 `kom log` 写 `hit:` 记命中——指纹在条目上方插行后仍有效、内容改了即失效；scope 取值及预算见下文 |
-| `reflect [--apply] [--words] [--if-ver <指纹>]` | 确定性反思 v1，不调用模型：检测重复结论条目（同文件归一化同文 ≥2 条）、`[待确认]` 超 14 天条目、glossary 缺词候选（ASCII 标识符 ≥3 个日报文件、「」引用术语 ≥2 个，已入表不算）、漏检账本（近 30 天日志的 `miss:` 行按关键词计数取 Top 5），回显报告并写候选区 `local/reflect/<日期>.md`（不入 git、不入 MEMVER，当日重跑覆盖）。`--apply` 机械处置重复结论：旧条目插入 `[已废弃 <今日>]` 标记、保留最新一条不删除，幂等（已标记组跳过），并记当日日志审计；走写锁 + 写前对账（`--if-ver` 显式或 last-read 缺省）。`--words` 须与 `--apply` 同用：把缺词候选登记为 glossary 表尾「待补定义」行（只登记不撰写定义，幂等，管道字符消毒）。`[待确认]` 老化永不自动改写。无候选时明确说明、退出码 0 |
-| `reflect --eval [--eval-file <路径>]` | 反思质量度量：跑 `local/reflect/eval-queries.json`（JSON 数组，每条 `{q, expect, scope?, all?, top?}`）固定查询集，输出每条命中位次（top-k，默认 5）与总命中率；检索核心与 `search` 同源（`searchMemory`）。会话说「反思前后对比」时跑两次即可。无查询集时打印格式示例 |
-| `reflect --global [--dry-run 不适用]` | 全局层反思：对 profile / coding-style / toolchain 跑重复结论、`[待确认]` 老化、时效统计（`[待验证]` 超 30 天 / `[已过期]` 悬空 / `[已验证]` 计数）。只报告不自动改写（跨项目共享状态）；不与 `--apply`/`--words`/`--dismiss`/`--eval` 同用 |
-| `reflect --stale-ok` | 反思时机提醒消音 14 天（默认 recall/status 对「超 14 天未跑或从未跑过」提示一次）；只写 `local/reflect/.remind-dismiss.json`，不跑检测 |
-| `reflect --dismiss <词条> [--reason <原因>]` | 判噪留痕：把语义层判定为噪声的缺词候选记入 `local/reflect/dismissed.json`（带日期与原因），此后 `reflect` 不再把它列为候选。幂等（已存在则提示不重复写）；与 `--apply`/`--words` 互斥。`--undismiss <词条>` 撤销；`--list-dismissed` 查看全部判噪记录。防止同一批噪声每次重提导致整份报告被无视 |
+| `search <关键词…> [--all] [--scope <类别>] [--since <日期>] [--until <日期>]` | 跨层检索：全局 4 文件 + 项目 5 文件 + 全部日志、归档及批次卡，自动覆盖 INDEX 关联层；`--all` 扩到登记册全部项目层；标题链＋条目内多词 AND、不区分大小写；`--since/--until`（`YYYY-MM-DD`，可单用）按时间过滤——日志/日志归档/批次按文件名日期，其他文件按条目内首个 `YYYY-MM-DD`，无日期条目排除并在输出中计数，月报按「与区间相交」算；词面零命中或命中少于 3 条且项目 glossary 有互含词条时自动做一次性扩展重查并合并去重（见下文「glossary 扩展」）；结果被上限/预算截断时给「继续查看」入口并点名最大来源；每条结果带 `id：<文件>:<条目内容指纹>`（行号照旧展示，但不再作为 id），供 `kom log` 写 `hit:` 记命中——指纹在条目上方插行后仍有效、内容改了即失效；scope 取值及预算见下文；结果同时落两账：`metrics.jsonl` 记聚合（解析文件/字节、命中数、展示数），`presented.jsonl` 记条目级明细（文件 + 指纹 + 位次），后者是「展示了但没被引用」的分母。只读模式不写；`reflect --eval` 走 `searchMemory` 不经过命令层，不污染展示账 |
+| `reflect [--apply] [--words] [--if-ver <指纹>]` | 确定性反思 v1，不调用模型：检测重复结论条目（同文件归一化同文 ≥2 条）、`[待确认]` 超 `reflect.staleDays`（默认 14 天）条目、glossary 缺词候选（ASCII 标识符 ≥ `reflect.tokenMinFiles`（默认 3）个日报文件、「」引用术语 ≥ `reflect.quotedMinFiles`（默认 2）个，已入表不算）、漏检账本（近 `reflect.missLedgerDays`（默认 30 天）日志的 `miss:` 行按关键词计数取 Top 5；段尾就地展示上次重放结果——没跑过 `--replay` 则提示命令），回显报告并写候选区 `local/reflect/<日期>.md`（不入 git、不入 MEMVER，当日重跑覆盖）。`--apply` 机械处置重复结论：旧条目插入 `[已废弃 <今日>]` 标记、保留最新一条不删除，幂等（已标记组跳过），并记当日日志审计；走写锁 + 写前对账（`--if-ver` 显式或 last-read 缺省）。`--words` 须与 `--apply` 同用：把缺词候选登记为 glossary 表尾「待补定义」行（只登记不撰写定义，幂等，管道字符消毒）。`[待确认]` 老化永不自动改写。报告首行固定为扫描量（`重复结论 N 文件/M 条目 · 老化 N/M · 缺词 N 日报/M 术语 · 漏检近 30 天 N 日报/M 条 miss`）：零候选时也打印，用来区分「扫过且干净」与「检测器没跑」；零候选行另交代「缺词侧 N 个已判噪 / N 个已学停用词」，过滤掉的量也可见。缺词候选若已被别的项目判噪、但还没达学习门槛，行尾标注「已在 X 判噪」——不隐藏，也不再裸提。`reflect` 每次运行把本项目判噪词表刷新进全局匿名摘要（见 `--dismiss`）。无候选时明确说明、退出码 0 |
+| `reflect --eval [--eval-file <路径>] [--regen]` | 反思质量度量（0.0.24 起 schema 2）：跑 `local/reflect/eval-queries.json`（`{"schema":2,"cases":[…]}`，每条 `{q, expect?, anchor?, neg?, scope?, all?, top?, src?, canary?}`；旧的手写裸数组仍认）。**查询只从任务侧取**（`miss:` 行 / 日志里点过记忆文件的那句原话 / 接力棒事项），不取目标条目正文；生成即冻结（`frozenAt` + `set` 短哈希），存在就复用，`--regen` 才重建，重建后与历史分数不可比。报告分四段：任务类（主分）/ 状态类 canary / 负例（`neg:true`，应零命中）/ 留出集（`holdout` 30%，调参只看 `train`），每位次一行，未命中给「缺词：X 不在 <文件>」。结果追加进 `local/reflect/metrics.jsonl`（`cmd:"eval"`，含 `set` / `taskP*` / `canaryP*` / `negP*` / `holdP*`），0.0.23 起不再写单点 `eval-last.json`（旧账保留一版回退读） |
+| `reflect --replay` | 漏检重放（0.0.27，补 D-05）：对近 `reflect.missLedgerDays` 天账本里的每条 `miss: <查询> → <期望>` 重跑 `searchMemory`，三分类——`已修复（第 N 位）` / `仍漏`（带「缺词：X」归因）/ `无法重放`（期望落不到 .md 文件名或记忆正文短串）；判定窗口为前 `reflect.replayTopK`（默认 5）位。**复发** = 同一查询出现在 ≥2 个不同日报（同日多行不算），报告同时给修复率（已修复/可重放）与复发率（复发查询/总查询）——复发率下降 + 修复率上升才是「在用中变好」的信号。零 miss 时兜底跑冻结 eval 查询集的任务类用例，列出「当前未召回」并注明没有「当初失败」记录（它们是下次账本的种子）；两样都没有是诚实零并指路起账。结果落 `metrics.jsonl`（`cmd:"replay"`，source/fixed/still/unplayable/relapse）；**只读 + 只落 metrics**：不改写任何记忆、不动版本、不写当日快照；与 `--apply`/`--words`/`--eval`/`--dismiss`/`--learn`/`--global` 全互斥；残缺 miss 行（缺箭头或期望）计入 total 但进不了重放——差值即写入质量信号 |
+| `reflect --cold [id]` | 条目生命周期（0.0.29，M9 / 补 D-06 后半）：冷判定 =「≥ `lifecycle.coldDays`（默认 90）天无检索展示且未废弃」。数据全部来自既有信号区——`presented.jsonl` 的 search 行（M2 条目级展示账）+ `searchUnits` 同源指纹，不新建 sink；条目 id 与 `kom search` 的 `id：<文件>:<指纹>` 一致。不带 id 列全部冷条目（cap `lifecycle.coldCap`，默认 20；交代展示账行数、已展示数、废弃数、无日期数；展示账为空时显式交代「冷 = 从未被展示」口径）；带 id（指纹 ≥6 位前缀或 `文件名:指纹`）查单条判定（冷 / 不冷带展示日期 / 未满龄 / 已废弃 / 无法判龄）。**只列出供 agent 判断：不评分、不排序、不自动处置——冷 ≠ 无用**（预防性记忆本就不常被引用，按展示次数排记忆价值是反模式）。只扫项目层 5 数据文件（log 归 tidy 管、归档不翻旧账、全局层恒定注入不产生区分）。只读 + 只落 `metrics.jsonl`（`cmd:"cold"`）；`KOM_READ_ONLY=1` 拒收；与 `--apply`/`--words`/`--eval`/`--replay`/`--assert`/`--global`/`--dismiss`/`--learn` 全互斥；`reflect` 主报告扫描量行带冷条目计数、有冷时列详情、零候选时给一行指向 |
+| `reflect --assert` | 记忆断言冒烟（0.0.29，M10）：验证记忆里可机械验证的主张，语法 `[verify: file <路径>]`（文件或目录存在，相对路径按所在层根解析——全局层相对 global_home、项目层相对项目根）/ `[verify: cmd <命令>]`（PATH 上可找到；纯文件系统查找不 spawn 子进程，Windows 认 PATHEXT、POSIX 认可执行位）/ `[verify: config <参数键>]`（键已在 `config.defaults.json` 声明）。全角冒号 `[verify：…]` 与大小写 `VERIFY` 容错；fence（代码块）内不扫；扫全局 3 文件 + 项目层 5 文件。**失败 ≠ 过期**：失败断言只报告并建议改写为第三态 `[断言失效 YYYY-MM-DD]`，人工复核后再定 `[已过期 → 见 X]` 或恢复——脚本不落笔，直接标 `[已过期]` 会制造悬空指针；已标 `[断言失效]` 的行列出来待复核、不再重复验证；未知类型不冒充通过（单独列出）。零断言时交代扫描量并给写法指引。只读 + 只落 `metrics.jsonl`（`cmd:"assert"`，pass/fail/unknown/marked）；`KOM_READ_ONLY=1` 拒收；互斥面与 `--cold` 相同 |
+| `reflect --global [--dry-run 不适用]` | 全局层反思：对 profile / coding-style / toolchain 跑重复结论、`[待确认]` 老化、时效统计（`[待验证]` 超 30 天 / `[已过期]` 悬空 / `[已验证]` 计数）。报告首行同样打印扫描量（含全局时效段），零候选也打。只报告不自动改写（跨项目共享状态）；不与 `--apply`/`--words`/`--dismiss`/`--learn`/`--eval`/`--replay` 同用。另出「跨项目判噪回流」段：按「词 + 项目数」聚合各项目导出的判噪摘要，≥2 个项目判噪的词列为待确认项（带来源项目与日期、给 `--learn` 命令）；扫描量行含「判噪摘要 N 项目/M 词」；零候选时区分「单项目判噪不够门槛」「已达门槛但全学过」「一个项目都没导出」三种零，不合并成一句「无候选」 |
+| `reflect --stale-ok` | 反思时机提醒消音 14 天；提醒本身是事件驱动的（新增记忆条目 / 新判噪 / 新 `miss:` 任一出现才提醒，无新信号不按天数催；从未跑过时提示一次）；只写 `local/reflect/.remind-dismiss.json`，不跑检测 |
+| `reflect --dismiss <词条> [--reason <原因>]` | 判噪留痕：把语义层判定为噪声的缺词候选记入 `local/reflect/dismissed.json`（带日期与原因），此后 `reflect` 不再把它列为候选。幂等（已存在则提示不重复写）；与 `--apply`/`--words` 互斥。`--undismiss <词条>` 撤销；`--list-dismissed` 查看全部判噪记录。防止同一批噪声每次重提导致整份报告被无视。缺词判噪会即时回流：把本项目判噪词表导出到全局摘要 `local/reflect/dismiss-export.json`（**只有词 + 日期 + 项目名**，不含 `reason` 正文与路径），中心聚合只读这份摘要、不读别的项目 `local/` |
+| `reflect --learn <词> [--reason <原因>]` / `--unlearn <词>` / `--list-learned` | 学到的停用词（跨项目判噪回流的人工确认端）：只能学「已在 ≥2 个项目被判噪」的词，否则拒收（不是手写停用词表的后门）；写入全局 `local/reflect/learned-stopwords.json`（词 + 确认日期 + 来源项目 + 原因），此后**所有项目**的 `reflect` 不再提名该缺词候选。学习不随项目撤销自动失效（人工确认高于自动汇总），但 `--list-learned` 显示当前判噪项目数，掉到 0 时提示可 `--unlearn`。`--unlearn` 撤销后若仍有项目判噪会重新提名。与 `--apply`/`--words`/`--dismiss` 互斥；全局层未初始化（缺 `profile.md`）时报错并提示 `kom init --global` |
 | `pref "<结论>" [--sec <节名>] [--src <出处>] [--style\|--tool]` | 全局层沉淀偏好：只追加；`--style`→coding-style、`--tool`→toolchain、缺省 profile；`--sec` 可选，省略时落「其他偏好」节并回显现有节名；同文查重；停滞 14 天提醒，`--stale-ok` 消音 30 天 |
 | `focus "一句话" [--if-ver <指纹>]` | 只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」，已完成态（`- [x]` / ✅ 快照）改道当日 log；`open-loops.md` 缺失或缺「## 当前焦点」分区时退出 1（不再静默成功） |
-| `log "摘要" --focus "当前在做…" [--if-ver <指纹>]` | 追加当日日志并刷新焦点；不带 `--focus` 的进度类 log 会警告（知识类 `--note` 不催）；`--note` 记「结论 / 踩坑」分区，`--open` 记「未竟（同步到 open-loops）」分区，二者互斥；带 `--focus` 时接力棒缺失/缺分区会在写日志前退出 1。正文写 `hit: <文件>[:<指纹>]` 会记一次记忆命中（目标不存在或指纹对不上不入账；旧行号写法仍兼容）（`local/reflect/hits.jsonl`，status 据此区分活记忆/冷记忆） |
+| `log "摘要" --focus "当前在做…" [--if-ver <指纹>]` | 追加当日日志并刷新焦点；不带 `--focus` 的进度类 log 会警告（知识类 `--note` 不催）；`--note` 记「结论 / 踩坑」分区，`--open` 记「未竟（同步到 open-loops）」分区，二者互斥；带 `--focus` 时接力棒缺失/缺分区会在写日志前退出 1。正文写 `hit: <文件>[:<指纹>]` 会记一次记忆命中（目标不存在或指纹对不上不入账；旧行号写法仍兼容）（`local/reflect/hits.jsonl`，status 据此区分活记忆/冷记忆）。另派生一行 `cmd:"log"` 指标进 `metrics.jsonl`：`presented`（窗口内检索展示条数）、`usedExplicit`（显式 hit 数）、`usedAuto` / `usedFiles`（摘要提到的文件，且该文件出现在窗口内的检索结果里）——窗口 = 「上次 log 之后」与「24 小时内」的较晚者；两档分开记，不合并成单一命中率；recall 的必读集恒在注入，不参与该判定。摘要里点名依据过的记忆文件（“按 decisions.md 的 X 口径”）才会产生 `usedAuto`，也才会让 `reflect --eval` 有任务类题源 |
 | `harvest [--days <N>]` | 采集既有指令文件 + git 近史为记忆种子；候选区 `.keep-memory/local/harvest/`（默认 gitignore、疑似密钥行脱敏、标注不可信输入） |
 | `doctor` | 部署与健康体检：skill 拷贝新鲜度、指针块版本与脚本路径（与运行时本体 realpath 比对，指向旧副本即报）、旧候选区、gitignore、项目层 Markdown 内联链接死链（外链/纯锚点/围栏内不查，不联网；死链计入体检失败退出码 1） |
 
@@ -64,8 +105,8 @@
 
 | 命令 | 说明 |
 |---|---|
-| `tidy [--days <N>] [--dry-run]` | 机械瘦身：接力棒/决策归档只搬不删；日志按月合并时删除日报载体、逐行原文保留在月报。完成态勾行 / 过期「接自焦点」快照（默认 >3 天）/ 过期现场条目 → `open-loops-archive.md`；「待跟进」桩 14 天未处理降级；`[已废弃]` 决策整节 → `decisions-archive.md`；单日日志 >16KB 时「完成」分区早期条目 → `log/archive/`；>90 天或日报总量 >512KB 时按月合并 → `log/YYYY-MM.md`；接力棒超 14KB 硬预算时转出最旧的「下一步」（分区预算 8KB）与旧现场条目（2KB 预算）。焦点/悬而未决与单条超预算的大条目不机械搬；最新一条「下一步」作为安全下限保留（即使单条超预算），瘦身后仍超时点名，语义压缩放在收尾。`--days 0` 全量转存；recall 加载时自动跑，`--days` 默认 3 |
-| `tidy --global [--dry-run]` | 全局层瘦身，不依赖项目层：`[已废弃]` 单文件攒够 8 条轮转到 `<文件>-archive.md`（只搬不删）；每文件 12KB 软预算预警；同文件内条目 2-gram 相似度 ≥0.55 列「同主题并条候选」（合不合是语义判断，交 agent）。全局层是跨项目共享状态，写操作走全局锁 |
+| `tidy [--days <N>] [--dry-run]` | 机械瘦身：接力棒/决策归档只搬不删；日志按月合并时删除日报载体、逐行原文保留在月报。完成态勾行 / 过期「接自焦点」快照（`tidy.days`，默认 >3 天）/ 过期现场条目 → `open-loops-archive.md`；「待跟进」桩 `tidy.stubDays`（默认 14 天）未处理降级；`[已废弃]` 决策整节 → `decisions-archive.md`；单日日志 > `budget.logDailyCapKB`（默认 16KB）时「完成」分区早期条目 → `log/archive/`；> `budget.logMergeDays`（默认 90 天）或日报总量 > `budget.logTotalKB`（默认 512KB）时按月合并 → `log/YYYY-MM.md`；接力棒超 `budget.loopsHardKB`（默认 14KB）硬预算时转出最旧的「下一步」（分区预算 `budget.loopsNextHardKB`，默认 8KB）与旧现场条目（`budget.loopsSceneHardKB`，默认 2KB）。焦点/悬而未决与单条超预算的大条目不机械搬；最新一条「下一步」作为安全下限保留（即使单条超预算），瘦身后仍超时点名，语义压缩放在收尾。`--days 0` 全量转存；recall 加载时自动跑，`--days` 默认 3 |
+| `tidy --global [--dry-run]` | 全局层瘦身，不依赖项目层：`[已废弃]` 单文件攒够 `global.deprecatedThreshold`（默认 8 条）轮转到 `<文件>-archive.md`（只搬不删）；每文件 `global.budgetKB`（默认 12KB）软预算预警；同文件内条目 2-gram 相似度 ≥ `global.dupSim`（默认 0.55）列「同主题并条候选」（合不合是语义判断，交 agent）。全局层是跨项目共享状态，写操作走全局锁 |
 
 ## 批次与发布
 
@@ -110,7 +151,7 @@ MEMVER 只计共享**工作状态**（归档、local/、机械状态点文件不
 
 **读命令的写副作用与只读模式**：`recall` 会跑自动瘦身、写 `.kom-lastver.json`（瘦身时还写 `.kom-writer.json`）；`status` / `memver` / `search` 写 `.kom-lastver.json`；`batch list` 在 `.current` 缺失时自动认领并写点文件；`doctor` / `drift` 不写。CI 或只读文件系统上用 `KOM_READ_ONLY=1` 关闭这些副作用：`tidy` 自动降级为 `--dry-run`，`batch` 只允许 `list`，其余写命令直接拒收。
 
-**并发写锁**：写记忆命令（focus / log / batch / release / tidy）在系统临时目录
+**并发写锁**：写记忆命令（focus / log / batch / release / tidy / config set|unset）在系统临时目录
 （`%TEMP%\kom-locks`）抢记忆层专属锁，抢不到直接退出 1，并给出持锁 PID / 命令 / 锁文件路径；
 PID 已死或无 PID 的坏档超过 2 秒时，后来者可接管；活进程不按年龄放行，PID 复用时保守拒写。
 锁使用随机持有者身份核验释放，创建／接管／释放共用短门闩，避免旧句柄或竞争清理误删新锁。

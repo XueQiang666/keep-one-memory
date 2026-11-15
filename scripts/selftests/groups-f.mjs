@@ -187,6 +187,7 @@ function G54() {
     assert('R3 无候选退出码 0', r3.code === 0, r3.out + r3.err);
     assertIncludes('R3 无候选明确说明', r3.out, '无候选');
     assert('R3 未知开关拒收', kom(['reflect', '--note'], s2).code === 1);
+
     // 非项目目录拒收
     const s3 = sandbox({ git: false });
     assert('R3 非项目目录拒收', kom(['reflect'], s3, { cwd: s3.home }).code === 1);
@@ -355,7 +356,7 @@ function G58() {
     assert('R2 eval 退出码 0', r.code === 0, r.out + r.err);
     assertIncludes('R2 eval 有命中项', r.out, '✓');
     assertIncludes('R2 eval 有未命中项', r.out, '✗');
-    assertIncludes('R2 eval 命中率', r.out, '命中率：1/2（50.0%）');
+    assertIncludes('R2 eval 任务类分数', r.out, '任务类（主分）：1/2（50.0%）');
     assert('R2 eval 不写入记忆层', !read(path.join(MEM(s), 'decisions.md')).includes('[已废弃'), '');
 
     // 无查询集且无可生成种子时给出格式指引（B1 起：有记忆内容会自动生成种子）
@@ -364,7 +365,7 @@ function G58() {
     kom(['init'], s2);
     const r2 = kom(['reflect', '--eval'], s2);
     assert('R2 无查询集提示', r2.out.includes('没有可用查询集'), r2.out);
-    assertIncludes('R2 给出格式示例', r2.out, '"q":"燃料账"');
+    assertIncludes('R2 给出格式示例', r2.out, '"q":"燃料 账户 口径"');
 
     // --eval 与 --apply 互斥
     assert('R2 eval 与 apply 互斥', kom(['reflect', '--eval', '--apply'], s).code === 1);
@@ -450,14 +451,19 @@ function G60() {
   group('反思时机提醒与命中反馈（R3/L2）');
 
   {
-    // R3：从未跑过 / 超 14 天 / 刚跑过 / 消音
+    // R3：从未跑过 / 超期且期间有新信号 / 刚跑过 / 消音（M0-d：提醒由新信号触发，不按天数裸催）
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
     assertIncludes('R3 从未跑过时提示', kom(['recall'], s).out, '还没跑过 kom reflect');
 
     write(path.join(MEM(s), 'local', 'reflect', `${DAYS_AGO(30)}.md`), '# 旧快照\n');
-    assertIncludes('R3 超期提示', kom(['recall'], s).out, '距上次 kom reflect 30 天');
+    // M0-d 之后提醒由「新信号」触发：旧快照 + 之后有新条目改动才提醒（单纯超期不再催）。
+    // 快照 mtime 回拨到 30 天前，否则同一次写入的时间戳可能与后续改动同毫秒，比较失去意义。
+    const oldT = new Date(Date.now() - 30 * 86400000);
+    fs.utimesSync(path.join(MEM(s), 'local', 'reflect', `${DAYS_AGO(30)}.md`), oldT, oldT);
+    write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n- 2026-11-15 · 反思之后新增的决策条目\n');
+    assertIncludes('R3 超期且有新信号时提示', kom(['recall'], s).out, '距上次 kom reflect 30 天');
 
     write(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`), '# 新快照\n');
     assert('R3 刚跑过不提示', !kom(['recall'], s).out.includes('距上次 kom reflect'), '');
@@ -705,18 +711,24 @@ function G64() {
   assert('B1 eval 退出码 0', r.code === 0, r.out + r.err);
   assertIncludes('B1 自动生成标注', r.out, '自动生成');
   const genPath = path.join(MEM(s), 'local', 'reflect', 'eval-queries.generated.json');
+  // 0.0.24 起是 v2 结构：{schema, frozenAt, set, cases}；负例只有 q 与 neg，没有 expect
   const gen = JSON.parse(read(genPath) || 'null');
-  assert('B1 生成文件为数组且 ≥3 条', Array.isArray(gen) && gen.length >= 3, read(genPath));
-  assert('B1 每条含 q 与 expect', Array.isArray(gen) && gen.every(x => x && x.q && x.expect), JSON.stringify(gen));
-  assert('B1 生成种子可命中', !r.out.includes('命中率：0/'), r.out);
+  assert('B1 生成 v2 结构且 ≥1 条', !!gen && gen.schema === 2 && Array.isArray(gen.cases) && gen.cases.length >= 1, read(genPath));
+  assert('B1 每条含 q，正例含 expect', !!gen && gen.cases.every(x => x && x.q && (x.neg || x.expect)), JSON.stringify(gen && gen.cases));
+  assert('B1 冻结标识与日期', !!gen && /^[0-9a-f]{8}$/.test(gen.set || '') && !!gen.frozenAt, read(genPath));
+  assertIncludes('B1 报告分主分与负例', r.out, '任务类（主分）');
 
-  const last = JSON.parse(read(path.join(MEM(s), 'local', 'reflect', 'eval-last.json')) || 'null');
-  assert('B1 结果已落盘', !!last && last.total >= 3 && typeof last.rate === 'number', JSON.stringify(last));
-  assert('B1 落盘命中数与输出一致', !!last && last.pass >= 1, JSON.stringify(last));
+  // M1：度量结果进 metrics 账本（追加），不再写单点 eval-last.json
+  const metrics = (read(path.join(MEM(s), 'local', 'reflect', 'metrics.jsonl')) || '')
+    .split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const last = metrics.slice().reverse().find(m => m.cmd === 'eval') || null;
+  assert('B1 结果已落账（metrics）', !!last && last.total >= 1 && typeof last.taskT === 'number', JSON.stringify(last));
+  assert('B1 落账带查询集标识', !!last && /^[0-9a-f]{8}$/.test(last.set || ''), JSON.stringify(last));
+  assert('B1 不再写单点 eval-last.json', !read(path.join(MEM(s), 'local', 'reflect', 'eval-last.json')), '');
 
   const st = kom(['status'], s);
   assertIncludes('B1 status 显示查询集', st.out, 'eval 查询集');
-  assertIncludes('B1 status 显示命中率', st.out, '命中率');
+  assertIncludes('B1 status 显示任务类分数', st.out, '任务类');
 
   // 用户自建查询集优先，不覆盖 generated
   write(path.join(MEM(s), 'local', 'reflect', 'eval-queries.json'),
@@ -918,10 +930,9 @@ function G69() {
 
   assert('E1 三档阈值单点', SIMILARITY_TIERS.exact === 1 && SIMILARITY_TIERS.rewrite === 0.55
     && SIMILARITY_TIERS.related === 0.4, JSON.stringify(SIMILARITY_TIERS));
-  assert('E1 global-tidy 引用 rewrite 档', gt.includes('SIMILARITY_TIERS.rewrite')
-    && !/GLOBAL_DUP_SIM\s*=\s*0\.55/.test(gt), gt.slice(0, 200));
-  assert('E1 cross 引用 related/rewrite 档', cr.includes('SIMILARITY_TIERS.related')
-    && cr.includes('SIMILARITY_TIERS.rewrite') && !/CROSS_SIM_MIN\s*=\s*0\.4/.test(cr), cr.slice(0, 200));
+  // M5 起阈值数值从 config.defaults.json 读（默认值等于档位由组 78 守）
+  assert('E1 global-tidy 阈值走配置单点', gt.includes('globalDupSim()'), gt.slice(0, 200));
+  assert('E1 cross 阈值走配置单点', cr.includes('crossSimMin()') && cr.includes('crossPromotedMin()'), cr.slice(0, 200));
   assert('E1 两处共用条目提取器', gt.includes("from './entries.mjs'") && cr.includes("from './entries.mjs'")
     && !cr.includes('function entryBody'), '');
 

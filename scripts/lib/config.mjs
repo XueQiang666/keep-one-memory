@@ -1,0 +1,459 @@
+// config.mjs — 参数单点与调参账本（M5）
+// 三个边界，改一侧必须同时改另两侧的注释：
+//   ① 默认值只在 config.defaults.json 写一次；代码里不得再写同义字面量（组 78 有源码扫描断言）。
+//   ② 项目只能覆盖 scope=project 的参数（<memDir>/config.json）；scope=global 是跨项目单点，
+//      写进项目配置会直接报错——静默忽略会让人以为阈值已经改了。
+//   ③ 每次 set/unset 必须带 --basis，写入 local/reflect/tuning.jsonl（append-only）：
+//      {日期, 参数, 旧值, 新值, 依据}。没有依据的调参只是流水，不能回答「为什么变差」。
+// 零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { SKILL_DIR, exists, fail, info, nowStamp, ok, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { requireProject } from './project.mjs';
+
+export const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
+export const PROJECT_CONFIG_NAME = 'config.json';
+export const TUNING_FILE = 'local/reflect/tuning.jsonl';
+// 每行 ≈200B；2000 行足够五年日常调参，且不会让账本本身变成需要治理的对象
+export const TUNING_MAX_LINES = 2000;
+const TYPES = new Set(['int', 'number', 'bool', 'string', 'string-list']);
+const SCOPES = new Set(['project', 'global']);
+
+// ---------- 默认值 ----------
+
+let defaults = null;
+
+function assertMeta(key, meta) {
+  const where = `config.defaults.json · ${key}`;
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fail(`${where} 必须是对象`);
+  if (!TYPES.has(meta.type)) fail(`${where} 的 type 非法（${meta.type}）：只支持 ${[...TYPES].join(' / ')}`);
+  if (!SCOPES.has(meta.scope)) fail(`${where} 的 scope 非法（${meta.scope}）：只支持 project / global`);
+  if (!meta.label || !String(meta.label).trim()) fail(`${where} 缺 label（kom config 列表要显示它）`);
+  if (!meta.why || !String(meta.why).trim()) fail(`${where} 缺 why（默认值必须有理由，否则调参无据可查）`);
+  if (!Object.prototype.hasOwnProperty.call(meta, 'value')) fail(`${where} 缺 value`);
+  checkValue(key, meta, meta.value, 'config.defaults.json');
+}
+
+// 默认值之间的一致性约束：两条预算互相矛盾时，警告会指向错的那条
+function assertRelations(get) {
+  const soft = get('budget.loopsKB');
+  const hard = get('budget.loopsHardKB');
+  if (hard < soft) {
+    fail(`参数矛盾：budget.loopsHardKB（${hard}）< budget.loopsKB（${soft}）。`
+      + '\n  硬预算必须先于软预算触发，否则会出现「没超预算却一直被 tidy 搬」');
+  }
+  const mergeDays = get('budget.logMergeDays');
+  const minAge = get('budget.logMergeMinAgeDays');
+  if (minAge > mergeDays) {
+    fail(`参数矛盾：budget.logMergeMinAgeDays（${minAge}）> budget.logMergeDays（${mergeDays}）。`
+      + '\n  体积触发的最小年龄不能晚于按天合并的阈值');
+  }
+  const token = get('reflect.tokenMinFiles');
+  const quoted = get('reflect.quotedMinFiles');
+  if (quoted > token) {
+    fail(`参数矛盾：reflect.quotedMinFiles（${quoted}）> reflect.tokenMinFiles（${token}）。`
+      + '\n  「」是人工强调信号，门槛不应高于裸标识符');
+  }
+}
+
+export function loadDefaults() {
+  if (defaults) return defaults;
+  const raw = readText(CONFIG_DEFAULTS_FILE);
+  if (!raw) {
+    fail(`缺少参数默认值 ${CONFIG_DEFAULTS_FILE}\n`
+      + '  技能安装不完整：config.defaults.json 必须与 scripts/ 同目录（不隨项目走）');
+  }
+  let doc;
+  try { doc = JSON.parse(raw); } catch (e) {
+    fail(`config.defaults.json 不是合法 JSON：${e.message}\n  这是随技能发布的文件，修好或重装技能`);
+  }
+  if (!doc || typeof doc !== 'object' || !doc.params || typeof doc.params !== 'object') {
+    fail('config.defaults.json 缺 params 对象');
+  }
+  for (const [k, meta] of Object.entries(doc.params)) assertMeta(k, meta);
+  assertRelations(k => doc.params[k].value);
+  defaults = doc;
+  return defaults;
+}
+
+// ---------- 项目覆盖 ----------
+
+export function projectConfigPath(proj) {
+  return path.join(proj.memDir, PROJECT_CONFIG_NAME);
+}
+
+const overrideCache = new Map(); // memDir -> { mtimeMs, size, data }
+
+function parseProjectConfig(file, proj) {
+  const raw = readText(file);
+  if (raw == null) return {};
+  if (!raw.trim()) return {};
+  let doc;
+  try { doc = JSON.parse(raw); } catch (e) {
+    fail(`${file} 不是合法 JSON：${e.message}\n  手改坏了就修好；删除该文件即恢复全部默认值`);
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    fail(`${file} 必须是 { "参数名": 值 } 对象`);
+  }
+  const def = loadDefaults();
+  const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
+  const out = {};
+  for (const [key, value] of Object.entries(doc)) {
+    const meta = def.params[key];
+    if (!meta) {
+      fail(`${file} 含未知参数 ${key}\n  可用参数：${legal.join('、')}`);
+    }
+    if (meta.scope !== 'project') {
+      fail(`${file} 含跨项目参数 ${key}（scope=global），项目配置不能覆盖它\n`
+        + '  跨项目阈值只认 config.defaults.json 单点：按项目改会让 A/B 两个项目的结果不可比');
+    }
+    checkValue(key, meta, value, file);
+    out[key] = value;
+  }
+  assertRelations(k => (Object.prototype.hasOwnProperty.call(out, k) ? out[k] : def.params[k].value));
+  return out;
+}
+
+export function readOverrides(proj) {
+  if (!proj) return {};
+  const file = projectConfigPath(proj);
+  let st;
+  try { st = fs.statSync(file); } catch { return {}; }
+  const hit = overrideCache.get(proj.memDir);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.data;
+  const data = parseProjectConfig(file, proj);
+  overrideCache.set(proj.memDir, { mtimeMs: st.mtimeMs, size: st.size, data });
+  return data;
+}
+
+function clearOverrideCache(proj) {
+  if (proj) overrideCache.delete(proj.memDir);
+}
+
+// ---------- 取值 ----------
+
+// 项目参数：项目覆盖优先；跨项目参数：无论传不传 proj 都只读默认值单点。
+// 传 proj 时顺带校验整份项目配置——手改出来的非法键不会等到下次调参才炸。
+export function cfg(proj, key) {
+  const def = loadDefaults();
+  const meta = def.params[key];
+  if (!meta) fail(`内部错误：未声明的参数 ${key}（config.defaults.json 缺声明）`);
+  if (meta.scope === 'project' && proj) {
+    const ov = readOverrides(proj);
+    if (Object.prototype.hasOwnProperty.call(ov, key)) return ov[key];
+  }
+  return meta.value;
+}
+
+// 便捷读取：语义清晰，避免调用方各自 Number()/Boolean() 出分歧
+export function cfgInt(proj, key) {
+  const v = cfg(proj, key);
+  if (!Number.isInteger(v)) fail(`内部错误：参数 ${key} 不是整数（${v}）`);
+  return v;
+}
+
+export function cfgNum(proj, key) {
+  const v = cfg(proj, key);
+  if (typeof v !== 'number' || !Number.isFinite(v)) fail(`内部错误：参数 ${key} 不是数字（${v}）`);
+  return v;
+}
+
+export function cfgList(proj, key) {
+  const v = cfg(proj, key);
+  if (!Array.isArray(v)) fail(`内部错误：参数 ${key} 不是列表`);
+  return v;
+}
+
+// ---------- 类型 / 范围校验 ----------
+
+function checkValue(key, meta, value, where) {
+  const bad = (msg) => fail(`${where} 的参数 ${key}（${meta.label}）${msg}`);
+  switch (meta.type) {
+    case 'int':
+      if (!Number.isInteger(value)) bad(`必须是整数，收到 ${JSON.stringify(value)}`);
+      break;
+    case 'number':
+      if (typeof value !== 'number' || !Number.isFinite(value)) bad(`必须是数字，收到 ${JSON.stringify(value)}`);
+      break;
+    case 'bool':
+      if (typeof value !== 'boolean') bad(`必须是 true / false，收到 ${JSON.stringify(value)}`);
+      break;
+    case 'string':
+      if (typeof value !== 'string') bad(`必须是字符串，收到 ${JSON.stringify(value)}`);
+      break;
+    case 'string-list':
+      if (!Array.isArray(value) || !value.length || value.some(x => typeof x !== 'string' || !x.trim())) {
+        bad('必须是非空字符串数组');
+      }
+      break;
+  }
+  if ((meta.type === 'int' || meta.type === 'number') && typeof meta.min === 'number' && value < meta.min) {
+    bad(`不能小于 ${meta.min}（收到 ${value}）`);
+  }
+  if ((meta.type === 'int' || meta.type === 'number') && typeof meta.max === 'number' && value > meta.max) {
+    bad(`不能大于 ${meta.max}（收到 ${value}）`);
+  }
+  if (meta.type === 'string-list') {
+    const seen = new Set();
+    for (const x of value) {
+      const t = x.trim();
+      if (seen.has(t.toLowerCase())) bad(`含重复项「${t}」`);
+      seen.add(t.toLowerCase());
+    }
+  }
+}
+
+// ---------- 写 ----------
+
+function rawProjectDoc(proj) {
+  const file = projectConfigPath(proj);
+  if (!exists(file)) return {};
+  // 已经 parseProjectConfig 校验过；这里只重取原文做「读-改-写」
+  return parseProjectConfig(file, proj);
+}
+
+function writeProjectDoc(proj, doc) {
+  const file = projectConfigPath(proj);
+  const keys = Object.keys(doc).sort();
+  const body = keys.length
+    ? `{\n${keys.map(k => `  ${JSON.stringify(k)}: ${JSON.stringify(doc[k])}`).join(',\n')}\n}\n`
+    : '{}\n';
+  writeText(file, body);
+  clearOverrideCache(proj);
+}
+
+function parseCliValue(key, meta, raw) {
+  const s = String(raw).trim();
+  if (meta.type === 'int') {
+    if (!/^-?\d+$/.test(s)) fail(`参数 ${key} 要整数，收到「${s}」`);
+    return Number(s);
+  }
+  if (meta.type === 'number') {
+    if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) fail(`参数 ${key} 要数字，收到「${s}」`);
+    const n = Number(s);
+    if (!Number.isFinite(n)) fail(`参数 ${key} 要数字，收到「${s}」`);
+    return n;
+  }
+  if (meta.type === 'bool') {
+    if (s === 'true') return true;
+    if (s === 'false') return false;
+    fail(`参数 ${key} 只认 true / false，收到「${s}」`);
+  }
+  if (meta.type === 'string-list') {
+    if (s.startsWith('[')) {
+      try { return JSON.parse(s); } catch { fail(`参数 ${key} 要 JSON 数组或逗号分隔字符串，收到「${s}」`); }
+    }
+    return s.split(',').map(x => x.trim()).filter(Boolean);
+  }
+  return s;
+}
+
+function assertBasis(basis, action) {
+  const b = String(basis || '').trim();
+  if (!b) {
+    fail(`${action} 必须带 --basis "<依据指标>"：没有依据的调参只是流水，不能回答「为什么改」\n`
+      + '  例：--basis "近两周 reflect 候选 12→2，先收窄到 7 天试跑"');
+  }
+  if (b.length < 4) fail(`--basis 太短（「${b}」）：写清依据的是哪条指标或哪次观察`);
+  return b;
+}
+
+export function setParam(proj, key, rawValue, basis) {
+  const def = loadDefaults();
+  const meta = def.params[key];
+  if (!meta) {
+    const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
+    fail(`未知参数 ${key}\n  可调参数：${legal.join('、')}`);
+  }
+  if (meta.scope !== 'project') {
+    fail(`参数 ${key} 是跨项目参数（scope=global），不能用项目配置覆盖\n`
+      + '  跨项目阈值只认 config.defaults.json 单点：按项目改会让 A/B 结果不可比，也会让 --global 的结论失真');
+  }
+  const b = assertBasis(basis, 'kom config set');
+  const value = parseCliValue(key, meta, rawValue);
+  checkValue(key, meta, value, 'kom config set');
+  const old = cfg(proj, key);
+  const doc = rawProjectDoc(proj);
+  doc[key] = value;
+  assertRelations(k => (Object.prototype.hasOwnProperty.call(doc, k) ? doc[k] : def.params[k].value));
+  writeProjectDoc(proj, doc);
+  const row = appendTuning(proj, { key, from: old, to: value, basis: b });
+  return { old, value, row };
+}
+
+export function unsetParam(proj, key, basis) {
+  const def = loadDefaults();
+  const meta = def.params[key];
+  if (!meta) {
+    const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
+    fail(`未知参数 ${key}\n  可调参数：${legal.join('、')}`);
+  }
+  if (meta.scope !== 'project') {
+    fail(`参数 ${key} 是跨项目参数（scope=global），项目配置里本来就不该有它`);
+  }
+  const b = assertBasis(basis, 'kom config unset');
+  const doc = rawProjectDoc(proj);
+  const had = Object.prototype.hasOwnProperty.call(doc, key);
+  if (!had) return { changed: false, value: def.params[key].value };
+  const old = doc[key];
+  delete doc[key];
+  assertRelations(k => (Object.prototype.hasOwnProperty.call(doc, k) ? doc[k] : def.params[k].value));
+  writeProjectDoc(proj, doc);
+  appendTuning(proj, { key, from: old, to: def.params[key].value, basis: b, unset: true });
+  return { changed: true, old, value: def.params[key].value };
+}
+
+// ---------- 调参账本 ----------
+
+export function tuningPath(proj) {
+  return path.join(proj.memDir, TUNING_FILE);
+}
+
+export function readTuning(proj) {
+  const raw = readText(tuningPath(proj));
+  if (!raw) return [];
+  const rows = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const o = JSON.parse(line);
+      if (o && o.key) rows.push(o);
+    } catch { /* 坏行跳过，不让一行脏数据毁掉整本账 */ }
+  }
+  return rows;
+}
+
+function appendTuning(proj, { key, from, to, basis, unset = false }) {
+  const p = tuningPath(proj);
+  const prev = readForRewrite(p) || '';
+  const row = { ts: nowStamp(), date: todayStr(), key, from, to, basis };
+  if (unset) row.unset = true;
+  let next = `${prev}${JSON.stringify(row)}\n`;
+  const lines = next.split('\n').filter(Boolean);
+  if (lines.length > TUNING_MAX_LINES) next = `${lines.slice(-TUNING_MAX_LINES).join('\n')}\n`;
+  writeText(p, next);
+  return row;
+}
+
+// ---------- CLI ----------
+
+function fmtValue(v) {
+  return JSON.stringify(v);
+}
+
+// 列表参数在总览里只显示条数：61 个停用词铺开会把整张表挤成一堵墙
+function fmtShort(v) {
+  return Array.isArray(v) ? `[${v.length} 项]` : fmtValue(v);
+}
+
+function resolveKey(def, raw) {
+  const key = String(raw || '').trim();
+  if (!key) fail('给出参数名：kom config <参数名>（kom config 可列出全部）');
+  if (def.params[key]) return key;
+  const hits = Object.keys(def.params).filter(k => k === key || k.endsWith(`.${key}`));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) fail(`参数名 ${key} 有歧义：${hits.join('、')}（写完整名称）`);
+  fail(`未知参数 ${key}\n  运行 kom config 查看全部参数名`);
+}
+
+export function cmdConfig(args) {
+  const def = loadDefaults();
+  const sub = args.positional[0] || 'list';
+  const rest = args.positional.slice(1);
+
+  if (sub === 'log') {
+    const proj = requireProject();
+    const rows = readTuning(proj);
+    console.log(`# kom 调参账本（${rows.length} 条）${TUNING_FILE}`);
+    if (!rows.length) {
+      console.log('无记录：还没有覆盖过任何参数。调参走 kom config set <键> <值> --basis "<依据>"');
+    }
+    for (const r of rows) {
+      console.log(`  ${r.date || String(r.ts).slice(0, 10)}  ${r.key}  ${fmtValue(r.from)} → ${fmtValue(r.to)}`
+        + `${r.unset ? '（撤销覆盖）' : ''}  依据：${r.basis}`);
+    }
+    return;
+  }
+
+  if (sub === 'set') {
+    const proj = requireProject();
+    const key = resolveKey(def, rest[0]);
+    if (rest.length < 2) fail(`kom config set ${key} <值> --basis "<依据指标>"`);
+    const r = setParam(proj, key, rest[1], args.options.basis);
+    ok(`${key}: ${fmtValue(r.old)} → ${fmtValue(r.value)}（写入 ${path.relative(process.cwd(), projectConfigPath(proj)) || projectConfigPath(proj)}）`);
+    info(`依据已记账：${TUNING_FILE}`);
+    return;
+  }
+
+  if (sub === 'unset') {
+    const proj = requireProject();
+    const key = resolveKey(def, rest[0]);
+    const r = unsetParam(proj, key, args.options.basis);
+    if (!r.changed) {
+      info(`${key} 本来就是默认值 ${fmtValue(r.value)}，无需撤销`);
+      return;
+    }
+    ok(`${key}: ${fmtValue(r.old)} → 默认 ${fmtValue(r.value)}（已删除项目覆盖）`);
+    info(`依据已记账：${TUNING_FILE}`);
+    return;
+  }
+
+  if (sub === 'list') {
+    const proj = requireProject();
+    const ov = readOverrides(proj);
+    const keys = Object.keys(def.params);
+    const projectKeys = keys.filter(k => def.params[k].scope === 'project');
+    const globalKeys = keys.filter(k => def.params[k].scope === 'global');
+    console.log(`# kom 参数（默认 ${path.basename(CONFIG_DEFAULTS_FILE)}；项目覆盖 ${PROJECT_CONFIG_NAME}）`);
+    console.log(`项目可覆盖（已覆盖 ${Object.keys(ov).length} 项）：`);
+    const width = Math.max(...projectKeys.map(k => k.length));
+    for (const k of projectKeys) {
+      const meta = def.params[k];
+      const over = Object.prototype.hasOwnProperty.call(ov, k);
+      const v = over ? ov[k] : meta.value;
+      console.log(`  ${k.padEnd(width)}  ${String(fmtShort(v)).padEnd(10)} ${over ? '项目' : '默认'}  ${meta.label}`);
+    }
+    console.log('跨项目单点（项目不可覆盖，只能改 config.defaults.json）：');
+    const gw = Math.max(...globalKeys.map(k => k.length));
+    for (const k of globalKeys) {
+      const meta = def.params[k];
+      console.log(`  ${k.padEnd(gw)}  ${String(fmtShort(meta.value)).padEnd(10)} 锁定  ${meta.label}`);
+    }
+    const rows = readTuning(proj);
+    console.log('');
+    info(`调参账本 ${TUNING_FILE}（${rows.length} 条）`);
+    if (Object.keys(ov).length) {
+      info(`项目覆盖文件 ${projectConfigPath(proj)}`);
+    }
+    info('设置：kom config set <键> <值> --basis "<依据指标>"；撤销：kom config unset <键> --basis "<原因>"');
+    return;
+  }
+
+  // 单个参数详情
+  const key = resolveKey(def, sub);
+  const proj = requireProject();
+  const meta = def.params[key];
+  const ov = readOverrides(proj);
+  const over = Object.prototype.hasOwnProperty.call(ov, key);
+  const v = over ? ov[key] : meta.value;
+  console.log(`${key} = ${fmtValue(v)}（来源：${over ? '项目覆盖' : '默认值'}）`);
+  info(`类型：${meta.type}${typeof meta.min === 'number' ? ` · 范围 ${meta.min}–${meta.max}` : ''} · scope=${meta.scope}`);
+  info(`说明：${meta.label}`);
+  info(`默认理由：${meta.why}`);
+  if (meta.scope === 'project') {
+    info(`默认：${fmtValue(meta.value)}${over ? `（当前被项目覆盖）` : ''}`);
+    info(`覆盖文件：${projectConfigPath(proj)}`);
+  } else {
+    info('跨项目参数：只能改 config.defaults.json 单点，不能按项目覆盖');
+  }
+  const rows = readTuning(proj).filter(r => r.key === key);
+  if (rows.length) {
+    const last = rows[rows.length - 1];
+    info(`最近调参：${last.date || String(last.ts).slice(0, 10)} ${fmtValue(last.from)} → ${fmtValue(last.to)} · ${last.basis}`);
+  } else {
+    info('调参账本：无记录（从未覆盖）');
+  }
+}
+

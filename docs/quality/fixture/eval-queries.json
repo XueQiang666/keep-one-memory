@@ -1,0 +1,32 @@
+{
+  "schema": 2,
+  "set": "quality-fixture-v1",
+  "frozenAt": "2026-11-15",
+  "note": "M8 质量闸冻结查询集：题面改动会让 docs/quality/history.jsonl 的期望分数失效——改题必须重新记录一行（npm run quality:record）。canary 用「月度归档 合并」：两词都真实存在于 glossary 词条正文",
+  "cases": [
+    {
+      "q": "离线凭据 轮换",
+      "expect": "decisions.md",
+      "src": "user"
+    },
+    {
+      "q": "灰度闸 回滚",
+      "expect": "glossary.md",
+      "src": "user"
+    },
+    {
+      "q": "对账 周期",
+      "expect": "2026-11-01.md",
+      "src": "user"
+    },
+    {
+      "q": "月度归档 合并",
+      "expect": "glossary.md",
+      "canary": true
+    },
+    {
+      "q": "离线凭据 灰度闸",
+      "neg": true
+    }
+  ]
+}
