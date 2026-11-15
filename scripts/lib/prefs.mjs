@@ -30,7 +30,9 @@ export function prefClaimOf(line) {
   return m ? m[1].replace(/\s*·\s*出处：.*$/, '').trim() : null;
 }
 
-// 全局层唯一的机械写入口：只追加、不改不删——推翻标 [已废弃]、语义合并仍是 agent 直接编辑。
+// 全局层写契约（与 global-tidy.mjs 同源，改一侧必须对另一侧）：pref 只追加、不改不删；
+// 机械轮转由 tidy --global 负责（只搬不删、幂等），两者共用 lockForCommand(GLOBAL_HOME)。
+// 推翻标 [已废弃]、语义合并仍是 agent 直接编辑。
 // 全局层刻意不做 MEMVER/last-read 对账（写频数周级，云盘冲突副本人工合并，见 sync-guide）。
 export function cmdPref(text, args) {
   text = (text || '').trim();

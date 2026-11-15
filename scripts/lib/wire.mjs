@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 
 import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, escapeRe, exists, fail, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
@@ -103,24 +104,70 @@ export function loadEditorEntries() {
   return entries;
 }
 
-// 必达偏好内联：profile「沟通与协作」节前 5 条内联进指针块——指针死链时最关键的协作偏好
-// 仍随指令文件必达（双通道的「必达」不该因通道本身死链而全灭）；profile 更新后重跑 wire 刷新。
-// 剥反引号与换行：指针块体检把反引号 span 当路径验存活，内联文本不得携带
+// 必达偏好内联：指针死链时最关键的偏好仍随指令文件必达（双通道的「必达」不该因通道
+// 本身死链而全灭）。选条顺序：任意节带 [必达] 的条目优先，再补「沟通与协作」节条目；
+// 去重后总量受 INLINE_TOTAL_MAX 限制（内联是每会话固定注入成本，保持既有 5 条契约）。
+// 剥反引号与换行：指针块体检把反引号 span 当路径验存活，内联文本不得携带。
+export const INLINE_TOTAL_MAX = 5;
+
 export function profileInlinePrefs() {
   const md = readText(path.join(GLOBAL_HOME, 'profile.md'));
   if (!md) return [];
   const lines = stripComments(md).split(/\r?\n/);
-  const start = lines.findIndex(l => /^##\s*沟通与协作/.test(l.trim()));
-  if (start === -1) return [];
   const out = [];
-  for (let i = start + 1; i < lines.length && !SECTION_BOUNDARY_RE.test(lines[i].trim()); i++) {
-    const t = lines[i].trim();
-    if (/^- \d{4}-\d{2}-\d{2} · /.test(t)) {
-      out.push(`  - ${t.replace(/^- /, '').replace(/`/g, '').replace(/\s+/g, ' ').trim()}`);
-      if (out.length >= 5) break;
+  const seen = new Set();
+  const push = (t) => {
+    const cleaned = t.replace(/^- /, '').replace(/`/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleaned || seen.has(cleaned)) return;
+    seen.add(cleaned);
+    out.push(`  - ${cleaned}`);
+  };
+  // 必达标记优先：跨节收集（上限内），不再只认「沟通与协作」
+  for (const line of lines) {
+    if (out.length >= INLINE_TOTAL_MAX) break;
+    const t = line.trim();
+    if (/^- \d{4}-\d{2}-\d{2} · /.test(t) && t.includes('[必达]')) push(t);
+  }
+  // 再补「沟通与协作」节（去重后），保持既有默认行为
+  const start = lines.findIndex(l => /^##\s*沟通与协作/.test(l.trim()));
+  if (start !== -1) {
+    for (let i = start + 1; i < lines.length && out.length < INLINE_TOTAL_MAX; i++) {
+      if (SECTION_BOUNDARY_RE.test(lines[i].trim())) break;
+      const t = lines[i].trim();
+      if (/^- \d{4}-\d{2}-\d{2} · /.test(t)) push(t);
     }
   }
   return out;
+}
+
+// 内联偏好派生版本：wire 写入块内 `kom-inline-ver`，doctor/recall 用它比对
+// 「块内复制品」与「当前 profile 派生值」。复制品不比对就一定会漂移（铁律 8 的唯一例外，必须有闸）。
+export function inlinePrefsVer(prefs) {
+  return createHash('md5').update(prefs.join('\n'), 'utf8').digest('hex').slice(0, 10);
+}
+
+// 内联偏好对账：stale = 版本不一致；legacy = 缺版本标记（旧格式）；
+// extra = profile 已无可内联项但块内仍有旧内联。只报告，不自动改写（写权归 wire）。
+export function inlinePrefProblems() {
+  const problems = [];
+  const current = profileInlinePrefs();
+  const ver = current.length ? inlinePrefsVer(current) : '';
+  for (const e of loadEditorEntries()) {
+    if (!exists(e.file)) continue;
+    const content = readText(e.file) || '';
+    const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
+    if (!m) continue;
+    const block = m[1];
+    const declared = block.match(/kom-inline-ver:([0-9a-f]+)/);
+    const inlineCount = block.split(/\r?\n/).filter(l => /^\s{2}- /.test(l)).length;
+    if (!ver) {
+      if (declared || inlineCount) problems.push({ editor: e.name, file: e.file, kind: 'extra' });
+      continue;
+    }
+    if (!declared) { problems.push({ editor: e.name, file: e.file, kind: 'legacy' }); continue; }
+    if (declared[1] !== ver) problems.push({ editor: e.name, file: e.file, kind: 'stale' });
+  }
+  return problems;
 }
 
 export function wireGlobal(args = {}) {
@@ -146,7 +193,11 @@ export function wireGlobal(args = {}) {
   const lines = [
     `- 每次会话开始，先读全局记忆（存在才读）：\`${home}/profile.md\` 与 \`${home}/coding-style.md\`，遵循其中的用户偏好与编码习惯。`,
     ...(inline.length
-      ? ['- 以下偏好内联自全局 profile「沟通与协作」（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：', ...inline]
+      ? [
+        '- 以下偏好内联自全局 profile「沟通与协作」与 [必达] 条目（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：',
+        `  <!-- kom-inline-ver:${inlinePrefsVer(inline)} -->`,
+        ...inline,
+      ]
       : []),
     `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
     // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。

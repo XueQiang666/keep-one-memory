@@ -6,8 +6,8 @@ import { fail } from './base.mjs';
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'reason', 'eval-file'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'cross', 'eval'];
+export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'reason', 'eval-file', 'since', 'until'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'cross', 'eval', 'wrapup-ok'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
 // （自动瘦身、last-read 指纹、批次自动认领）。写命令在入口统一拒收。
@@ -23,9 +23,9 @@ export const CMD_SWITCHES = {
   unwire:  { options: [], flags: ['project', 'force'] },
   forget:  { options: ['dir'], flags: ['force'] },
   recall:  { options: [], flags: [] },
-  status:  { options: [], flags: ['cross'] },
+  status:  { options: [], flags: ['cross', 'wrapup-ok'] },
   memver:  { options: [], flags: [] },
-  search:  { options: ['scope'], flags: ['all'] },
+  search:  { options: ['scope', 'since', 'until'], flags: ['all'] },
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'eval', 'global', 'stale-ok'] },
   pref:    { options: ['src', 'sec'], flags: ['style', 'tool', 'stale-ok'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },

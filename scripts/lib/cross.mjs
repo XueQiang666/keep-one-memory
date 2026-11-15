@@ -6,40 +6,20 @@
 // 是否够第 3 次复现、该不该提升，仍是 agent 的语义判断。
 import path from 'node:path';
 
-import { GLOBAL_HOME, isPlaceholderLine, oneline, readText, stripComments } from './base.mjs';
+import { GLOBAL_HOME, readText, stripComments } from './base.mjs';
+import { candidateKey, globalDismissPath, isDismissed, readDismissedAt } from './candidates.mjs';
+import { entryBody } from './entries.mjs';
 import { fenceStates } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { registryRows } from './search.mjs';
-import { grams, jaccard } from './text-sim.mjs';
+import { SIMILARITY_TIERS, grams, jaccard } from './text-sim.mjs';
 
-// Jaccard 相似度下限：2-gram 对改写敏感（同一句话换个说法通常 0.5 上下），
-// 真实跨项目模式多是「不同措辞表达同一原则」，0.4 才不会整批漏掉；宁多提，人工判。
-export const CROSS_SIM_MIN = 0.4;
-// 已在全局层的条目相似度下限（高于此视为已提升，不再提名）。
-// 0.55 是「同一句话的改写」量级（实测：两条意思相同的记忆层提交约定 2-gram 相似度 0.563），
-// 比跨项目聚类门槛 0.5 略高，避免把「相近但不同」误当已提升。
-export const CROSS_PROMOTED_MIN = 0.55;
+// 跨项目聚类取 related 档（不同措辞表达同一原则；宁多提，人工判）。
+export const CROSS_SIM_MIN = SIMILARITY_TIERS.related;
+// 已在全局层的条目取 rewrite 档（同一句话的改写量级，避免把「相近但不同」误当已提升）。
+export const CROSS_PROMOTED_MIN = SIMILARITY_TIERS.rewrite;
 // 条目本体最短长度（去标点后）：太短的条目片段重合无意义
 export const CROSS_MIN_LEN = 12;
-
-const LIST_RE = /^(?:[-+*]|\d+[.)])\s+/;
-
-// 取条目本体：剥列表标记 / 勾选框 / 日期前缀 / 出处尾注 / [待提升] 标记；废弃条目不参与
-function entryBody(line) {
-  let t = line.trim();
-  if (!LIST_RE.test(t)) return null;
-  if (isPlaceholderLine(t)) return null;
-  if (t.includes('[已废弃')) return null;
-  t = t.replace(LIST_RE, '');
-  t = t.replace(/^\[[ xX~]\]\s*/, '');
-  t = t.replace(/^\d{4}-\d{2}-\d{2}\s*·?\s*/, '');
-  t = t.replace(/\s*·\s*出处：[^·]*$/, '');
-  t = t.replace(/\[待提升\]/g, '');
-  // 模板占位行（如 `- 背景：<面临什么问题>`）剥掉标签后仍剩「背景」二字，isPlaceholderLine 判不出来；
-  // 含 <…> 占位符的条目一律不算——真实条目不会用尖括号
-  if (/<[^>\n]{2,}>/.test(t)) return null;
-  return oneline(t).trim();
-}
 
 // 归一化 + 连续 2 字片段集合（中文无词边界，2-gram 是最朴素的近似）
 // 算法单点在 text-sim.mjs（global-tidy 的并条候选共用；避免 tidy 经 cross 依赖读侧）
@@ -113,6 +93,8 @@ export function findCrossProjectPatterns() {
   });
 
   const promoted = globalEntries();
+  // 全局判噪表：人工否决过的候选不再提名。键 = cross:内容哈希（条目行号会漂移，不能进键）。
+  const dismissed = readDismissedAt(globalDismissPath());
   const result = [];
   for (const members of clusters.values()) {
     const projects = [...new Set(members.map(m => m.project))];
@@ -123,7 +105,9 @@ export function findCrossProjectPatterns() {
     // 用全部成员而非代表条：代表条是「最短」，未必与全局那条是同一种改写。
     const memberGrams = members.map(m => grams(m.text));
     if (promoted.some(p => memberGrams.some(g => jaccard(g, p.grams) >= CROSS_PROMOTED_MIN))) continue;
-    result.push({ projects, sample, members });
+    const key = candidateKey('cross', sample);
+    if (isDismissed(dismissed, key)) continue;
+    result.push({ key, projects, sample, members });
   }
   return { patterns: result.sort((a, b) => b.projects.length - a.projects.length || b.members.length - a.members.length), scanned };
 }

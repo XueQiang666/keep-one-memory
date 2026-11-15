@@ -32,6 +32,7 @@ export function memVersion(proj) {
   // 不可读文件不能从指纹里静默消失（Q1-02）：否则外部改动后 cur.ver 不变、assertVersion 放行。
   // 处理：把「不可读」本身编进指纹（可读性变化 → 指纹变化），并把清单带出去供写前拒写与回显。
   const unreadable = [];
+  let files = 0, bytes = 0;
   const skipRootFiles = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE]);
   const walk = (dir, rel) => {
     let entries = [];
@@ -55,6 +56,8 @@ export function memVersion(proj) {
         }
         const ch = createHash('md5').update(content).digest('hex').slice(0, 12);
         hash.update(`${r}|${ch}\n`);
+        files++;
+        bytes += Buffer.byteLength(content, 'utf8');
         let st;
         try { st = fs.statSync(p); } catch { continue; }
         if (st.mtimeMs > latestMs) latestMs = st.mtimeMs;
@@ -62,12 +65,12 @@ export function memVersion(proj) {
     }
   };
   walk(proj.memDir, '');
-  let value = { ver: '-', latest: '（空）', unreadable };
+  let value = { ver: '-', latest: '（空）', unreadable, files, bytes };
   if (latestMs) {
     const d = new Date(latestMs);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const latest = todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`;
-    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable };
+    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable, files, bytes };
   }
   memCache.set(cacheKey, { epoch: WRITE_EPOCH, value });
   return value;

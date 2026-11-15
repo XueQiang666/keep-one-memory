@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
@@ -15,14 +15,15 @@ import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, r
 import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
 import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
-import { relatedLayers } from './search.mjs';
+import { SEARCH_STATS_FILE, relatedLayers } from './search.mjs';
+import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, GLOBAL_TIMELINESS_DAYS } from './timeliness.mjs';
 import { findCrossProjectPatterns, CROSS_SIM_MIN } from './cross.mjs';
-import { reflectReminder } from './reflect.mjs';
+import { evalCoverage, reflectReminder } from './reflect.mjs';
 import { coldFiles } from './hits.mjs';
 import { DECISIONS_WARN_BYTES, LOAD_BUDGET_BYTES, LOOPS_BUDGET_BYTES, autoTidyAtRecall, loadSetBytes, loopsStats } from './tidy.mjs';
-import { pointerPathProblems } from './wire.mjs';
+import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 
 // ---------- recall ----------
 
@@ -163,6 +164,12 @@ export function cmdRecall() {
   const ptrBad = pointerPathProblems();
   for (const pr of ptrBad) console.log(`! 指针块记忆路径失效（${pr.editor}）：${pr.path} → 重跑 kom wire 修复`);
   if (ptrBad.length) console.log('# 指针死链 = 全局偏好可能读不到：本会话先直接读记忆文件补位，项目层不受影响');
+  // 内联偏好对账：块内复制品带版本标记，与当前 profile 派生值比对；过期时按块内文本行事会拿到旧结论
+  const inlineBad = inlinePrefProblems();
+  for (const pr of inlineBad) {
+    console.log(`! 内联偏好${pr.kind === 'stale' ? '已过期' : pr.kind === 'legacy' ? '块缺版本标记（旧格式）' : '有多余旧条目'}（${pr.editor}）→ 重跑 kom wire`);
+  }
+  if (inlineBad.length) console.log('# 内联偏好是 profile 的复制品：块内文本可能过时，以 profile 全文为准');
   // 偏好层停滞提醒：全局层没有进度类命令那样的机械保底，容易静默停摆（2026-09 实测 17 天零更新）——
   // 在开场这个必经点轻推一次；写一条 pref 即自灭，确无新增 --stale-ok 消音 30 天
   const fresh = exists(GLOBAL_HOME) ? globalFreshness() : null;
@@ -188,6 +195,35 @@ export function cmdRecall() {
         console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(LOG_INJECT_CAP_BYTES / 1024) | 0}KB——开场只读文末最近 80 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);
       }
     }
+    // 近 7 天摘要：只注入最近 1 篇是稳态，但隔几天回来会漏掉中间结论——补 7 天窗口内
+    // 每篇「完成」前 2 条（单条 60 字）。只认日报；月度合并文件是旧档，不参与。
+    const today = todayStr();
+    const weekRows = [];
+    const weekDays = [];
+    for (const f of recentLogs(proj.memDir, 7)) {
+      const day = path.basename(f, '.md');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || daysBetween(day, today) > 7) continue;
+      const md = readText(f);
+      if (!md) continue;
+      let inDone = false, taken = 0;
+      for (const line of md.split(/\r?\n/)) {
+        if (/^##\s/.test(line)) { inDone = /^##\s*完成/.test(line); continue; }
+        if (!inDone || taken >= 2) continue;
+        const m = line.match(/^-\s+(.*\S)/);
+        if (!m) continue;
+        const text = m[1].length > 60 ? `${m[1].slice(0, 60)}…` : m[1];
+        weekRows.push(`SUMMARY ${day} · ${text}`);
+        taken++;
+      }
+      if (taken) weekDays.push(day);
+    }
+    if (weekRows.length) {
+      console.log(`# 近 7 天日志摘要（${weekDays.length} 篇，每篇「完成」前 2 条；全文按需读）`);
+      weekRows.forEach(r => console.log(r));
+    }
+    // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
+    const wrap = wrapupNote(proj);
+    if (wrap) console.log(`# ${wrap}`);
     const ns = loopsStats(proj);
     if (!dig && ns && ns.next > NEXT_INJECT_CAP) {
       console.log(`# 「下一步」${ns.next} 条超开场上限 ${NEXT_INJECT_CAP} 条：开场只按文件顺序处理前 ${NEXT_INJECT_CAP} 条，其余留待收尾用 kom tidy 收口`);
@@ -348,14 +384,35 @@ export function cmdStatus(args = {}) {
   else ok('项目文件齐全');
   const mv = memVersion(proj);
   if (mv.ver !== '-') info(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
+  // 规模观测（D-18）：先让「每次遍历/解析多少」可见，实测触发阈值再谈缓存优化
+  let searchStat = null;
+  try {
+    const o = JSON.parse(readText(path.join(proj.memDir, SEARCH_STATS_FILE)) || '');
+    if (o && typeof o.files === 'number' && typeof o.bytes === 'number') searchStat = o;
+  } catch { /* 没跑过 search 或文件坏了：按无记录展示 */ }
+  info(`规模观测：MEMVER 遍历 ${mv.files || 0} 文件 / ${((mv.bytes || 0) / 1024).toFixed(1)}KB；`
+    + `最近 search 解析 ${searchStat ? `${searchStat.date || '?'} · ${searchStat.files} 文件 / ${(searchStat.bytes / 1024).toFixed(1)}KB` : '无记录'}`);
+  if (args.flags && args.flags['wrapup-ok']) {
+    if (readOnlyMode()) warn('只读模式下不写消音标记（KOM_READ_ONLY=1）');
+    else {
+      writeText(path.join(proj.memDir, WRAPUP_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'status --wrapup-ok' }));
+      ok(`收尾提醒已消音 ${WRAPUP_DISMISS_DAYS} 天（今日日志出现后自然不再提）`);
+    }
+  }
   if (!readOnlyMode()) noteVer(proj, 'read', 'status');
-  // harvest 候选区待提炼提醒（旧版位置的 harvest/ 也认，提示迁移）
+  // harvest 候选区待提炼提醒（旧版位置的 harvest/ 也认，提示迁移）。
+  // 处置行：候选文件头（前 10 行）写 `> 处置：已提炼 <日期>` 或 `> 处置：已丢弃 <日期> <原因>` 后
+  // 不再计数——「看过、没价值、保留原文」是合法终态，删文件不是唯一出口。
+  const disposed = (p) => {
+    const md = readText(p) || '';
+    return md.split(/\r?\n/).slice(0, 10).some(l => /^>\s*处置[：:]\s*(?:已提炼|已丢弃)/.test(l.trim()));
+  };
   let cand = 0;
   let legacy = false;
   for (const d of ['local/harvest', 'harvest']) {
     const abs = path.join(proj.memDir, d);
     if (!exists(abs)) continue;
-    const n = fs.readdirSync(abs).filter(f => f.endsWith('.md')).length;
+    const n = fs.readdirSync(abs).filter(f => f.endsWith('.md') && !disposed(path.join(abs, f))).length;
     if (d === 'harvest') { legacy = true; continue; }
     cand += n;
   }
@@ -424,6 +481,16 @@ export function cmdStatus(args = {}) {
     warn('还没有任何日志，完成任务后用 kom log "摘要" 记录');
   }
   if (pending > 0) warn('存在 [待确认] 条目，下次对话应向用户确认或删除');
+  const wrap = wrapupNote(proj);
+  if (wrap) warn(wrap);
+  // 反思质量度量覆盖：查询集条数与最近一次命中率——没有这行，「eval 是否在跑」不可见
+  const ev = evalCoverage(proj);
+  if (ev) {
+    info(`eval 查询集：自建 ${ev.user} 条 / 自动生成 ${ev.generated} 条`
+      + `${ev.last ? `；最近 ${ev.last.date} 命中率 ${ev.last.pass}/${ev.last.total}（${ev.last.rate}%）` : '；还没跑过（kom reflect --eval）'}`);
+  } else {
+    info('eval 查询集：无（kom reflect --eval 会自动从 decisions/conventions/glossary 生成种子）');
+  }
   const rrem = reflectReminder(proj);
   if (rrem) warn(rrem);
   if (deprCount) warn(`决策有 ${deprCount} 条 [已废弃] 未轮转：kom tidy 机械搬入 ${DECISIONS_ARCHIVE_FILE}（查取舍时不必翻尸体，原文永不删）`);
@@ -455,6 +522,7 @@ export function cmdStatus(args = {}) {
       patterns.slice(0, 5).forEach((p, i) => {
         info(`  ${i + 1}. ${p.projects.join(' / ')}：「${p.sample.length > 60 ? `${p.sample.slice(0, 60)}…` : p.sample}」`);
         for (const m of p.members.slice(0, 4)) info(`     ${m.project}/${m.file}:${m.line}`);
+        info(`     key ${p.key}（否决：kom reflect --dismiss ${p.key} --reason "<原因>"）`);
       });
       if (patterns.length > 5) info(`  …其余 ${patterns.length - 5} 组未逐条列出`);
     }

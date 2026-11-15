@@ -7,14 +7,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { CWD, daysBetween, eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { GLOBAL_HOME } from './base.mjs';
+import { globalDismissPath, isGlobalScopeKey, projectDismissPath, readDismissedAt, writeDismissedAt } from './candidates.mjs';
 import { lockForCommand } from './lock.mjs';
 import { fenceStates, glossaryTerms, itemBlocks } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { GLOBAL_TIMELINESS_DAYS, scanGlobalTimeliness } from './timeliness.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
-import { requireProject } from './project.mjs';
+import { findProject, requireProject } from './project.mjs';
 import { searchMemory } from './search.mjs';
 import { touchActivity } from './registry.mjs';
 import { appendLog } from './loops.mjs';
@@ -120,23 +121,18 @@ export function findStalePendingIn(memDir, files) {
 // 语义层判定某候选是噪声后落这里，下次不再重复提——没有留痕的反思会越用越吵：
 // 同一批噪声每次重提，第三次起人就开始无视整份报告，真候选也被跳过。
 // 只写 local/（不入 git、不入 MEMVER），记录原因与日期，可撤销。
-const DISMISS_FILE = 'dismissed.json';
-
+// 判噪表读写单点在 candidates.mjs（项目层缺词 / 全局层跨项目与并条）。
+// 这里保留项目层别名，供缺词检测与既有调用点使用。
 export function dismissedPath(proj) {
-  return path.join(proj.memDir, 'local', 'reflect', DISMISS_FILE);
+  return projectDismissPath(proj);
 }
 
 export function readDismissed(proj) {
-  const raw = readText(dismissedPath(proj));
-  if (!raw) return {};
-  try {
-    const o = JSON.parse(raw);
-    return o && typeof o.terms === 'object' && o.terms ? o.terms : {};
-  } catch { return {}; }
+  return readDismissedAt(projectDismissPath(proj));
 }
 
 function writeDismissed(proj, terms) {
-  writeText(dismissedPath(proj), `${JSON.stringify({ updated: todayStr(), terms }, null, 2)}\n`);
+  writeDismissedAt(projectDismissPath(proj), terms);
 }
 
 // 缺词候选：ASCII 标识符（≥3 个日报文件）与「」引用术语（≥2 个日报文件），
@@ -343,29 +339,115 @@ export function applyAppendMissingTerms(proj, missing, today) {
 // 固定查询集是唯一能回答「这次反思让记忆变好还是变坏」的机制：同一组真实检索场景，
 // 反思/补词前后各跑一次，命中率与首位命中可对比。查询集由使用方提供（local/，不入库）。
 export const EVAL_DEFAULT_FILE = 'local/reflect/eval-queries.json';
+export const EVAL_GENERATED_FILE = 'local/reflect/eval-queries.generated.json';
+export const EVAL_LAST_FILE = 'local/reflect/eval-last.json';
 export const EVAL_TOP_K = 5;
+export const EVAL_SEED_LIMIT = 10;
+
+// 从项目记忆自动生成固定查询集种子（决策标题 / 约定条目 / glossary 术语）。
+// 查询直接取条目本体：search 对中文整句就是字面子串，标题/条目原文必能命中——
+// 基线要在「反思把检索改坏」时才有对照意义，种子不能是随机词。
+export function generateEvalSeeds(proj, limit = EVAL_SEED_LIMIT) {
+  const seeds = [];
+  const seen = new Set();
+  const push = (q, expect) => {
+    const clean = oneline(q).trim();
+    if (!clean || clean.length < 2 || seeds.length >= limit) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    seeds.push({ q: clean, expect });
+  };
+  const takeEntries = (file, expect, limitPer) => {
+    const md = readText(path.join(proj.memDir, file));
+    if (!md) return;
+    const lines = md.split(/\r?\n/);
+    const fence = fenceStates(lines);
+    let n = 0;
+    for (let i = 0; i < lines.length && n < limitPer; i++) {
+      if (fence[i]) continue;
+      const t = lines[i].trim();
+      if (!t || isPlaceholderLine(t) || t.includes('[已废弃')) continue;
+      let body = '';
+      if (file === 'decisions.md') {
+        const m = t.match(/^###\s+(.+)$/);
+        if (!m) continue;
+        body = m[1].replace(/^\d{4}-\d{2}-\d{2}\s*·?\s*/, '').replace(/\[已废弃[^\]]*\]/g, '').trim();
+      } else {
+        if (!/^(?:[-+*]|\d+[.)])\s+/.test(t)) continue;
+        body = t.replace(/^(?:[-+*]|\d+[.)])\s+/, '').replace(/^\d{4}-\d{2}-\d{2}\s*·?\s*/, '')
+          .replace(/\s*·\s*出处：.*$/, '').trim();
+      }
+      if (!body || body.length < 2) continue;
+      const before = seeds.length;
+      push(body, expect);
+      if (seeds.length > before) n++;
+    }
+  };
+  takeEntries('decisions.md', 'decisions.md', 4);
+  takeEntries('conventions.md', 'conventions.md', 3);
+  for (const term of glossaryTerms(proj)) {
+    if (seeds.length >= limit) break;
+    push(term, 'glossary.md');
+  }
+  return seeds;
+}
+
+// status 用的覆盖信息：自建/自动生成条数 + 最近一次度量（没有运行时返回 null）。
+export function evalCoverage(proj) {
+  const count = (rel) => {
+    try {
+      const a = JSON.parse(readText(path.resolve(proj.memDir, rel)) || 'null');
+      return Array.isArray(a) ? a.length : 0;
+    } catch { return 0; }
+  };
+  const user = count(EVAL_DEFAULT_FILE);
+  const generated = count(EVAL_GENERATED_FILE);
+  let last = null;
+  try { last = JSON.parse(readText(path.resolve(proj.memDir, EVAL_LAST_FILE)) || 'null'); } catch { /* 无结果 */ }
+  if (!user && !generated && !last) return null;
+  return { user, generated, last };
+}
 
 function evalHitOf(h, expect) {
   return h.t.label.includes(expect) || h.heading.includes(expect);
 }
 
 export function cmdEval(proj, args) {
-  const rel = String(args.options['eval-file'] || EVAL_DEFAULT_FILE).replace(/\\/g, '/');
+  const explicit = args.options['eval-file'];
+  let rel = explicit ? String(explicit).replace(/\\/g, '/') : '';
+  let source = 'explicit';
+  if (!rel) {
+    const userRel = EVAL_DEFAULT_FILE;
+    if (readText(path.resolve(proj.memDir, userRel))) { rel = userRel; source = 'user'; }
+    else {
+      const seeds = generateEvalSeeds(proj);
+      if (!seeds.length) {
+        info('没有可用查询集：项目记忆里没有可自动生成种子的条目（decisions 标题 / conventions 条目 / glossary 术语）');
+        console.log('  可以先补上述文件，或自建 local/reflect/eval-queries.json（格式如下）');
+        console.log('  [{"q":"燃料账","expect":"decisions.md"},{"q":"批次水位","expect":"open-loops.md"}]');
+        console.log(`  expect 匹配命中条目的文件名或标题文本；可选 "scope"/"all"/"top"（默认 top ${EVAL_TOP_K}）`);
+        return;
+      }
+      rel = EVAL_GENERATED_FILE;
+      writeText(path.resolve(proj.memDir, rel), `${JSON.stringify(seeds, null, 2)}\n`);
+      source = 'generated';
+    }
+  }
   const p = path.resolve(proj.memDir, rel);
   const raw = readText(p);
   if (!raw) {
-    info(`没有固定查询集：${rel}`);
-    console.log('  格式（JSON 数组，每条一个真实检索场景）：');
+    info(`没有查询集：${rel}`);
     console.log('  [{"q":"燃料账","expect":"decisions.md"},{"q":"批次水位","expect":"open-loops.md"}]');
     console.log(`  expect 匹配命中条目的文件名或标题文本；可选 "scope"/"all"/"top"（默认 top ${EVAL_TOP_K}）`);
-    console.log('  建好后 kom reflect --eval 输出命中率与首位命中；反思/补词前后各跑一次即可对比');
     return;
   }
   let cases;
   try { cases = JSON.parse(raw); } catch (e) { fail(`查询集不是合法 JSON：${rel}（${e.message}）`); }
   if (!Array.isArray(cases) || !cases.length) fail(`查询集需为非空数组：${rel}`);
   let pass = 0;
-  const lines = [`# kom reflect --eval — 反思质量度量（${todayStr()}）`, '', `查询集：${rel}（${cases.length} 条）`];
+  const label = source === 'generated' ? '，自动生成' : source === 'user' ? '，用户自建' : '';
+  const lines = [`# kom reflect --eval — 反思质量度量（${todayStr()}）`, '', `查询集：${rel}（${cases.length} 条${label}）`];
   cases.forEach((c, i) => {
     const q = String(c && c.q || '').trim();
     const expect = String(c && c.expect || '').trim();
@@ -379,31 +461,53 @@ export function cmdEval(proj, args) {
   const rate = ((pass / cases.length) * 100).toFixed(1);
   lines.push('', `命中率：${pass}/${cases.length}（${rate}%）`);
   if (pass < cases.length) lines.push('未命中项要么补 glossary 词条，要么确认查询集期望本身是否合理；反思/补词后重跑对比');
+  if (source === 'generated') lines.push('种子查询由当前记忆自动生成（local/reflect/eval-queries.generated.json）；要固定基线请复制为 eval-queries.json 后按需增删');
   console.log(lines.join('\n'));
+  // 最近一次度量落盘：status 用它显示覆盖与命中率，让「机制是否在跑」可见
+  try {
+    writeText(path.join(proj.memDir, EVAL_LAST_FILE),
+      `${JSON.stringify({ date: todayStr(), source: rel, total: cases.length, pass, rate: Number(rate) })}\n`);
+  } catch { /* 指标落盘失败不阻塞度量输出 */ }
 }
 
-// 判噪记录维护：独立于检测/应用，只写 local/（不是记忆层内容变更，不需要 --if-ver 对账）
-function cmdDismiss(args, proj) {
+// 判噪记录维护：独立于检测/应用，只写 local/（不是记忆层内容变更，不需要 --if-ver 对账）。
+// 缺词键（无前缀）落项目表；cross:/dup: 前缀的跨项目与并条候选键落全局表——
+// 候选来源是全局视野，否决也应按全局记。列表同时展示两表。
+function cmdDismiss(args, proj, opts = {}) {
   const dismiss = (args.options.dismiss || '').trim();
   const undismiss = (args.options.undismiss || '').trim();
   if (args.flags['list-dismissed']) {
     if (dismiss || undismiss) fail('--list-dismissed 不与 --dismiss/--undismiss 同用');
-    const terms = readDismissed(proj);
-    const keys = Object.keys(terms).sort();
-    if (!keys.length) { info('判噪记录为空：还没有候选被判定为噪声'); return; }
-    ok(`已判噪 ${keys.length} 条（这些词不会再出现在缺词候选里）：`);
-    for (const k of keys) {
-      const v = terms[k] || {};
-      console.log(`  - ${k}（${v.date || '无日期'}${v.reason ? `，${v.reason}` : ''}）`);
+    const projectTerms = proj ? readDismissed(proj) : {};
+    const globalTerms = readDismissedAt(globalDismissPath());
+    const pKeys = Object.keys(projectTerms).sort();
+    const gKeys = Object.keys(globalTerms).sort();
+    if (!pKeys.length && !gKeys.length) { info('判噪记录为空：还没有候选被判定为噪声'); return; }
+    ok(`已判噪 ${pKeys.length + gKeys.length} 条（这些候选不会再被提名）：`);
+    for (const k of pKeys) {
+      const v = projectTerms[k] || {};
+      console.log(`  - [项目] ${k}（${v.date || '无日期'}${v.reason ? `，${v.reason}` : ''}）`);
+    }
+    for (const k of gKeys) {
+      const v = globalTerms[k] || {};
+      console.log(`  - [全局] ${k}（${v.date || '无日期'}${v.reason ? `，${v.reason}` : ''}）`);
     }
     return;
   }
   if (dismiss && undismiss) fail('--dismiss 与 --undismiss 互斥：一次只处理一条');
   const term = dismiss || undismiss;
-  if (!term) fail('用法：kom reflect --dismiss <词条> [--reason <原因>] | --undismiss <词条> | --list-dismissed');
+  if (!term) fail('用法：kom reflect --dismiss <词条或候选键> [--reason <原因>] | --undismiss <…> | --list-dismissed');
   if (dismiss && (args.flags.apply || args.flags.words)) fail('--dismiss 是判噪登记，不与 --apply/--words 同用');
-  lockForCommand(proj.memDir, 'reflect --dismiss');
-  const terms = readDismissed(proj);
+  const globalScope = opts.globalScope || isGlobalScopeKey(term);
+  if (globalScope) {
+    if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME}）：先跑 kom init --global 再记录全局候选判噪`);
+    lockForCommand(GLOBAL_HOME, 'reflect --dismiss');
+  } else {
+    if (!proj) fail('缺词判噪需要项目记忆：请在项目内执行；全局候选（cross:/dup: 开头）可在任意目录判噪');
+    lockForCommand(proj.memDir, 'reflect --dismiss');
+  }
+  const tablePath = globalScope ? globalDismissPath() : dismissedPath(proj);
+  const terms = readDismissedAt(tablePath);
   const existing = Object.keys(terms).find(k => k.toLowerCase() === term.toLowerCase());
   if (dismiss) {
     if (existing) {
@@ -411,16 +515,16 @@ function cmdDismiss(args, proj) {
       return;
     }
     const reason = oneline(args.options.reason || '').trim();
-    terms[term] = { date: todayStr(), reason };
-    writeDismissed(proj, terms);
-    ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；下次 reflect 不再列为缺词候选（--undismiss 可撤销）`);
+    terms[term] = { date: todayStr(), reason, scope: globalScope ? String(term).split(':')[0] : 'term' };
+    writeDismissedAt(tablePath, terms);
+    ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；下次对应候选不再列出（--undismiss 可撤销）`);
   } else {
-    if (!existing) fail(`判噪记录里没有「${term}」；当前 ${Object.keys(terms).length} 条，--list-dismissed 查看`);
+    if (!existing) fail(`判噪记录里没有「${term}」；--list-dismissed 查看`);
     delete terms[existing];
-    writeDismissed(proj, terms);
-    ok(`已撤销判噪：「${existing}」，下次 reflect 会重新列为候选`);
+    writeDismissedAt(tablePath, terms);
+    ok(`已撤销判噪：「${existing}」，下次会重新列为候选`);
   }
-  touchActivity(proj);
+  if (proj) touchActivity(proj);
 }
 
 // ---------- 反思时机提醒（R3）----------
@@ -510,16 +614,21 @@ export function cmdReflect(args) {
     return;
   }
   if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
-  const proj = requireProject();
   if (args.flags.eval) {
+    const proj = requireProject();
     if (apply || words) fail('--eval 是度量，不与 --apply/--words 同用');
     cmdEval(proj, args);
     return;
   }
+  const rawDismiss = (args.options.dismiss || args.options.undismiss || '').trim();
+  const dismissGlobal = isGlobalScopeKey(rawDismiss);
   if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) {
-    cmdDismiss(args, proj);
+    // 全局候选键（cross:/dup:）不要求项目层；列表在任意目录都能看两表
+    const proj = (dismissGlobal || args.flags['list-dismissed']) ? findProject(CWD) : requireProject();
+    cmdDismiss(args, proj, { globalScope: dismissGlobal });
     return;
   }
+  const proj = requireProject();
   if (apply) {
     // 写路径：与 focus/log 同一写锁 + 写前对账契约
     lockForCommand(proj.memDir, 'reflect');

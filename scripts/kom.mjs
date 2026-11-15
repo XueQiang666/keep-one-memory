@@ -108,14 +108,18 @@ function usage() {
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
   kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
-                             （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读）
-  kom status [--cross]       两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
+                             （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读；
+                             另给近 7 天日志摘要：每篇「完成」前 2 条）
+  kom status [--cross] [--wrapup-ok]  两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
+                             --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
   kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
                              [--all] 扩到登记册全部项目层；[--scope all|decisions|open-loops|logs|batches|archive] 收窄内容类别
-                             词面零命中时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，扩展来源随输出标注）
-                             按相关性与状态排序，附来源/行号；最多20条、每文件5条、片段800码点、总输出12000码点
+                             [--since YYYY-MM-DD] [--until YYYY-MM-DD] 按时间过滤：日志/批次按文件名日期，
+                             其他文件按条目内首个日期；无日期条目排除并计数（月报与区间相交算）
+                             词面零命中或命中少于 3 条时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，结果合并去重、来源随输出标注）
+                             按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多20条、每文件5条、片段800码点、总输出12000码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
   kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本
                              缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；--apply 机械应用：
@@ -151,7 +155,7 @@ function usage() {
                              全局层瘦身（不依赖项目层）：[已废弃] 超 8 条轮转到 <文件>-archive.md
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
   kom focus "一句话" [--if-ver <指纹>]   只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」
-  kom log "摘要"             追加今日轨迹（默认进"完成"）；正文写 hit: <文件>[:行] 记一次记忆命中
+  kom log "摘要"             追加今日轨迹（默认进"完成"）；正文写 hit: <文件>[:<指纹>] 记一次记忆命中（旧行号写法仍认）
            [--note]          进"结论 / 踩坑"（知识类，不催焦点；与 --open 互斥）
            [--open]          进"未竟"（并提醒更新 open-loops）
            [--focus "…"]     顺带刷新 open-loops 当前焦点
@@ -164,7 +168,7 @@ function usage() {
    kom batch residue <卡号> "<说明>" | --clear
    kom batch adopt <文件名>   跨机器接力：.current 缺失且多个批次自称在途时人工认领（唯一在途自动认领）
                               只接受 batches/ 下裸 .md 文件名；非法 .current 忽略并清除
-   kom batch list | close [--force]
+   kom batch list | close [--force]  close 后焦点自动接「下一步」首条未勾事项（无则用占位句）
   kom release <版本号>       发布批次：4 张标准卡 + 按上一 tag 预填变更区（--doc <权威文档> --if-ver <指纹>）
   kom drift [<文档>]         卡片勾选态 vs git 提交对账，揪「已落地未回写」半空卡
                              每张卡按自己进入文档的提交取基线——落地早于最后一次勾选态

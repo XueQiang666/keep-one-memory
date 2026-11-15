@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.16
+version: 0.0.21
 ---
 
 # Keep One Memory（kom）
@@ -19,6 +19,55 @@ version: 0.0.16
 
 ## 更新日志
 
+### 0.0.21 — 2026-11-15
+
+按需补漏批次（on-demand-gap-fixes E1-E5，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-13～D-19）：
+
+- **解析与相似度单点**：新增 `entries.mjs` 行级条目提取（cross / global-tidy 共用）；`text-sim.mjs` 增 `exact` / `rewrite` / `related` 三档，cross 与 global-tidy 引用档位，不再各写字面量阈值。
+- **命令面派生对账**：自测以 `CMD_SWITCHES` 为源核对 usage 命令集合，并检查 SKILL / README / command-reference 三处不缺命令；README 补齐 `forget` / `memver` / `reflect`。
+- **收尾断链提醒**：今天有写者登记或 git 记忆层提交、但无今日日志时，status / recall 轻推；`kom status --wrapup-ok` 消音 3 天，写今日日志后自然消失。
+- **规模观测**：status 输出 MEMVER 遍历文件/字节与最近一次 search 解析量（search 结果落 `local/reflect/search-stats.json`），先可观测再谈优化。
+- **三处小修**：batch close 后焦点自动接「下一步」首条未勾事项；search 结果被截断时给「继续查看」入口并点名最大来源；低命中（<3 条）也触发 glossary 扩展并合并去重。
+- 自测：新增组 69-73；文档同步 search / status / batch close / glossary 扩展口径。
+
+### 0.0.20 — 2026-11-15
+
+时间与稳定引用批次（time-and-stable-refs D1/D2，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-11/D-12）：
+
+- **时间过滤**：`kom search --since/--until YYYY-MM-DD`（可单用）——日志/日志归档/批次按文件名日期，其他文件按条目内首个日期；无日期条目排除并计数，月报按「与区间相交」算；日期格式错或 since>until 直接拒收。
+- **近 7 天摘要**：`kom recall` 在最近 1 篇日志之外，补 7 天窗口内每篇日报「完成」分区前 2 条（单条 60 字）；无日志不产噪。
+- **稳定条目 id**：search 输出 `id：<文件>:<条目内容指纹>`（md5 前 10，行号照显）；`kom log` 的 `hit:` 认指纹并校验条目存在性——上方插行仍有效、内容改动即失效；旧行号写法兼容。
+- 自测：新增组 67（时间过滤 / 摘要）、组 68（指纹 id / 插行稳定 / 失效指纹拒绝）；组 67 夹具改用相对日期，避免随运行日期腐烂。
+
+### 0.0.19 — 2026-11-15
+
+闭环硬化批次（closed-loop-hardening B1-B3，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-03～D-07）：
+
+- **eval 种子查询集**：没有用户自建 `local/reflect/eval-queries.json` 时，从 decisions 标题 / conventions 条目 / glossary 术语自动生成不超过 10 条种子，写入 `eval-queries.generated.json` 并直接跑；结果落盘 `eval-last.json`，`status` 显示「自建 / 自动生成条数 + 最近命中率」。自建查询集永远优先。
+- **通用判噪**：新增 `candidates.mjs` 判噪表单点。跨项目候选键 `cross:<内容哈希>`、全局并条候选键 `dup:<两条正文排序哈希>`；`status --cross` 与 `tidy --global` 输出 key 并给否决命令；`kom reflect --dismiss cross:/dup:` 写全局表，缺词判噪仍写项目表；`--list-dismissed` 分表展示。
+- **hit 校验**：命中目标必须落在记忆层内且存在，拼错/已删文件不入统计，`kom log` 回显跳过条数；日志写入不受影响。
+- **harvest 处置留痕**：候选文件头前 10 行写 `> 处置：已提炼 <日期>` 或 `> 处置：已丢弃 <日期> <原因>` 后，`status` 不再计数（保留原文是合法终态）。
+- 自测：新增组 64/65/66；组 60 的空查询集断言随 B1 行为更新（有记忆内容会自动生成种子）。文档：harvest 处置约定、memory-hygiene 命中校验说明。
+
+### 0.0.18 — 2026-11-15
+
+部署面收口（批次 deployment-surface A1/A2，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-01/D-02）：
+
+- **编辑器注册单表**：`EDITOR_REGISTRY`（base.mjs）成为接入入口表与 doctor 安装检查表的共同来源；新增 WorkBuddy 与 Qoder 条目（无已知全局指令入口，doctor 标「按需加载」）。doctor 扫描 TOOLS_HOME 的点目录与 `.config` 一层，对未注册但含已知指令文件或 `skills/keep-one-memory` 的目录点名（只提示不阻断；editors.json 自定义条目纳入已注册判定）。
+- **内联偏好指纹对账**：wire 在指针块写入 `kom-inline-ver`（profile 派生内容哈希）；doctor 与 recall 比对块内复制品与当前 profile，按 stale / 旧格式缺标记 / 多余旧条目三类点名并给「重跑 kom wire」。内联选条改为 `[必达]` 条目优先、再补「沟通与协作」节，总量仍为 5 条（既有契约不变）。
+- 自测：新增组 62（注册表与未接入检测）、组 63（内联版本对账 / [必达] 跨节内联 / 旧格式点名）。
+- 实机验证：重跑 wire 刷新 5 个编辑器入口并写入版本标记，doctor 转绿；未注册扫描点名 4 个未受检技能副本（.codebuddy / .minimax / .trae-cn / .workbuddy-ai），其新鲜度尚未纳入检查。
+
+### 0.0.17 — 2026-11-15
+
+全局 tidy 数据面收口（批次 global-tidy-hardening C1，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-08～D-10）：
+
+- **归档严格读取**：全局轮转读 `<文件>-archive.md` 改走 `readForRewrite`——归档存在但不可读时拒绝覆盖历史并退出 1（R-02 同型；0.0.16 新增的全局路径此前遗漏在修复面之外）。主文件读取同样严格化，不再把「读不到」报告成「0 条」。
+- **轮转幂等**：全局废弃轮转补 `archiveMarker` 内容哈希（与项目层 tidy 共用，定义移入 markdown.mjs 单点）；归档写成功、主文件没写成时重跑只清主文件，不再追加第二份。
+- **全局层写契约成文**：pref 只追加不改删；tidy --global 只搬不删且幂等；两者共用 `lockForCommand(GLOBAL_HOME)`。契约写进 references/memory-hygiene.md，prefs.mjs 与 global-tidy.mjs 文件头注释互为镜像。
+- **local 信号文件严格读取**：`hits.jsonl` / `dismissed.json` 读改写改严格边界——读取失败不覆盖历史；log 的命中记账失败仍不阻塞日志写入，判噪写入遇不可读明确拒绝。
+- 自测：新增组 61（groups-f.mjs），覆盖正常轮转、半状态重跑幂等、归档注入不可读（两文件不变 + 退出 1）、hits / dismissed 注入不可读、契约源码守卫。
+
 ### 0.0.16 — 2026-11-15
 
 全局记忆与自我反思进化批次（memory-evolution，9 卡一次落地，权威文档 `docs/plan/2026-11-15-global-memory-self-improvement.md`）：
@@ -31,7 +80,7 @@ version: 0.0.16
 - **G2 全局层瘦身**：`kom tidy --global` 把 `[已废弃]` 超 8 条轮转到 `<文件>-archive.md`（只搬不删）、12KB 软预算预警、同主题多条列并条候选。
 - **G3 全局层反思**：`kom reflect --global` 对 profile/coding-style/toolchain 跑重复结论/待确认老化/时效统计，只报告不自动改写（跨项目共享状态）。
 - **R3 反思时机**：`recall` / `status` 读候选区最新快照，超 14 天或从未跑过时轻推一次；`kom reflect --stale-ok` 消音 14 天。
-- **L2 命中反馈**：`search` 每条结果带 `id：<文件>:<行>`；`kom log` 正文写 `hit: <文件>[:行]` 即记一次引用（`local/reflect/hits.jsonl`）；`status` 统计近 30 天命中分布并列出零引用的「冷记忆」。
+- **L2 命中反馈**：`search` 每条结果带 `id：<文件>:<条目内容指纹>`（行号照旧展示）；`kom log` 正文写 `hit: <文件>:<指纹>` 即记一次引用（`local/reflect/hits.jsonl`，旧行号写法仍兼容）；`status` 统计近 30 天命中分布并列出零引用的「冷记忆」。
 - 自测：新增组 56–60（`groups-f.mjs`）；全量回归见批次记录。
 
 ### 0.0.15 — 2026-11-15

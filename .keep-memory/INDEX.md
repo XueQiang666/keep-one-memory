@@ -65,3 +65,4 @@ node scripts/kom.mjs tidy --global     # 全局层瘦身
 - [docs/plan/2026-11-12-memory-retrieval-roadmap.md](../docs/plan/2026-11-12-memory-retrieval-roadmap.md) — 检索与任务上下文排期（P0 已完成，P1 未启动）
 - [docs/plan/2026-11-15-memory-vision-vs-infra-review.md](../docs/plan/2026-11-15-memory-vision-vs-infra-review.md) — MCP/向量/sqlite 选型复议：维持不引入 + 重开条件 + 前置轻量项（漏检账本 → glossary 查询扩展 → kom reflect）
 - [docs/plan/2026-11-15-global-memory-self-improvement.md](../docs/plan/2026-11-15-global-memory-self-improvement.md) — 全局记忆与自我反思进化：9 项缺口（判噪留痕 / 时效 / 跨项目 / 漏检消费 / 质量度量 / 全局 tidy / 全局反思 / 时机 / 命中反馈）与落地记录
+- [docs/plan/2026-11-15-design-gap-analysis.md](../docs/plan/2026-11-15-design-gap-analysis.md) — 0.0.16 后设计层缺陷分析：19 条（8 主题）+ 5 批升级方向（A 部署面 / B 闭环硬化 / C 数据面 / D 时间与引用 / E 按需）

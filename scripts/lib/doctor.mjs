@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
+import { CWD, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
-import { loadEditorEntries, pointerPathProblems } from './wire.mjs';
+import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -41,15 +41,47 @@ export function deadLocalLinks(memDir, files) {
   return out;
 }
 
-// 已知的 skill 安装位置（用户级；项目级如 <proj>/.trae/skills 无法枚举，靠人跑 doctor）
-// 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错
-export const SKILL_INSTALL_DIRS = [
-  { name: 'ZCode', dir: '.zcode', sub: 'skills' },
-  { name: 'Claude Code', dir: '.claude', sub: 'skills' },
-  { name: 'Codex CLI', dir: '.codex', sub: 'skills' },
-  { name: 'QwenWork CN', dir: '.qwenworkcn', sub: 'skills' },
-  { name: 'WorkBuddy', dir: '.workbuddy', sub: 'skills' },
-];
+// 技能安装位置（从编辑器注册表单点派生）：有 skillSub 的条目才做安装检查。
+// 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错。
+export const SKILL_INSTALL_DIRS = EDITOR_REGISTRY.filter(e => e.skillSub)
+  .map(e => ({ name: e.name, dir: e.dir, sub: e.skillSub }));
+
+// 已知指令文件名：注册表里出现过的文件名 + 项目内常见契约名。
+// 未注册检测只认这些特征，不按目录名硬编码——新增编辑器不需要先改探测表。
+const KNOWN_INSTRUCTION_FILES = [...new Set([
+  ...EDITOR_REGISTRY.filter(e => e.file).map(e => path.basename(e.file)),
+  'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'QWEN.md',
+])];
+
+// 未注册的编辑器配置目录：扫 TOOLS_HOME 的点目录与 .config 一层，发现「像编辑器配置」
+// 但不在注册表里的目录，只提示（不计体检失败）——接入新编辑器可以走 editors.json，不必改代码。
+// extraDirs = editors.json 自定义条目已解析的配置目录（自定义注册同样算「已注册」）。
+export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
+  const out = [];
+  const registered = new Set([
+    ...EDITOR_REGISTRY.map(e => path.resolve(toolsHome, e.dir)),
+    ...extraDirs.map(d => path.resolve(d)),
+  ]);
+  const candidates = [];
+  try {
+    for (const e of fs.readdirSync(toolsHome, { withFileTypes: true })) {
+      if (e.isDirectory() && e.name.startsWith('.')) candidates.push(path.join(toolsHome, e.name));
+    }
+  } catch { return out; }
+  try {
+    const cfg = path.join(toolsHome, '.config');
+    for (const e of fs.readdirSync(cfg, { withFileTypes: true })) {
+      if (e.isDirectory()) candidates.push(path.join(cfg, e.name));
+    }
+  } catch { /* 无 .config：只有点目录候选 */ }
+  for (const dir of candidates) {
+    if (registered.has(path.resolve(dir))) continue;
+    const hit = KNOWN_INSTRUCTION_FILES.find(f => exists(path.join(dir, f)));
+    const hasSkill = exists(path.join(dir, 'skills', 'keep-one-memory'));
+    if (hit || hasSkill) out.push({ dir, via: hit ? `含 ${hit}` : '含 skills/keep-one-memory' });
+  }
+  return out;
+}
 
 // 目录清单：相对路径 → 内容哈希。doctor 用它做交付物比对——只比 kom.mjs 单文件
 // 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）。
@@ -132,6 +164,19 @@ export function cmdDoctor() {
       ok(`${e.name}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
     }
   }
+  // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
+  for (const e of EDITOR_REGISTRY) {
+    if (e.file || !e.skillSub) continue;
+    if (!exists(path.join(TOOLS_HOME, e.dir))) continue;
+    info(`${e.name}：无全局指令入口（按需加载：靠 skill 触发或项目指针）`);
+  }
+  // 发现到配置目录但未注册的编辑器：只提示不阻断（接入走 editors.json，不必改代码）。
+  // 含 skills/keep-one-memory 的目录是已经装了技能、却没纳入新鲜度检查的副本——点名比沉默安全。
+  const customDirs = loadEditorEntries().map(e => e.dir || path.dirname(e.file));
+  for (const d of discoverUnregisteredEditors(TOOLS_HOME, customDirs)) {
+    info(`发现未注册的编辑器配置目录 ${d.dir}（${d.via}）——如需接入：在 editors.json 注册后重跑 kom wire`
+      + `${d.via.includes('skills/') ? '；该技能副本未做新鲜度比对' : ''}`);
+  }
 
   // 2) 指针块版本：有块但缺 recall 行 = 旧单行版，能力没接上；
   //    块里写死的是本机脚本绝对路径——换机/移库后指向空气，doctor 必须点名（重跑 kom wire 修复）
@@ -180,6 +225,15 @@ export function cmdDoctor() {
   // 旧体检只验脚本路径测不到——doctor 必须把两个必经点都盖住
   for (const pr of pointerPathProblems()) {
     bad(`${pr.editor}：指针块记忆路径已失效（${pr.path}）→ 重跑 kom wire`);
+  }
+  // 内联偏好是 profile 的复制品（铁律 8 的唯一例外）：块内版本与当前派生值不一致
+  // = 必达通道在送旧结论。只报告不自动改——写权归 wire，避免并发写编辑器配置。
+  for (const pr of inlinePrefProblems()) {
+    bad(pr.kind === 'stale'
+      ? `${pr.editor}：内联偏好已过期（块内版本与当前 profile 不一致）→ 重跑 kom wire`
+      : pr.kind === 'legacy'
+        ? `${pr.editor}：内联偏好块缺版本标记（旧格式）→ 重跑 kom wire`
+        : `${pr.editor}：profile 已无可内联项但块内仍有旧内联 → 重跑 kom wire`);
   }
 
   // 3) 全局层

@@ -17,20 +17,30 @@ export const GLOBAL_FILES = ['profile.md', 'coding-style.md', 'toolchain.md', 'p
 // 一天的毫秒数：日期差/保留期计算统一定义，避免 86400000 散落各模块
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const PROJECT_FILES = ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md'];
-// 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
-// 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。
-export const EDITOR_ENTRIES = [
-  { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md' },
-  { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md' },
-  { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md' },
+// 编辑器注册表（单点）：接入（wire 指针）与安装检查（doctor 技能副本新鲜度）共用一张表。
+// dir = 配置目录（相对 TOOLS_HOME，存在即视为已安装）；
+// file = 全局指令文件（null = 无已知全局入口，按需加载：靠 skill 触发或项目指针）；
+// skillSub = 技能安装子目录（有值才做安装检查）。
+// 新增编辑器只改这张表；特殊入口仍可走 editors.json。
+export const EDITOR_REGISTRY = [
+  { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md', skillSub: 'skills' },
+  { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
   { name: 'Gemini CLI', dir: '.gemini', file: '.gemini/GEMINI.md', header: '# GEMINI.md' },
   { name: 'opencode', dir: '.config/opencode', file: '.config/opencode/AGENTS.md', header: '# AGENTS.md' },
   // gemini-cli 同源目录结构（commands/file-history/shell-snapshots），沿用 QWEN.md 惯例
-  { name: 'QwenWork CN', dir: '.qwenworkcn', file: '.qwenworkcn/QWEN.md', header: '# QWEN.md' },
-].map(e => ({
-  ...e,
+  { name: 'QwenWork CN', dir: '.qwenworkcn', file: '.qwenworkcn/QWEN.md', header: '# QWEN.md', skillSub: 'skills' },
+  // 只有技能目录、没有已知全局指令文件的编辑器：doctor 检查安装形态并标「按需加载」
+  { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
+  { name: 'Qoder', dir: '.qoder-cn', file: null, skillSub: 'skills' },
+];
+// 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
+// 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。
+export const EDITOR_ENTRIES = EDITOR_REGISTRY.filter(e => e.file).map(e => ({
+  name: e.name,
   dir: path.join(TOOLS_HOME, e.dir),
   file: path.join(TOOLS_HOME, e.file),
+  header: e.header,
 }));
 // 自定义编辑器入口：KOM_HOME/editors.json → { "entries": [{ "name": "Cursor", "file": ".cursor/AGENTS.md" }] }
 // file 用相对路径 / ~/ 开头时相对编辑器配置根（TOOLS_HOME）解析，绝对路径原样使用；

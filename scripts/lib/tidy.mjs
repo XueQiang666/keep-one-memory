@@ -3,12 +3,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 
 import { DAY_MS, GLOBAL_HOME, collapseBlank, eolOf, exists, fail, info, nowTime, ok, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, archiveMarker, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
@@ -17,11 +16,6 @@ import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 
 // ---------- tidy（接力棒自动瘦身）----------
 
-// 归档幂等标记（内容哈希）：归档写完、主文件没写成（进程被杀/rename 失败）后重跑时，
-// 同一批原文不再追加第二份；原文已在归档里，主文件照常清理。
-export function archiveMarker(text) {
-  return `<!-- kom-tidy:${createHash('md5').update(text, 'utf8').digest('hex').slice(0, 10)} -->`;
-}
 // 棒是每个新会话全量注入的工作内存，不是档案柜。预算按字节而不是条数：
 // 12 条 × 1.3KB = 15.7KB，按条数控制会让长条目整批绕过硬预算（只涨不收）。
 export const LOOPS_BUDGET_BYTES = 12 * 1024;

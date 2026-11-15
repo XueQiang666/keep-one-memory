@@ -63,9 +63,11 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 |---|---|
 | `init --global` / `init` | 初始化全局层 / 项目层，写编辑器与仓库指针 |
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
+| `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
-| `status` / `doctor` | 两层健康度 / 部署与安装一致性体检 |
-| `search <关键词…> [--all] [--scope <类别>]` | 跨全局层、项目层、日志、归档与批次卡检索 |
+| `status` / `memver` / `doctor` | 两层健康度 / 指纹轻量检查 / 部署与安装一致性体检 |
+| `search <关键词…> [--all] [--scope <类别>] [--since/--until <日期>]` | 跨全局层、项目层、日志、归档与批次卡检索，可按时间过滤 |
+| `reflect [--apply] [--words] [--eval]` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 查询集回归，判噪留痕 |
 | `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点 |
 | `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒） |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位 |

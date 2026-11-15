@@ -3,20 +3,24 @@
 // 结果就是 profile / toolchain 只增不减，过期条目永远留在开场注入面里。
 // 这里补三件机械可判的事：① [已废弃] 超量轮转到 <file>-archive.md（只搬不删）
 // ② 各文件软预算预警 ③ 同主题多条列并条候选（合不合是语义判断，交 agent）。
-// 全局层是跨项目共享状态：所有写操作走 lockForCommand(GLOBAL_HOME)。
+// 全局层写契约（与 prefs.mjs 同源，改一侧必须对另一侧）：pref 只追加不改删；
+// 本模块只搬不删且幂等（archiveMarker），两者共用 lockForCommand(GLOBAL_HOME)。
 import path from 'node:path';
 
-import { GLOBAL_HOME, eolOf, exists, info, ok, readText, todayStr, warn, writeText } from './base.mjs';
+import { GLOBAL_HOME, eolOf, exists, info, ok, readForRewrite, todayStr, warn, writeText } from './base.mjs';
+import { candidateKey, globalDismissPath, isDismissed, readDismissedAt } from './candidates.mjs';
+import { entryBody } from './entries.mjs';
 import { lockForCommand } from './lock.mjs';
+import { archiveMarker } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
-import { grams, jaccard } from './text-sim.mjs';
+import { SIMILARITY_TIERS, grams, jaccard } from './text-sim.mjs';
 
 // 单文件软预算：全局层是每会话全量注入，不是档案柜
 export const GLOBAL_BUDGET_BYTES = 12 * 1024;
 // [已废弃] 攒够这么多条才轮转：太少就搬会让归档文件碎成一堆，也增加写风险
 export const GLOBAL_DEPRECATED_THRESHOLD = 8;
-// 同主题并条候选：2-gram 相似度下限与最短长度（太短的条目片段重合无意义）
-export const GLOBAL_DUP_SIM = 0.55;
+// 同主题并条候选：相似度取 rewrite 档（同一句话的改写），最短长度防短片段巧合
+export const GLOBAL_DUP_SIM = SIMILARITY_TIERS.rewrite;
 export const GLOBAL_DUP_MIN_LEN = 20;
 
 const ENTRY_RE = /^-\s+\d{4}-\d{2}-\d{2}\s·/;
@@ -27,9 +31,13 @@ export function tidyGlobal(opts = {}) {
   const report = { files: [], moved: 0, dupCandidates: [], dryRun };
   if (!exists(GLOBAL_HOME)) return report;
   if (!dryRun) lockForCommand(GLOBAL_HOME, 'tidy --global');
+  // 全局判噪表：人工否决过的并条候选不再列出（键 = dup:两条正文排序后的内容哈希）
+  const dismissed = readDismissedAt(globalDismissPath());
   for (const f of GLOBAL_CONTENT_FILES) {
     const p = path.join(GLOBAL_HOME, f);
-    const md = readText(p);
+    // 严格读取：文件不存在跳过；权限/占用错误必须显式失败——静默跳过会让
+    // 「轮转未发生」被报告成「[已废弃] 0 条」，等于说谎
+    const md = readForRewrite(p);
     if (!md) continue;
     const lines = md.split(/\r?\n/);
     const eol = eolOf(md);
@@ -46,15 +54,23 @@ export function tidyGlobal(opts = {}) {
       deprecated: deprecatedIdx.length,
       overBudget: Buffer.byteLength(md, 'utf8') > GLOBAL_BUDGET_BYTES,
     });
-    // ① 废弃轮转：整行搬到 <name>-archive.md，原文删除该行（目标文件只追加）
+    // ① 废弃轮转：整行搬到 <name>-archive.md（只搬不删：主文件移除该行，归档保留原文）。
+    // 归档读取走严格边界：不可读时拒绝覆盖历史；同批原文已归档（归档成功、主文件没写成）
+    // 则只清主文件、不再追加——与项目层 tidy 同一幂等契约。
     if (deprecatedIdx.length >= GLOBAL_DEPRECATED_THRESHOLD) {
       const movedLines = deprecatedIdx.map(i => lines[i]);
       const archiveName = f.replace(/\.md$/, '-archive.md');
       const ap = path.join(GLOBAL_HOME, archiveName);
       if (!dryRun) {
-        const prev = readText(ap) || `# ${f} 归档\n\n> 从 ${f} 轮转的 [已废弃] 条目（只搬不删；轮转日期 ${todayStr()}）。\n\n`;
-        const out = `${prev.replace(/\s*$/, '')}\n\n${movedLines.join(eol)}${eol}`;
-        writeText(ap, out);
+        const archiveBody = movedLines.join(eol);
+        const prev = readForRewrite(ap);
+        if (!prev || !prev.includes(archiveBody)) {
+          const banner = [`# ${f} 归档`, '', `> 从 ${f} 轮转的 [已废弃] 条目（只搬不删；轮转日期 ${todayStr()}）。`, ''].join(eol);
+          const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : `${banner}${eol}`}`
+            + `## ${todayStr()} 全局废弃轮转（${movedLines.length} 条）${eol}${eol}`
+            + `${archiveMarker(archiveBody)}${eol}${archiveBody}${eol}`;
+          writeText(ap, block);
+        }
         const keep = lines.filter((_, i) => !deprecatedIdx.includes(i));
         let rest = keep.join(eol);
         if (!rest.endsWith('\n')) rest += eol;
@@ -66,13 +82,17 @@ export function tidyGlobal(opts = {}) {
     }
     // ③ 同主题并条候选：同文件内两条条目 2-gram 高相似，人工判断是否同一件事的多个版本
     const entries = entryIdx
-      .map(i => ({ i, body: lines[i].trim().replace(ENTRY_RE, '').replace(/\s*·\s*出处：.*$/, '').trim() }))
-      .filter(e => e.body.length >= GLOBAL_DUP_MIN_LEN && !lines[e.i].includes('[已废弃') && !/<[^>\n]{2,}>/.test(e.body));
+      .filter(i => !lines[i].includes('[已废弃'))
+      .map(i => ({ i, body: entryBody(lines[i]) }))
+      .filter(e => e.body && e.body.length >= GLOBAL_DUP_MIN_LEN);
     for (let a = 0; a < entries.length; a++) {
       for (let b = a + 1; b < entries.length; b++) {
         const sim = jaccard(grams(entries[a].body), grams(entries[b].body));
         if (sim >= GLOBAL_DUP_SIM) {
-          report.dupCandidates.push({ f, lineA: entries[a].i + 1, lineB: entries[b].i + 1, sim });
+          const key = candidateKey('dup', [entries[a].body, entries[b].body].sort().join('\n'));
+          if (!isDismissed(dismissed, key)) {
+            report.dupCandidates.push({ f, lineA: entries[a].i + 1, lineB: entries[b].i + 1, sim, key });
+          }
         }
       }
     }
@@ -96,8 +116,9 @@ export function reportGlobalTidy(r) {
   }
   if (r.dupCandidates.length) {
     warn(`全局同主题候选 ${r.dupCandidates.length} 对（相似度 ≥${GLOBAL_DUP_SIM}）：人工判断是否同一件事的多个版本，并条或标 [已废弃]`);
-    for (const d of r.dupCandidates.slice(0, 5)) info(`  ${d.f}:${d.lineA} 与 :${d.lineB}（相似度 ${d.sim.toFixed(2)}）`);
+    for (const d of r.dupCandidates.slice(0, 5)) info(`  ${d.f}:${d.lineA} 与 :${d.lineB}（相似度 ${d.sim.toFixed(2)}，key ${d.key}）`);
     if (r.dupCandidates.length > 5) info(`  …其余 ${r.dupCandidates.length - 5} 对见标记处`);
+    info('  否决某对候选：kom reflect --dismiss <key> --reason "<不是同一主题>"');
   } else {
     info('全局同主题候选：无');
   }

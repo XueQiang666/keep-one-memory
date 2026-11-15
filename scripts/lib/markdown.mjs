@@ -3,6 +3,7 @@
 
 import { NEXT_ITEM_RE, isPlaceholderLine, readText } from './base.mjs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 // ---------- 结构契约（单点定义）----------
 // 分区的「边界」与「标题提取」拆成两条常量。边界认 `##` 后跟任意空白或不跟空白（`##下一步` 也算
@@ -202,6 +203,19 @@ export function searchUnits(markdown, { adr = false } = {}) {
     add(rows.slice(i, end), row.indent !== null ? 'list' : 'paragraph'); i = end;
   }
   return out;
+}
+
+// 条目内容指纹（搜索 id / hit 记账共用）：只哈希条目正文，行号漂移不影响；
+// 内容一改指纹即变——id 失效是「这行记忆变了」的诚实信号，而不是误报。
+export function unitFingerprint(unit) {
+  return createHash('md5').update(String(unit?.text ?? ''), 'utf8').digest('hex').slice(0, 10);
+}
+
+// 归档幂等标记（内容哈希）：归档写完、主文件没写成（进程被杀 / rename 失败）后重跑时，
+// 同一批原文不再追加第二份；原文已在归档里，主文件照常清理。
+// 项目层 tidy 与全局层 tidy 共用同一标记形制（单点，防两处各写一种）。
+export function archiveMarker(text) {
+  return `<!-- kom-tidy:${createHash('md5').update(text, 'utf8').digest('hex').slice(0, 10)} -->`;
 }
 
 // 机器标记块（`<!-- xxx:start -->` … `<!-- xxx:end -->`）在行数组中的边界；

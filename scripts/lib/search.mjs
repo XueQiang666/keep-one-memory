@@ -4,9 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText, todayStr, writeText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
-import { fenceStates, glossaryTerms, markerBlock, searchUnits } from './markdown.mjs';
+import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { findProject, samePath } from './project.mjs';
@@ -17,6 +17,8 @@ import { findProject, samePath } from './project.mjs';
 // local/（个人笔记 + harvest 候选区）不搜——非正式层、可能含未脱敏原文，检索是找「入账的知识」。
 export const SEARCH_PER_FILE_SHOWN = 5;
 export const SEARCH_MAX_SHOWN = 20;
+// 低命中扩展门槛（D-14）：首轮命中少于此数时也做一次 glossary 扩展，与「零命中」共用同一条路径
+export const LOW_HIT_MIN = 3;
 export const SEARCH_SNIPPET_LIMIT = 800;
 export const SEARCH_STDOUT_LIMIT = 12000;
 // 片段渲染的三个预算参数（Q3-02 具名化）：省略标记预留 / 最短可展示剩余 / 命中词前上下文
@@ -27,6 +29,8 @@ const SNIPPET_CONTEXT_CHARS = 30;
 // 保证不劈开代理对；recall 按 UTF-16 .length 做注入预算（与字节上限同量级即可）；
 // tidy 按句读/条目边界搬运，保语义完整。三者服务对象不同，统一反而会引入误裁。
 const SCOPES = ['all', 'decisions', 'open-loops', 'logs', 'batches', 'archive'];
+// 规模观测落点（local/ 个人层，不入 MEMVER）：status 据此报「最近一次 search 解析量」
+export const SEARCH_STATS_FILE = 'local/reflect/search-stats.json';
 const points = text => Array.from(text);
 const size = text => points(text).length;
 function clipped(text, limit, marker = '…[元信息省略]') {
@@ -166,10 +170,50 @@ export function expandKeywords(kws, terms) {
   return changed ? { alts, note } : null;
 }
 
-// 检索核心：目标枚举 + 标题链/条目 AND 匹配 + glossary 扩展重查。
+// 时间过滤（D1）：日期来源按目标类型定——日志与批次用文件名日期（月报按月相交），
+// 其余文件取命中条目内的第一个 YYYY-MM-DD；推不出日期的条目在带时间过滤时排除并计数。
+function targetDateInfo(p) {
+  const name = path.basename(p);
+  const dir = path.basename(path.dirname(p));
+  if (dir === 'log' || dir === LOG_ARCHIVE_DIR) {
+    const d = name.match(/^(\d{4}-\d{2}-\d{2})\.md$/);
+    if (d) return { kind: 'day', day: d[1] };
+    const m = name.match(/^(\d{4}-\d{2})\.md$/);
+    if (m) return { kind: 'month', month: m[1] };
+  }
+  if (dir === 'batches') {
+    const d = name.match(/^(\d{4}-\d{2}-\d{2})-/);
+    if (d) return { kind: 'day', day: d[1] };
+  }
+  return null;
+}
+
+function unitDateInfo(unit, p) {
+  const fixed = targetDateInfo(p);
+  if (fixed) return fixed;
+  const m = unit.text.match(/\d{4}-\d{2}-\d{2}/);
+  return m ? { kind: 'day', day: m[0] } : null;
+}
+
+function inTimeRange(info, since, until) {
+  if (info.kind === 'day') {
+    if (since && info.day < since) return false;
+    if (until && info.day > until) return false;
+    return true;
+  }
+  // 月报：区间与该月有交集即纳入（月内条目不再细分，粗粒度可解释）
+  const first = `${info.month}-01`;
+  const lastDay = new Date(Number(info.month.slice(0, 4)), Number(info.month.slice(5, 7)), 0).getDate();
+  const last = `${info.month}-${String(lastDay).padStart(2, '0')}`;
+  if (since && last < since) return false;
+  if (until && first > until) return false;
+  return true;
+}
+
+// 检索核心：目标枚举 + 标题链/条目 AND 匹配 + glossary 扩展重查（可选时间过滤）。
 // 抽成纯读函数供 cmdSearch 渲染与 reflect --eval 复用——eval 必须与真实检索同源，
 // 另写一套「近似匹配」会让度量结果与用户实际看到的检索脱节。
-export function searchMemory({ proj, kws, scope = 'all', all = false }) {
+export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '' }) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(GLOBAL_HOME, f) });
@@ -191,15 +235,21 @@ export function searchMemory({ proj, kws, scope = 'all', all = false }) {
   }
   const hits = [];
   let skippedUnreadable = 0;
+  let undated = 0;
+  // 规模观测（D-18）：首轮实际读入的解析量，由 cmdSearch 落盘、status 展示
+  let parsedFiles = 0, parsedBytes = 0;
   // 扩展重查用到的备选词（首轮命中或未生成备选时为 null，输出不标注）
   let usedAlts = null;
   // 首轮用原始关键词；词面零命中时用 glossary 备选词扩展重查一次（R1）。
   // 扩展是「备选词之间 OR、关键词之间仍 AND」：原始词永远在场，扩展词只负责捞回换了说法的条目。
   const expanded = expandKeywords(kws, glossaryTerms(proj));
   for (let attempt = 0; attempt < 2; attempt++) {
+    let seen = null;
     if (attempt === 1) {
       if (!expanded) break; // 没生成任何备选：维持首轮结果，不产噪
       usedAlts = expanded.alts;
+      // 低命中扩展是「合并」而不是重扫替换：首轮已命中的条目不重复入列
+      seen = new Set(hits.map(h => `${h.t.p}|${h.unit.start}|${h.unit.type}`));
     }
     // 每个查询词一组备选：组内任一命中即算（OR），组间全部满足才命中（AND）
     const groups = attempt === 0 ? kws.map(k => [k.toLowerCase()]) : usedAlts;
@@ -213,10 +263,18 @@ export function searchMemory({ proj, kws, scope = 'all', all = false }) {
         if (exists(t.p)) skippedUnreadable++;
         continue;
       }
-      const matching = searchUnits(md, { adr: t.category === 'decisions' }).filter(unit => {
+      if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
+      let matching = searchUnits(md, { adr: t.category === 'decisions' }).filter(unit => {
         const hay = [...unit.headings.map(h => h.title), unit.text].join('\n').toLowerCase();
         return groups.every(group => group.some(k => hay.includes(k)));
       });
+      if (since || until) {
+        matching = matching.filter(u => {
+          const di = unitDateInfo(u, t.p);
+          if (!di) { if (attempt === 0) undated++; return false; }
+          return inTimeRange(di, since, until);
+        });
+      }
       // 一个标题已有命中的后代正文时，不再单独重复展示该标题。
       const covered = new Set(matching.filter(u => u.type !== 'heading').flatMap(u => u.headings.map(h => h.id)));
       for (const unit of matching) {
@@ -225,29 +283,40 @@ export function searchMemory({ proj, kws, scope = 'all', all = false }) {
         const title = heading.toLowerCase();
         const hay = [...unit.headings.map(h => h.title), unit.text].join('\n').toLowerCase();
         const deprecated = /\[已废弃[^\]\r\n]*\]/.test(heading) || unit.deprecated;
+        const key = `${t.p}|${unit.start}|${unit.type}`;
+        if (seen && seen.has(key)) continue;
+        if (seen) seen.add(key);
         hits.push({ t, unit, heading, order, deprecated,
           titleHits: groups.filter(group => group.some(k => title.includes(k))).length,
           phrase: hay.includes(flat.join(' ')) ? 1 : 0 });
       }
     }
-    if (attempt === 0 && hits.length) break;
+    // 零命中与低命中都做一次扩展；命中够多则维持首轮结果（D-14）
+    if (attempt === 0 && (hits.length >= LOW_HIT_MIN || !expanded)) break;
   }
   hits.sort((a, b) => Number(a.deprecated) - Number(b.deprecated) || b.titleHits - a.titleHits ||
     b.phrase - a.phrase || Number(a.t.archive) - Number(b.t.archive) || a.order - b.order || a.unit.start - b.unit.start);
-  return { hits, expanded, usedAlts, skippedUnreadable, targets: unique, related };
+  return { hits, expanded, usedAlts, skippedUnreadable, undated, parsedFiles, parsedBytes, targets: unique, related };
 }
 
 export function cmdSearch(args) {
   const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive]（标题链＋条目内 AND；不区分大小写）');
+  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD]（标题链＋条目内 AND；不区分大小写）');
   const contentScope = args.options?.scope ?? 'all';
   if (!SCOPES.includes(contentScope)) fail(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
+  const since = String(args.options?.since || '').trim();
+  const until = String(args.options?.until || '').trim();
+  for (const [k, v] of [['since', since], ['until', until]]) {
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) fail(`--${k} 需要 YYYY-MM-DD 日期（收到：${v}）`);
+  }
+  if (since && until && since > until) fail(`--since ${since} 晚于 --until ${until}：区间为空`);
   const all = !!args.flags.all;
   const proj = findProject(CWD);
-  const { hits, expanded, usedAlts, skippedUnreadable, related } = searchMemory({ proj, kws, scope: contentScope, all });
+  const { hits, expanded, usedAlts, skippedUnreadable, undated, parsedFiles, parsedBytes, related } = searchMemory({ proj, kws, scope: contentScope, all, since, until });
   const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
+  const timeNote = since || until ? ` · 时间 ${since || '…'}..${until || '…'}` : '';
 
-  let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope} · 范围：${scope}\n`;
+  let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope}${timeNote} · 范围：${scope}\n`;
   output += `# 全局层：${clipped(GLOBAL_HOME, 500)}${proj ? ` · 项目层：${clipped(proj.memDir, 500)}` : ''}\n`;
   if (usedAlts) output += `! glossary 扩展：${clipped(expanded.note.join('；'), 400)}（备选词 OR、原关键词 AND；词条来源 项目层 glossary.md）\n`;
   const perFile = new Map();
@@ -261,7 +330,7 @@ export function cmdSearch(args) {
     }
     const state = `${hit.deprecated ? '已废弃' : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}`;
     const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}\n`
-      + `   id：${hit.t.label}:${hit.unit.start}\n`
+      + `   id：${hit.t.label}:${unitFingerprint(hit.unit)}\n`
       + `   路径：${clipped(hit.t.p, 400)}\n   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
       + snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat());
     if (size(output) + size(block) > bodyLimit) { budgetOmitted++; continue; }
@@ -279,9 +348,27 @@ export function cmdSearch(args) {
       output += `已尝试 glossary 扩展（${clipped(expanded.note.join('；'), 400)}）仍无命中；词条不匹配可先补进 glossary.md\n`;
     }
   }
+  if (since || until) {
+    output += undated
+      ? `时间过滤排除无日期命中 ${undated} 条（只有日志/批次文件名或条目内 YYYY-MM-DD 可判区间；日条按日、月报与区间相交算）\n`
+      : `时间过滤：所有命中均带可判日期\n`;
+  }
   output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；上限省略 ${limitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
-  output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:行> 即记一次命中（status 据此区分活记忆/冷记忆）';
+  // 省略结果给继续入口（D-13）：至少点名最大来源，并给出不用改代码就能收窄的下一步
+  if (limitOmitted || budgetOmitted) {
+    const byFile = new Map();
+    for (const h of hits) byFile.set(h.t.label, (byFile.get(h.t.label) || 0) + 1);
+    const top = [...byFile.entries()].sort((a, b) => b[1] - a[1])[0];
+    output += `\n# 继续查看：用 --scope decisions|logs|batches|archive 收窄类别、增减关键词重试，或直接打开各条「路径」；本次最大来源 ${top ? `${top[0]}（${top[1]} 条）` : '无'}`;
+  }
+  output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:指纹> 即记一次命中（status 据此区分活记忆/冷记忆；旧行号写法仍认）';
   console.log(output);
   // 命中与无命中均属于读，保留版本基线刷新契约。
-  if (proj && !readOnlyMode()) noteVer(proj, 'read', 'search');
+  if (proj && !readOnlyMode()) {
+    try {
+      writeText(path.join(proj.memDir, SEARCH_STATS_FILE),
+        JSON.stringify({ date: todayStr(), files: parsedFiles, bytes: parsedBytes }));
+    } catch { /* 观测落盘是附赠信号，不阻塞检索 */ }
+    noteVer(proj, 'read', 'search');
+  }
 }

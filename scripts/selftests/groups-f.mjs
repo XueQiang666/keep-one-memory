@@ -2,10 +2,14 @@
 // 由 scripts/selftest.mjs 注册；公共夹具见 ../selftest-harness.mjs。
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 import {
-  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, group, kom, read, sandbox, write,
+  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, claudeMd, group, kom, read, sandbox, write,
 } from '../selftest-harness.mjs';
+import { SIMILARITY_TIERS, grams, jaccard } from '../lib/text-sim.mjs';
+import { entryBody } from '../lib/entries.mjs';
+import { CMD_SWITCHES } from '../lib/args.mjs';
 
 // ---------- 组 53：search 的 glossary 查询扩展（R1）----------
 function G53() {
@@ -36,10 +40,10 @@ function G53() {
     assertIncludes('R1 直接命中决策', r.out, '.keep-memory/decisions.md');
     assert('R1 直接命中不标注扩展', !r.out.includes('glossary 扩展'), r.out);
 
-    // 词根查询命中的是词条行本身（glossary 也是检索目标）——这也是正确答案，不标扩展
+    // 词根查询命中词条行本身；首轮 2 条属低命中（D-14），按新契约会扩展并标注来源
     const r1b = kom(['search', '燃料账'], s);
     assertIncludes('R1 词根命中词条行', r1b.out, 'glossary.md');
-    assert('R1 词根首轮即命中不标扩展', !r1b.out.includes('glossary 扩展'), r1b.out);
+    assertIncludes('R1 词根低命中标注扩展', r1b.out, 'glossary 扩展');
 
     // 查询词带限定词（词条 ⊂ 查询词）：词面零命中 → 扩展重查命中，输出标注扩展来源
     const r2 = kom(['search', '燃料账户余额'], s);
@@ -354,12 +358,12 @@ function G58() {
     assertIncludes('R2 eval 命中率', r.out, '命中率：1/2（50.0%）');
     assert('R2 eval 不写入记忆层', !read(path.join(MEM(s), 'decisions.md')).includes('[已废弃'), '');
 
-    // 无查询集时给出格式指引
+    // 无查询集且无可生成种子时给出格式指引（B1 起：有记忆内容会自动生成种子）
     const s2 = sandbox({ git: true });
     kom(['init', '--global'], s2);
     kom(['init'], s2);
     const r2 = kom(['reflect', '--eval'], s2);
-    assert('R2 无查询集提示', r2.out.includes('没有固定查询集'), r2.out);
+    assert('R2 无查询集提示', r2.out.includes('没有可用查询集'), r2.out);
     assertIncludes('R2 给出格式示例', r2.out, '"q":"燃料账"');
 
     // --eval 与 --apply 互斥
@@ -495,6 +499,567 @@ function G60() {
   }
 }
 
+// ---------- 组 61：全局 tidy 数据面收口（C1）----------
+// 覆盖 D-08/D-09/D-10：全局轮转严格读取 + 幂等标记 + local 信号文件读失败不覆盖。
+function G61() {
+  group('全局 tidy 数据面收口（C1）');
+
+  const globalProfileSandbox = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    return s;
+  };
+  const deprecatedProfile = (n = 8) => {
+    const lines = Array.from({ length: n }, (_, i) =>
+      `- 2026-01-${String(i + 1).padStart(2, '0')} · 废弃条目 ${i} [已废弃 2026-02-01] · 出处：test`);
+    return `# 用户画像（profile）\n\n## 其他偏好\n\n${lines.join('\n')}\n- 2026-11-15 · 活跃条目 · 出处：test\n`;
+  };
+  // 只让目标文件读取报错、其余读写正常（与 R-02 同一注入手法）
+  const runInjected = (s, targetFile, args) => {
+    const code = `import fs from 'node:fs'; import {pathToFileURL} from 'node:url';
+      const read = fs.readFileSync; const target = ${JSON.stringify(targetFile)};
+      fs.readFileSync = function(p, ...rest) {
+        if (String(p) === target) { const e = new Error('C1 injected EACCES'); e.code = 'EACCES'; throw e; }
+        return read.call(this, p, ...rest);
+      };
+      process.argv = [process.execPath, ${JSON.stringify(KOM)}, ...${JSON.stringify(args)}];
+      await import(pathToFileURL(${JSON.stringify(KOM)}).href);`;
+    return spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: s.proj, encoding: 'utf8',
+      env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools, KOM_READ_ONLY: '0' },
+    });
+  };
+
+  // 1) 正常轮转 + 半状态重跑幂等
+  {
+    const s = globalProfileSandbox();
+    const prof = path.join(s.home, 'profile.md');
+    const arc = path.join(s.home, 'profile-archive.md');
+    const original = deprecatedProfile(8);
+    write(prof, original);
+    write(arc, '# profile 归档\n- HISTORY_ROW\n');
+    const r1 = kom(['tidy', '--global'], s);
+    assert('C1 正常轮转退出码 0', r1.code === 0, r1.out + r1.err);
+    assert('C1 主文件废弃条目已搬走', !read(prof).includes('废弃条目 0'), read(prof));
+    assert('C1 归档保留历史与新增', read(arc).includes('HISTORY_ROW') && read(arc).includes('废弃条目 0'), read(arc));
+    assert('C1 归档带幂等标记', /kom-tidy:[0-9a-f]{10}/.test(read(arc)), read(arc));
+    // 模拟「归档写成功、主文件没写成」：主文件恢复为轮转前，归档已含同批原文
+    write(prof, original);
+    const r2 = kom(['tidy', '--global'], s);
+    assert('C1 半状态重跑退出码 0', r2.code === 0, r2.out + r2.err);
+    assert('C1 半状态重跑不重复追加', (read(arc).match(/废弃条目 0/g) || []).length === 1, read(arc));
+    assert('C1 半状态重跑清理主文件', !read(prof).includes('废弃条目 0'), read(prof));
+  }
+
+  // 2) 归档不可读：明确失败，归档与主文件都不动
+  {
+    const s = globalProfileSandbox();
+    const prof = path.join(s.home, 'profile.md');
+    const arc = path.join(s.home, 'profile-archive.md');
+    const profBody = deprecatedProfile(8);
+    const arcBody = '# profile 归档\n- HISTORY_ROW\n';
+    write(prof, profBody);
+    write(arc, arcBody);
+    const r = runInjected(s, arc, ['tidy', '--global']);
+    const out = (r.stdout || '') + (r.stderr || '');
+    assert('C1 归档不可读明确报读取失败', out.includes('读取失败'), out);
+    assert('C1 归档不可读退出码 1', r.status === 1, out);
+    assert('C1 归档不可读时主文件不变', read(prof) === profBody, read(prof));
+    assert('C1 归档不可读时归档不变', read(arc) === arcBody, read(arc));
+  }
+
+  // 3) local 信号文件读取失败不覆盖
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const hits = path.join(MEM(s), 'local', 'reflect', 'hits.jsonl');
+    const hitsBody = '{"date":"2026-11-01","file":"decisions.md","line":3}\n';
+    write(hits, hitsBody);
+    const r = runInjected(s, hits, ['log', '引用 hit: .keep-memory/decisions.md:3 的决策', '--note']);
+    const out = (r.stdout || '') + (r.stderr || '');
+    assert('C1 hits 不可读时 log 仍成功', r.status === 0, out);
+    assert('C1 hits 不可读时不被覆盖', read(hits) === hitsBody, read(hits));
+
+    const dis = path.join(MEM(s), 'local', 'reflect', 'dismissed.json');
+    const disBody = '{"updated":"2026-11-15","terms":{"alpha":{"date":"2026-11-15","reason":"x"}}}\n';
+    write(dis, disBody);
+    const r2 = runInjected(s, dis, ['reflect', '--dismiss', 'beta']);
+    const out2 = (r2.stdout || '') + (r2.stderr || '');
+    assert('C1 dismissed 不可读时拒绝写入', r2.status === 1 && out2.includes('读取失败'), out2);
+    assert('C1 dismissed 不可读时记录不变', read(dis) === disBody, read(dis));
+  }
+
+  // 4) 契约守卫：全局轮转必须走严格读取与幂等标记
+  {
+    const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'global-tidy.mjs')) || '';
+    assert('C1 全局 tidy 使用严格读取', /readForRewrite/.test(src));
+    assert('C1 全局 tidy 使用幂等标记', /archiveMarker/.test(src));
+  }
+}
+
+// ---------- 组 62：编辑器注册单表与未接入检测（A1）----------
+// 覆盖 D-01：接入表与安装检查表同源；新编辑器只改一张表；未注册目录被发现。
+function G62() {
+  group('编辑器注册单表与未接入检测（A1）');
+
+  // 未注册配置目录被发现（提示，不阻断体检）
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    write(path.join(s.tools, '.unknown-editor', 'AGENTS.md'), '# AGENTS.md\n');
+    const r = kom(['doctor'], s);
+    assert('A1 未注册目录被发现', r.out.includes('未注册') && r.out.includes('.unknown-editor'), r.out + r.err);
+    assert('A1 未注册只提示不阻断', r.code === 0, r.out + r.err);
+  }
+
+  // 无全局指令入口的注册编辑器被点名（Qoder 形态：有配置目录、无已知指令文件）
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    fs.mkdirSync(path.join(s.tools, '.qoder-cn'), { recursive: true });
+    const r = kom(['doctor'], s);
+    assert('A1 Qoder 被点名', r.out.includes('Qoder'), r.out);
+    assert('A1 Qoder 标按需加载', r.out.includes('按需加载'), r.out);
+    assert('A1 Qoder 不阻断体检', r.code === 0, r.out + r.err);
+  }
+
+  // 注册表单点：入口表与安装检查表都从 EDITOR_REGISTRY 派生
+  {
+    const baseSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'base.mjs')) || '';
+    const docSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'doctor.mjs')) || '';
+    assert('A1 编辑器注册表存在', /export const EDITOR_REGISTRY = \[/.test(baseSrc), baseSrc.slice(0, 200));
+    assert('A1 入口表由注册表派生', /EDITOR_REGISTRY\.filter/.test(baseSrc) && /export const EDITOR_ENTRIES/.test(baseSrc));
+    assert('A1 安装检查表由注册表派生', /EDITOR_REGISTRY\.filter/.test(docSrc) && /export const SKILL_INSTALL_DIRS/.test(docSrc));
+    assert('A1 Qoder 与 WorkBuddy 在注册表', baseSrc.includes("'.qoder-cn'") && baseSrc.includes("'.workbuddy'"));
+  }
+}
+
+// ---------- 组 63：内联偏好指纹对账（A2）----------
+// 覆盖 D-02：内联偏好是 profile 的复制品，必须带版本标记并能在 doctor/recall 被发现过期。
+function G63() {
+  group('内联偏好指纹对账（A2）');
+
+  const setup = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    write(path.join(s.home, 'profile.md'),
+      '# 用户画像（profile）\n\n## 沟通与协作\n\n- 2026-09-11 · A2_BASE 中文沟通 · 出处：test\n\n'
+      + '## 工作流\n\n- 2026-09-11 · A2_BASE_WORKFLOW 基线工作流 · 出处：test\n');
+    write(claudeMd(s), '# CLAUDE.md\n');
+    kom(['wire'], s);
+    return s;
+  };
+
+  // 1) wire 写入版本标记；profile 改动 → doctor/recall 报过期；重跑 wire 归零
+  {
+    const s = setup();
+    const p = path.join(s.home, 'profile.md');
+    assert('A2 wire 写入内联版本标记', /kom-inline-ver:[0-9a-f]{10}/.test(read(claudeMd(s)) || ''), read(claudeMd(s)));
+    write(p, (read(p) || '').replace('## 沟通与协作', '## 沟通与协作\n\n- 2026-11-15 · A2_STALE_ROW 新偏好 · 出处：test'));
+    const d1 = kom(['doctor'], s);
+    assert('A2 profile 改动后 doctor 报过期', d1.out.includes('内联偏好') && d1.out.includes('重跑 kom wire'), d1.out);
+    assert('A2 过期时体检失败', d1.code === 1, d1.out + d1.err);
+    const r1 = kom(['recall'], s);
+    assert('A2 recall 也提示内联过期', r1.out.includes('内联偏好'), r1.out);
+    kom(['wire'], s);
+    const d2 = kom(['doctor'], s);
+    assert('A2 重跑 wire 后体检通过', d2.code === 0, d2.out + d2.err);
+  }
+
+  // 2) [必达] 标记跨节内联（不限于「沟通与协作」）
+  {
+    const s = setup();
+    const p = path.join(s.home, 'profile.md');
+    write(p, (read(p) || '').replace('## 工作流', '## 工作流\n\n- 2026-11-15 · A2_MUST 推送需明令 [必达] · 出处：test'));
+    kom(['wire'], s);
+    assert('A2 必达条目被内联', (read(claudeMd(s)) || '').includes('A2_MUST'), read(claudeMd(s)));
+  }
+
+  // 3) 旧格式块（缺版本标记）被点名
+  {
+    const s = setup();
+    const f = claudeMd(s);
+    write(f, (read(f) || '').replace(/<!-- kom-inline-ver:[^>]*-->\r?\n/, ''));
+    const d = kom(['doctor'], s);
+    assert('A2 旧格式块被点名', d.out.includes('缺版本标记') || d.out.includes('旧格式'), d.out);
+    assert('A2 旧格式体检失败', d.code === 1, d.out + d.err);
+  }
+}
+
+// ---------- 组 64：eval 种子查询集与结果落盘（B1）----------
+// 覆盖 D-03：没有用户自建查询集时，从项目记忆自动生成种子并跑，结果落盘供 status 显示。
+function G64() {
+  group('eval 种子查询集与结果落盘（B1）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  write(path.join(MEM(s), 'decisions.md'),
+    '# 决策\n\n### 2026-11-01 · 燃料账户口径\n\n- 决定：燃料账户按卷分配，单源口径\n\n### 2026-11-02 · 批次水位\n\n- 决定：done 自动推进焦点水位\n');
+  write(path.join(MEM(s), 'glossary.md'),
+    '# 术语表（glossary）\n\n| 术语 | 含义 | 出处 / 日期 |\n|---|---|---|\n| 接力棒 | open-loops 的别称 | test |\n');
+  write(path.join(MEM(s), 'conventions.md'),
+    '# 本项目必须遵守的约定\n\n- 2026-11-01 · 记忆事实源只用 Markdown · 出处：test\n');
+
+  const r = kom(['reflect', '--eval'], s);
+  assert('B1 eval 退出码 0', r.code === 0, r.out + r.err);
+  assertIncludes('B1 自动生成标注', r.out, '自动生成');
+  const genPath = path.join(MEM(s), 'local', 'reflect', 'eval-queries.generated.json');
+  const gen = JSON.parse(read(genPath) || 'null');
+  assert('B1 生成文件为数组且 ≥3 条', Array.isArray(gen) && gen.length >= 3, read(genPath));
+  assert('B1 每条含 q 与 expect', Array.isArray(gen) && gen.every(x => x && x.q && x.expect), JSON.stringify(gen));
+  assert('B1 生成种子可命中', !r.out.includes('命中率：0/'), r.out);
+
+  const last = JSON.parse(read(path.join(MEM(s), 'local', 'reflect', 'eval-last.json')) || 'null');
+  assert('B1 结果已落盘', !!last && last.total >= 3 && typeof last.rate === 'number', JSON.stringify(last));
+  assert('B1 落盘命中数与输出一致', !!last && last.pass >= 1, JSON.stringify(last));
+
+  const st = kom(['status'], s);
+  assertIncludes('B1 status 显示查询集', st.out, 'eval 查询集');
+  assertIncludes('B1 status 显示命中率', st.out, '命中率');
+
+  // 用户自建查询集优先，不覆盖 generated
+  write(path.join(MEM(s), 'local', 'reflect', 'eval-queries.json'),
+    JSON.stringify([{ q: '接力棒', expect: 'glossary.md' }], null, 2));
+  const r2 = kom(['reflect', '--eval'], s);
+  assert('B1 自建优先', r2.out.includes('用户自建') && !r2.out.includes('自动生成'), r2.out);
+
+  // 空项目：无种子时仍给格式指引，不崩
+  const s2 = sandbox({ git: true });
+  kom(['init', '--global'], s2);
+  kom(['init'], s2);
+  const r3 = kom(['reflect', '--eval'], s2);
+  assert('B1 空项目不崩', r3.code === 0, r3.out + r3.err);
+  assertIncludes('B1 空项目提示无种子', r3.out, '没有可用查询集');
+}
+
+// ---------- 组 65：通用判噪（B2）----------
+// 覆盖 D-04：跨项目与并条候选带稳定 key；否决记入全局表，缺词判噪仍归项目表。
+function G65() {
+  group('通用判噪：跨项目与并条候选（B2）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  const pA = path.join(s.dir, 'pA');
+  const pB = path.join(s.dir, 'pB');
+  fs.mkdirSync(pA, { recursive: true });
+  fs.mkdirSync(pB, { recursive: true });
+  kom(['init'], s, { cwd: pA });
+  kom(['init'], s, { cwd: pB });
+  const row = '- 2026-11-01 · 提交前必须跑完整回归再推送 · 出处：test\n';
+  write(path.join(pA, '.keep-memory', 'conventions.md'), '# 本项目必须遵守的约定\n\n' + row);
+  write(path.join(pB, '.keep-memory', 'conventions.md'), '# 本项目必须遵守的约定\n\n' + row);
+
+  // 跨项目候选带稳定 key
+  const st1 = kom(['status', '--cross'], s, { cwd: pA });
+  assertIncludes('B2 跨项目候选出现', st1.out, '跨项目模式候选 1 组');
+  const key1 = (st1.out.match(/cross:[0-9a-f]{10}/) || [])[0];
+  assert('B2 候选带稳定 key', !!key1, st1.out);
+  assertIncludes('B2 候选给否决指引', st1.out, 'kom reflect --dismiss');
+
+  // 全局判噪：否决后不再提名，撤销后复现
+  const d1 = kom(['reflect', '--dismiss', key1, '--reason', '领域不同'], s, { cwd: pA });
+  assert('B2 跨项目判噪成功', d1.code === 0, d1.out + d1.err);
+  assert('B2 判噪写全局表', (read(path.join(s.home, 'local', 'reflect', 'dismissed.json')) || '').includes(key1), '');
+  const st2 = kom(['status', '--cross'], s, { cwd: pA });
+  assertIncludes('B2 否决后不再提名', st2.out, '跨项目模式候选：无');
+  kom(['reflect', '--undismiss', key1], s, { cwd: pA });
+  const st3 = kom(['status', '--cross'], s, { cwd: pA });
+  assertIncludes('B2 撤销后重新提名', st3.out, '跨项目模式候选 1 组');
+
+  // 并条候选带 key 并可判噪（全局 profile 两条相似条目）
+  write(path.join(s.home, 'profile.md'),
+    '# 用户画像（profile）\n\n## 其他偏好\n\n'
+    + '- 2026-11-01 · 全局层写入口只追加不改删，轮转由 tidy 负责 · 出处：a\n'
+    + '- 2026-11-02 · 全局层写入口只追加不改删，轮转交给 tidy 负责 · 出处：b\n');
+  const t1 = kom(['tidy', '--global', '--dry-run'], s);
+  assertIncludes('B2 并条候选出现', t1.out, '全局同主题候选');
+  const key2 = (t1.out.match(/dup:[0-9a-f]{10}/) || [])[0];
+  assert('B2 并条候选带 key', !!key2, t1.out);
+  kom(['reflect', '--dismiss', key2, '--reason', '不是同一主题'], s, { cwd: pA });
+  const t2 = kom(['tidy', '--global', '--dry-run'], s);
+  assert('B2 并条否决后不列出', !t2.out.includes(key2), t2.out);
+
+  // 两表分离：缺词判噪仍落项目表，列表能同时看到两表
+  kom(['reflect', '--dismiss', 'some-term', '--reason', 'noise'], s, { cwd: pA });
+  const projTable = read(path.join(pA, '.keep-memory', 'local', 'reflect', 'dismissed.json')) || '';
+  assert('B2 缺词判噪仍落项目表', projTable.includes('some-term'), projTable);
+  const list = kom(['reflect', '--list-dismissed'], s, { cwd: pA });
+  assert('B2 列表包含两表', list.out.includes('some-term') && list.out.includes(key2), list.out);
+}
+
+// ---------- 组 66：hit 校验与 harvest 处置（B3）----------
+// 覆盖 D-06/D-07：hit 目标不存在不入统计；harvest 候选文件写处置行后不再计数。
+function G66() {
+  group('hit 校验与 harvest 处置（B3）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+
+  // 有效 hit 记录
+  const r1 = kom(['log', '按 hit: .keep-memory/decisions.md:3 执行', '--note'], s);
+  assert('B3 有效 hit 退出码 0', r1.code === 0, r1.out + r1.err);
+  let hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('B3 有效 hit 已记录', hits.includes('decisions.md'), hits);
+
+  // 无效 hit：不写入统计，回显提示，日志仍成功
+  const r2 = kom(['log', '按 hit: .keep-memory/ghost.md:9 执行', '--note'], s);
+  assert('B3 无效 hit 不影响日志', r2.code === 0, r2.out + r2.err);
+  assertIncludes('B3 无效 hit 有提示', r2.out, '目标不存在');
+  hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('B3 无效 hit 不入统计', !hits.includes('ghost.md'), hits);
+  assert('B3 有效记录仍只有一条', (hits.match(/decisions\.md/g) || []).length === 1, hits);
+
+  // harvest 处置行：已处置不计，未处置才提醒（先清掉 init 自动采集的候选文件）
+  fs.rmSync(path.join(MEM(s), 'local', 'harvest'), { recursive: true, force: true });
+  write(path.join(MEM(s), 'local', 'harvest', 'a.md'), '# 候选 A\n\n> 处置：已提炼 2026-11-15\n');
+  write(path.join(MEM(s), 'local', 'harvest', 'b.md'), '# 候选 B\n\n正文\n');
+  const st = kom(['status'], s);
+  assertIncludes('B3 未处置才计数', st.out, '1 个文件待提炼');
+  write(path.join(MEM(s), 'local', 'harvest', 'c.md'), '# 候选 C\n\n> 处置：已丢弃 2026-11-15 无新契约\n');
+  const st2 = kom(['status'], s);
+  assertIncludes('B3 已丢弃不计数', st2.out, '1 个文件待提炼');
+  assert('B3 不误报 3 个', !st2.out.includes('3 个文件待提炼'), st2.out);
+}
+
+// ---------- 组 67：时间维度检索与近 7 天摘要（D1）----------
+// 覆盖 D-11：search 按条目日期/日志文件名过滤；无日期条目显式排除；recall 给近期完成摘要。
+function G67() {
+  group('时间维度检索与近 7 天摘要（D1）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  // 日期用相对今天生成：固定日期会让 recall 的「近 7 天」与 --since/--until 随运行日期腐烂
+  const dOld = DAYS_AGO(6), dNew = DAYS_AGO(1);
+  write(path.join(MEM(s), 'log', `${dOld}.md`), `# ${dOld} 工作日志\n\n## 完成\n- 10:00 旧日志任务甲\n`);
+  write(path.join(MEM(s), 'log', `${dNew}.md`), `# ${dNew} 工作日志\n\n## 完成\n- 10:00 新日志任务乙\n`);
+  write(path.join(MEM(s), 'decisions.md'),
+    `# 决策\n\n### ${DAYS_AGO(8)} · 旧决策丙\n\n- 决定：旧决策内容\n\n### ${dNew} · 新决策丁\n\n- 决定：新决策内容\n`);
+  write(path.join(MEM(s), 'conventions.md'), '# 本项目必须遵守的约定\n\n- 无日期约定戊\n');
+
+  const r1 = kom(['search', '任务', '--since', DAYS_AGO(3)], s);
+  assert('D1 since 退出码 0', r1.code === 0, r1.out + r1.err);
+  assertIncludes('D1 since 命中新日志', r1.out, '新日志任务乙');
+  assert('D1 since 排除旧日志', !r1.out.includes('旧日志任务甲'), r1.out);
+  assertIncludes('D1 输出时间过滤说明', r1.out, '时间');
+
+  const r2 = kom(['search', '任务', '--until', DAYS_AGO(4)], s);
+  assertIncludes('D1 until 命中旧日志', r2.out, '旧日志任务甲');
+  assert('D1 until 排除新日志', !r2.out.includes('新日志任务乙'), r2.out);
+
+  const r3 = kom(['search', '决策', '--since', DAYS_AGO(4)], s);
+  assertIncludes('D1 决策按日期保留新', r3.out, '新决策丁');
+  assert('D1 决策按日期排除旧', !r3.out.includes('旧决策丙'), r3.out);
+
+  const r4 = kom(['search', '无日期约定', '--since', DAYS_AGO(30)], s);
+  assert('D1 无日期条目被排除', !r4.out.includes('无日期约定戊'), r4.out);
+  assertIncludes('D1 报告无日期排除', r4.out, '无日期');
+
+  assert('D1 since 格式错拒收', kom(['search', '任务', '--since', '2026/11/13'], s).code === 1);
+  assert('D1 since>until 拒收', kom(['search', '任务', '--since', '2026-11-15', '--until', '2026-11-01'], s).code === 1);
+
+  const rc = kom(['recall'], s);
+  assert('D1 recall 摘要出现', rc.out.includes('近 7 天') && rc.out.includes('SUMMARY'), rc.out);
+  assert('D1 摘要含新旧日志', rc.out.includes('旧日志任务甲') && rc.out.includes('新日志任务乙'), rc.out);
+
+  const s2 = sandbox({ git: true });
+  kom(['init', '--global'], s2);
+  kom(['init'], s2);
+  const rc2 = kom(['recall'], s2);
+  assert('D1 无日志不输出摘要', !rc2.out.includes('近 7 天日志摘要'), rc2.out);
+}
+
+// ---------- 组 68：稳定条目 id（D2）----------
+// 覆盖 D-12：search 的 id 用条目内容指纹而非行号；hit 认指纹，仍兼容旧行号写法。
+function G68() {
+  group('稳定条目 id（D2）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  const dec = path.join(MEM(s), 'decisions.md');
+  write(dec, '# 决策\n\n### 2026-11-14 · 稳定条目甲\n\n- 决定：稳定条目甲内容\n\n'
+    + '### 2026-11-15 · 稳定条目乙\n\n- 决定：稳定条目乙内容\n');
+
+  const r1 = kom(['search', '稳定条目甲'], s);
+  const m = r1.out.match(/id：([^\s:]+\.md):([0-9a-f]{10})/);
+  assert('D2 id 带内容指纹', !!m, r1.out);
+  assert('D2 id 不再用行号', !/id：[^\n]*\.md:\d{1,5}\n/.test(r1.out), r1.out);
+  if (!m) return;
+  const [, file, fp] = m;
+
+  // 在条目上方插入行：行号漂移，内容指纹不变
+  write(dec, `# 决策\n\n- 08:00 顶部插入的说明行\n\n${read(dec).replace('# 决策\n\n', '')}`);
+  const r2 = kom(['search', '稳定条目甲'], s);
+  assert('D2 行号漂移后指纹不变', r2.out.includes(`id：${file}:${fp}`), r2.out);
+
+  const h1 = kom(['log', `按 hit: ${file}:${fp} 执行`, '--note'], s);
+  assert('D2 指纹 hit 不拒写', h1.code === 0 && !h1.out.includes('命中记账跳过'), h1.out + h1.err);
+  let hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('D2 指纹已入账', hits.includes(`"fp":"${fp}"`), hits);
+
+  const h2 = kom(['log', `按 hit: ${file}:deadbeef00 执行`, '--note'], s);
+  assert('D2 失效指纹不影响日志', h2.code === 0, h2.out + h2.err);
+  assertIncludes('D2 失效指纹有提示', h2.out, '指纹');
+  hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('D2 失效指纹不入账', !hits.includes('deadbeef00'), hits);
+
+  const h3 = kom(['log', `按 hit: ${file}:3 执行`, '--note'], s);
+  assert('D2 行号写法兼容', h3.code === 0 && !h3.out.includes('命中记账跳过'), h3.out + h3.err);
+  hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('D2 行号兼容入账', hits.includes('"line":3'), hits);
+}
+
+// ---------- 组 69：条目解析与相似度档位单点（E1）----------
+// 覆盖 D-15：相似度阈值收成三档单点，cross/global-tidy 共用行级条目提取器。
+function G69() {
+  group('条目解析与相似度档位单点（E1）');
+  const root = KOM_DIR_FOR_TEST;
+  const gt = read(path.join(root, 'scripts', 'lib', 'global-tidy.mjs')) || '';
+  const cr = read(path.join(root, 'scripts', 'lib', 'cross.mjs')) || '';
+
+  assert('E1 三档阈值单点', SIMILARITY_TIERS.exact === 1 && SIMILARITY_TIERS.rewrite === 0.55
+    && SIMILARITY_TIERS.related === 0.4, JSON.stringify(SIMILARITY_TIERS));
+  assert('E1 global-tidy 引用 rewrite 档', gt.includes('SIMILARITY_TIERS.rewrite')
+    && !/GLOBAL_DUP_SIM\s*=\s*0\.55/.test(gt), gt.slice(0, 200));
+  assert('E1 cross 引用 related/rewrite 档', cr.includes('SIMILARITY_TIERS.related')
+    && cr.includes('SIMILARITY_TIERS.rewrite') && !/CROSS_SIM_MIN\s*=\s*0\.4/.test(cr), cr.slice(0, 200));
+  assert('E1 两处共用条目提取器', gt.includes("from './entries.mjs'") && cr.includes("from './entries.mjs'")
+    && !cr.includes('function entryBody'), '');
+
+  const body = entryBody('- 2026-11-15 · 提交信息用中文加英文 type 前缀 · 出处：user');
+  assert('E1 剥日期与出处', body === '提交信息用中文加英文 type 前缀', JSON.stringify(body));
+  assert('E1 占位与废弃排除',
+    entryBody('- 2026-11-15 · <背景：写什么>') === null
+    && entryBody('- 2026-11-15 · 旧结论 [已废弃 2026-10-01]') === null, '');
+
+  const a = '提交信息用中文加英文 type 前缀';
+  const b = '提交信息用中文并带英文 type 前缀';
+  const sim = jaccard(grams(a), grams(b));
+  assert('E1 同一夹具相似度可复算', sim > SIMILARITY_TIERS.related && sim < 1, String(sim));
+}
+
+// ---------- 组 70：命令面文档派生对账（E2）----------
+// 覆盖 D-17：命令清单以 CMD_SWITCHES 为源，usage / SKILL / README / reference 四处不得缺命令。
+function G70() {
+  group('命令面文档派生对账（E2）');
+  const root = KOM_DIR_FOR_TEST;
+  const doc = p => read(path.join(root, p)) || '';
+  const cmds = Object.keys(CMD_SWITCHES);
+  const src = doc('scripts/kom.mjs');
+  const usage = src.slice(src.indexOf('function usage()'), src.indexOf('const argv = process.argv'));
+  const used = new Set([...usage.matchAll(/\bkom\s+([a-z][a-z0-9-]*)/g)].map(m => m[1]).filter(x => x !== 'batch'));
+  const missingInUsage = cmds.filter(c => !used.has(c));
+  const extraInUsage = [...used].filter(c => !cmds.includes(c));
+  assert('E2 usage 命令集合与 CMD_SWITCHES 相等', !missingInUsage.length && !extraInUsage.length,
+    `缺：${missingInUsage.join(',') || '无'}；多：${extraInUsage.join(',') || '无'}`);
+  assert('E2 usage 列出 release 的 --if-ver', /kom release[^\n]*--if-ver/.test(usage), '');
+
+  for (const f of ['SKILL.md', 'README.md', 'references/command-reference.md']) {
+    const words = new Set(doc(f).split(/[^A-Za-z0-9_-]+/));
+    const missing = cmds.filter(c => !words.has(c));
+    assert(`E2 ${f} 无缺命令`, missing.length === 0, `缺：${missing.join(',')}`);
+  }
+}
+
+// ---------- 组 71：收尾断链提醒（E3）----------
+// 覆盖 D-19：今天有记忆写入（写者登记 / git 提交）但没有今日日志时，status/recall 轻推；
+// 写日志后自然消失，--wrapup-ok 可消音。
+function G71() {
+  group('收尾断链提醒（E3）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  kom(['batch', 'new', 't'], s);
+  kom(['batch', 'add', 'T1', '测试卡'], s);
+  kom(['batch', 'start', 'T1'], s);
+  assertIncludes('E3 status 报断链', kom(['status'], s).out, '收尾提醒');
+  assertIncludes('E3 recall 报断链', kom(['recall'], s).out, '收尾提醒');
+
+  const d = kom(['status', '--wrapup-ok'], s);
+  assert('E3 消音命令可用', d.code === 0 && d.out.includes('消音'), d.out + d.err);
+  assert('E3 消音后不再提', !kom(['status'], s).out.includes('收尾提醒'), '');
+
+  const s2 = sandbox({ git: true });
+  kom(['init', '--global'], s2);
+  kom(['init'], s2);
+  kom(['batch', 'new', 't'], s2);
+  kom(['batch', 'add', 'T1', '测试卡'], s2);
+  kom(['batch', 'start', 'T1'], s2);
+  kom(['log', '今天已记'], s2);
+  assert('E3 有今日日志不提', !kom(['status'], s2).out.includes('收尾提醒'), '');
+
+  const s3 = sandbox({ git: true });
+  kom(['init', '--global'], s3);
+  kom(['init'], s3);
+  assert('E3 无写入不提', !kom(['status'], s3).out.includes('收尾提醒'), '');
+}
+
+// ---------- 组 72：规模观测（E4）----------
+// 覆盖 D-18：status 输出 MEMVER 遍历量与最近一次 search 解析量，先可观测再谈优化。
+function G72() {
+  group('规模观测（E4）');
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  kom(['search', '不存在的关键词甲'], s);
+  const st = kom(['status'], s);
+  assertIncludes('E4 status 报规模观测', st.out, '规模观测');
+  assert('E4 MEMVER 遍历字节可见', /MEMVER 遍历 \d+ 文件 \/ [\d.]+KB/.test(st.out), st.out);
+  assert('E4 search 解析量已落盘', /最近 search 解析 .*\d+ 文件 \/ [\d.]+KB/.test(st.out), st.out);
+
+  const s2 = sandbox({ git: true });
+  kom(['init', '--global'], s2);
+  kom(['init'], s2);
+  const st2 = kom(['status'], s2);
+  assertIncludes('E4 未检索时标无记录', st2.out, '最近 search 解析 无记录');
+}
+
+// ---------- 组 73：三处小修（E5）----------
+// D-16 close 后焦点接「下一步」首条；D-13 search 省略给继续入口与最大来源；
+// D-14 低命中（1-2 条）也触发 glossary 扩展并合并去重。
+function G73() {
+  group('三处小修：close 接棒 / 省略入口 / 低命中扩展（E5）');
+
+  // D-16
+  const s1 = sandbox({ git: true });
+  kom(['init', '--global'], s1);
+  kom(['init'], s1);
+  const lp = path.join(MEM(s1), 'open-loops.md');
+  write(lp, read(lp).replace('## 下一步', '## 下一步\n- [ ] 下一步事项甲'));
+  kom(['batch', 'new', 'b'], s1);
+  kom(['batch', 'add', 'C1', '测试卡'], s1);
+  kom(['batch', 'start', 'C1'], s1);
+  kom(['batch', 'done', 'C1'], s1);
+  const cl = kom(['batch', 'close'], s1);
+  assertIncludes('E5 close 回显焦点来源', cl.out, '焦点已接');
+  const focusSec = read(lp).slice(read(lp).indexOf('## 当前焦点'));
+  assert('E5 焦点接下一步首条', focusSec.includes('下一步事项甲'), focusSec.slice(0, 300));
+
+  // D-13
+  const s2 = sandbox({ git: true });
+  kom(['init', '--global'], s2);
+  kom(['init'], s2);
+  write(path.join(MEM(s2), 'decisions.md'),
+    `# 决策\n\n${Array.from({ length: 6 }, (_, i) => `### 2026-11-15 · 检索项${i + 1}\n\n- 决定：条目${i + 1}\n`).join('\n')}`);
+  const sr = kom(['search', '检索项'], s2);
+  assertIncludes('E5 省略给继续入口', sr.out, '继续查看');
+  assertIncludes('E5 点名最大来源', sr.out, 'decisions.md');
+
+  // D-14
+  const s3 = sandbox({ git: true });
+  kom(['init', '--global'], s3);
+  kom(['init'], s3);
+  // 原查询只命中 1 条；备选词来自 glossary（查询包含词条），扩展后捞回另一条并去重
+  write(path.join(MEM(s3), 'glossary.md'),
+    '# 术语表（glossary）\n\n| 术语 | 含义 | 出处 / 日期 |\n|---|---|---|\n| 燃料账户 | 预算池 | 2026-11-15 |\n');
+  write(path.join(MEM(s3), 'conventions.md'), '# 本项目必须遵守的约定\n\n- 燃料账户管理规范\n');
+  write(path.join(MEM(s3), 'decisions.md'),
+    '# 决策\n\n### 2026-11-15 · 燃料账户落地\n\n- 决定：备用条目\n');
+  const lr = kom(['search', '燃料账户管理'], s3);
+  assertIncludes('E5 低命中触发扩展', lr.out, 'glossary 扩展');
+  assertIncludes('E5 扩展结果已合并', lr.out, '燃料账户落地');
+  assertIncludes('E5 原命中仍在', lr.out, '燃料账户管理规范');
+}
+
 export const groups = [
   { n: 53, fn: G53 },
   { n: 54, fn: G54 },
@@ -504,4 +1069,17 @@ export const groups = [
   { n: 58, fn: G58 },
   { n: 59, fn: G59 },
   { n: 60, fn: G60 },
+  { n: 61, fn: G61 },
+  { n: 62, fn: G62 },
+  { n: 63, fn: G63 },
+  { n: 64, fn: G64 },
+  { n: 65, fn: G65 },
+  { n: 66, fn: G66 },
+  { n: 67, fn: G67 },
+  { n: 68, fn: G68 },
+  { n: 69, fn: G69 },
+  { n: 70, fn: G70 },
+  { n: 71, fn: G71 },
+  { n: 72, fn: G72 },
+  { n: 73, fn: G73 },
 ];

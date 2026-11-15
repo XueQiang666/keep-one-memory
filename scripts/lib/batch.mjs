@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
-import { escapeRe, exists, fail, info, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { escapeRe, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
-import { SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { QUOTE_LINE_RE, SECTION_BOUNDARY_RE, sectionBounds } from './markdown.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -203,6 +203,23 @@ function focusWatermark(proj, text) {
   }
 }
 
+// 关批后接棒（D-16）：「下一步」首条未勾事项提升为焦点，省掉收尾再跑一次 focus。
+// 跳过引导行、占位行与已完成勾行；剥掉「接自焦点」与日期尾注，焦点只留事项本体。
+function firstNextAction(proj) {
+  const lines = (readText(path.join(proj.memDir, 'open-loops.md')) || '').split(/\r?\n/);
+  const sec = sectionBounds(lines, /^##\s*下一步/);
+  if (!sec) return null;
+  for (let i = sec.start; i < sec.end; i++) {
+    const t = lines[i].trim();
+    if (!t || QUOTE_LINE_RE.test(t) || isPlaceholderLine(t)) continue;
+    if (/^-\s*\[x\]/i.test(t)) continue;
+    const text = t.replace(/^(?:-|\d+\.)\s*\[( |x|~)\]\s*/, '').replace(/^(?:-|\d+\.)\s+/, '')
+      .replace(/^（接自焦点 \d{4}-\d{2}-\d{2}）\s*/, '').replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '').trim();
+    if (text) return text;
+  }
+  return null;
+}
+
 function assertCardId(id) {
   if (typeof id !== 'string' || !/^\S+$/.test(id)) fail('卡号必须是非空且不含空白的单个 token');
 }
@@ -372,15 +389,18 @@ function batchSubClose(proj, b, args) {
   }
   requireFocusReady(proj, 'batch close');
   const residues = residueLines(b);
+  let promoted = null;
   batchTransition(proj, b, 'close', () => {
     closeBatchState(b.lines, todayStr());
     saveBatch(b);
     appendLog(proj, '## 完成',
       `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
     fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true });
-    focusWatermark(proj, '无在途批次 → 见 open-loops「下一步」');
+    promoted = firstNextAction(proj);
+    focusWatermark(proj, promoted ? `${promoted}（接自 open-loops「下一步」）` : '无在途批次 → 见 open-loops「下一步」');
   });
   ok(`批次已关闭：${b.name}（摘要已记入今日日志）`);
+  if (promoted) info(`焦点已接「下一步」首条：${promoted}`);
   if (residues.length) warn(`残留 ${residues.length} 条未清，明细见批次文件 ${path.basename(b.file)}`);
   touchActivity(proj);
   noteVer(proj, 'write', 'batch close');
