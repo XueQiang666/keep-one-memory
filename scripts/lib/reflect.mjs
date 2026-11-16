@@ -15,7 +15,7 @@ import { lockForCommand } from './lock.mjs';
 import { fenceStates, glossaryTerms, itemBlocks } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
-import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { findProject, requireProject } from './project.mjs';
 import { searchMemory } from './search.mjs';
 import { touchActivity } from './registry.mjs';
@@ -83,7 +83,8 @@ export function findDuplicateGroupsIn(memDir, files, scan = null) {
     const p = path.join(memDir, f);
     if (!readText(p)) continue;
     let byKey;
-    try { byKey = scanFileItems(memDir, f); } catch { continue; }
+    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable，「0 候选」与「文件读不到」可分
+    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
     if (scan) {
       scan.files++;
       for (const items of byKey.values()) scan.entries += items.length;
@@ -107,7 +108,8 @@ export function findStalePendingIn(memDir, files, scan = null, days = null) {
     const p = path.join(memDir, f);
     if (!readText(p)) continue;
     let byKey;
-    try { byKey = scanFileItems(memDir, f); } catch { continue; }
+    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable
+    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
     if (scan) {
       scan.files++;
       for (const items of byKey.values()) scan.entries += items.length;
@@ -396,6 +398,10 @@ export function applyMergeDuplicates(proj, dups, today) {
       const losers = sorted.slice(0, -1); // 无日期视为最旧；最新一条（日期最大）保留
       let groupMarked = false;
       for (const loser of losers) {
+        // TOCTOU 护栏：扫描与应用之间文件可能被手工编辑，行号已漂移——现场首行与扫描时
+        // 原文首行不符（或行号越界）就跳过该条，绝不盲改；标错行是静默数据损坏（F-11）。
+        // raw 是条目块全文（首行 + 缩进子行 join('\n')），首行比对才对齐。
+        if (lines[loser.idx[0]] !== loser.raw.split('\n')[0]) continue;
         const markedLine = deprecateLine(lines[loser.idx[0]], today);
         if (markedLine == null) continue;
         lines[loser.idx[0]] = markedLine;
@@ -430,10 +436,22 @@ export function applyAppendMissingTerms(proj, missing, today) {
     rows.push(`| ${term} | （待补定义：${m.kind}，${m.files} 个日报文件出现；${today} 反思登记） | ${today} / kom reflect --words |`);
   }
   if (!rows.length) return { added: 0 };
-  // 追加位置：最后一条表格数据行之后（表尾），保持表格连续；找不到数据行则退化为文末
-  let at = -1;
+  // 追加位置：glossary 主表（第一张表）的最后一条数据行之后，保持表格连续；找不到则退化为文末。
+  // 围栏内行不是真表（示例代码块），跳过——曾把「待补定义」行插进围栏示例里（F-17）；
+  // 只认第一张表而非全文件最后一个 | 行，避免插进文件后部的其他表。
+  const fence = fenceStates(lines);
+  let sepIdx = -1;
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim().startsWith('|') && !/^\|[\s:|-]+\|\s*$/.test(lines[i].trim())) at = i;
+    if (fence[i]) continue;
+    if (/^\|[\s:|-]+\|\s*$/.test(lines[i].trim()) && i > 0 && /^\s*\|/.test(lines[i - 1])) { sepIdx = i; break; }
+  }
+  let at = -1;
+  if (sepIdx !== -1) {
+    at = sepIdx;
+    for (let i = sepIdx + 1; i < lines.length; i++) {
+      if (fence[i]) break;
+      if (lines[i].trim().startsWith('|')) at = i; else break;
+    }
   }
   const insert = rows;
   if (at >= 0) lines.splice(at + 1, 0, ...insert);
@@ -1299,9 +1317,9 @@ export function cmdReflect(args) {
   }
   const proj = requireProject();
   if (apply) {
-    // 写路径：与 focus/log 同一写锁 + 写前对账契约
+    // 写路径：与 focus/log 同一写锁 + 写前对账契约（非本机 lastver 先过 host 闸，F-03）
     lockForCommand(proj.memDir, 'reflect');
-    assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+    assertVersionForWrite(proj, args.options['if-ver']);
   }
   const scan = {
     dup: newScanBucket(), stale: newScanBucket(), missing: newScanBucket(), miss: newScanBucket(),
@@ -1326,6 +1344,9 @@ export function cmdReflect(args) {
     lifecycle: life,
   });
   console.log(report);
+  // 读取失败不静默消失（F-16）：有跳过的文件时显式交代，「0 候选」与「没读到」可分
+  const unreadableScanned = (scan.dup.unreadable || 0) + (scan.stale.unreadable || 0) + (scan.missing.unreadable || 0);
+  if (unreadableScanned) warn(`反思扫描跳过 ${unreadableScanned} 个读取失败的文件——「0 候选」不含这些文件，先修复权限/占用再跑`);
   // 指标账本（M1）：候选数与扫描量都要留史——只留当日快照答不了「这一版比上一版好吗」
   try {
     appendMetric(proj, {

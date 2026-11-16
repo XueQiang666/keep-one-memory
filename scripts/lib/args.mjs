@@ -35,7 +35,7 @@ export const CMD_SWITCHES = {
   drift:   { options: [], flags: [] },
   harvest: { options: ['days'], flags: [] },
   doctor:  { options: [], flags: [] },
-  config:  { options: ['basis'], flags: [] },
+  config:  { options: ['basis', 'if-ver'], flags: [] },
   improve: { options: [], flags: [] },
 };
 // batch 按子命令细分：new 才有 --doc/--force，done 才有 --ver/--residue，residue 才有 --clear，list 只读无开关

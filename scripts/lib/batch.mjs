@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
-import { escapeRe, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, escapeRe, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
 import { QUOTE_LINE_RE, SECTION_BOUNDARY_RE, sectionBounds } from './markdown.mjs';
-import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 
@@ -159,8 +159,10 @@ export function loadBatch(proj, opts = {}) {
 }
 
 export function saveBatch(b) {
-  const out = b.lines.join('\n');
-  writeText(b.file, out.endsWith('\n') ? out : `${out}\n`);
+  // 行尾契约：沿用原文件行尾（CRLF 批次卡不被整篇翻成 LF，F-07）；新批次文件尚不存在时按 LF
+  const eol = eolOf(readText(b.file) || '');
+  const out = b.lines.join(eol);
+  writeText(b.file, out.endsWith('\n') ? out : `${out}${eol}`);
 }
 
 export function cardLineIndex(b, id) {
@@ -187,8 +189,14 @@ export function residueLines(b) {
 }
 
 export function addResidueLine(b, id, text) {
-  let insertAt = b.lines.length;
   const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
+  if (start === -1) {
+    // 分区被手工删除时自愈重建（与 appendLog 缺分区补回同一哲学）：退化成插在第一个分区标题
+    // 之前会把残留甩到「卡片」上方（F-24），宁可补回分区头。
+    b.lines.push('', '## 闭环残留', '', `- ${id}：${oneline(text)}（${todayStr()}）`);
+    return;
+  }
+  let insertAt = b.lines.length;
   for (let i = start + 1; i < b.lines.length; i++) {
     if (SECTION_BOUNDARY_RE.test(b.lines[i])) { insertAt = i; break; }
   }
@@ -420,8 +428,8 @@ export function cmdBatch(args) {
     const got = tryAcquireLock(proj.memDir, 'batch list');
     if (got.ok) listLock = got.handle;
   }
-  // 写前 CAS：缺省用 last-read 指纹，显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
-  if (sub !== 'list' && sub !== 'adopt') assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+  // 写前 CAS：缺省用 last-read 指纹（非本机落盘的 lastver 先过 host 闸），显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
+  if (sub !== 'list' && sub !== 'adopt') assertVersionForWrite(proj, args.options['if-ver']);
 
   if (sub === 'new') return batchSubNew(proj, args);
   if (sub === 'adopt') return batchSubAdopt(proj, args);
@@ -457,7 +465,7 @@ export function cmdRelease(args) {
   const ver = oneline((args.positional[0] || '').trim());
   if (!ver) fail('用法：kom release <版本号> [--if-ver <指纹>]（例：kom release 0.0.205）');
   lockForCommand(proj.memDir, 'release');
-  assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+  assertVersionForWrite(proj, args.options['if-ver']);
   const cur = loadBatch(proj);
   if (cur) fail(`已有进行中的批次：${cur.name}（发布前先 batch close）`);
   batchCreate(proj, `release-${ver}`, args.options.doc);

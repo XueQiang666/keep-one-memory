@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, fail, info, isPlaceholderLine, ok, readForRewrite, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, eolOf, fail, info, isPlaceholderLine, ok, readForRewrite, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
 import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
@@ -11,6 +11,11 @@ import { findProject, samePath } from './project.mjs';
 
 // 登记册表格行判定（登记与退册共用，逐字同源）：以 | 开头、不是 |---| 分隔行、不是 HTML 注释行
 const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
+
+// 单元格消毒：竖线会劈列（GFM 表格按裸 | 分列），定位语等自由文本里的 | 必须换成近形字符 ¦。
+// 与 reflect.mjs 缺词登记的管道消毒同一先例；不转义 \| 是因为解析侧 split('|') 不认转义，
+// 两套口径会再次劈列（F-04：定位含 | 曾导致表格错位 + touchActivity 把日期写进定位文本）。
+const escPipe = (s) => String(s ?? '').replace(/\|/g, '¦');
 
 // 项目登记表标记块：机器只读写这对标记之间的数据行，块外（人手写的行）不碰
 export const REG_START = '<!-- keep-one-memory:projects:start -->';
@@ -35,9 +40,10 @@ export function registerProject(root, memDir) {
     const t = sec[1].split(/\r?\n/).map(l => l.trim()).filter(l => l && !isPlaceholderLine(l))[0];
     if (t) pitch = t.length > 40 ? `${t.slice(0, 40)}…` : t;
   }
-  const row = `| ${name} | ${root} | ${remote} | ${relMem} | ${pitch} | ${todayStr()} |`;
+  const row = `| ${escPipe(name)} | ${escPipe(root)} | ${escPipe(remote)} | ${escPipe(relMem)} | ${escPipe(pitch)} | ${todayStr()} |`;
 
   const lines = md.split(/\r?\n/);
+  const eol = eolOf(md); // 行尾契约：读改写沿用原文件行尾，CRLF 登记册不被整篇翻成 LF（F-06）
   let sepIdx = -1;
   for (let i = 0; i < lines.length; i++) {
     if (/^\|[\s:|-]+\|\s*$/.test(lines[i]) && i > 0 && /^\|/.test(lines[i - 1])) { sepIdx = i; break; }
@@ -54,7 +60,7 @@ export function registerProject(root, memDir) {
     // 没有表格：文件末尾补一段带标记的登记表
     lines.push('', '| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 |', '|---|---|---|---|---|---|',
       REG_START, row, REG_END, '');
-    writeText(registerPath, lines.join('\n'));
+    writeText(registerPath, lines.join(eol));
     return true;
   }
   const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
@@ -73,7 +79,7 @@ export function registerProject(root, memDir) {
   for (let i = mStart + 1; i < mEnd; i++) {
     if (rowMatches(lines[i])) {
       lines[i] = row;
-      writeText(registerPath, lines.join('\n'));
+      writeText(registerPath, lines.join(eol));
       return true;
     }
   }
@@ -85,13 +91,13 @@ export function registerProject(root, memDir) {
       lines.splice(i, 1);
       const end2 = lines.findIndex(l => l.includes('keep-one-memory:projects:end'));
       lines.splice(end2 === -1 ? lines.length : end2, 0, row);
-      writeText(registerPath, lines.join('\n'));
+      writeText(registerPath, lines.join(eol));
       return true;
     }
   }
   // 新项目 → 插进标记块内末尾
   lines.splice(mEnd, 0, row);
-  writeText(registerPath, lines.join('\n'));
+  writeText(registerPath, lines.join(eol));
   return true;
 }
 
@@ -109,16 +115,20 @@ export function touchActivity(proj) {
     if (!md) return;
     const name = path.basename(proj.root);
     const lines = md.split(/\r?\n/);
+    const eol = eolOf(md); // 行尾契约（F-06）
     const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
     if (block) {
       for (let i = block.start + 1; i < block.end; i++) {
         const cells = lines[i].split('|');
-        // 名字+路径都相同才算本项目（同名不同路径的 worktree/clone 是并列行，不误更）
-        if (cells.length >= 7 && (cells[1] || '').trim() === name && samePath((cells[2] || '').trim(), proj.root)) {
+        // 名字+路径都相同才算本项目（同名不同路径的 worktree/clone 是并列行，不误更）。
+        // 列数必须恰为 8（6 列表格 = 7 根管道 + 首尾空串）：旧版本写入的行定位列未消毒
+        // （含 | 劈列多出碎列），就地改 cells[6] 会把日期写进定位文本（F-04）——
+        // 列数不对的行不碰，落到下面 registerProject 整行重建修复。
+        if (cells.length === 8 && (cells[1] || '').trim() === name && samePath((cells[2] || '').trim(), proj.root)) {
           cells[6] = ` ${todayStr()} `;
           lines[i] = cells.join('|');
           // 全局登记册是机械元数据：写不进（云盘锁/权限）不该让已经成功的焦点/日志写入报失败
-          writeTextQuiet(registerPath, lines.join('\n'));
+          writeTextQuiet(registerPath, lines.join(eol));
           return;
         }
       }
@@ -167,6 +177,7 @@ export function cmdForget(args) {
   lockForCommand(GLOBAL_HOME, 'forget');
   const md = readForRewrite(registerPath) || '';
   const lines = md.split(/\r?\n/);
+  const eol = eolOf(md); // 行尾契约（F-06）
   const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
   if (!block) {
     info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
@@ -198,7 +209,7 @@ export function cmdForget(args) {
     info(`登记册中没有「${name}」的登记行（${root}）`);
     return;
   }
-  writeText(registerPath, kept.join('\n'));
+  writeText(registerPath, kept.join(eol));
   ok(`已从全局登记册退册：${name}（移除 ${removed} 行${args.flags.force ? '，含标记块外' : ''}）`);
   info('项目记忆与 AGENTS.md 指针未动；彻底退出可再跑 kom unwire --project（记忆数据仍保留）');
 }

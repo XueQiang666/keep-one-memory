@@ -103,6 +103,7 @@ export function scanEntryLifecycle(proj, scan = null) {
     cold, undated, tooYoung, presentedHits, deprecatedCount,
     entries: rows.length, files: LIFECYCLE_SCAN_FILES.length,
     searchRows, shown: map.size, coldDays, cap,
+    presentedKeepDays: cfgInt(proj, 'budget.presentedKeepDays'),
   };
 }
 
@@ -118,6 +119,11 @@ export function formatLifecycleSection(life) {
   }
   lines.push(`条目生命周期（≥${life.coldDays} 天无检索展示且未废弃，供判断、不评分不排序不处置）：${life.cold.length} 条`
     + `${life.cold.length > life.cap ? `（只列前 ${life.cap}）` : ''}`);
+  // SKILL 承诺（L26 / 审计 A5）：coldDays 调大超过展示账保留期时必须注明口径差——
+  // 展示账只留 presentedKeepDays 天，「账本里没有展示记录」不等于「从未被展示」
+  if (life.presentedKeepDays && life.coldDays > life.presentedKeepDays) {
+    lines.push(`  口径差注记：冷阈值 ${life.coldDays} 天 > 展示账保留期 ${life.presentedKeepDays} 天——保留期外的展示记录已按账本轮转裁剪，「无展示记录」不代表「从未被展示」`);
+  }
   for (const c of life.cold.slice(0, life.cap)) {
     lines.push(`  - ${c.file}:${c.line}（${c.date}，${c.days} 天前）fp=${c.fp}「${c.text}」`);
   }

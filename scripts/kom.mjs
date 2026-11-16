@@ -38,12 +38,13 @@
 // 只读 entries，下划线开头的键不参与扫描。
 // 退出码：0 = 正常；1 = 失败 / 用法错误 / 写锁被占（按中文原因报错，默认不吐英文堆栈）；2 = drift 发现疑似漂移（不是错误，是待回写）。
 // 判断成败请用退出码，不要落管道。
-// --if-ver <指纹>：写前乐观校验（focus / log / batch / release）。带上你从 recall / memver 拿到的 MEMVER，
+// --if-ver <指纹>：写前乐观校验（focus / log / batch / release / config set|unset）。带上你从 recall / memver 拿到的 MEMVER，
 // 指纹不一致说明记忆层在你读取后被改过——脚本拒绝写入并退出 1，先重读记忆再写。
 // 不带 --if-ver 时缺省用 last-read 指纹对账：读命令（recall/status/memver/search）落盘当前 MEMVER
-// （.kom-lastver.json，点文件不入指纹不入 git，含落盘时分支），写成功后自续新指纹——链式写不再互相拒。
+// （.kom-lastver.json，点文件不入指纹不入 git，含落盘时分支与主机名），写成功后自续新指纹——链式写不再互相拒。
+// lastver 由另一台机器落盘（云盘回灌）时缺省对账直接拒写：他机的写后自续会把指纹喂平，指纹比对拦不住（重读自愈）。
 // 指纹不符且分支也变了 = git 检出导致的差异，拒写文案给「重读即可」路径，不按并行写入排障。
-// 边界：双会话双活时后写者会被先写者的自续喂饱（缺省对账拦不住），主拦「读取与写入之间被
+// 边界：同机双会话双活时后写者仍会被先写者的自续喂饱（同 host，缺省对账拦不住），主拦「读取与写入之间被
 // 人工直改 / 编辑器直接编辑 / 另一台机器同步落地插入改动」；并行在场另靠并行提示 + 显式 --if-ver。
 // 开关一律白名单严格解析：拼错（如 --if-verse）、缺值、空值（--days=）或被下一个开关顶替（--focus --note）
 // 直接报错退出 1，绝不静默放行（否则写保护无声失效）；唯一例外 --if-ver=：空值 = 未提供，走 last-read 兜底。
@@ -59,7 +60,7 @@
 //   markdown    Markdown 结构契约单点（分区/子分区/条目/勾选框/最后更新）/ 条目块 / 首个未勾项 / 机器标记块
 //   logs        日志命名排序 / 最近 N 篇（recall 与 tidy 共用，避免反向依赖）
 //   paths       归档文件名/目录常量（search / recall / tidy 共用）
-//   config      参数默认值单点 / 项目覆盖校验 / 调参账本（阈值与预算都从这里取）
+//   config      参数默认值单点 / 项目覆盖校验 / 调参账本（阈值与预算都从这里取）；set/unset 走写锁 + 写前对账 + 写后自续
 //   improve     只读改进提案（M7）：五证据面汇总，每条建议必须带证据键，无证据模板拒收
 //   limits      读侧开场注入上限（数值来自 config）
 //   stale       全局偏好停滞提醒消音
@@ -145,8 +146,8 @@ function usage() {
                              --stale-ok 反思提醒消音 14 天（提醒由新信号触发：新条目 / 新判噪 / 新 miss；不跑检测）
                              待确认永不自动改写，需 agent/用户处置；写路径走写锁 + 写前对账
    kom config [list|<参数名>]  参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）；参数默认值单点在 config.defaults.json
-  kom config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（scope=project），写 local/reflect/tuning.jsonl
-  kom config unset <参数名> --basis "<原因>"         撤销覆盖，回默认值（同样记账）
+  kom config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（scope=project），写 local/reflect/tuning.jsonl（[--if-ver <指纹>] 写前校验）
+  kom config unset <参数名> --basis "<原因>"         撤销覆盖，回默认值（同样记账；[--if-ver <指纹>] 写前校验）
                              跨项目参数（cross.* / global.* / learned.* / reflect.stopwords）只能改 config.defaults.json
                              单点，写进项目配置直接报错——静默忽略会让人以为阈值已经改了
   kom config log             查看调参账本（日期 / 参数 / 旧值 → 新值 / 依据）

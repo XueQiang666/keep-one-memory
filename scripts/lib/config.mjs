@@ -5,12 +5,17 @@
 //      写进项目配置会直接报错——静默忽略会让人以为阈值已经改了。
 //   ③ 每次 set/unset 必须带 --basis，写入 local/reflect/tuning.jsonl（append-only）：
 //      {日期, 参数, 旧值, 新值, 依据}。没有依据的调参只是流水，不能回答「为什么变差」。
+//   ④ set/unset 是写命令：与其他写侧同一契约——写锁（config.json 与 tuning.jsonl 都是
+//      读-改-写共享文件，无锁并发会丢更新）+ 写前对账 + 写后自续指纹（config.json 入
+//      MEMVER，不自续会让下一次缺省校验指控这次写入本身）。
 // 零依赖，Node 18+。
 
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { SKILL_DIR, exists, fail, info, nowStamp, ok, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { lockForCommand } from './lock.mjs';
+import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 
 export const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
@@ -379,24 +384,31 @@ export function cmdConfig(args) {
 
   if (sub === 'set') {
     const proj = requireProject();
+    lockForCommand(proj.memDir, 'config'); // 写锁：config.json 是读-改-写共享文件（与 focus/log 同契约）
+    // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
+    assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
     if (rest.length < 2) fail(`kom config set ${key} <值> --basis "<依据指标>"`);
     const r = setParam(proj, key, rest[1], args.options.basis);
-    ok(`${key}: ${fmtValue(r.old)} → ${fmtValue(r.value)}（写入 ${path.relative(process.cwd(), projectConfigPath(proj)) || projectConfigPath(proj)}）`);
+    ok(`${key}: ${fmtValue(r.old)} → ${fmtValue(r.value)}（写入 ${path.relative(process.cwd(), projectConfigPath(proj)) || projectConfigPath(proj)}）${freshVerNote(proj)}`);
     info(`依据已记账：${TUNING_FILE}`);
+    noteVer(proj, 'write', 'config'); // config.json 入 MEMVER：写后自续，否则下一次缺省对账会指控这次写入本身（F-02）
     return;
   }
 
   if (sub === 'unset') {
     const proj = requireProject();
+    lockForCommand(proj.memDir, 'config');
+    assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
     const r = unsetParam(proj, key, args.options.basis);
     if (!r.changed) {
       info(`${key} 本来就是默认值 ${fmtValue(r.value)}，无需撤销`);
       return;
     }
-    ok(`${key}: ${fmtValue(r.old)} → 默认 ${fmtValue(r.value)}（已删除项目覆盖）`);
+    ok(`${key}: ${fmtValue(r.old)} → 默认 ${fmtValue(r.value)}（已删除项目覆盖）${freshVerNote(proj)}`);
     info(`依据已记账：${TUNING_FILE}`);
+    noteVer(proj, 'write', 'config');
     return;
   }
 

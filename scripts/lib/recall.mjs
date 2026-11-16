@@ -85,10 +85,10 @@ export function sceneDeclaration(proj) {
 
 
 // 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。>6KB 时 recall 只输出
-// 焦点 / 下一步前 12 条 / 现场，全文按需读——摘要省的是每会话全量注入的固定成本，
+// 焦点 / 下一步前 N 条 / 现场，全文按需读——摘要省的是每会话全量注入的固定成本，
 // 不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
-// 阈值单点：config.defaults.json · budget.batonDigestKB（项目参数）
-export const BATON_DIGEST_NEXT = 12;
+// 阈值与条数单点：config.defaults.json · budget.batonDigestKB / budget.nextInjectItems
+// （条数曾硬编码 12 与 config 双源，调参不生效——F-14 接回参数单点）
 export const BATON_DIGEST_CLIP = 120;
 
 function clipLine(s, n) {
@@ -121,9 +121,10 @@ export function batonDigest(proj) {
     ? lines.slice(nextSec.start, nextSec.end).filter(l => ITEM_LINE_RE.test(l))
     : [];
   if (nextAll.length) {
-    out.push(`  下一步（前 ${Math.min(nextAll.length, BATON_DIGEST_NEXT)}/${nextAll.length} 条）：`);
-    for (const l of nextAll.slice(0, BATON_DIGEST_NEXT)) out.push(`    ${clipLine(l, BATON_DIGEST_CLIP)}`);
-    if (nextAll.length > BATON_DIGEST_NEXT) out.push(`    …其余 ${nextAll.length - BATON_DIGEST_NEXT} 条与全文见同路径`);
+    const digestNext = cfgInt(proj, 'budget.nextInjectItems');
+    out.push(`  下一步（前 ${Math.min(nextAll.length, digestNext)}/${nextAll.length} 条）：`);
+    for (const l of nextAll.slice(0, digestNext)) out.push(`    ${clipLine(l, BATON_DIGEST_CLIP)}`);
+    if (nextAll.length > digestNext) out.push(`    …其余 ${nextAll.length - digestNext} 条与全文见同路径`);
   } else {
     out.push('  下一步：（空）');
   }

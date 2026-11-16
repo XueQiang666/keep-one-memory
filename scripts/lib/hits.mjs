@@ -11,11 +11,16 @@ import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
+import { relatedLayers, registryRows } from './search.mjs';
 
 
 const HITS_FILE = 'local/reflect/hits.jsonl';
 // 10 位 hex 认作内容指纹（纯数字的 10 位也按指纹判，10 位行号不现实）；其余纯数字认作旧行号。
 const HIT_RE = /hit\s*[:：]\s*([^\s，。；、）)]+?\.md)(?:[:：]([0-9a-fA-F]{10}|\d+)(?![0-9a-fA-F]))?/gi;
+// 宽容版（F-09）：label 可含空格（search id 的关联层/跨项目前缀可带空格目录名，
+// 照抄 id 记账曾被空格截断整条丢失）。止于首个 .md；只补 strict 未覆盖的区间，
+// 与 strict 重叠的同一引用不双计，「hit: 参见 glossary.md」类散文前导也不会因宽容版变 invalid。
+const HIT_RE_SP = /hit\s*[:：]\s*([^，。；、）)\n]+?\.md)(?:[:：]([0-9a-fA-F]{10}|\d+)(?![0-9a-fA-F]))?/gi;
 // 冷记忆门槛：太小的文件（模板残留）不参与，避免「空文件也算冷」的噪声
 export const COLD_MIN_BYTES = 512;
 // 必读集不参与冷记忆：它们每会话都读，没有「被引用」的需求
@@ -27,8 +32,27 @@ export function hitsPath(proj) {
 
 // 记忆层内的目标解析：hit 的 file 可能带 <记忆层>/ 或 .keep-memory/ 前缀，也可能直接相对记忆层根。
 // 只认落在记忆层内且存在的文件，返回绝对路径供指纹校验。
+// 跨层 label（search id 照抄，F-09）：`关联层[<层目录名>]/<rel>` 与 `<项目名>/<记忆层目录>/<rel>`
+// （--all 登记册行）——按层目录名 / 登记册行对号解析到实际路径，允许落在本项目记忆层之外；
+// 命中账按 label 原样记账，冷记忆只看本层文件，不受影响。「全局/」label 指向全局层，
+// 不入项目命中账（file 字段口径是记忆层内文件），维持 invalid。
 function hitTarget(proj, file) {
   let rel = String(file).replace(/\\/g, '/').replace(/^\.\//, '');
+  const related = rel.match(/^关联层\[([^\]]*)\]\/(.+)$/);
+  if (related) {
+    const dir = relatedLayers(proj).find(d => path.basename(path.dirname(d)) === related[1]);
+    if (!dir) return null;
+    const abs = path.resolve(dir, related[2]);
+    try { return fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
+  }
+  const rowHit = rel.match(/^([^/]+)\/(\.keep-memory|docs\/memory)\/(.+)$/);
+  if (rowHit) {
+    const row = registryRows().find(r => r.name === rowHit[1] && r.mem === rowHit[2]);
+    if (row) {
+      const abs = path.resolve(row.root, row.mem, rowHit[3]);
+      try { return fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
+    }
+  }
   const memRel = path.relative(proj.root, proj.memDir).split(path.sep).join('/').replace(/\/$/, '');
   if (memRel && rel.startsWith(`${memRel}/`)) rel = rel.slice(memRel.length + 1);
   else if (rel.startsWith('.keep-memory/')) rel = rel.slice('.keep-memory/'.length);
@@ -52,7 +76,14 @@ function fingerprintExists(abs, fp) {
 export function recordHits(proj, text) {
   const out = [];
   const invalid = [];
-  for (const m of String(text).matchAll(HIT_RE)) {
+  const s = String(text);
+  // 两遍解析（F-09）：strict 先扫；宽容版只补 strict 未覆盖的区间
+  // （同一 hit: 锚点的宽匹配与 strict 重叠即丢弃——不双计，也不把散文前导变 invalid）
+  const strict = [...s.matchAll(HIT_RE)];
+  const ranges = strict.map(m => [m.index, m.index + m[0].length]);
+  const loose = [...s.matchAll(HIT_RE_SP)]
+    .filter(m => !ranges.some(([a, b]) => m.index < b && m.index + m[0].length > a));
+  for (const m of [...strict, ...loose]) {
     const file = m[1].replace(/\\/g, '/').replace(/^\.\//, '');
     const ref = m[2] || '';
     const fp = /^[0-9a-f]{10}$/i.test(ref) ? ref.toLowerCase() : null;

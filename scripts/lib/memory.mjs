@@ -86,9 +86,11 @@ export function freshVerNote(proj) {
 // 读命令（recall/status/memver/search）落当前 MEMVER，写命令成功后自续新指纹；
 // 写命令不带显式 --if-ver 时用它做缺省对账。点文件不入指纹（memVersion 跳过）、不入 git
 // （ensureLocalIgnored / doctor 排除行），换机 clone 后缺失 = 首写放行（fail-open，与今天等价）。
-// 边界（如实声明）：并行会话各自读旧写新时，后写者的缺省校验会被先写者的「自续」喂饱——
+// 带 host：云盘同步回灌时，他机的「写后自续」会把 lastver 指纹喂平（指纹比对拦不住），
+// 缺省对账对「非本机落盘的 lastver」直接拒写（assertVersionForWrite，F-03）——重读即自愈。
+// 边界（如实声明）：同机双会话双活时后写者仍会被先写者的「自续」喂饱（同 host）——
 // 缺省对账主拦「读取与写入之间被人工直改 / 编辑器直接编辑 / 另一台机器同步落地插入改动」；
-// 双会话双活场景仍靠并行在场提示 + 显式 --if-ver。
+// 同机并行在场另靠并行提示 + 显式 --if-ver。
 export const LASTVER_FILE = '.kom-lastver.json';
 
 export function readLastVer(proj) {
@@ -100,24 +102,32 @@ export function readLastVer(proj) {
   } catch { return null; }
 }
 
-// 上次读侧落盘时的分支（旧版 lastver 无 branch 字段 → null，切分支提示静默跳过）
-export function readLastBranch(proj) {
+// lastver 全量信息（ver / branch / host 一次解析）；无记录或坏档返回 null
+function readLastVerInfo(proj) {
   const raw = readText(path.join(proj.memDir, LASTVER_FILE));
   if (!raw) return null;
   try {
     const w = JSON.parse(raw);
-    return typeof w.branch === 'string' && w.branch ? w.branch : null;
+    if (!w || typeof w.ver !== 'string' || !w.ver || w.ver === '-') return null;
+    return { ver: w.ver, branch: typeof w.branch === 'string' ? w.branch : null, host: typeof w.host === 'string' ? w.host : null };
   } catch { return null; }
 }
 
+// 上次读侧落盘时的分支（旧版 lastver 无 branch 字段 → null，切分支提示静默跳过）
+export function readLastBranch(proj) {
+  const info = readLastVerInfo(proj);
+  return info ? info.branch : null;
+}
+
 // 落指纹（读侧记录 / 写侧自续共用）。尽力而为：记不上就退化为「无缺省校验」，不阻塞主流程。
-// 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障
+// 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障。
+// 带上主机名：云盘回灌后，非本机落盘的 lastver 在缺省对账里直接拒写（F-03）
 export function noteVer(proj, kind, cmd) {
   try {
     const mv = memVersion(proj);
     if (mv.ver === '-') return;
     writeTextQuiet(path.join(proj.memDir, LASTVER_FILE),
-      JSON.stringify({ ver: mv.ver, ts: Date.now(), pid: process.pid, kind, cmd, branch: gitBranch(proj.root) }));
+      JSON.stringify({ ver: mv.ver, ts: Date.now(), pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() }));
   } catch { /* ignore */ }
 }
 
@@ -192,8 +202,9 @@ export function crossWorktreeActivity(proj) {
 // 让别的 worktree 的 recall 看得见「那边刚写过焦点」。
 export function markWriter(proj, cmd) {
   const ts = Date.now();
-  // 尽力而为：写不进不影响主流程（原子写，避免并行检测读到半截 JSON）
-  writeTextQuiet(path.join(proj.memDir, WRITER_FILE), JSON.stringify({ pid: process.pid, ts, cmd }));
+  // 尽力而为：写不进不影响主流程（原子写，避免并行检测读到半截 JSON）。
+  // 带 host：云盘同步回灌他机的写者登记后，本机 pidAlive 误判会报假「另一 kom 进程仍在运行」（F-22）
+  writeTextQuiet(path.join(proj.memDir, WRITER_FILE), JSON.stringify({ pid: process.pid, ts, cmd, host: os.hostname() }));
   const id = proj && proj.root ? repoId(proj.root) : null;
   if (!id || !exists(GLOBAL_HOME)) return;
   writeRunEntry(id, {
@@ -232,7 +243,10 @@ export function parallelSessionSuspected(proj) {
     try {
       const w = JSON.parse(wf);
       const mins = (Date.now() - w.ts) / 60000;
-      if (w.pid && w.pid !== process.pid && mins <= PARALLEL_WINDOW_MIN && pidAlive(w.pid)) {
+      // pidAlive 只对同主机写者有意义：云盘回灌的他机登记里 PID 是他机的，
+      // 本机恰好有同号进程时会误报「仍在运行」（F-22）。host 缺失（旧版登记）按本机处理保持兼容。
+      const sameHost = !w.host || w.host === os.hostname();
+      if (sameHost && w.pid && w.pid !== process.pid && mins <= PARALLEL_WINDOW_MIN && pidAlive(w.pid)) {
         return {
           mins: Math.max(1, Math.round(mins)),
           text: `另一 kom 进程（PID ${w.pid}）${w.cmd || ''} 写过焦点，仍在运行`,
@@ -288,6 +302,25 @@ export function assertVersion(proj, expected) {
       + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
       + `确认无冲突要强写，带当前指纹：--if-ver ${cur.ver}`);
   }
+}
+
+// 写侧统一入口：显式 --if-ver 走纯指纹比对（显式意图优先，不做 host 判断）；
+// 缺省（last-read）对账先过「非本机自续」闸（F-03）——lastver 由另一台机器落盘时直接拒写：
+// 云盘同步回灌后他机的「写后自续」会把指纹喂平（expected == current），单靠指纹比对是 fail-open。
+// host 缺失（旧版本点文件 / 首次落盘前）按本机处理，保持向后兼容。
+export function assertVersionForWrite(proj, explicitVer) {
+  const want = String(explicitVer || '').trim();
+  if (!want) {
+    const info = readLastVerInfo(proj);
+    if (info && info.host && info.host !== os.hostname()) {
+      fail(`缺省对账拒绝写入：last-read 指纹由另一台机器（${info.host}）落盘——`
+        + `云盘同步回灌后他机的写后自续会把指纹喂平，指纹比对拦不住这类改动：`
+        + `先 kom recall 重读本机记忆（缺省指纹随之刷新为本机落盘，自愈），`
+        + `或确认无冲突时带显式 --if-ver <指纹> 强写`);
+    }
+    return assertVersion(proj, info ? info.ver : '');
+  }
+  return assertVersion(proj, want);
 }
 
 export function cmdMemver() {

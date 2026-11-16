@@ -88,3 +88,30 @@ run 登记中心抢不到锁只跳过（尽力而为），不会让主命令失�
 2. 只在当前项目成立、由框架或历史代码决定 → 项目层。
 3. 判断不了 → 默认写项目层；同一模式在**第 3 个不同项目**被观察到，
    在 FLUSH 时提议提升（promote）到全局层，用户确认后迁移并在原处留一行指针。
+
+## MEMVER 指纹协议（写前对账的单点成文）
+
+协议细节曾散落代码注释（审计 AF-4），此处为唯一权威口径；实现单点在 `scripts/lib/memory.mjs`。
+
+**指纹算法**：对 memDir 做「相对路径 + 内容哈希」汇总（按文件名排序，创建顺序无关）；
+内容哈希取原始字节——对换行风格敏感（CRLF/LF 混用会被视为改动）。不计入：点文件（机械状态）、
+`local/`、归档（`open-loops-archive.md` / `decisions-archive.md` / `log/archive/`）。
+读取失败的文件编入指纹（`路径|UNREADABLE`）并阻断写前校验——不可读文件不能从指纹里静默消失。
+
+**last-read 点文件** `.kom-lastver.json`（不入 git、不入指纹）：`{ ver, ts, pid, kind, cmd, branch, host }`。
+读命令（recall / status / memver / search）落当前指纹；写命令成功后自续新指纹——链式写不再互相拒。
+
+**写侧契约**（所有写命令统一）：写锁 → `assertVersionForWrite` → 写 → `noteVer('write')`。
+`assertVersionForWrite` 两分支：
+
+- 显式 `--if-ver <指纹>`：纯指纹比对，显式意图优先（不做 host 判断）。
+- 缺省（last-read）：先过 **host 闸**——lastver 由另一台机器落盘（`host ≠ 本机 hostname`）直接拒写。
+  动机：云盘同步回灌时，他机的「写后自续」会把 lastver 指纹喂平（expected == current），
+  单靠指纹比对是 fail-open（审计 F-03）。重读即自愈（recall 落本机 host）。
+  host 字段缺失（旧版本点文件）按本机处理，保持向后兼容。
+
+指纹不符且分支也变了 → 按「git 检出」分流文案（重读即可，不按并行写入排障）；分支没变 → 并行写入路径。
+
+**如实声明的边界**：同机双会话双活时，后写者的缺省校验会被先写者的「自续」喂饱（同 host）——
+并行在场另靠写者登记（`.kom-writer.json`，含 host，`pidAlive` 只对同主机登记生效）+ 显式 `--if-ver`。
+跨机器没有共享内存：锁与 pid 都只在本机有意义，跨机器兜底 = host 闸 + MEMVER + 同步冲突人工合并。

@@ -118,7 +118,9 @@ export function relatedLayers(proj) {
   for (const l of md.split(/\r?\n/)) {
     const m = l.match(/^\s*(?:[-*]\s*)?关联层[：:]\s*(.+)$/);
     if (!m) continue;
-    for (const raw of m[1].split(/\s+/)) {
+    // 带空格的层目录路径用引号包起（F-08）：Windows 目录名含空格常见，裸空白拆分会把路径
+    // 劈成两个不存在路径再被「坏路径静默跳过」丢掉。无引号仍按空白拆分，向后兼容。
+    for (const raw of (m[1].match(/"[^"]*"|\S+/g) || []).map(t => t.replace(/^"|"$/g, ''))) {
       if (!raw) continue;
       const dir = path.resolve(proj.root, raw);
       if (samePath(dir, proj.memDir)) continue;

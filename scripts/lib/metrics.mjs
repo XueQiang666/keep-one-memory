@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { daysBetween, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
+import { withBestEffortLock } from './lock.mjs';
 
 export const METRICS_FILE = 'local/reflect/metrics.jsonl';
 // 保留行数是项目参数（budget.metricsLines）：每行 ≈120B，默认 5000 行 ≈600KB
@@ -16,13 +17,17 @@ export function metricsPath(proj) {
 }
 
 export function appendMetric(proj, obj) {
-  const p = metricsPath(proj);
-  const prev = readForRewrite(p) || '';
-  let next = `${prev}${JSON.stringify({ ts: nowStamp(), ...obj })}\n`;
-  const lines = next.split('\n').filter(Boolean);
-  const maxLines = cfgInt(proj, 'budget.metricsLines');
-  if (lines.length > maxLines) next = `${lines.slice(-maxLines).join('\n')}\n`;
-  writeText(p, next);
+  // 指标账是无锁读改写曾会互相覆盖丢行（F-12）：读命令（search 等）不持项目写锁，
+  // 追加必须进尽力而为锁——主命令已持锁直接执行，抢不到按「本轮不记」跳过（附赠语义）。
+  withBestEffortLock(proj.memDir, 'metrics', () => {
+    const p = metricsPath(proj);
+    const prev = readForRewrite(p) || '';
+    let next = `${prev}${JSON.stringify({ ts: nowStamp(), ...obj })}\n`;
+    const lines = next.split('\n').filter(Boolean);
+    const maxLines = cfgInt(proj, 'budget.metricsLines');
+    if (lines.length > maxLines) next = `${lines.slice(-maxLines).join('\n')}\n`;
+    writeText(p, next);
+  });
 }
 
 // 最近一条（可按 cmd 过滤）；坏行跳过
