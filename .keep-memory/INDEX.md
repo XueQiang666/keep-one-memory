@@ -25,8 +25,9 @@
 | `scripts/lib/global-tidy.mjs` | 全局层瘦身：废弃轮转 / 12KB 软预算 / 并条候选 | 只搬不删 |
 | `scripts/lib/hits.mjs` | 记忆命中反馈：log 的 `hit:` 记账、命中统计、冷记忆 | local/ 不入库 |
 | `scripts/lib/text-sim.mjs` | 字面相似度：2-gram + Jaccard | cross / global-tidy 共用 |
-| `scripts/selftest.mjs` 等 | 自测体系（groups-a~e 分组 + harness） | `npm test`，含四进程并发回归 |
-| `SKILL.md` | 技能指令与版本更新日志（frontmatter version 为唯一版本源） | 改技能必升 patch |
+| `scripts/selftest.mjs` 等 | 自测体系（groups-a~m 分组 + harness） | `npm test`，含多 worker 并行回归 |
+| `SKILL.md` | 技能指令与版本规则（frontmatter version 为唯一版本源） | 改技能必升 patch |
+| `CHANGELOG.md` | 逐版本变更（最新在上，组 102 守卫三处版本一致） | 只有它记历史 |
 | `references/` | 按需加载的规则文档（capture / recall / hygiene / architecture …） | SKILL.md 底部有加载时机表 |
 | `templates/` | init 时复制到目标位置的记忆模板 | 在副本上写，不改模板 |
 | `docs/plan/` | 排期与选型复议文档 | 见下方导航 |
