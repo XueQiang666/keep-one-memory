@@ -2,8 +2,9 @@
 // 独立文件：groups-f 已 57KB、groups-m 是文档契约组，分发面用例单独放，避免把 60KB 体积契约顶破。
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
 import { CMD_SWITCHES } from '../lib/args.mjs';
 import { nodeMajor } from '../lib/install.mjs';
 
@@ -163,9 +164,164 @@ function G104() {
   assertIncludes('D2 README 提到 CI 模板', read(path.join(root, 'README.md')) || '', 'templates/github/kom-memory-check.yml');
 }
 
+// ---------- 组 105：团队最小面（P2-2：冲突报告 / owners / doctor --team）----------
+function G105() {
+  group('团队最小面：冲突报告 / owners / doctor --team');
+
+  const BOX = (ours, theirs) => ['<<<<<<< HEAD', ...ours, '=======', ...theirs, '>>>>>>> feature/team'];
+  const conflictFile = (blocks) => ['# 约定', '', '## 硬规则', '', ...blocks, ''].join('\n');
+  const git = (s, args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+  const commitAll = (s, msg = 'mem') => {
+    git(s, ['add', '.']);
+    return git(s, ['commit', '-qm', msg]);
+  };
+
+  {
+    // ① 无冲突：退出 0，明确说没有——「没冲突」与「没检查」不能长得一样
+    const s = tidySandbox('# 未竟事项\n\n## 当前焦点\n\n- [ ] x\n');
+    const r = kom(['merge'], s);
+    assert('M1 无冲突退出 0', r.code === 0, r.out + r.err);
+    assertIncludes('M1 明说无未解决冲突', r.out, '无未解决冲突');
+  }
+
+  {
+    // ② 并列新增：两侧各自加条目，判「可叠加」
+    const s = tidySandbox('# 未竟事项\n');
+    write(path.join(MEM(s), 'conventions.md'), conflictFile([
+      ...BOX(['- 2026-11-17 · 提交前先跑 check'], ['- 2026-11-18 · 冲突标记必须进 CI 卡点']),
+    ]));
+    const before = read(path.join(MEM(s), 'conventions.md'));
+    const r = kom(['merge'], s);
+    assert('M2 有冲突退出 1', r.code === 1, r.out + r.err);
+    assertIncludes('M2 点名文件', r.out, 'conventions.md');
+    assertIncludes('M2 判为并列新增', r.out, '并列新增');
+    assertIncludes('M2 列出 ours 内容', r.out, '提交前先跑 check');
+    assertIncludes('M2 列出 theirs 内容', r.out, '冲突标记必须进 CI 卡点');
+    assertIncludes('M2 明说不写盘', r.out, '未写入任何文件');
+    assert('M2 只读：文件原样未动', read(path.join(MEM(s), 'conventions.md')) === before);
+  }
+
+  {
+    // ③ 同键改写：两侧改了同一句的不同数字，字面相似度高
+    const s = tidySandbox('# 未竟事项\n');
+    write(path.join(MEM(s), 'conventions.md'), conflictFile([
+      ...BOX(['- 2026-11-14 · 记忆层瘦身阈值 3 天，超过自动转存'], ['- 2026-11-14 · 记忆层瘦身阈值 5 天，超过自动转存']),
+    ]));
+    const r = kom(['merge'], s);
+    assertIncludes('M3 判为同键改写', r.out, '同键改写');
+    assertIncludes('M3 给出裁决口径', r.out, '人工选定');
+  }
+
+  {
+    // ④ 一方删除
+    const s = tidySandbox('# 未竟事项\n');
+    write(path.join(MEM(s), 'conventions.md'), conflictFile([
+      ...BOX(['- 2026-11-10 · 保留这条'], []),
+    ]));
+    const r = kom(['merge'], s);
+    assertIncludes('M4 判为对方删除', r.out, '对方删除');
+  }
+
+  {
+    // ⑤ --json：机器可读，分类/行号都可判
+    const s = tidySandbox('# 未竟事项\n');
+    write(path.join(MEM(s), 'conventions.md'), conflictFile([...BOX(['- a 条目'], ['- b 条目'])]));
+    const r = kom(['merge', '--json'], s);
+    let j = null;
+    try { j = JSON.parse(r.out); } catch { /* 断言里看原文 */ }
+    assert('M5 --json 可解析', !!j, r.out.slice(0, 200));
+    assert('M5 --json total=1', j && j.total === 1, r.out.slice(0, 200));
+    assert('M5 --json 分类为 append', j && j.files[0].blocks[0].kind === 'append');
+    assert('M5 --json 带行号范围', j && j.files[0].blocks[0].startLine > 0 && j.files[0].blocks[0].endLine > j.files[0].blocks[0].startLine);
+    assert('M5 --json 有冲突仍退出 1', r.code === 1);
+  }
+
+  {
+    // ⑥ owners：表格解析 + 多 glob 合并去重，报告里带归属
+    const s = tidySandbox('# 未竟事项\n');
+    write(path.join(MEM(s), 'owners.md'), [
+      '# 记忆层归属', '',
+      '| 路径 glob | owner |', '|---|---|',
+      '| `.keep-memory/conventions.md` | @alice |',
+      '| `.keep-memory/*.md` | @bob |', '',
+    ].join('\n'));
+    write(path.join(MEM(s), 'conventions.md'), conflictFile([...BOX(['- a'], ['- b'])]));
+    const r = kom(['merge'], s);
+    assertIncludes('M6 报告带精确 glob 的 owner', r.out, '@alice');
+    assertIncludes('M6 报告带通配 glob 的 owner', r.out, '@bob');
+  }
+
+  {
+    // ⑦ owners 写错（没有 @）：写错的归属表比没有更危险，必须点名
+    const s = tidySandbox('# 未竟事项\n');
+    commitAll(s);
+    write(path.join(MEM(s), 'owners.md'), [
+      '# 归属', '', '| 路径 glob | owner |', '|---|---|', '| `.keep-memory/INDEX.md` | alice |', '',
+    ].join('\n'));
+    const r = kom(['doctor', '--team'], s);
+    assert('M7 owners 写错退出 1', r.code === 1, r.out + r.err);
+    assertIncludes('M7 点名缺 @owner', r.out, '没有 @owner');
+  }
+
+  {
+    // ⑧ 干净仓库：记忆层已入库、无冲突、无 owners（只是提示不是问题）
+    const s = tidySandbox('# 未竟事项\n');
+    const g = commitAll(s);
+    assert('M8 夹具提交成功', g.status === 0, g.stderr);
+    const r = kom(['doctor', '--team'], s);
+    assert('M8 干净仓库退出 0', r.code === 0, r.out + r.err);
+    assertIncludes('M8 报告记忆层已入库', r.out, '记忆层已入库');
+    assertIncludes('M8 无阻断项', r.out, '无阻断项');
+    // init 现在自带空 owners.md 模板，所以这里是「有文件没归属行」而不是「文件不存在」
+    assertIncludes('M8 owners 空表只是提示', r.out, '还没有归属行');
+  }
+
+  {
+    // ⑨ 个人层被跟踪：git add -f 越过 .gitignore，必须阻断
+    const s = tidySandbox('# 未竟事项\n');
+    commitAll(s);
+    const p = path.join(MEM(s), 'local', 'reflect', 'probe.json');
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    write(p, '{}\n');
+    const rel = path.relative(s.proj, p).split(path.sep).join('/');
+    const g = git(s, ['add', '-f', rel]);
+    assert('M9 夹具强制入库成功', g.status === 0, g.stderr);
+    const r = kom(['doctor', '--team'], s);
+    assert('M9 个人层入库退出 1', r.code === 1, r.out + r.err);
+    assertIncludes('M9 点名个人层', r.out, '个人层被 git 跟踪');
+  }
+
+  {
+    // ⑩ 冲突标记：doctor 指向 merge，不让体检结论停在「不健康」
+    const s = tidySandbox('# 未竟事项\n');
+    commitAll(s);
+    write(path.join(MEM(s), 'conventions.md'), conflictFile([...BOX(['- a'], ['- b'])]));
+    const r = kom(['doctor', '--team'], s);
+    assert('M10 冲突退出 1', r.code === 1, r.out + r.err);
+    assertIncludes('M10 指向 kom merge', r.out, 'kom merge');
+    assertIncludes('M10 报告冲突处数', r.out, '1 处冲突标记');
+  }
+
+  {
+    // ⑪ 开关适用性：merge 不接 --team，指错命令要报错而不是静默忽略
+    const s = tidySandbox('# 未竟事项\n');
+    const r = kom(['merge', '--team'], s);
+    assert('M11 merge 拒收 --team', r.code !== 0 && (r.out + r.err).includes('--team'), r.out + r.err);
+  }
+
+  {
+    // ⑫ 只读模式放行（CI 卡点用）：merge 不许写盘，所以它在白名单里
+    const s = tidySandbox('# 未竟事项\n');
+    const r = kom(['merge'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('M12 只读模式放行 merge', r.code === 0, r.out + r.err);
+  }
+}
+
 export const groups = [
   // 组 103：kom install 一键接入（D1）
   { n: 103, fn: G103 },
   // 组 104：英文入口与可复用 Action（D2）
   { n: 104, fn: G104 },
+  // 组 105：团队最小面（P2-2）
+  { n: 105, fn: G105 },
 ];

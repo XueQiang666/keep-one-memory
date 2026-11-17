@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.34
+version: 0.0.35
 ---
 
 # Keep One Memory（kom）
@@ -156,7 +156,8 @@ node <skill目录>/scripts/kom.mjs drift [<文档>]    # 卡片勾选态 vs git 
 node <skill目录>/scripts/kom.mjs harvest [--days <N>]  # 采集既有指令文件 + git 近史为记忆种子
 node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库），--drop 删除
 node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：沙箱装载语料算 R@5/MRR@5，负例占比 <20% 直接失败
-node <skill目录>/scripts/kom.mjs doctor            # 部署与健康体检
+node <skill目录>/scripts/kom.mjs doctor [--team]   # 部署与健康体检；--team 只看团队协作卫生（local/ 误入库、本机状态文件、冲突标记、owners）
+node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读，不自动合并）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
 ```
 
 其余命令与全部参数（unwire / forget / memver / 各命令选项与边界行为）见

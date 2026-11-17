@@ -78,7 +78,8 @@ must be `.keep-memory/` or `--dir docs/memory`.
 | `install [--link] [--dry-run]` | One-command setup: preflight + global layer + pointers; `--link` links the skill into installed editors (never overwrites) |
 | `wire` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept |
 | `recall` | Read list, git scene, MEMVER, pointer check; auto-tidy on load |
-| `status` / `doctor` | Health of both layers / deployment and install consistency |
+| `status` / `doctor` | Health of both layers / deployment and install consistency; `doctor --team` checks team hygiene only (tracked personal layer, host state files, conflict markers, owners) |
+| `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
 | `search <terms…> [--all] [--scope <kind>]` | Search global, project, logs, archives, batch cards |
 | `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
 | `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder) |

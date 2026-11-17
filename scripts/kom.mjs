@@ -84,6 +84,7 @@
 //   batch       批次 / 发布 / 漂移
 //   harvest     现成知识采集
 //   doctor      部署体检
+//   team        团队最小面：冲突报告（merge）/ owners 声明 / 协作卫生（doctor --team）
 
 import { fail } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
@@ -94,6 +95,7 @@ import { cmdCapture } from './lib/capture.mjs';
 import { cmdConfig } from './lib/config.mjs';
 import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
+import { cmdMerge } from './lib/team.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdInit } from './lib/init.mjs';
 import { cmdInstall } from './lib/install.mjs';
@@ -265,7 +267,14 @@ function usage() {
                              生成静态单文件 HTML（内联 CSS+SVG，零外链零脚本），不写记忆层、不入 MEMVER
                              --out 缺省 <记忆层>/local/reports/kom-ui-<日期>.html；- 打 stdout
                              --open 用系统默认程序打开；KOM_READ_ONLY=1 下必须显式 --out 到记忆层外
-  kom doctor                 部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行`);
+  kom doctor [--team]
+                             部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行
+                             --team 只看团队协作卫生：local/ 是否被误入库、本机状态文件是否进库、
+                             记忆层有无冲突标记、owners.md 是否可解析
+  kom merge [--json]
+                             记忆层冲突报告（只读，不自动合并）：逐文件列出冲突块，按条目判定
+                             「并列新增 / 同键改写 / 条目重叠 / 一方删除」，带 owners 归属
+                             有冲突退出 1；处理后 git add，再跑一次确认归零`);
 }
 
 const argv = process.argv.slice(2);
@@ -280,13 +289,13 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 
 // 只读模式（KOM_READ_ONLY=1）：只放行纯读命令；tidy 降级为 dry-run；
 // batch 只允许 list。写命令直接拒收，避免「以为在只读」却写了记忆层。
-const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor', 'ui']);
+const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge']);
 if (cmd && readOnlyMode()) {
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / status / memver / search / drift / doctor / config 查看 / batch list / tidy --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / status / memver / search / drift / doctor / merge / config 查看 / batch list / tidy --dry-run；写命令已被拒收');
   }
 }
 
@@ -321,7 +330,8 @@ try {
       else cmdBench(args);
       break;
     case 'ui': cmdUi(args); break;
-    case 'doctor': cmdDoctor(); break;
+    case 'doctor': cmdDoctor(args); break;
+    case 'merge': cmdMerge(args); break;
     default: usage(); process.exit(cmd ? 1 : 0);
   }
   recordWriter(cmd, args);

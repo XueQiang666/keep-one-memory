@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.34
+version: 0.0.35
 ---
 
 # Keep One Memory（kom）
@@ -116,7 +116,8 @@ node <skill-dir>/scripts/kom.mjs drift [<doc>]    # card checkboxes vs git commi
 node <skill-dir>/scripts/kom.mjs harvest [--days <N>]  # collect instruction files + recent git history as memory seeds
 node <skill-dir>/scripts/kom.mjs capture [--drop [date]]  # end-of-session fallback: today's traces into local/pending (not committed); --drop removes
 node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails
-node <skill-dir>/scripts/kom.mjs doctor            # deployment and health check
+node <skill-dir>/scripts/kom.mjs doctor [--team]   # deployment + health check; --team = team hygiene only (tracked local/, host state files, conflict markers, owners)
+node <skill-dir>/scripts/kom.mjs merge [--json]    # memory-layer conflict report (read-only, never auto-merges): append / rewrite / overlap / deletion + owners
 ```
 
 Remaining commands and every option (unwire / forget / memver / per-command options and edge behavior): [references/command-reference.md](references/command-reference.md).

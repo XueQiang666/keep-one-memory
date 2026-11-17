@@ -10,6 +10,7 @@ import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
 import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
+import { cmdDoctorTeam } from './team.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -123,7 +124,10 @@ export function dirManifest(root) {
   return { man, unreadable };
 }
 
-export function cmdDoctor() {
+export function cmdDoctor(args = {}) {
+  // 团队面独立成一条体检线：它只看 git 协作卫生（个人层入库 / 点文件 / 冲突 / owners），
+  // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
+  if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
   let issues = 0;
   const bad = (m) => { warn(m); issues++; };
   console.log('kom doctor — 部署与健康体检');
