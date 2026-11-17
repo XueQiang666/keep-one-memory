@@ -3,6 +3,15 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.34 — 2026-11-18
+
+审计遗留清理（F-28 / AF-1）：两处「文档说一套、代码做一套」收口——一处把代码围栏里的示例当待办搬走，一处让开场只读命令传递依赖整个写命令层。
+
+- **F-28 `tidyLoops` 围栏感知**（组 32 增 7 条断言）：`## 下一步` / `## 悬而未决` 下，围栏内顶格的 `- [x]` 此前会被判成完成态条目、连同缩进子行一起转进归档；围栏内的 `## 备注` 还会篡改分区状态，让围栏之后的带日期行被误判过期。现在逐行过 `fenceStates`：围栏行一律原样保留——不判分区、不判条目、不作为「缩进子行」的起点。`fenceStates` 本就在 `markdown.mjs` 单点定义、`tidy.mjs` 早已 import（`tidyDecisions` 用了），`tidyLoops` 属漏用而非缺机制。负向探针：去掉保护后同一夹具从「转出 1 条」变成「转出 4 条」，5 条断言变红。
+- **AF-1 抽出 `reflect-read.mjs`**（组 46 增 5 条断言）：`recall` 此前直连 `reflect.mjs`，而后者 import 写侧（`lockForCommand`、`loops` 的 `appendLog`/`setFocus`），开场热路径因此传递依赖整个写命令层。纯读闭包（反思提醒 / 漏检账本 / 评测覆盖，含其私有依赖）整体搬到新模块；`reflect.mjs` 只留写侧并 `export * from './reflect-read.mjs'`，旧调用点（`improve.mjs`、`bench.rankOf` 等）不受影响。`crossDismissLines` 属 `--global` 报告渲染，留在写侧。
+- **分层守护从 denylist 升级为层规则**：原断言只列 3 条禁边，`recall → reflect` 正是漏网的那条（既未守护、也未列入允许清单）。新增四条：recall 不得 import reflect 写侧、必须走 reflect-read；reflect-read 的依赖面白名单（`base` / `candidates` / `config` / `markdown` / `metrics`，多一个即红）；reflect-read 不得出现写侧调用（`lockForCommand` / `appendLog` / `setFocus` / `writeText` 等）；reflect 必须 re-export 只读面。`kom.mjs` 模块边界注释同步。
+- 验证：全量 **2539 通过 / 0 失败**（6 worker，101.4s；串行 346.2s，两路一致）；`npm run check` **70 / 70**（新增一个 lib 文件）。负向探针 4 条（去围栏保护 / recall 改回写侧 / reflect-read 加写侧 import / 删 re-export）均确认变红后恢复。
+
 ## 0.0.33 — 2026-11-18
 
 P2-1 分发与本地化（分发面；**npm 发布暂缓**——用户明确选择「暂不发布」，`private: true` 与无 LICENSE 保持不变）：安装从「读 README 自己拼」收敛成一条命令，能力入口补上英文镜像与可复用 CI Action。

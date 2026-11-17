@@ -788,6 +788,36 @@ function G32() {
     assert('重读后 tidy 放行', r2.code === 0, r2.out + r2.err);
   }
 
+  {
+    // F-28：围栏内的勾行/日期行是代码原文，既不是待办也不是分区标题
+    const fencedBaton = [
+      '# 未竟事项', '',
+      '> 最后更新：2026-01-01', '',
+      '## 当前焦点', '', '- [ ] 当前事项', '',
+      '## 下一步', '',
+      '- [x] 真待办已勾', '',
+      '示例格式：', '',
+      '```',
+      '- [x] 围栏里的示例勾行',
+      '  - 围栏里的缩进子行',
+      '## 备注 / 现场状态',
+      `- ${DAYS_AGO(9)} 围栏内旧日期行`,
+      '```', '',
+      '- [ ] 未完成事项', '',
+    ].join('\n');
+    const s = tidySandbox(fencedBaton);
+    const r = kom(['tidy'], s);
+    const loops = read(path.join(MEM(s), 'open-loops.md')) || '';
+    const arc = read(path.join(MEM(s), 'open-loops-archive.md')) || '';
+    assert('F-28 只转出围栏外的那条', (r.out.match(/转出 (\d+) 条/) || [])[1] === '1', r.out);
+    assert('F-28 围栏外勾行照旧转出', !loops.includes('真待办已勾'));
+    assert('F-28 围栏内勾行留在棒上', loops.includes('围栏里的示例勾行'));
+    assert('F-28 围栏内缩进子行留在棒上', loops.includes('围栏里的缩进子行'));
+    assert('F-28 围栏内标题不改分区（旧日期行不转）', loops.includes('围栏内旧日期行'));
+    assert('F-28 围栏内容未进归档', !arc.includes('围栏里的示例勾行') && !arc.includes('围栏内旧日期行'));
+    assert('F-28 围栏标记仍成对', (loops.match(/^```/gm) || []).length === 2, String((loops.match(/^```/gm) || []).length));
+  }
+
   // ---------- 决策轮转：[已废弃] 整节 → decisions-archive ----------
 }
 

@@ -112,7 +112,8 @@ export function loadSetBytes(proj) {
 // ② 过期「接自焦点」快照：换防即被当前焦点取代；含待验收/待拍板关键词的留单行「待跟进」桩；
 // ③ 「备注/现场状态」带旧日期的条目：现场只有最新一条有意义，git 现场本身由 recall 打印。
 // 不碰「当前焦点」（setFocus 专属）、不碰编号长条目与无日期行——语义判断交给人/agent（status 体积报告指路）。
-// 缩进子行随父转存；「### 调试现场」等子分区在排查期永不动。返回 null = 棒不存在。
+// 缩进子行随父转存；代码围栏内的行（含顶格勾行）一律原样保留——围栏里的
+// 「- [x]」是示例原文，不是待办；「### 调试现场」等子分区在排查期永不动。返回 null = 棒不存在。
 export function tidyLoops(proj, opts = {}) {
   const days = opts.days ?? tidyDays(proj);
   const file = path.join(proj.memDir, 'open-loops.md');
@@ -122,6 +123,7 @@ export function tidyLoops(proj, opts = {}) {
   const stubCutoff = todayStr(new Date(Date.now() - tidyStubDays(proj) * DAY_MS));
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
+  const fenced = fenceStates(lines); // 围栏内的 ## / 勾行是代码原文：既不是分区边界，也不是可转存条目
   const out = [];
   const rotated = [];
   let section = '';
@@ -129,6 +131,7 @@ export function tidyLoops(proj, opts = {}) {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (fenced[i]) { out.push(line); continue; }
     const title = sectionTitle(line);
     if (title !== null) { section = title; out.push(line); continue; }
     if (SUBSECTION_LINE_RE.test(line)) { section = ''; out.push(line); continue; }

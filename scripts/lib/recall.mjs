@@ -26,7 +26,7 @@ import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { findCrossProjectPatterns, crossSimMin } from './cross.mjs';
 import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
-import { evalCoverage, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect.mjs';
+import { evalCoverage, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
 import { coldFiles } from './hits.mjs';
 import { autoTidyAtRecall, decisionsWarnBytes, loadBudgetBytes, loadSetBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';

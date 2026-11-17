@@ -53,7 +53,9 @@
 // 写入成功（focus / log / batch / release）的回显自带新 MEMVER 指纹，链式写入直接取用，不必折返 memver。
 //
 // 模块边界（scripts/lib/，职责索引，非依赖顺序；入口 = 解析 + 只读策略 + 用法与错误收口 + 分发）：
-// 允许的上向引用（有意为之，不构成环）：init → harvest、recall → search/tidy。
+// 允许的上向引用（有意为之，不构成环）：init → harvest、recall → search/tidy/reflect-read。
+// recall 只许依赖 reflect 的只读面（reflect-read），不得 import reflect 写侧——否则开场热路径连带
+// 整个写命令层（lock / loops）；组 E 的架构断言按这两条守，不再只列禁边。
 // 依赖方向由 selftests 的架构组守：读侧不反向依赖写侧命令层，机械瘦身不依赖读侧。
 //   base        路径常量 / 输出 / 文本与文件（原子写） / 日期 / 列表行识别
 //   args        开关白名单 / 按命令适用性 / parseArgs
@@ -74,6 +76,8 @@
 //   wire        编辑器指针块
 //   init        初始化
 //   recall      读侧（recall / status）
+//   reflect-read reflect 的只读面（反思提醒 / 漏检账本 / 评测覆盖）：不写文件、不取锁、不登记写者
+//   reflect     深度反思：检测 + 机械应用（写侧）；纯读导出统一在 reflect-read
 //   tidy        机械瘦身
 //   loops       接力棒写侧（focus / log）
 //   search      跨层检索

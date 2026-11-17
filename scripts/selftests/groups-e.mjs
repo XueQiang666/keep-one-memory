@@ -619,6 +619,19 @@ function G46() {
   assert('tidy 不反向依赖 recall', !/from\s+['"]\.\/recall\.mjs['"]/.test(libSource('tidy.mjs')));
   assert('search 不依赖写侧 tidy', !/from\s+['"]\.\/tidy\.mjs['"]/.test(libSource('search.mjs')));
   assert('recall 不依赖 batch 命令层', !/from\s+['"]\.\/batch\.mjs['"]/.test(libSource('recall.mjs')));
+  // AF-1：分层守护从「三条禁边」升级为「read 侧只许碰只读面」——
+  // 禁边拦不住没列进清单的边（recall → reflect 就是这么漏的），所以对 reflect 单独加正向规则。
+  assert('AF-1 recall 不 import reflect 写侧', !/from\s+['"]\.\/reflect\.mjs['"]/.test(libSource('recall.mjs')));
+  assert('AF-1 recall 走 reflect 只读面', /from\s+['"]\.\/reflect-read\.mjs['"]/.test(libSource('recall.mjs')));
+  assert('AF-1 reflect 仍 re-export 只读面（旧调用点不破）', /export \* from '\.\/reflect-read\.mjs'/.test(libSource('reflect.mjs')));
+  {
+    // 新模块自身必须是「层规则」而非又一圈禁边：依赖面白名单，多一个就红
+    const rrImports = [...libSource('reflect-read.mjs').matchAll(/from\s+['"]\.\/([a-z-]+)\.mjs['"]/g)].map(m => m[1]);
+    const RR_ALLOWED = ['base', 'candidates', 'config', 'markdown', 'metrics'];
+    assert('AF-1 reflect-read 依赖面限定在只读模块', rrImports.length > 0 && rrImports.every(n => RR_ALLOWED.includes(n)),
+      rrImports.join(','));
+    assert('AF-1 reflect-read 不含写侧调用', !/\b(lockForCommand|appendLog|setFocus|writeText|writeDismissedAt|markWriter)\s*\(/.test(libSource('reflect-read.mjs')));
+  }
   assert('分区解析单点（tidy）', !/function\s+(sectionBounds|itemBlocks)\s*\(/.test(libSource('tidy.mjs')));
   assert('分区解析单点（recall）', !/function\s+batonSection\s*\(/.test(libSource('recall.mjs')));
 
