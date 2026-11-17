@@ -99,6 +99,7 @@ import { cmdReflect } from './lib/reflect.mjs';
 import { cmdForget } from './lib/registry.mjs';
 import { cmdSearch } from './lib/search.mjs';
 import { cmdTidy } from './lib/tidy.mjs';
+import { cmdUi } from './lib/ui.mjs';
 import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
 
 // 派发层写者登记（补口）：reflect / release / config 在模块内不登记，由这里在命令成功后补记。
@@ -242,6 +243,12 @@ function usage() {
                              --with 用外部 decisions.md / glossary.md 覆盖沙箱内容文件
                              --json 输出机读结果（字段有序、无时间戳与绝对路径，可跨次比字节）
                              负例占比 <20% 直接失败（不给「全靠正例刷分」留口子）
+  kom ui [--out <路径|->] [--open]
+                             只读单页健康面板：条目/冷条目/废弃/待确认、文件健康表、冷条目榜、
+                             未收口（焦点/下一步/断链/capture 快照）、近 30 天活跃度
+                             生成静态单文件 HTML（内联 CSS+SVG，零外链零脚本），不写记忆层、不入 MEMVER
+                             --out 缺省 <记忆层>/local/reports/kom-ui-<日期>.html；- 打 stdout
+                             --open 用系统默认程序打开；KOM_READ_ONLY=1 下必须显式 --out 到记忆层外
   kom doctor                 部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行`);
 }
 
@@ -257,7 +264,7 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 
 // 只读模式（KOM_READ_ONLY=1）：只放行纯读命令；tidy 降级为 dry-run；
 // batch 只允许 list。写命令直接拒收，避免「以为在只读」却写了记忆层。
-const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor']);
+const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor', 'ui']);
 if (cmd && readOnlyMode()) {
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
@@ -292,6 +299,7 @@ try {
     case 'harvest': cmdHarvest(args); break;
     case 'capture': cmdCapture(args); break;
     case 'bench': cmdBench(args); break;
+    case 'ui': cmdUi(args); break;
     case 'doctor': cmdDoctor(); break;
     default: usage(); process.exit(cmd ? 1 : 0);
   }

@@ -77,6 +77,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `harvest [--days <N>]` | 采集既有指令文件与 git 近史为记忆种子 |
 | `capture [--drop [日期]]` | 收尾兜底：把今天动过的痕迹落成待补证据（`local/pending/`，不入库、不生成日志），`--drop` 删除 |
 | `bench --from <语料.jsonl> [--with <目录>] [--json]` | 召回评测：语料装载到临时沙箱（不碰真实记忆层），算 R@5 / MRR@5 / negFp，一次运行落一行 metrics；负例占比 <20% 直接失败 |
+| `ui [--out <路径\|->] [--open]` | 只读单页健康面板：条目 / 冷条目 / 废弃 / 待确认、文件健康表、未收口与断链、近 30 天活跃度；生成静态单文件 HTML（内联 CSS+SVG，零外链零脚本），不写记忆层 |
 | `tidy [--days <N>] [--dry-run]` | 接力棒 / 决策 / 日志的机械瘦身 |
 
 完整参数、边界行为与恢复路径见 [references/command-reference.md](references/command-reference.md)。

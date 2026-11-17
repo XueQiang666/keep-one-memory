@@ -83,6 +83,7 @@
 | `harvest [--days <N>]` | 采集既有指令文件 + git 近史为记忆种子；候选区 `.keep-memory/local/harvest/`（默认 gitignore、疑似密钥行脱敏、标注不可信输入） |
 | `bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]` | 召回评测（P0-2）。语料是每行一题的 JSONL：`{"id":"q001","sessions":[{"date":"2026-10-01","text":"…"}],"q":"燃料 账户 口径","expect":"decisions.md","anchor":"燃料账户","neg":false}`；`_meta` 行不计分（可给 `set`）。装载到 `os.tmpdir()/kom-bench-*` 的临时沙箱（全局层用空模板、项目层复制模板、`sessions` 按 `date` 合并成 `log/<date>.md`、`--with` 可用外部 `decisions.md`/`glossary.md` 覆盖），逐题调 `searchMemory` 并按 `rankOf` 打分：`R@5 = 命中正例 / 正例`、`MRR@5 = mean(1/rank)`、`negFp = 负例命中率`。`--json` 输出 `{set,n,r5,mrr5,negFp,cases}`（键有序、无时间戳与绝对路径，同输入两次字节一致）；负例占比 <20% 直接退出 1。不写真实记忆层，只往真实项目 `local/reflect/metrics.jsonl` 追加一行 `cmd:"bench"`；`KOM_BENCH_KEEP=1` 保留沙箱并在 stderr 报路径 |
 | `capture [--drop [日期]]` | 收尾兜底的机械层：把「今天动过什么」落成证据——`files`（git 未提交的共享记忆变更，排除 `local/` 与点文件）、`commits`（今日触及 `memDir` 的提交，最多 10 条）、`focus` / `next`（当前焦点与未勾选的下一步），写 `.keep-memory/local/pending/<date>.json`。同日重跑幂等（`firstAt` 保留、`runs` 递增）；不写 MEMVER、不入 git、不生成日志内容。`--drop [日期]` 删除当日证据（默认今天），无证据时退出 0 并说明。`KOM_READ_ONLY=1` 拒收 |
+| `ui [--out <路径\|->] [--open]` | 只读单页健康面板（O5-01）。取数全部现成：MEMVER、条目解析（与 search 同源）、`presented.jsonl`、`metrics.jsonl`、`open-loops.md`、`local/pending/`。五个区块：概览条（条目 / 冷条目 / 已废弃 / 待确认 / 今日收尾 / 展示账行）、文件健康表（条目 / 冷 / 废弃 / 无日期 / 最近命中）、冷条目榜（≥`lifecycle.coldDays` 天未被检索，按天数降序前 30）、未收口（焦点 / 下一步前 8 条 / 断链原因 / capture 快照）、近 30 天活跃度（内联 SVG 柱状 + 最近一次 search 规模）。产物是**单文件静态 HTML**：内联 CSS/SVG、无脚本、无外链、无外部字体；只写派生产物，不写记忆条目、不写 MEMVER、不抢锁。`--out` 缺省 `<memDir>/local/reports/kom-ui-<日期>.html`；`-` 打 stdout；`--open` 用系统默认程序打开（失败只警告）。`KOM_READ_ONLY=1` 下仍可用，但缺省路径在记忆层内会被拒收——必须显式 `--out` 到记忆层外或 `-` |
 | `doctor` | 部署与健康体检：skill 拷贝新鲜度、指针块版本与脚本路径（与运行时本体 realpath 比对，指向旧副本即报）、旧候选区、gitignore、项目层 Markdown 内联链接死链（外链/纯锚点/围栏内不查，不联网；死链计入体检失败退出码 1） |
 
 ### search 匹配、范围与预算
@@ -151,7 +152,7 @@ MEMVER 只计共享**工作状态**（归档、local/、机械状态点文件不
 读改写的关键路径（归档 / 候选区 / 编辑器指令文件 / 全局登记册 / `batch done` 快照）遇到「文件存在但不可读」一律拒绝读改写并退出 1，只有「不存在」才按新建处理（`readForRewrite`）。
 `search` 遇不可读文件提示「读取失败：跳过 N 个文件」且不再输出纯「无命中」；`doctor` 对不可读交付物报「无法校验」而非「拷贝过期 / 多余」；`memver` 把不可读文件编入指纹并在行尾告警。
 
-**读命令的写副作用与只读模式**：`recall` 会跑自动瘦身、写 `.kom-lastver.json`（瘦身时还写 `.kom-writer.json`）；`status` / `memver` / `search` 写 `.kom-lastver.json`；`batch list` 在 `.current` 缺失时自动认领并写点文件；`doctor` / `drift` 不写。CI 或只读文件系统上用 `KOM_READ_ONLY=1` 关闭这些副作用：`tidy` 自动降级为 `--dry-run`，`batch` 只允许 `list`，其余写命令直接拒收。
+**读命令的写副作用与只读模式**：`recall` 会跑自动瘦身、写 `.kom-lastver.json`（瘦身时还写 `.kom-writer.json`）；`status` / `memver` / `search` 写 `.kom-lastver.json`；`batch list` 在 `.current` 缺失时自动认领并写点文件；`doctor` / `drift` 不写。CI 或只读文件系统上用 `KOM_READ_ONLY=1` 关闭这些副作用：`tidy` 自动降级为 `--dry-run`，`batch` 只允许 `list`，其余写命令直接拒收。`ui` 例外放行（产物是派生物、不改记忆层），但只读模式下必须 `--out` 到记忆层外或 `-`——否则等于在只读目录里落文件。
 
 **并发写锁**：写记忆命令（focus / log / batch / release / tidy / config set|unset）在系统临时目录
 （`%TEMP%\kom-locks`）抢记忆层专属锁，抢不到直接退出 1，并给出持锁 PID / 命令 / 锁文件路径；

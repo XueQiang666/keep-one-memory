@@ -1,2 +1,3 @@
 {"version":"0.0.28","date":"2026-11-15","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"M8 质量闸首行：fixture 落地基线（修正 canary 查询后重录）"}
 {"version":"0.0.29","date":"2026-11-17","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"P0-3 BM25+exactTier+归一化：排序键变更，fixture 5 题只测文件级可达、分数未变（排序增益由 norm-12 与 seed-300 度量）"}
+{"version":"0.0.30","date":"2026-11-17","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"P1-2 只读面板（kom ui）：新增只读派生命令，检索与治理链未变；fixture 5 题分数不变，排序增益仍由 norm-12 / seed-300 度量"}
