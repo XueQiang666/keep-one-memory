@@ -259,7 +259,7 @@ normalize(s) = s.normalize('NFKC')      // 全角→半角、康熙部首等兼�
 
 | 风险 | 触发信号 | 缓解 | 回滚 |
 |---|---|---|---|
-| 派发层埋点误伤读命令 | `batch list`/`config list` 后出现写者登记 | 显式子命令白名单 + 组 86 断言"读子命令不登记" | 删除埋点，退回原生 `markWriter` 调用 |
+| 派发层埋点误伤读命令 | `batch list`/`config list` 后出现写者登记 | 显式子命令白名单 + 组 98 断言"读子命令不登记" | 删除埋点，退回原生 `markWriter` 调用 |
 | capture 产噪 | `local/pending/` 超过 14 天堆积 | 只落证据、`--drop` 显式出口、14 天只提示一次 | 停用钩子模板，pending 目录可整删 |
 | BM25 改变排序 → 质量闸红 | `npm test` 组 81 失败 | 同 commit 更新 `history.jsonl` 并写 note | 排序键加 `--no-bm25` 开关（临时），下版本移除 |
 | 归一化伤中文标点 | `search` 中文查询命中数下降 | 只做 NFKC + casefold + 空白折叠；不做繁简 | 归一化函数加 `SEARCH_NORMALIZE=0` 逃生开关 |

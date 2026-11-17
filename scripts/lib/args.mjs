@@ -35,7 +35,7 @@ export const CMD_SWITCHES = {
   drift:   { options: [], flags: [] },
   harvest: { options: ['days'], flags: [] },
   doctor:  { options: [], flags: [] },
-  config:  { options: ['basis'], flags: [] },
+  config:  { options: ['basis', 'if-ver'], flags: [] },
   improve: { options: [], flags: [] },
   capture: { options: [], flags: ['drop'] },
   bench:   { options: ['from', 'with'], flags: ['json', 'verbose'] },

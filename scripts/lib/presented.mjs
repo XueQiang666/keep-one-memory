@@ -9,6 +9,7 @@ import path from 'node:path';
 
 import { daysBetween, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
+import { withBestEffortLock } from './lock.mjs';
 
 export const PRESENTED_FILE = 'local/reflect/presented.jsonl';
 // 双阈值（budget.presentedKeepDays / budget.presentedKB，项目参数）：
@@ -70,16 +71,19 @@ function pruneText(raw, keepDays, maxBytes) {
   return text;
 }
 
-// 追加一行；返回写入后的字节数。读改写用严格读取（读不到不能当空文件覆盖历史）。
+// 追加一行；返回写入后的字节数（抢不到锁跳过时返回 undefined——附赠信号语义，F-12）。
+// 读改写用严格读取（读不到不能当空文件覆盖历史）；追加进尽力而为锁，理由同 metrics（F-12）。
 export function recordPresented(proj, row) {
-  const p = presentedPath(proj);
-  const prev = readForRewrite(p) || '';
-  const line = `${JSON.stringify({ ts: nowStamp(), ...row })}\n`;
-  let next = `${prev}${line}`;
-  const maxBytes = cfgInt(proj, 'budget.presentedKB') * 1024;
-  if (Buffer.byteLength(next, 'utf8') > maxBytes) next = pruneText(next, cfgInt(proj, 'budget.presentedKeepDays'), maxBytes);
-  writeText(p, next);
-  return Buffer.byteLength(next, 'utf8');
+  return withBestEffortLock(proj.memDir, 'presented', () => {
+    const p = presentedPath(proj);
+    const prev = readForRewrite(p) || '';
+    const line = `${JSON.stringify({ ts: nowStamp(), ...row })}\n`;
+    let next = `${prev}${line}`;
+    const maxBytes = cfgInt(proj, 'budget.presentedKB') * 1024;
+    if (Buffer.byteLength(next, 'utf8') > maxBytes) next = pruneText(next, cfgInt(proj, 'budget.presentedKeepDays'), maxBytes);
+    writeText(p, next);
+    return Buffer.byteLength(next, 'utf8');
+  });
 }
 
 // 从展示行里取「检索展示过的文件」：只认 search 行，recall 注入集不参与使用率
@@ -99,7 +103,10 @@ export function searchPresented(rows) {
 
 // 文件级「用过」匹配：只看 log 摘要里出现的记忆文件名，且该文件必须出现在检索展示里。
 // 不做条目级相似度——短日志对长条目没有可信阈值。
-const MD_NAME_RE = /([\w.-]+\.md)/gi;
+// 字符类含 CJK（\w 不含中文，「术语表.md」类文件名曾静默漏配，F-10）；贪婪回溯保证
+// 尾随中文（「术语表.md附注」）不并入匹配。含空格的文件名在自由文本里与分词歧义不可分，
+// 命中记账走 hit: 显式通道（hits.mjs 已支持空格 label），此处不放开。
+const MD_NAME_RE = /([\w\u4e00-\u9fff.-]+\.md)/gi;
 
 export function usedFilesFromText(rows, text) {
   const { files, entries } = searchPresented(rows);

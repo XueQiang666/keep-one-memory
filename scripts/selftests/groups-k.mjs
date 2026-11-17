@@ -1,5 +1,5 @@
-// groups-k.mjs — P0 优化批次的验收组（组 84 起；排期卡见 docs/issue/2026-11-17-00-p0-optimization-backlog.md）
-// 组 84：O1-01 `kom capture` 证据落盘
+// groups-k.mjs — P0 优化批次的验收组（组 96 起；排期卡见 docs/issue/2026-11-17-00-p0-optimization-backlog.md）
+// 组 96：O1-01 `kom capture` 证据落盘
 // 验收口径（卡 O1-01）：
 //   ① 干净项目不落文件、退出 0、说明「无可落证据」
 //   ② 有未提交/今日写入时落 local/pending/<today>.json，9 个字段齐全
@@ -36,7 +36,7 @@ function readJson(p) {
   try { return JSON.parse(read(p)); } catch { return null; }
 }
 
-function G84() {
+function G96() {
   // ① 干净项目：不落文件，说明无可落证据
   {
     const s = cleanSandbox();
@@ -121,7 +121,7 @@ function G84() {
   }
 }
 
-// 组 85：O1-02 钩子模板 + recall 待补提示
+// 组 97：O1-02 钩子模板 + recall 待补提示
 function snapshotDir(dir) {
   const out = [];
   const walk = (d, rel) => {
@@ -136,7 +136,7 @@ function snapshotDir(dir) {
   return out.join('\n');
 }
 
-function G85() {
+function G97() {
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);
   kom(['init'], s);
@@ -199,7 +199,7 @@ function G85() {
   }
 }
 
-// 组 86：O1-03 wrapup 判据事实化 + 30 天基线
+// 组 98：O1-03 wrapup 判据事实化 + 30 天基线
 // 验收口径（卡 O1-03）：
 //   ① reflect --apply 登记 cmd=reflect / kind=memory，status 据此报断链
 //   ② config set 登记 kind=config，不据此报断链
@@ -229,7 +229,7 @@ function statsRun(s, days) {
   });
 }
 
-function G86() {
+function G98() {
   // ① 写记忆但登记缺失的补口：reflect --apply
   {
     const s = baseSandbox();
@@ -302,8 +302,8 @@ function G86() {
   }
 }
 
-// 组 87：O2-01 `kom bench` 语料装载器（沙箱隔离 / 合并 / --with / 非法行）
-// 组 88：O2-02 R@5·MRR@5 共享打分与 metrics 落账
+// 组 99：O2-01 `kom bench` 语料装载器（沙箱隔离 / 合并 / --with / 非法行）
+// 组 100：O2-02 R@5·MRR@5 共享打分与 metrics 落账
 const G88_DECISIONS = [
   '# 决策', '',
   '## 预算 甲', '- 预算 复核 通过', '',
@@ -341,7 +341,7 @@ function benchJson(r) {
   try { return JSON.parse(r.out); } catch { return null; }
 }
 
-function G87() {
+function G99() {
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);
   kom(['init'], s);
@@ -410,7 +410,7 @@ function G87() {
   assert('空语料退出 1', re.code === 1, `exit=${re.code}`);
 }
 
-function G88() {
+function G100() {
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);
   kom(['init'], s);
@@ -1138,16 +1138,21 @@ function G95() {
 }
 
 export const groups = [
-  { n: 93, fn: G93 },
-  { n: 94, fn: G94 },
-  { n: 95, fn: G95 },
-  { n: 84, fn: G84 },
-  { n: 85, fn: G85 },
-  { n: 86, fn: G86 },
-  { n: 87, fn: G87 },
-  { n: 88, fn: G88 },
+  // 组 89–92：O2-03 / O3-01 / O3-02 / O3-03（原编号，未撞车）
   { n: 89, fn: G89 },
   { n: 90, fn: G90 },
   { n: 91, fn: G91 },
   { n: 92, fn: G92 },
+  // 组 93–95：P1-1 时间有效性、P1-2 只读面板
+  { n: 93, fn: G93 },
+  { n: 94, fn: G94 },
+  { n: 95, fn: G95 },
+  // 组 96–100：O1-01 / O1-02 / O1-03 / O2-01 / O2-02
+  // 原为 84–88，与深度审计修复批（groups-j，0.0.30 已推送）撞号；
+  // 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符，晚落地的一方让号。
+  { n: 96, fn: G96 },
+  { n: 97, fn: G97 },
+  { n: 98, fn: G98 },
+  { n: 99, fn: G99 },
+  { n: 100, fn: G100 },
 ];

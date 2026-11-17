@@ -9,7 +9,7 @@ import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, archiveMarker, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
 import { readOnlyMode } from './args.mjs';
-import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { requireProject } from './project.mjs';
 import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
@@ -437,7 +437,9 @@ export function tidyLogs(proj, opts = {}) {
       }
     }
   }
-  if (opts.label !== 'recall') markWriter(proj, 'tidy-logs');
+  // 有变更才登记写者（F-27）：零合并零裁剪也刷新 WRITER_FILE 会稀释 10 分钟并行检测窗口，
+  // 让真正的并行写入被「本地写者登记」错误解释掉。failed>0 也算变更（动过但删失败）。
+  if (opts.label !== 'recall' && (merged || trimmed || failed)) markWriter(proj, 'tidy-logs');
   return { merged, trimmed, failed };
 }
 
@@ -639,7 +641,8 @@ export function cmdTidy(args) {
     lockForCommand(proj.memDir, 'tidy');
     // 写前对账：tidy 会搬走内容并刷新基线，必须先确认记忆层没有在读取后被改过；
     // 否则外部改动会被「瘦身成功」顺手消费，后续写命令再也看不到冲突。
-    assertVersion(proj, readLastVer(proj));
+    // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
+    assertVersionForWrite(proj);
   }
   // 并行对撞阻断：只在「强信号」时拒写——另一 kom 进程仍在跑，或接力棒的刷新无法由本地
   // 写者登记解释（跨机器同步落地 / 外部直改）。本地写者能解释的（多半是本会话刚跑的

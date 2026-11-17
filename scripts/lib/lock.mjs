@@ -147,3 +147,13 @@ export function lockForCommand(keyPath, cmd) {
   }
   fail(lockBusyText(got.holder));
 }
+
+// 附赠信号（metrics/presented 等指标账追加）的尽力而为锁：调用方已持锁（同进程主命令内联
+// 调用）直接执行；抢不到（他人在写共享账本）按「本轮不记」跳过——指标账不值得阻塞主流程，
+// 但跳过必须发生在锁内，否则并发追加仍是「全文件读-改-写互相覆盖」丢行（F-12）。
+export function withBestEffortLock(keyPath, cmd, fn) {
+  if (holdsLock(keyPath)) return fn();
+  const got = tryAcquireLock(keyPath, cmd);
+  if (!got.ok) return undefined;
+  try { return fn(); } finally { got.handle.release(); }
+}

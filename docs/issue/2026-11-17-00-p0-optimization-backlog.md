@@ -5,10 +5,10 @@
 - 上游分析：`docs/plan/2026-11-17-competitive-analysis.md` §五
 - 基线：HEAD `70e8a22`（v0.0.29），行号为开工前快照
 - 范围：仅 P0-1 / P0-2 / P0-3，共 9 张卡；P1、C、P2 不在本轮
-- 状态：**9 张卡全部完成**（2026-11-17，工作树未提交）：组 84–92，`npm test` / `test:serial` 均 2254 通过 / 0 失败。卡尾记有实测值、开工期偏差与负向探针结果。
-- 组号分配：84–92（现有最大 83，`scripts/selftests/groups-j.mjs`；新组放 `groups-k.mjs` 并在 `scripts/selftest.mjs` 注册）
+- 状态：**9 张卡全部完成**（2026-11-17，已提交并入 v0.0.31）：组 89–92、96–100，全量 2393 通过 / 0 失败（合并审计批后，并行 96.2s / 串行 326.5s 一致）。卡尾记有实测值、开工期偏差与负向探针结果。
+- 组号分配：**89–92 + 96–100**。开工时按 84–92 分配（当时最大 83），但并行推进的深度审计修复批（`groups-j.mjs`，0.0.30 已于 11-16 推送）先占了 84–88；组号是并行分片与 `KOM_SELFTEST_GROUPS` 的唯一定位符，重复会让自测在启动时报「分组注册不连续」。合并时本批后五卡让号到 96–100，前四卡（O2-03/O3-01/O3-02/O3-03）保留原号 89–92。
 - 使用方式：按"三、批次顺序"推进；每卡先写失败用例（TDD 红），再实现到绿；验收标准全部勾选才可开下一张；每批结束停下来给用户看结果
-- 单组验证命令（把 84 换成对应组号）：
+- 单组验证命令（把 96 换成对应组号）：
   ```bash
   KOM_SELFTEST_GROUPS=84 KOM_SELFTEST_RESULT=.selftest-g84.json node scripts/selftest.mjs
   cat .selftest-g84.json
@@ -32,7 +32,7 @@
 
 ### O1-01 · `kom capture` 证据落盘
 
-- 涉及文件：`scripts/lib/capture.mjs`（新建）、`scripts/lib/paths.mjs`（加 `PENDING_DIR`）、`scripts/lib/args.mjs`（`CMD_SWITCHES` 加 `capture`）、`scripts/kom.mjs`（`usage()` 与 `switch` 派发）、`scripts/selftests/groups-k.mjs`（新建，组 84）
+- 涉及文件：`scripts/lib/capture.mjs`（新建）、`scripts/lib/paths.mjs`（加 `PENDING_DIR`）、`scripts/lib/args.mjs`（`CMD_SWITCHES` 加 `capture`）、`scripts/kom.mjs`（`usage()` 与 `switch` 派发）、`scripts/selftests/groups-k.mjs`（新建，组 96）
 - 改动范围与取舍：
   - 只落**证据**，不做任何"该写什么"的推断；证据字段固定为 `date/firstAt/lastAt/runs/files/commits/focus/next/logExists`。
   - `files` 只收当日 mtime ≥ 今日 00:00 的项目共享文件（排除 `local/`、排除点文件、排除归档）；`commits` 用 `gitRun(root, ['log','--since',...,'--pretty=%h %s','--', rel])` 取最近 10 条。
@@ -40,7 +40,7 @@
   - 不写 MEMVER：`local/` 已被 `memVersion` 排除（`scripts/lib/memory.mjs:45`），无需额外处理；写盘走 `writeText`（原子替换）。
   - `KOM_READ_ONLY=1` 自动拒收：`capture` 不在 `kom.mjs:223` 的 `READ_ONLY_ALLOWED` 集合里，无需改只读逻辑，但要加断言防回归。
   - 不做自动清理：`--drop` 是唯一删除入口；14 天未处理只在输出里提示一次。
-- TDD 起手（红）：组 84 先写 6 条断言（见验收），跑 `node scripts/selftest.mjs` 确认 6 条全红（命令不存在 → 退出码非 0）。
+- TDD 起手（红）：组 96 先写 6 条断言（见验收），跑 `node scripts/selftest.mjs` 确认 6 条全红（命令不存在 → 退出码非 0）。
 - 验收标准：
   - [x] 干净项目（无写入、无提交）跑 `kom capture` 退出 0，不创建 `local/pending/` 文件，输出说明"无可落证据"。
   - [x] 有写入时生成 `local/pending/<YYYY-MM-DD>.json`，9 个字段齐全，`logExists` 与实际一致。
@@ -49,18 +49,18 @@
   - [x] `KOM_READ_ONLY=1 kom capture` 退出 1，错误文案含 `KOM_READ_ONLY`，且不落文件。
   - [x] `kom --help` 有 `capture` 条目；`kom capture --days 3` 报"不适用于 capture"并给合法开关清单（未知开关在 parseArgs 层已被拒，故用"已知但不适用"的开关验 `CMD_SWITCHES`）。
 - 负向探针：把 `firstAt` 改成每次覆盖 → 幂等断言必须红。
-- 实测（2026-11-17，HEAD 未提交）：组 84 = 30 断言全绿（4.9s）。**开工期偏差两处**：① `files` 口径由"mtime ≥ 今日 0 点"改为"git 未提交变更优先、非 git 才退回 mtime"——否则 init 当天创建的模板会被当成"干过活"；② `gitRun` 默认 `trim()` 会吃掉 porcelain 行首状态空格，必须传 `keepRaw=true`（`git.mjs` 既有约定），否则路径解析错位。
+- 实测（2026-11-17，HEAD 未提交）：组 96 = 30 断言全绿（4.9s）。**开工期偏差两处**：① `files` 口径由"mtime ≥ 今日 0 点"改为"git 未提交变更优先、非 git 才退回 mtime"——否则 init 当天创建的模板会被当成"干过活"；② `gitRun` 默认 `trim()` 会吃掉 porcelain 行首状态空格，必须传 `keepRaw=true`（`git.mjs` 既有约定），否则路径解析错位。
 - 规模：中（1 卡）。
 
 ### O1-02 · 钩子模板 + `recall` 待补提示
 
-- 涉及文件：`templates/hooks/claude-code-session-end.json`（新建）、`templates/hooks/git-post-commit.sh`（新建）、`templates/hooks/README.md`（新建）、`scripts/lib/recall.mjs`（提示行）、`scripts/selftests/groups-k.mjs`（组 85）
+- 涉及文件：`templates/hooks/claude-code-session-end.json`（新建）、`templates/hooks/git-post-commit.sh`（新建）、`templates/hooks/README.md`（新建）、`scripts/lib/recall.mjs`（提示行）、`scripts/selftests/groups-k.mjs`（组 97）
 - 改动范围与取舍：
   - 提示条件是「存在 `local/pending/<today>.json` 且 `logExists=false` 且 `wrapupDismissed` 为假」，位置在 recall 输出末尾（与 wrapup 提示同区，最多一行）。
   - 模板**只随仓库分发**，`kom init` 不写任何编辑器配置——写配置是 `wire` 的职责，越权会让 `init` 变成有副作用的重操作。`init` 输出里给模板路径即可。
   - Windows 兼容：`git-post-commit.sh` 用 `#!/bin/sh`，README 说明 Git for Windows 可直接用、PowerShell 用户改用 `.ps1`（本轮不提供，避免未测代码入库）。
   - Claude Code 钩子用 JSON 配置片段（粘贴到 settings），不写死绝对路径，用 `<skill目录>` 占位。
-- TDD 起手（红）：组 85 先写 5 条断言。
+- TDD 起手（红）：组 97 先写 5 条断言。
 - 验收标准：
   - [x] 有 pending 且无当日日志时，`kom recall` 输出含 `待补证据` 与 `kom capture --drop` 出口。
   - [x] 有当日日志时不提示（即使 pending 存在）。
@@ -69,19 +69,19 @@
   - [x] `kom init` 前后 `~/.claude`、`~/.codex` 等编辑器目录无任何变化（用临时 `KOM_TOOLS_HOME` 断言目录快照）。
   - [x] `templates/hooks/` 三件存在，Claude Code 片段是合法 JSON、不含盘符绝对路径。
 - 负向探针：把提示条件改成恒真 → "有日志不提示"断言必须红。
-- 实测（2026-11-17）：组 85 = 13 断言全绿（2.5s）。
+- 实测（2026-11-17）：组 97 = 13 断言全绿（2.5s）。
 - 规模：小（1 卡）。
 
 ### O1-03 · `wrapup` 判据事实化 + 30 天基线
 
-- 涉及文件：`scripts/lib/memory.mjs`（`markWriter` 增 `kind`）、`scripts/kom.mjs`（派发层写命令登记）、`scripts/lib/wrapup.mjs`（判据）、`scripts/wrapup-stats.mjs`（新建，只读回溯）、`scripts/selftests/groups-k.mjs`（组 86）
+- 涉及文件：`scripts/lib/memory.mjs`（`markWriter` 增 `kind`）、`scripts/kom.mjs`（派发层写命令登记）、`scripts/lib/wrapup.mjs`（判据）、`scripts/wrapup-stats.mjs`（新建，只读回溯）、`scripts/selftests/groups-k.mjs`（组 98）
 - 改动范围与取舍：
   - **不改正则**：`WRITE_CMD_RE` 保留只作兜底；主判据改为写者登记的 `kind`。
   - 派发层白名单（唯一真源）：`focus`、`batch`（除 `list`/`adopt`）、`release`、`tidy`、`log`、`reflect`（仅带 `--apply`/`--words`/`--dismiss`/`--learn`）、`config`（仅 `set`/`unset`）。
   - `kind` 取值：`memory`（写项目共享记忆）、`recall-tidy`（recall 副作用）、`config`（只改配置）；`wrapup` 只认 `memory`。
   - 登记失败静默（与 `markWriter` 现有"尽力而为"一致），不得让写命令报错。
   - `wrapup-stats.mjs` 用 `git log --since=<30天前>` 逐日统计"当日有提交触及 memDir"与"当日有 `log/<date>.md`"，输出 `{days, daysWithWrite, daysWithLog, rate}`；只读、不写任何文件。
-- TDD 起手（红）：组 86 先写 6 条断言。
+- TDD 起手（红）：组 98 先写 6 条断言。
 - 验收标准：
   - [x] `kom reflect --apply` 后 `.kom-writer.json` 的 `cmd=reflect` 且 `kind=memory`；随后 `kom status` 报"写者登记"。
   - [x] `kom config set <键> <值> --basis "x"` 后 `kind=config`；`wrapup` **不**据此报断链。
@@ -91,21 +91,21 @@
   - [x] 30 天基线数字回填设计档 §九第 1 行（含测量日期与 commit）。
 - 负向探针：注释掉 `reflect` 的登记调用 → 第一条断言必须红。
 - 依赖：O1-01（提示文本要指向 capture）。
-- 实测（2026-11-17，HEAD `70e8a22` + 未提交工作树）：组 86 = 22 断言全绿（4.3s）。真实仓库 30 天基线 `{"days":30,"daysWithWrite":1,"daysWithLog":2,"daysWithBoth":1,"rate":1}`——仓库历史集中在同一天（2026-11-15），样本仅 1 个写日，rate=100% 只能当口径锚点。
+- 实测（2026-11-17，HEAD `70e8a22` + 未提交工作树）：组 98 = 22 断言全绿（4.3s）。真实仓库 30 天基线 `{"days":30,"daysWithWrite":1,"daysWithLog":2,"daysWithBoth":1,"rate":1}`——仓库历史集中在同一天（2026-11-15），样本仅 1 个写日，rate=100% 只能当口径锚点。
 - **开工期偏差三处**：① 卡里的"四字段"改为五字段（补 `daysWithBoth`），否则 `rate` 的分子不可见、只有日志没提交的天会让 rate>1；② 派发层并未成为"唯一真源"——`focus`/`log --focus`/`batch` 由 `setFocus` 按 `quiet` 区分 `batch`/`focus`、`tidy` 由自身按 dry-run 与 `label=recall` 分支登记，这些粒度派发层拿不到；派发层只补 `reflect`/`release`/`config` 三个缺口，其余保留模块内登记（注释已写明理由）；③ `reflect --dismiss/--learn` 是 option 而非 flag，判定需同时查 `options` 与 `flags`。
-- **附带修复（测试基建，非本卡范围但阻塞验收）**：`npm test`（并行）曾比 `test:serial` 少 22 条，正好等于组 86 的断言数（上一轮同样少 13 条，等于组 85）。根因：`selftest.mjs` 分片按**数组下标** 0..N-1 分配，子进程按**组号** 1..N 认领，错位一格 → 组号最大的组永远无人认领，且不报错（静默假绿）。已改为按组号分片，并加覆盖校验：结果文件回传 `ran` 组号，父进程校验并集覆盖 `1..N`，缺组即 `fail++`。负向验证：临时改回索引分片 → 显式报「并行分片漏跑组 86」。修后并行 2163 = 串行 2163。
+- **附带修复（测试基建，非本卡范围但阻塞验收）**：`npm test`（并行）曾比 `test:serial` 少 22 条，正好等于组 98 的断言数（上一轮同样少 13 条，等于组 97）。根因：`selftest.mjs` 分片按**数组下标** 0..N-1 分配，子进程按**组号** 1..N 认领，错位一格 → 组号最大的组永远无人认领，且不报错（静默假绿）。已改为按组号分片，并加覆盖校验：结果文件回传 `ran` 组号，父进程校验并集覆盖 `1..N`，缺组即 `fail++`。负向验证：临时改回索引分片 → 显式报「并行分片漏跑组 98」。修后并行 2163 = 串行 2163。
 - 规模：中（1 卡）。
 
 ### O2-01 · `kom bench` 语料装载器
 
-- 涉及文件：`scripts/lib/bench.mjs`（新建）、`scripts/lib/args.mjs`（`--from`/`--with`/`--json`/`--verbose` 开关）、`scripts/kom.mjs`（派发与 usage）、`scripts/selftests/groups-k.mjs`（组 87）
+- 涉及文件：`scripts/lib/bench.mjs`（新建）、`scripts/lib/args.mjs`（`--from`/`--with`/`--json`/`--verbose` 开关）、`scripts/kom.mjs`（派发与 usage）、`scripts/selftests/groups-k.mjs`（组 99）
 - 改动范围与取舍：
   - 沙箱策略：`fs.mkdtempSync` + 覆盖 `KOM_HOME`/`KOM_TOOLS_HOME`，`init` 后清空内容文件再按语料写；**不碰真实全局层与项目层**。
   - `sessions` 按 `date` 聚合写 `log/<date>.md`（同日多条按输入顺序用 `\n` 连接，保证确定性）；`--with <dir>` 允许覆盖 `decisions.md`/`glossary.md`（第三方语料没有决策层时用）。
   - 非法行处理：缺 `q` 且非 `neg`、`neg` 与 `expect` 同时缺失、日期非 `YYYY-MM-DD` → 报错并给行号，不静默跳过（静默跳过会让分母失真）。
   - bench 直接调 `searchMemory`，**不经过** `cmdSearch`，不写 `presented.jsonl`/`metrics`（指标由 O2-02 统一落）。
   - 不新增存储格式：语料是普通 JSONL，可用 `jq`/编辑器维护。
-- TDD 起手（红）：组 87 先写 6 条断言。
+- TDD 起手（红）：组 99 先写 6 条断言。
 - 验收标准：
   - [x] `kom bench --from <fixture.jsonl> --json` 在沙箱建层成功，返回 0 并输出 JSON。
   - [x] 同日多条 `sessions` 合并进同一 `log/<date>.md`，两次运行文件字节一致。
@@ -114,19 +114,19 @@
   - [x] 运行后真实 `~/.keep-one-memory` 与项目 `.keep-memory` 无变化（快照断言；排除 `local/`，metrics 落账是 O2-02 的预期写入）。
   - [x] 运行后 `presented.jsonl` 无新增行（不污染展示账）。
 - 负向探针：把沙箱根改成项目真实 `memDir` → "真实项目层无变化"断言必须红。
-- 实测（2026-11-17）：组 87 = 17 断言全绿（1.1s）。
+- 实测（2026-11-17）：组 99 = 17 断言全绿（1.1s）。
 - **开工期偏差**：① 卡里设想"覆盖 `KOM_HOME`/`KOM_TOOLS_HOME`"，但 `GLOBAL_HOME` 是 `base.mjs` 的模块级常量，同进程改不了；改用 `searchMemory` 新增的 `globalHome` 参数注入沙箱空层（默认值不变，零行为变化），比 fork 子进程更轻；② `--json` 的 stdout 必须是纯 JSON，模板复制不能走 `project.scaffold`（它会 `info()` 打印），另写静默 `copyTpl`。
 - 规模：中（1 卡）。
 
 ### O2-02 · R@5 / MRR@5 共享打分与 `--json`
 
-- 涉及文件：`scripts/lib/bench.mjs`、`scripts/lib/reflect.mjs`（抽出 `rankOf` 并复用）、`scripts/lib/metrics.mjs`（无需改，复用 `appendMetric`）、`scripts/selftests/groups-k.mjs`（组 88）
+- 涉及文件：`scripts/lib/bench.mjs`、`scripts/lib/reflect.mjs`（抽出 `rankOf` 并复用）、`scripts/lib/metrics.mjs`（无需改，复用 `appendMetric`）、`scripts/selftests/groups-k.mjs`（组 100）
 - 改动范围与取舍：
   - 把 `evalHitOf`（`reflect.mjs:728-734`）提升为导出的 `rankOf(hits, c, k)`，`cmdEval` 与 bench 共用——**禁止复制一份**，否则两套口径迟早分叉。
   - `R@5 = 命中题数 / 总题数`（负例不计入分母）；`MRR@5 = mean(1/rank)`，未进前 5 记 0；`negFp = 负例命中数 / 负例数`。
   - `--json` 字段按 key 排序（`JSON.stringify(obj, Object.keys(obj).sort())` 的等价实现），不含时间戳、不含绝对路径、不含耗时（`ms` 单独放 `--with-time` 才输出），保证字节可比。
   - 负例占比 <20% 直接失败：不给"全靠正例刷 R@5"留口子。
-- TDD 起手（红）：组 88 用 3 题手算夹具（rank=1 / rank=3 / 未命中）断言 `R@5=2/3`、`MRR@5=(1+1/3)/3`。
+- TDD 起手（红）：组 100 用 3 题手算夹具（rank=1 / rank=3 / 未命中）断言 `R@5=2/3`、`MRR@5=(1+1/3)/3`。
 - 验收标准：
   - [x] `--json` 含 `{set,n,r5,mrr5,negFp,cases}`，`cases[].id` 与输入一一对应。
   - [x] 3 题手算夹具的 `r5` 与 `mrr5` 与手算值逐位相等（误差 <1e-9：`r5=2/3`、`mrr5=4/9`）。
@@ -135,7 +135,7 @@
   - [x] 一次 bench 只往 `metrics.jsonl` 追加一行（`cmd:"bench"`，含 `set/n/r5/mrr5/negFp`），重跑不覆盖历史。
 - 负向探针：把未命中 rank 记为 5 → 手算断言必须红。
 - 依赖：O2-01。
-- 实测（2026-11-17）：组 88 = 12 断言全绿（0.6s）；负向探针（未命中记 5）→ `rank 逐题正确` 断言红，确认不是恒绿自证。
+- 实测（2026-11-17）：组 100 = 12 断言全绿（0.6s）；负向探针（未命中记 5）→ `rank 逐题正确` 断言红，确认不是恒绿自证。
 - 规模：小（1 卡）。
 
 ### O2-03 · seed-300 基准集 + 确定性 + CI 闸

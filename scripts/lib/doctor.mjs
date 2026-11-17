@@ -15,7 +15,9 @@ import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wi
 
 // 项目层 Markdown 内联链接死链盘点：`[文本](目标)` 且目标解析后不存在。
 // 跳过外链（scheme:）、纯锚点（#开头）、围栏内行；`file.md#锚` 剥锚后查文件。
-// 图片链接 `![…](…)` 同样命中正则，一并检查。不做 URL 解码以外的启发式，不联网。
+// 图片链接 `![…](…)` 同样命中正则，一并检查。目标做 URL 解码与 <…> 剥壳后查存在性
+// （VS Code 等「复制 Markdown 链接」会生成编码/尖括号形式，按字面查会误报死链——F-18），
+// 除此之外不做启发式，不联网。
 export function deadLocalLinks(memDir, files) {
   const out = [];
   for (const f of files) {
@@ -30,7 +32,9 @@ export function deadLocalLinks(memDir, files) {
         const raw = m[1];
         if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[a-z]:[\\/]/i.test(raw)) continue; // 外链（盘符路径除外）
         if (raw.startsWith('#')) continue; // 纯锚点
-        const target = raw.split('#')[0];
+        let decoded = raw.replace(/^</, '').replace(/>$/, '');
+        try { decoded = decodeURIComponent(decoded); } catch { /* 坏编码按字面查 */ }
+        const target = decoded.split('#')[0];
         if (!target) continue;
         if (!exists(path.resolve(path.dirname(p), target))) {
           out.push({ file: f, line: i + 1, target: raw });

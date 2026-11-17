@@ -1,13 +1,12 @@
 // loops.mjs — 接力棒写侧：focus 与 log
 // 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
 
-import fs from 'node:fs';
 import path from 'node:path';
 
-import { eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE } from './markdown.mjs';
-import { assertVersion, freshVerNote, markWriter, noteVer, parallelSessionSuspected, readLastVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 import { recordHits } from './hits.mjs';
@@ -106,7 +105,8 @@ export function setFocus(proj, text, opts = {}) {
     lines[luIdx] = lines[luIdx].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
   }
   const out = lines.join(eol);
-  writeText(file, out.endsWith('\n') ? out : `${out}\n`);
+  // 行尾契约：尾行沿用原文件行尾（硬编码 \n 会把 CRLF 接力棒写成混合行尾，F-05）
+  writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
   markWriter(proj, opts.quiet ? 'batch' : 'focus');
   if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
   if (sus && sus.strong) {
@@ -123,8 +123,8 @@ export function cmdFocus(text, args) {
   if (!text || !text.trim()) fail('用法：kom focus "当前正在做的事，一句话" [--if-ver <指纹>]');
   const proj = requireProject();
   lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
-  // 空指纹（--if-ver=）视为未提供：用 || 而不是 ??，否则空串会跳过缺省对账（写保护无声失效）
-  assertVersion(proj, args?.options?.['if-ver'] || readLastVer(proj));
+  // 空指纹（--if-ver=）视为未提供：走写侧入口（非本机 lastver 先过 host 闸，F-03）
+  assertVersionForWrite(proj, args?.options?.['if-ver']);
   if (!setFocus(proj, text)) {
     fail('焦点未写入：open-loops.md 缺失或缺少「## 当前焦点」分区；先恢复接力棒（或重跑 kom init）再试');
   }
@@ -153,7 +153,8 @@ export function appendLog(proj, heading, entry) {
   if (!exists(file)) {
     writeText(file, LOG_SKELETON(todayStr()));
   }
-  const rawLog = fs.readFileSync(file, 'utf8');
+  // 严格读取（F-23）：exists→read 窗口被删/权限异常时给 komRead 中文收口，不再抛英文堆栈
+  const rawLog = readForRewrite(file) || '';
   const eol = eolOf(rawLog);
   const lines = rawLog.split(/\r?\n/);
   let headIdx = lines.findIndex(l => l.trim() === heading);
@@ -209,7 +210,7 @@ export function cmdLog(text, args) {
     const notReady = setFocusReady(proj);
     if (notReady) fail(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
   }
-  assertVersion(proj, args.options['if-ver'] || readLastVer(proj));
+  assertVersionForWrite(proj, args.options['if-ver']);
   const heading = args.flags.note ? '## 结论 / 踩坑'
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';

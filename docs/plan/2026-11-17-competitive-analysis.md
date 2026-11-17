@@ -198,7 +198,7 @@ kom 注册表有 8 家（Claude Code / Codex CLI / ZCode / Gemini CLI / opencode
 
 ## 五、优化方向（按优先级）
 
-> 本轮（P0）的落地设计与排期已拆出：`docs/plan/2026-11-17-p0-optimization-design.md`（方案取舍/风险/成功标准）与 `docs/issue/2026-11-17-00-p0-optimization-backlog.md`（9 张卡，组 84–92）。本节保留横向对比与优先级依据。
+> 本轮（P0）的落地设计与排期已拆出：`docs/plan/2026-11-17-p0-optimization-design.md`（方案取舍/风险/成功标准）与 `docs/issue/2026-11-17-00-p0-optimization-backlog.md`（9 张卡，组 89–92、96–100）。本节保留横向对比与优先级依据。
 
 排序原则：**先兑现承诺（写侧不断链）→ 再让能力可证明（评测）→ 再提召回（归一化 + BM25）→ 再补规模与工具面**。P0/P1 不需要引入 MCP / 向量 / sqlite 任一基建；C 类为条件项，未达触发值不启动。
 
