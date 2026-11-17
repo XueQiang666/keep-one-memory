@@ -15,28 +15,12 @@ import path from 'node:path';
 
 import { TEMPLATES, exists, fail, readText, todayStr, writeText } from './base.mjs';
 import { appendMetric } from './metrics.mjs';
-import { requireProject } from './project.mjs';
+import { requireProject, scaffold } from './project.mjs';
 import { rankOf } from './reflect.mjs';
 import { searchMemory } from './search.mjs';
 
 const NEG_MIN_SHARE = 0.2;
 const TOP_K = 5;
-
-// 复制模板目录（跳过 _ 前缀文件），替换占位符。与 project.scaffold 同规则，
-// 但不打印「创建 …」——bench 的 stdout 在 --json 时必须是纯 JSON。
-function copyTpl(srcDir, destDir, vars) {
-  fs.mkdirSync(destDir, { recursive: true });
-  for (const e of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    if (e.name.startsWith('_')) continue;
-    const src = path.join(srcDir, e.name);
-    const dest = path.join(destDir, e.name);
-    if (e.isDirectory()) { copyTpl(src, dest, vars); continue; }
-    if (!e.name.endsWith('.md') && !e.name.endsWith('.json')) continue;
-    let body = fs.readFileSync(src, 'utf8');
-    for (const [k, v] of Object.entries(vars)) body = body.replaceAll(`{{${k}}}`, v);
-    writeText(dest, body);
-  }
-}
 
 // 语料校验：非法行一律报错带行号。静默跳过会让分母失真，分数就不可比了。
 function parseCorpus(file) {
@@ -88,6 +72,8 @@ function sortKeys(o) {
 }
 
 export function cmdBench(args) {
+  // 开关适用性：--rounds 只属规模压测，静默接受再忽略等于无声失效（与 args.mjs 的原则一致）
+  if (String(args.options?.rounds || '').trim()) fail('--rounds 只用于 --scale 规模压测：语料模式按题数跑，没有轮次概念');
   const from = String(args.options.from || '').trim();
   if (!from) fail('用法：kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]');
   const file = path.resolve(from);
@@ -112,8 +98,10 @@ export function cmdBench(args) {
   const projRoot = path.join(box, 'proj');
   const memDir = path.join(projRoot, '.keep-memory');
   try {
-    copyTpl(path.join(TEMPLATES, 'global'), home, { DATE: todayStr() });
-    copyTpl(path.join(TEMPLATES, 'project'), memDir, { PROJECT_NAME: path.basename(projRoot), DATE: todayStr() });
+    // 与 init 同一套脚手架（quiet：--json 的 stdout 必须是纯 JSON）
+    scaffold(path.join(TEMPLATES, 'global'), home, { DATE: todayStr() }, [], { quiet: true });
+    scaffold(path.join(TEMPLATES, 'project'), memDir,
+      { PROJECT_NAME: path.basename(projRoot), DATE: todayStr() }, [], { quiet: true });
     fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
     if (withDir) {
       for (const f of ['decisions.md', 'glossary.md']) {

@@ -23,10 +23,12 @@ import { groups as groupsH } from './selftests/groups-h.mjs';
 import { groups as groupsI } from './selftests/groups-i.mjs';
 import { groups as groupsJ } from './selftests/groups-j.mjs';
 import { groups as groupsK } from './selftests/groups-k.mjs';
+import { groups as groupsL } from './selftests/groups-l.mjs';
+import { groups as groupsM } from './selftests/groups-m.mjs';
 
 // 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符：按 n 排序后注册。
 // 组数不硬编码——只校验组号从 1 连续到 N（缺号、重号都会让分片错位，必须报错）
-const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF, ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK].sort((a, b) => a.n - b.n);
+const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF, ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK, ...groupsL, ...groupsM].sort((a, b) => a.n - b.n);
 const nums = GROUPS.map(g => g.n);
 if (!nums.every((n, i) => n === i + 1)) {
   console.error(`分组注册不连续：${nums.join(',')}（应为 1..${nums.length}，检查 scripts/selftests/*.mjs 的 groups 导出）`);

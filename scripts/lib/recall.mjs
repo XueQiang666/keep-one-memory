@@ -18,6 +18,7 @@ import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
+import { scaleStatusBlock } from './scale.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
 import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
 import { pendingNote } from './capture.mjs';
@@ -447,6 +448,10 @@ export function cmdStatus(args = {}) {
   }
   info(`规模观测：MEMVER 遍历 ${mv.files || 0} 文件 / ${((mv.bytes || 0) / 1024).toFixed(1)}KB；`
     + `最近 search 解析 ${searchStat ? `${searchStat.date || String(searchStat.ts || '').slice(0, 10) || '?'} · ${searchStat.files} 文件 / ${(searchStat.bytes / 1024).toFixed(1)}KB` : '无记录'}`);
+  // 规模画像（P1-3）：只读账本、不现场压测——status 必须快，压测是显式动作（kom bench --scale）
+  const scaleInfo = scaleStatusBlock(proj);
+  if (scaleInfo.triggered) warn(scaleInfo.text);
+  else info(scaleInfo.text);
   if (args.flags && args.flags['wrapup-ok']) {
     if (readOnlyMode()) warn('只读模式下不写消音标记（KOM_READ_ONLY=1）');
     else {

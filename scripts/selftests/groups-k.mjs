@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TIDY_BATON, TODAY, assert, assertIncludes, group, kom, read, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TIDY_BATON, TODAY, assert, assertIncludes, benchJson, group, kom, presentedLines, read, sandbox, snapShared, tidySandbox, write } from '../selftest-harness.mjs';
 
 const g84In = (s, args, extraEnv = {}) => execFileSync('git', args, {
   cwd: s.proj, encoding: 'utf8', env: { ...process.env, ...extraEnv },
@@ -311,34 +311,10 @@ const G88_DECISIONS = [
   '## 预算 丙', '- 预算 复核 通过', '',
 ].join('\n');
 
-// 共享记忆层快照（排除 local/：metrics / presented 是观测层，bench 允许写 metrics）
-function snapShared(s) {
-  const out = [];
-  const walk = (d, rel) => {
-    let entries = [];
-    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (!rel && e.name === 'local') continue;
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      const abs = path.join(d, e.name);
-      if (e.isDirectory()) { out.push(`${r}/`); walk(abs, r); }
-      else { try { out.push(`${r}:${fs.readFileSync(abs, 'utf8')}`); } catch { out.push(`${r}:?`); } }
-    }
-  };
-  walk(MEM(s), '');
-  return out.join('\n');
-}
-function presentedLines(s) {
-  const raw = read(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl'));
-  return raw ? raw.split(/\r?\n/).filter(Boolean).length : 0;
-}
 function jsonl(s, name, rows) {
   const p = path.join(s.dir, name);
   write(p, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
   return p;
-}
-function benchJson(r) {
-  try { return JSON.parse(r.out); } catch { return null; }
 }
 
 function G99() {

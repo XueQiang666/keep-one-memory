@@ -77,6 +77,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `harvest [--days <N>]` | 采集既有指令文件与 git 近史为记忆种子 |
 | `capture [--drop [日期]]` | 收尾兜底：把今天动过的痕迹落成待补证据（`local/pending/`，不入库、不生成日志），`--drop` 删除 |
 | `bench --from <语料.jsonl> [--with <目录>] [--json]` | 召回评测：语料装载到临时沙箱（不碰真实记忆层），算 R@5 / MRR@5 / negFp，一次运行落一行 metrics；负例占比 <20% 直接失败 |
+| `bench --scale <n[,n…]> [--rounds 1..20] [--json]` | 规模压测：合成 N 条目（列表 30% / ADR 节 30% / 日志 40%），测冷读、热读 p50/p95、解析字节与 MEMVER 全量遍历成本；判定只对 @20000 生效（热读 500ms / 写 300ms），未覆盖就明说不判定 |
 | `ui [--out <路径\|->] [--open]` | 只读单页健康面板：条目 / 冷条目 / 废弃 / 待确认、文件健康表、未收口与断链、近 30 天活跃度；生成静态单文件 HTML（内联 CSS+SVG，零外链零脚本），不写记忆层 |
 | `tidy [--days <N>] [--dry-run]` | 接力棒 / 决策 / 日志的机械瘦身 |
 
@@ -112,6 +113,7 @@ npm run doctor       # 部署与安装一致性体检
 ## 文档
 
 - [SKILL.md](SKILL.md) — 技能入口、三条工作流与铁律
+- [CHANGELOG.md](CHANGELOG.md) — 逐版本变更（技能版本以 SKILL.md frontmatter 为准）
 - [references/command-reference.md](references/command-reference.md) — 命令与参数全表
 - [references/recall-protocol.md](references/recall-protocol.md) — 开场回忆与现场判读
 - [references/batch-mode.md](references/batch-mode.md) — 批次执行纪律

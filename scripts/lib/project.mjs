@@ -29,14 +29,15 @@ export function findProject(start) {
 
 // 复制模板目录（.md，跳过 _ 前缀文件如 _template.md），替换占位符，不覆盖已存在文件。
 // 返回本次实际创建的文件路径：已有层用它报告「补齐」数量，重复 init 仍为 0 个。
-export function scaffold(srcDir, destDir, vars, created = []) {
+// opts.quiet：不打印「创建 …」。压测/评测的 stdout 必须是纯 JSON，脚手架不能插话
+export function scaffold(srcDir, destDir, vars, created = [], opts = {}) {
   fs.mkdirSync(destDir, { recursive: true });
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     if (entry.name.startsWith('_')) continue;
     const src = path.join(srcDir, entry.name);
     const dest = path.join(destDir, entry.name);
     if (entry.isDirectory()) {
-      scaffold(src, dest, vars, created);
+      scaffold(src, dest, vars, created, opts);
       continue;
     }
     if (!entry.name.endsWith('.md') && !entry.name.endsWith('.json')) continue;
@@ -47,7 +48,7 @@ export function scaffold(srcDir, destDir, vars, created = []) {
     }
     writeText(dest, content);
     created.push(dest);
-    info(`创建 ${path.relative(CWD, dest) || dest}`);
+    if (!opts.quiet) info(`创建 ${path.relative(CWD, dest) || dest}`);
   }
   return created;
 }

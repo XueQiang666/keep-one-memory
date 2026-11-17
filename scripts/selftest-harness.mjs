@@ -168,6 +168,37 @@ export const TIDY_BATON = [
   `- ${DAYS_AGO(9)} 在途排查不转存`, '',
 ].join('\n');
 
+// ---------- 跨分组共用：共享层快照 / 展示账行数 / JSON 输出解析 ----------
+// 放在 harness 而不是某个 groups-*.mjs：groups-k 与 groups-l 都要用，
+// 复制一份会让「不写共享层」这条契约在两个文件里各判一次、迟早漂移。
+
+// 共享记忆层快照（排除 local/：metrics / presented / scale 是观测层，评测与压测允许写）
+export function snapShared(s) {
+  const out = [];
+  const walk = (d, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!rel && e.name === 'local') continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      const abs = path.join(d, e.name);
+      if (e.isDirectory()) { out.push(`${r}/`); walk(abs, r); }
+      else { try { out.push(`${r}:${fs.readFileSync(abs, 'utf8')}`); } catch { out.push(`${r}:?`); } }
+    }
+  };
+  walk(MEM(s), '');
+  return out.join('\n');
+}
+
+export function presentedLines(s) {
+  const raw = read(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl'));
+  return raw ? raw.split(/\r?\n/).filter(Boolean).length : 0;
+}
+
+export function benchJson(r) {
+  try { return JSON.parse(r.out); } catch { return null; }
+}
+
 export function tidySandbox(baton) {
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);

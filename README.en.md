@@ -117,6 +117,7 @@ group count.
 ## Docs
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
+- [CHANGELOG.md](CHANGELOG.md) — per-version changes (version source of truth: SKILL.md frontmatter)
 - [references/command-reference.md](references/command-reference.md) — full command and option table
 - [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation
 - [references/batch-mode.md](references/batch-mode.md) — batch execution discipline

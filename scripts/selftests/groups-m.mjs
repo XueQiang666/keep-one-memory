@@ -1,0 +1,59 @@
+// groups-m.mjs — 交付物与文档契约组（组 102 起）
+// 单独成文件：groups-f（57KB）已贴近 60KB 体积契约，新增契约组不再往里塞。
+import path from 'node:path';
+
+import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, read } from '../selftest-harness.mjs';
+
+// ---------- 组 102：版本三处一致 + 更新日志不回流 SKILL.md ----------
+// 背景：更新日志曾整段长在 SKILL.md 里（32 个版本 / 275 行 / 42KB），而 SKILL.md
+// 每次被加载都进模型上下文——历史不该按「每会话一次」付费。日志迁往 CHANGELOG.md 后，
+// 这里把「三处版本一致」与「日志不得回流」变成机械约束，否则下次顺手又写回去。
+function G102() {
+  group('版本三处一致 + 更新日志不回流（V1–V5）');
+  const root = KOM_DIR_FOR_TEST;
+  const skill = read(path.join(root, 'SKILL.md')) || '';
+  const changelog = read(path.join(root, 'CHANGELOG.md')) || '';
+  const pkgRaw = read(path.join(root, 'package.json')) || '{}';
+  let pkg = {};
+  try { pkg = JSON.parse(pkgRaw); } catch { /* 下面断言会点名 */ }
+
+  assert('V1 CHANGELOG.md 存在且非空', changelog.length > 1024, `${changelog.length}B`);
+  assertIncludes('V1 CHANGELOG 有版本倒序说明', changelog.slice(0, 400), '最新在上');
+
+  const fm = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const skillVer = fm ? (fm[1].match(/^version:\s*(\d+\.\d+\.\d+)\s*$/m) || [])[1] : null;
+  assert('V2 SKILL.md frontmatter 有 version', !!skillVer, String(skillVer));
+  assert('V2 SKILL.md 与 package.json 版本一致', !!skillVer && skillVer === pkg.version,
+    `skill=${skillVer} pkg=${pkg.version}`);
+
+  const top = changelog.match(/^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/m);
+  assert('V3 CHANGELOG 首条版本与 SKILL.md 一致', !!top && top[1] === skillVer,
+    `changelog=${top && top[1]} skill=${skillVer}`);
+  assert('V3 CHANGELOG 首条带合法日期', !!top && /^\d{4}-\d{2}-\d{2}$/.test(top[2]), String(top && top[2]));
+
+  const heads = [...changelog.matchAll(/^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/gm)].map(m => m[1]);
+  const anyVer = [...changelog.matchAll(/^## \d+\.\d+\.\d+.*$/gm)].map(m => m[0]);
+  assert('V4 每个版本条目都有日期（标题格式统一）', heads.length === anyVer.length,
+    `带日期 ${heads.length} / 版本标题 ${anyVer.length}`);
+  assert('V4 版本号唯一', new Set(heads).size === heads.length, heads.join(','));
+  const cmp = (a, b) => {
+    const x = a.split('.').map(Number), y = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  };
+  const desc = heads.every((v, i) => i === 0 || cmp(v, heads[i - 1]) < 0);
+  assert('V4 版本严格降序（最新在上）', heads.length > 1 && desc, heads.slice(0, 4).join(' > '));
+
+  // 回流守卫：SKILL.md 一旦再出现日志标题或版本小节，立刻判红
+  assert('V5 SKILL.md 不再有「## 更新日志」分区', !/^##\s*更新日志\s*$/m.test(skill), '日志回流了');
+  assert('V5 SKILL.md 不含版本小节标题', !/^#{2,3}\s+\d+\.\d+\.\d+/m.test(skill), '版本条目回流了');
+  assertIncludes('V5 SKILL.md 规则指向 CHANGELOG.md', skill.slice(0, 2000), 'CHANGELOG.md');
+  // 预算：现约 17KB；给到 24KB 余量，超了说明又在往入口堆历史/细节
+  assert('V5 SKILL.md 体积在预算内（<24KB）', Buffer.byteLength(skill) < 24 * 1024,
+    `${(Buffer.byteLength(skill) / 1024).toFixed(1)}KB`);
+}
+
+export const groups = [
+  // 组 102：版本三处一致 + 日志不回流（V1–V5）
+  { n: 102, fn: G102 },
+];

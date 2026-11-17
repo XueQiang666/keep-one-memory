@@ -23,10 +23,11 @@ import { findProject, samePath } from './project.mjs';
 // 只真正遍历一次，共享层写入后才失效重算；机械状态写不推进纪元。
 const memCache = new Map(); // memDir -> { epoch, value }
 
-export function memVersion(proj) {
+// fresh：绕过进程内缓存强制重算。压测要测「写命令真实付多少」，缓存命中会把成本测成 0。
+export function memVersion(proj, { fresh = false } = {}) {
   const cacheKey = path.resolve(proj.memDir);
   const cached = memCache.get(cacheKey);
-  if (cached && cached.epoch === WRITE_EPOCH) return cached.value;
+  if (!fresh && cached && cached.epoch === WRITE_EPOCH) return cached.value;
   let hash = createHash('md5');
   let latestMs = 0;
   // 不可读文件不能从指纹里静默消失（Q1-02）：否则外部改动后 cur.ver 不变、assertVersion 放行。

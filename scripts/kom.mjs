@@ -85,6 +85,7 @@ import { fail } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdBench } from './lib/bench.mjs';
+import { cmdBenchScale } from './lib/scale.mjs';
 import { cmdCapture } from './lib/capture.mjs';
 import { cmdConfig } from './lib/config.mjs';
 import { cmdImprove } from './lib/improve.mjs';
@@ -244,6 +245,13 @@ function usage() {
                              --with 用外部 decisions.md / glossary.md 覆盖沙箱内容文件
                              --json 输出机读结果（字段有序、无时间戳与绝对路径，可跨次比字节）
                              负例占比 <20% 直接失败（不给「全靠正例刷分」留口子）
+  kom bench --scale <n[,n…]> [--rounds 1..20] [--json]
+                             规模压测（P1-3）：合成 N 条目夹具（列表 30% / ADR 节 30% / 日志 40%），
+                             每档测冷读、热读 p50/p95、解析字节与 MEMVER 全量遍历成本
+                             夹具在临时沙箱，不碰真实记忆层；账本落 local/reflect/scale.jsonl
+                             判定只对 @20000 生效（阈值 热读 p95 500ms / MEMVER 写 300ms）；
+                             未覆盖 20000 就明说不判定，不拿小档冒充结论
+                             status 读这条账本展示「规模实测」，不现场压测
   kom ui [--out <路径|->] [--open]
                              只读单页健康面板：条目/冷条目/废弃/待确认、文件健康表、冷条目榜、
                              未收口（焦点/下一步/断链/capture 快照）、近 30 天活跃度
@@ -299,7 +307,11 @@ try {
     case 'drift': cmdDrift(args); break;
     case 'harvest': cmdHarvest(args); break;
     case 'capture': cmdCapture(args); break;
-    case 'bench': cmdBench(args); break;
+    case 'bench':
+      // 两种口径互斥：--from 跑真实语料（质量），--scale 跑合成规模（成本）
+      if (String(args.options?.scale || '').trim()) cmdBenchScale(args);
+      else cmdBench(args);
+      break;
     case 'ui': cmdUi(args); break;
     case 'doctor': cmdDoctor(); break;
     default: usage(); process.exit(cmd ? 1 : 0);
