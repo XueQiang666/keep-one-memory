@@ -19,7 +19,8 @@
 |---|---|---|
 | `scripts/kom.mjs` | 全部命令入口（init / recall / search / pref / log / focus / batch / release / drift / harvest / doctor …） | 子命令拆在 lib/ |
 | `scripts/lib/` | 各命令与机制实现（memory / search / lock / git / batch / wire / install / doctor …） | 每文件一职责 |
-| `scripts/lib/reflect.mjs` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 漏检账本；`--apply` 机械处置、`--dismiss` 判噪、`--eval` 质量度量、`--global` 全局反思 | 不调用模型 |
+| `scripts/lib/reflect-read.mjs` | reflect 的只读面：反思提醒 / 漏检账本 / 评测覆盖；**不写文件、不取锁**（recall 只许依赖它） | 组 46 白名单守护 |
+| `scripts/lib/reflect.mjs` | 确定性反思写侧：重复结论 / 待确认老化 / 缺词 / `--apply` 机械处置、`--dismiss` 判噪、`--eval` 质量度量、`--global` 全局反思 | 不调用模型；纯读导出在 reflect-read |
 | `scripts/lib/timeliness.mjs` | 全局条目标记统计：`[待验证]` 超期 / `[已过期]` 悬空 / `[已验证]` | 只读 |
 | `scripts/lib/cross.mjs` | 跨项目模式发现：2-gram 聚类，≥2 项目提名 | 只提名不提升 |
 | `scripts/lib/global-tidy.mjs` | 全局层瘦身：废弃轮转 / 12KB 软预算 / 并条候选 | 只搬不删 |
