@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
 import { eolOf, escapeRe, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
-import { batchFileInFlight, closeBatchState, parseBatchState } from './batch-state.mjs';
+import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
@@ -147,14 +147,7 @@ export function loadBatch(proj, opts = {}) {
   const name = (nameLine ? nameLine.replace(/^# 批次：/, '') : path.basename(file, '.md')).trim();
   const docLine = lines.find(l => l.startsWith('> 权威文档：'));
   const doc = docLine ? docLine.replace(/^> 权威文档：/, '').trim() : '';
-  const cards = [];
-  for (const l of lines) {
-    const m = l.match(/^- \[( |x|~)\] (.+)$/);
-    if (!m) continue;
-    const body = m[2];
-    const sp = body.search(/\s/);
-    cards.push({ mark: m[1], id: sp === -1 ? body : body.slice(0, sp), desc: sp === -1 ? '' : body.slice(sp + 1).trim() });
-  }
+  const cards = parseCards(lines);
   return { file, lines, name, doc, cards };
 }
 
@@ -309,10 +302,22 @@ function batchSubAdd(proj, b, args) {
 function batchSubStart(proj, b, args) {
   const id = args.positional[0];
   if (!id) fail('用法：kom batch start <卡号>');
-  const inFlight = b.cards.find(c => c.mark === '~');
-  if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
   const card = b.cards.find(c => c.id === id);
   if (!card) fail(`找不到卡片：${id}`);
+  const inFlight = b.cards.find(c => c.mark === '~');
+  if (inFlight && inFlight.id === id) {
+    // AF-2 自愈入口：start 是「先写卡、后写焦点」，两步之间被 kill 会留下卡在途、焦点没跟上。
+    // 重跑同一条命令只补水位（卡态已是最新，不重复写），让崩溃恢复有机械路径而不是手改焦点。
+    requireFocusReady(proj, `batch start ${id}`);
+    batchTransition(proj, b, 'start', () => {
+      focusWatermark(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd());
+    });
+    touchActivity(proj);
+    noteVer(proj, 'write', 'batch start');
+    ok(`${id} 已在途：已重推焦点水位（上次 start 可能中断在写卡与写焦点之间）${freshVerNote(proj)}`);
+    return;
+  }
+  if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
   if (card.mark === 'x') fail(`${id} 已完成`);
   requireFocusReady(proj, `batch start ${id}`);
   batchTransition(proj, b, 'start', () => {

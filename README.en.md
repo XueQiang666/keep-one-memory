@@ -83,7 +83,7 @@ must be `.keep-memory/` or `--dir docs/memory`.
 | `search <terms…> [--all] [--scope <kind>]` | Search global, project, logs, archives, batch cards |
 | `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
 | `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder) |
-| `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus |
+| `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus, start idempotently repairs it (crash-window recovery) |
 | `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
 | `drift [<doc>]` | Reconcile card checkboxes against git commits |
 | `harvest [--days <N>]` | Collect instruction files and recent git history as memory seeds |

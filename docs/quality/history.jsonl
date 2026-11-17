@@ -6,3 +6,4 @@
 {"version":"0.0.33","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"P2-1 分发与本地化（暂不发布）：新增 kom install、SKILL.en.md、composite action 与工作流模板；检索与写路径未变，fixture 5 题分数不变"}
 {"version":"0.0.34","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"F-28 + AF-1：tidyLoops 围栏感知、reflect-read 只读面抽取与分层守护升级；检索与写路径未变，fixture 分数不变"}
 {"version":"0.0.35","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"P2-2 团队最小面：kom merge 冲突报告（并列新增/同键改写/条目重叠/一方删除）、owners.md 声明、doctor --team 协作卫生；检索与写路径未变，fixture 分数不变"}
+{"version":"0.0.36","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"AF-2 批次半状态对账：recall/status 按焦点水印比对卡态（人手焦点不判），batch start 幂等补水位；检索与写路径未变，fixture 分数不变"}

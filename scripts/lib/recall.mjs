@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
-import { batchFileInFlight } from './batch-state.mjs';
+import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt } from './config.mjs';
@@ -144,6 +144,34 @@ export function batonDigest(proj) {
   out.push(`  其余：悬而未决 ${pending} 条${scene ? ` · 现场 ${clipLine(scene, 160)}` : ''}${debug ? ' · 有调试现场块（按需读全文）' : ''}`);
   out.push('# 以上为摘要：细节与旧账读全文（同路径），通常开场不必读');
   return out.join('\n');
+}
+
+// AF-2 半状态对账（recall / status 共用，只读）：start/done 都是「先写卡、后写焦点」，
+// kill 在两次写之间会留下「卡已流转、焦点还停在上一态」。判定只认 batch 写过的水印形态
+// （见 batch-state.watermarkGap），人手改过焦点就不判——宁可漏报，不误报。
+function batchHalfState(proj) {
+  const bDir = path.join(proj.memDir, 'batches');
+  const curName = (readText(path.join(bDir, '.current')) || '').trim();
+  if (!curName || !/\.md$/i.test(curName) || /[/\\]/.test(curName)) return null;
+  const md = readText(path.join(bDir, curName));
+  if (!md) return null;
+  const lines = md.split(/\r?\n/);
+  // 只看在途批次：.current 指向已关闭批次（close 中断在删指针前）是另一条恢复路径，
+  // 这里不判——对账的是「卡态已推进、水位没跟上」，关闭批次没有水位可推。
+  if (parseBatchState(lines).state !== 'inFlight') return null;
+  const name = (lines.find(l => l.startsWith('# 批次：')) || '').replace(/^# 批次：/, '').trim();
+  const loops = (readText(path.join(proj.memDir, 'open-loops.md')) || '').split(/\r?\n/);
+  const focus = firstOpenItem(loops, /^##\s*当前焦点/) || '';
+  const gap = watermarkGap(name, parseCards(lines), focus);
+  if (!gap) return null;
+  if (gap.kind === 'exec-stale') {
+    const done = gap.mark === 'x' ? '完成' : '不在途';
+    const fix = gap.next
+      ? `继续就跑 kom batch start ${gap.next}（会重推水位）`
+      : '收尾就跑 kom batch close（会重推水位）';
+    return `批次半状态：焦点还写着「执行 ${gap.id}」，但卡 ${gap.id} 已${done}——卡态已落盘、水位没跟上（两次写之间被中断）；${fix}`;
+  }
+  return `批次半状态：卡 ${gap.id} 已在途，但焦点还停在「${gap.prev} ✅ → 下一步 ${gap.id}」——start 的卡态已落盘、水位没跟上；跑 kom batch start ${gap.id} 幂等补水位`;
 }
 
 export function cmdRecall() {
@@ -344,6 +372,9 @@ export function cmdRecall() {
         console.log(`# 在途提示：焦点是「${susShort(par.text)}」在途形态（本地写者登记可解释，非他人在场）`);
       }
     }
+    // 半状态对账：卡态与焦点水位脱节（崩溃窗口）在开场就点名，别让它拖到下次 batch 操作才发现
+    const half = batchHalfState(proj);
+    if (half) console.log(`# ${half}`);
     if (!ro) noteVer(proj, 'read', 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
@@ -641,4 +672,6 @@ export function cmdStatus(args = {}) {
   } else if (curName && liars.length) {
     info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：多为旧版 close 未落笔的存档，把头部改为「已关闭」可消除提示`);
   }
+  const half = curName ? batchHalfState(proj) : null;
+  if (half) warn(half);
 }

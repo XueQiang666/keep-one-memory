@@ -32,3 +32,42 @@ export function batchFileInFlight(file) {
   try { return parseBatchState(fs.readFileSync(file, 'utf8').split(/\r?\n/)).state === 'inFlight'; }
   catch { return false; }
 }
+
+// 卡片行解析单点：`- [ ]/[~]/[x] <卡号> <描述>`；batch 的读写与 status 对账共用。
+export function parseCards(lines) {
+  const cards = [];
+  for (const l of lines) {
+    const m = l.match(/^- \[( |x|~)\] (.+)$/);
+    if (!m) continue;
+    const body = m[2];
+    const sp = body.search(/\s/);
+    cards.push({ mark: m[1], id: sp === -1 ? body : body.slice(0, sp),
+      desc: sp === -1 ? '' : body.slice(sp + 1).trim() });
+  }
+  return cards;
+}
+
+// 半状态对账（AF-2）：卡态是权威，焦点文本是派生物。start/done 都是「先写卡、后写焦点」，
+// 两次写之间被 kill 会留下「卡已流转、焦点还停在上一态」；这里只读比对，不写任何文件。
+// 只认本批次写过的两种水印形态（`执行 <批次> · <卡>` / `<批次>：<卡> ✅ … → 下一步 <卡>`）：
+// 人手写的焦点一律不判——把「人改了焦点」报成崩溃比漏报更伤信任。
+export function watermarkGap(name, cards, focus) {
+  const f = String(focus || '').trim();
+  if (!name) return null;
+  const execPrefix = `执行 ${name} · `;
+  if (f.startsWith(execPrefix)) {
+    const id = f.slice(execPrefix.length).split(/\s+/)[0];
+    const card = cards.find(c => c.id === id);
+    if (!card || card.mark === '~') return null; // 不在本批次 = 人手写；在途 = 一致
+    return { kind: 'exec-stale', id, mark: card.mark, next: cards.find(c => c.mark === ' ')?.id || null };
+  }
+  const donePrefix = `${name}：`;
+  if (!f.startsWith(donePrefix)) return null;
+  const m = f.slice(donePrefix.length).match(/^(\S+) ✅[^→]*→\s*下一步\s+(\S+)/);
+  if (!m) return null;
+  const doneCard = cards.find(c => c.id === m[1]);
+  const nextCard = cards.find(c => c.id === m[2]);
+  // 焦点说「下一步 X」而 X 已在途 = start 的卡态已落盘、焦点没刷新
+  if (doneCard?.mark === 'x' && nextCard?.mark === '~') return { kind: 'start-stale', id: m[2], prev: m[1] };
+  return null;
+}

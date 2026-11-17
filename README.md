@@ -80,7 +80,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |
 | `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点 |
 | `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒） |
-| `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位 |
+| `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位，start 幂等补水位（崩溃窗口自愈） |
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |
 | `drift [<文档>]` | 卡片勾选态 vs git 提交对账 |
 | `harvest [--days <N>]` | 采集既有指令文件与 git 近史为记忆种子 |

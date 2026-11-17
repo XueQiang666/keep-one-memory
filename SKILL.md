@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.35
+version: 0.0.36
 ---
 
 # Keep One Memory（kom）
@@ -106,7 +106,8 @@ version: 0.0.35
 ## 批次模式
 
 一批**已定好要做什么**的活（排期卡、修复清单、发布步骤）用 `kom batch`：一次一卡在途、
-done 自动推水位、残留记跨源状态、drift 对账半空卡；`kom release` 是带 changelog / regression /
+done 自动推水位、start 幂等补水位（写卡与写焦点之间被中断时重跑即可自愈，recall / status
+会点名「批次半状态」）、残留记跨源状态、drift 对账半空卡；`kom release` 是带 changelog / regression /
 tag / writeback 四张标准卡的批次实例。机制、水位格式与收尾纪律一律见
 [references/batch-mode.md](references/batch-mode.md)，本文件不重复细节。
 

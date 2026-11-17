@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.35
+version: 0.0.36
 ---
 
 # Keep One Memory（kom）
@@ -74,7 +74,7 @@ Two kinds of content, two ways to write them (details in [references/capture-rul
 
 ## Batch mode
 
-Work that is **already decided** (schedule cards, fix lists, release steps) uses `kom batch`: one card in flight, `done` advances the watermark, residue records cross-source state, drift reconciles half-empty cards; `kom release` is a batch instance with four standard cards (changelog / regression / tag / writeback). Mechanics, watermark format and closing discipline: [references/batch-mode.md](references/batch-mode.md) — not duplicated here.
+Work that is **already decided** (schedule cards, fix lists, release steps) uses `kom batch`: one card in flight, `done` advances the watermark, `start` idempotently repairs it (re-running after a crash between the card write and the focus write is the recovery path; `recall` / `status` flag a "half-state"), residue records cross-source state, drift reconciles half-empty cards; `kom release` is a batch instance with four standard cards (changelog / regression / tag / writeback). Mechanics, watermark format and closing discipline: [references/batch-mode.md](references/batch-mode.md) — not duplicated here.
 
 ## Iron rules
 
