@@ -27,4 +27,12 @@
 - 原因：登记行可追溯（出处列写明机械来源与出现文件数），撰写权留给 agent，幂等防重复登记。
 - 出处：收尾批次 reflect-words W1 卡
 
+### 2026-11-18 · P2-1 先做「不依赖发布」的部分，npm 发布暂缓
+
+- 背景：P2-1 原计划含 npm publish + marketplace 上架；发布前必须定许可证与包元数据（`files` / `bin` / repository），属不可逆的对外动作。
+- 选项：A 立即发布（MIT 或 Apache-2.0）/ B 暂不发布，只做安装、英文入口与 CI 复用 / C 整卡不做。
+- 决定：B（用户拍板）。`private: true` 与「无 LICENSE」保持不变；`kom install`、`SKILL.en.md`、composite action 已落地；发布改成条件项，启用前先定许可证与包字段。
+- 原因：P2-1 四条里三条不被发布卡住；先发布再补，等于让陌生人「装得上却读不懂」。包名 `keep-one-memory` 已查（2026-11-18 registry 返回 Not found）但不作承诺。
+- 出处：2026-11-18 对话，`docs/issue/2026-11-18-00-p2-1-distribution-backlog.md`
+
 ---
