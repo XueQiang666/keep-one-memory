@@ -92,6 +92,7 @@ import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdInit } from './lib/init.mjs';
+import { cmdInstall } from './lib/install.mjs';
 import { cmdFocus, cmdLog } from './lib/loops.mjs';
 import { cmdMemver, markWriter } from './lib/memory.mjs';
 import { cmdPref } from './lib/prefs.mjs';
@@ -137,6 +138,8 @@ function usage() {
                              自动探测上层记忆层与 git 根，已有层沿用原位置（.keep-memory / docs/memory）
                              子目录另立记忆层需显式 --dir；同一项目根已有另一层时 --dir 拒绝（会遮蔽）
                              --dir 只接受 .keep-memory 或 docs/memory（记忆层必须能被自动发现）
+  kom install [--link] [--dry-run] [--force]  一键接入：Node 预检 + 全局层 + 编辑器指针（+ --link 技能目录链接）
+                             幂等；不建项目层；--dry-run 只报告不写；--force 越过临时目录护栏（防死链）
   kom wire                   （重）写全局指针：装新编辑器 / 改 KOM_HOME / 换机器后重跑
                              自定义入口 KOM_HOME/editors.json（init --global 自动创建含填写样例）
                              KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；
@@ -288,6 +291,7 @@ if (cmd && readOnlyMode()) {
 try {
   switch (cmd) {
     case 'init': cmdInit(args); break;
+    case 'install': cmdInstall(args); break;
     case 'wire': wireGlobal(args); break;
     case 'unwire': cmdUnwire(args); break;
     case 'forget': cmdForget(args); break;

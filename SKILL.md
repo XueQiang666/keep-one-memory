@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.32
+version: 0.0.33
 ---
 
 # Keep One Memory（kom）
@@ -134,6 +134,7 @@ tag / writeback 四张标准卡的批次实例。机制、水位格式与收尾�
 
 ```bash
 node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层并向各编辑器指令文件写指针（只需一次）
+node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针（--link 为已装编辑器建技能目录链接）；不建项目层
 node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针（已有层沿用；--dir 只接受 .keep-memory 或 docs/memory）
 node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）

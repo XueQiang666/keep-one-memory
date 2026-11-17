@@ -29,6 +29,13 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
 `~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`）。目录存在即视为已安装。
 
+一条命令接入（推荐）：`install` 会做 Node 版本预检、初始化全局层、写指针，`--link` 再为**已安装**的
+编辑器建技能目录链接（Windows 用 junction，不需要管理员），已存在的一律不覆盖：
+
+```bash
+node <skill目录>/scripts/kom.mjs install --link    # 幂等；--dry-run 只报告不写
+```
+
 ## 三步启用
 
 ```bash
@@ -62,6 +69,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | 命令 | 用途 |
 |---|---|
 | `init --global` / `init` | 初始化全局层 / 项目层，写编辑器与仓库指针 |
+| `install [--link] [--dry-run]` | 一键接入：预检 + 全局层 + 指针；`--link` 为已装编辑器建技能目录链接（不覆盖已有路径） |
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
 | `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
@@ -90,6 +98,20 @@ MEMVER + `git log -p` + 人工合并兜底（best-effort，见 [references/recal
 CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的自动瘦身与指纹写入，
 `tidy` 降级为 `--dry-run`，写命令直接拒收。
 
+## CI 集成（可复用 Action）
+
+仓库根自带 `action.yml`（composite action），只暴露只读命令（`doctor` / `status` / `recall` / `memver`），
+内部设 `KOM_READ_ONLY=1`，并在 runner 没有全局层时自动建最小 stub——否则干净机器会被 `doctor` 误报成安装不完整：
+
+```yaml
+- uses: <owner>/keep-one-memory@v1
+  with:
+    command: doctor
+```
+
+直接复制 [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) 到目标仓库即可；
+生产环境把 `@v1` 钉到 commit SHA（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
+
 ## 同步与隐私
 
 - 项目层随项目 git 同步；全局层交给云盘或私有 git，本技能不做任何网络上传。
@@ -113,6 +135,7 @@ npm run doctor       # 部署与安装一致性体检
 ## 文档
 
 - [SKILL.md](SKILL.md) — 技能入口、三条工作流与铁律
+- [SKILL.en.md](SKILL.en.md) — 英文技能入口（与 SKILL.md 同版本，组 104 守卫）
 - [CHANGELOG.md](CHANGELOG.md) — 逐版本变更（技能版本以 SKILL.md frontmatter 为准）
 - [references/command-reference.md](references/command-reference.md) — 命令与参数全表
 - [references/recall-protocol.md](references/recall-protocol.md) — 开场回忆与现场判读

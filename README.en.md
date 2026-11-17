@@ -33,6 +33,14 @@ user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 `~/.zcode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md`,
 `~/.qwenworkcn/QWEN.md`). An existing directory counts as installed.
 
+One-command setup (recommended): `install` checks the Node version, initializes the global layer and
+writes pointers; with `--link` it also links the skill directory into every **installed** editor
+(junction on Windows, no admin rights needed). Existing paths are never overwritten:
+
+```bash
+node <skill-dir>/scripts/kom.mjs install --link    # idempotent; --dry-run only reports
+```
+
 ## Three steps to start
 
 ```bash
@@ -67,6 +75,7 @@ must be `.keep-memory/` or `--dir docs/memory`.
 | Command | Purpose |
 |---|---|
 | `init --global` / `init` | Init global / project layer and write editor and repo pointers |
+| `install [--link] [--dry-run]` | One-command setup: preflight + global layer + pointers; `--link` links the skill into installed editors (never overwrites) |
 | `wire` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept |
 | `recall` | Read list, git scene, MEMVER, pointer check; auto-tidy on load |
 | `status` / `doctor` | Health of both layers / deployment and install consistency |
@@ -89,6 +98,23 @@ write lock; cross-machine and dual-active cases rely on MEMVER + `git log -p` + 
 
 Set `KOM_READ_ONLY=1` on CI or read-only filesystems: read-side auto-tidy and fingerprint
 writes are disabled, `tidy` degrades to `--dry-run`, and write commands are rejected.
+
+## CI integration (reusable action)
+
+The repository ships `action.yml` (a composite action) exposing read-only commands only
+(`doctor` / `status` / `recall` / `memver`). It sets `KOM_READ_ONLY=1` internally and creates a
+minimal stub global layer when the runner has none — otherwise a clean machine looks like a
+broken install to `doctor`:
+
+```yaml
+- uses: <owner>/keep-one-memory@v1
+  with:
+    command: doctor
+```
+
+Copy [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) into the
+target repository. Pin `@v1` to a commit SHA in production (tags can move). The package is not
+published to npm yet, so the template references the action instead of `npx`.
 
 ## Sync and privacy
 
@@ -117,6 +143,7 @@ group count.
 ## Docs
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
+- [SKILL.en.md](SKILL.en.md) — English skill entry (same version as SKILL.md, guarded by group 104)
 - [CHANGELOG.md](CHANGELOG.md) — per-version changes (version source of truth: SKILL.md frontmatter)
 - [references/command-reference.md](references/command-reference.md) — full command and option table
 - [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation

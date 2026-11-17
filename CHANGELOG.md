@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.33 — 2026-11-18
+
+P2-1 分发与本地化（分发面；**npm 发布暂缓**——用户明确选择「暂不发布」，`private: true` 与无 LICENSE 保持不变）：安装从「读 README 自己拼」收敛成一条命令，能力入口补上英文镜像与可复用 CI Action。
+
+- **`kom install [--link] [--dry-run] [--force]`**（组 103）：Node ≥18 预检 → 全局层（已有文件不覆盖）→ `wire` 写指针 →（`--link`）为**配置目录已存在**的编辑器建技能目录链接（Windows 用 junction，无需管理员）→ 打印下一步。幂等；**不建项目层**（项目层必须由人在项目根决定）；`--dry-run` 一个字节都不写；已存在路径一律不覆盖（用户拷贝/旧 junction 只点名，交给 `doctor` 比对漂移）；`--force` 只用于越过两条防死链护栏（临时 `KOM_HOME` → 真实配置根、临时技能目录 → 真实配置目录）。
+- **`SKILL.en.md`**（组 104）：英文技能入口，与 `SKILL.md` 同版本、同结构（二/三级标题与代码块数量对齐）、同命令面；参考文档仍是中文，文件头已注明，避免英文用户以为漏给链接。
+- **`action.yml` + `templates/github/kom-memory-check.yml`**（组 104）：composite action 只放只读命令（`doctor|status|recall|memver` 白名单），内部 `KOM_READ_ONLY=1`；input 经 `env` 传参、不拼进 `run:`（脚本注入是 composite action 的常见坑）；runner 无全局层时自动建最小 stub，否则干净机器会被 `doctor` 误报成安装不完整。模板按「action 引用」而非 `npx`（未发布 npm），并提示生产钉 commit SHA。
+- **文档**：README 中英各加「一条命令接入」与「CI 集成」段、文档地图补 `SKILL.en.md`；`references/command-reference.md` 补 `install` 行与链接语义。
+- **口径**：不写 `files` / `bin` / `license` 字段——发布一旦启动需要单独拍板（包名 `keep-one-memory` 在 npm registry 上当前未被占用）。
+- 验证：全量 2527 通过 / 0 失败（6 worker，104.3s；串行 345.4s）；`npm run check` 69 / 69。命令数棘轮 22 → 23（组 C 显式计数）。
+
 ## 0.0.32 — 2026-11-17
 
 P1-3 规模实测（组 101）：把「过万条目到底行不行」从感觉变成曲线——本机 20k 条目热读 p95 **115–134ms**（三次运行）、MEMVER 全量遍历 **10–11ms**，均在阈值内，**不触发索引**；判据已单点，下次真超阈值时 `status` 会自己喊。
