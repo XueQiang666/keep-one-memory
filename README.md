@@ -66,7 +66,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
 | `status` / `memver` / `doctor` | 两层健康度 / 指纹轻量检查 / 部署与安装一致性体检 |
-| `search <关键词…> [--all] [--scope <类别>] [--since/--until <日期>]` | 跨全局层、项目层、日志、归档与批次卡检索，可按时间过滤 |
+| `search <关键词…> [--all] [--scope <类别>] [--since/--until <日期>] [--as-of <日期>]` | 跨全局层、项目层、日志、归档与批次卡检索，可按时间过滤或回到指定日期；条目可写 `@起..止` 有效期（过期仍返回、标注并降权） |
 | `reflect [--apply] [--words] [--eval]` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 查询集回归，判噪留痕 |
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |
 | `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点 |
@@ -75,6 +75,8 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |
 | `drift [<文档>]` | 卡片勾选态 vs git 提交对账 |
 | `harvest [--days <N>]` | 采集既有指令文件与 git 近史为记忆种子 |
+| `capture [--drop [日期]]` | 收尾兜底：把今天动过的痕迹落成待补证据（`local/pending/`，不入库、不生成日志），`--drop` 删除 |
+| `bench --from <语料.jsonl> [--with <目录>] [--json]` | 召回评测：语料装载到临时沙箱（不碰真实记忆层），算 R@5 / MRR@5 / negFp，一次运行落一行 metrics；负例占比 <20% 直接失败 |
 | `tidy [--days <N>] [--dry-run]` | 接力棒 / 决策 / 日志的机械瘦身 |
 
 完整参数、边界行为与恢复路径见 [references/command-reference.md](references/command-reference.md)。

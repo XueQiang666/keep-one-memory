@@ -20,6 +20,7 @@ import { SEARCH_STATS_FILE, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
 import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
+import { pendingNote } from './capture.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { findCrossProjectPatterns, crossSimMin } from './cross.mjs';
@@ -247,6 +248,8 @@ export function cmdRecall() {
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
     const wrap = wrapupNote(proj);
     if (wrap) console.log(`# ${wrap}`);
+    const pend = pendingNote(proj);
+    if (pend) console.log(`# ${pend}`);
     const ns = loopsStats(proj);
     const nextCap = nextInjectCap(proj);
     if (!dig && ns && ns.next > nextCap) {

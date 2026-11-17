@@ -12,7 +12,8 @@
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集瘦身）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
-//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
+//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>] [--since/--until/--as-of <日期>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
+//                                                         条目可写 @起..止 有效期：过期仍返回、标「已过期」并与 [已废弃] 同档降权；--as-of 回到指定日期查
 //                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注）
 //   node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目，--words 补词登记，--dismiss/--undismiss 判噪留痕，--learn/--unlearn 学习停用词跨项目回流）
 //   node <skill目录>/scripts/kom.mjs config [list|log|<参数名>]  参数现值与来源（默认/项目覆盖/跨项目锁定）
@@ -82,20 +83,48 @@
 import { fail } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
+import { cmdBench } from './lib/bench.mjs';
+import { cmdCapture } from './lib/capture.mjs';
 import { cmdConfig } from './lib/config.mjs';
 import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdInit } from './lib/init.mjs';
 import { cmdFocus, cmdLog } from './lib/loops.mjs';
-import { cmdMemver } from './lib/memory.mjs';
+import { cmdMemver, markWriter } from './lib/memory.mjs';
 import { cmdPref } from './lib/prefs.mjs';
+import { requireProject } from './lib/project.mjs';
 import { cmdRecall, cmdStatus } from './lib/recall.mjs';
 import { cmdReflect } from './lib/reflect.mjs';
 import { cmdForget } from './lib/registry.mjs';
 import { cmdSearch } from './lib/search.mjs';
 import { cmdTidy } from './lib/tidy.mjs';
 import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
+
+// 派发层写者登记（补口）：reflect / release / config 在模块内不登记，由这里在命令成功后补记。
+// kind：memory = 写了项目共享记忆（该收尾）；config = 只改配置（不催收尾）。
+// 只在真正写盘的开关组合下登记——`reflect --list-dismissed`、`config list` 是读命令。
+// focus / log / batch / tidy 由各自模块按写盘实况登记（含 recall-tidy 与 dry-run 分支），
+// 不在这里重复，否则会用粗粒度的 cmd 覆盖更精确的登记。
+const WRITER_RULES = {
+  reflect: a => {
+    const writes = ['apply', 'words'].some(k => a.flags[k])
+      || ['dismiss', 'undismiss', 'learn', 'unlearn'].some(k => a.options[k] !== undefined);
+    return writes ? { name: 'reflect', kind: 'memory' } : null;
+  },
+  release: () => ({ name: 'release', kind: 'memory' }),
+  config: a => (['set', 'unset'].includes(a.positional[0] || '') ? { name: 'config', kind: 'config' } : null),
+};
+
+function recordWriter(cmd, args) {
+  const rule = WRITER_RULES[cmd];
+  if (!rule) return;
+  let entry = null;
+  try { entry = rule(args); } catch { return; }
+  if (!entry) return;
+  // 登记失败静默：写命令已经成功，不能因为补记不上就让用户以为失败了
+  try { markWriter(requireProject(), entry.name, entry.kind); } catch { /* 尽力而为 */ }
+}
 
 function usage() {
   console.log(`kom — keep-one-memory
@@ -124,7 +153,12 @@ function usage() {
   kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
                              [--all] 扩到登记册全部项目层；[--scope all|decisions|open-loops|logs|batches|archive] 收窄内容类别
                              [--since YYYY-MM-DD] [--until YYYY-MM-DD] 按时间过滤：日志/批次按文件名日期，
-                             其他文件按条目内首个日期；无日期条目排除并计数（月报与区间相交算）
+                             其他文件优先取条目 @起..止 有效期（与查询区间相交算），无有效期才退回条目内首个日期；
+                             无日期条目排除并计数（月报与区间相交算）
+                             [--as-of YYYY-MM-DD] 回到某一天查：只排除「有 @起..止 且该日不在区间内」的条目；
+                             无有效期的条目仍返回并计数「未标注时间」（默认检索语义不变）
+                             条目可写有效期：@2026-09-10..2026-11-15，任一端可省（@起.. / @..止），闭区间；
+                             已过期条目默认仍返回，状态标「已过期（止于 D）」并与 [已废弃] 同档降权
                              词面零命中或命中少于 3 条时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，结果合并去重、来源随输出标注）
                              按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多20条、每文件5条、片段800码点、总输出12000码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
@@ -199,6 +233,15 @@ function usage() {
                              变化的卡照样能捞出（长期欠账不被漏检）
   kom harvest [--days <N>]   采集现成知识：项目内既有指令文件 + git 近 N 天提交（默认 7）
                              写入 .keep-memory/local/harvest/ 候选区（默认不入 git），由 agent 提炼进记忆层
+  kom capture [--drop [日期]] 收尾兜底：把「今天动过什么」落成证据（未提交变更 + 今日提交 + 焦点/下一步）
+                             写 local/pending/<date>.json（不进 MEMVER/不入 git）；同日重跑幂等
+                             --drop 删除当日证据（默认今天）；不自动生成日志内容
+  kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]
+                             召回评测（P0-2）：语料装载到临时沙箱（不碰真实记忆层），
+                             逐题调检索算 R@5 / MRR@5 / negFp，一次运行落一行 metrics（cmd=bench）
+                             --with 用外部 decisions.md / glossary.md 覆盖沙箱内容文件
+                             --json 输出机读结果（字段有序、无时间戳与绝对路径，可跨次比字节）
+                             负例占比 <20% 直接失败（不给「全靠正例刷分」留口子）
   kom doctor                 部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行`);
 }
 
@@ -247,9 +290,12 @@ try {
     case 'release': cmdRelease(args); break;
     case 'drift': cmdDrift(args); break;
     case 'harvest': cmdHarvest(args); break;
+    case 'capture': cmdCapture(args); break;
+    case 'bench': cmdBench(args); break;
     case 'doctor': cmdDoctor(); break;
     default: usage(); process.exit(cmd ? 1 : 0);
   }
+  recordWriter(cmd, args);
 } catch (e) {
   if (process.env.KOM_DEBUG && e && e.stack) console.error(e.stack);
   fail(e && (e.komWrite || e.komRead) ? e.message : `执行失败：${(e && e.message) || e}`);

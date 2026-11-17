@@ -10,8 +10,15 @@ import { WRITER_FILE } from './memory.mjs';
 
 export const WRAPUP_DISMISS_FILE = 'local/reflect/wrapup-dismiss.json';
 export const WRAPUP_DISMISS_DAYS = 3;
-// 写记忆的写者登记；recall 自动瘦身（recall-tidy）是读取的副作用，不算「干过活没记」
+// 旧版登记（无 kind 字段）的兜底：按命令名前缀猜。
+// 新版登记一律带 kind，判据以 kind 为准（`recall-tidy` 因此不会再被误认成 tidy）。
 const WRITE_CMD_RE = /^(focus|batch|tidy)/;
+
+function isMemoryWriter(w) {
+  const kind = typeof w.kind === 'string' ? w.kind : '';
+  if (kind) return kind === 'memory';
+  return WRITE_CMD_RE.test(String(w.cmd || ''));
+}
 
 function dayOf(ts) {
   const d = new Date(ts);
@@ -38,7 +45,7 @@ export function wrapupGap(proj) {
   if (raw) {
     try {
       const w = JSON.parse(raw);
-      if (typeof w.ts === 'number' && dayOf(w.ts) === today && WRITE_CMD_RE.test(String(w.cmd || ''))) {
+      if (typeof w.ts === 'number' && dayOf(w.ts) === today && isMemoryWriter(w)) {
         reasons.push('写者登记');
       }
     } catch { /* 登记坏了不影响主判据 */ }

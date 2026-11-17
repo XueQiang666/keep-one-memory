@@ -30,3 +30,11 @@ jobs:
         run: npm run doctor
         env:
           KOM_HOME: ${{ github.workspace }}/.ci-kom-home
+      # 召回基准：相对基线（容忍 -2pp），不追绝对值——题目难易变化不该被读成质量变化。
+      # 换套题或有意改检索行为时，先改 docs/quality/bench/baseline.json 并留 note。
+      - name: 召回基准（seed-300）
+        run: node scripts/bench-gate.mjs
+      # 归一化专项：全角/半角、全角句点与斜杠的等价形。与 seed-300 分开记基线——
+      # 两者考的不是同一件事（跨域召回 vs 表示差异鲁棒性），分数不可互相替代。
+      - name: 召回基准（norm-12 归一化专项）
+        run: node scripts/bench-gate.mjs --from docs/quality/bench/norm-12.jsonl --baseline docs/quality/bench/norm-12.baseline.json

@@ -190,10 +190,20 @@ export function crossWorktreeActivity(proj) {
 // setFocus 落盘后登记写者（PID + 时刻 + 命令），供并行检测做在场判断。
 // 局部文件保留（无 git / 全局层不可写时兜底）；同仓库另存一条到全局 run 登记中心，
 // 让别的 worktree 的 recall 看得见「那边刚写过焦点」。
-export function markWriter(proj, cmd) {
+// 写者类型（单点判定）：wrapup 的断链判据只认 memory。
+// recall-tidy 是读取的副作用、config 是只改配置——都不算「干过活没记」。
+export function writerKind(cmd) {
+  const c = String(cmd || '');
+  if (c === 'recall-tidy') return 'recall-tidy';
+  if (/^config/.test(c)) return 'config';
+  return 'memory';
+}
+
+export function markWriter(proj, cmd, kind) {
   const ts = Date.now();
+  const k = kind || writerKind(cmd);
   // 尽力而为：写不进不影响主流程（原子写，避免并行检测读到半截 JSON）
-  writeTextQuiet(path.join(proj.memDir, WRITER_FILE), JSON.stringify({ pid: process.pid, ts, cmd }));
+  writeTextQuiet(path.join(proj.memDir, WRITER_FILE), JSON.stringify({ pid: process.pid, ts, cmd, kind: k }));
   const id = proj && proj.root ? repoId(proj.root) : null;
   if (!id || !exists(GLOBAL_HOME)) return;
   writeRunEntry(id, {
@@ -203,6 +213,7 @@ export function markWriter(proj, cmd) {
     pid: process.pid,
     ts,
     cmd,
+    kind: k,
     focus: batonFocus(proj),
   });
 }

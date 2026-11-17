@@ -6,8 +6,8 @@ import { fail } from './base.mjs';
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'basis'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert'];
+export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
 // （自动瘦身、last-read 指纹、批次自动认领）。写命令在入口统一拒收。
@@ -25,7 +25,7 @@ export const CMD_SWITCHES = {
   recall:  { options: [], flags: [] },
   status:  { options: [], flags: ['cross', 'wrapup-ok'] },
   memver:  { options: [], flags: [] },
-  search:  { options: ['scope', 'since', 'until'], flags: ['all'] },
+  search:  { options: ['scope', 'since', 'until', 'as-of'], flags: ['all'] },
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
   pref:    { options: ['src', 'sec'], flags: ['style', 'tool', 'stale-ok'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
@@ -37,6 +37,8 @@ export const CMD_SWITCHES = {
   doctor:  { options: [], flags: [] },
   config:  { options: ['basis'], flags: [] },
   improve: { options: [], flags: [] },
+  capture: { options: [], flags: ['drop'] },
+  bench:   { options: ['from', 'with'], flags: ['json', 'verbose'] },
 };
 // batch 按子命令细分：new 才有 --doc/--force，done 才有 --ver/--residue，residue 才有 --clear，list 只读无开关
 export const BATCH_SWITCHES = {

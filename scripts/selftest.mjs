@@ -22,10 +22,11 @@ import { groups as groupsG } from './selftests/groups-g.mjs';
 import { groups as groupsH } from './selftests/groups-h.mjs';
 import { groups as groupsI } from './selftests/groups-i.mjs';
 import { groups as groupsJ } from './selftests/groups-j.mjs';
+import { groups as groupsK } from './selftests/groups-k.mjs';
 
 // 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符：按 n 排序后注册。
 // 组数不硬编码——只校验组号从 1 连续到 N（缺号、重号都会让分片错位，必须报错）
-const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF, ...groupsG, ...groupsH, ...groupsI, ...groupsJ].sort((a, b) => a.n - b.n);
+const GROUPS = [...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF, ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK].sort((a, b) => a.n - b.n);
 const nums = GROUPS.map(g => g.n);
 if (!nums.every((n, i) => n === i + 1)) {
   console.error(`分组注册不连续：${nums.join(',')}（应为 1..${nums.length}，检查 scripts/selftests/*.mjs 的 groups 导出）`);
@@ -41,10 +42,12 @@ if (process.env.KOM_SELFTEST_GROUPS) {
   // 子 worker：只跑分到的组，结果写 JSON 供父进程聚合。
   // 组号按注册表 n 值定位（不按数组下标）：分片协议按 n 分配，两者必须同一口径。
   const wanted = new Set(process.env.KOM_SELFTEST_GROUPS.split('||').map(Number));
-  runGroups(GROUPS.map((g, i) => ({ i, n: g.n })).filter(g => wanted.has(g.n)).map(g => g.i));
+  const picked = GROUPS.map((g, i) => ({ i, n: g.n })).filter(g => wanted.has(g.n));
+  runGroups(picked.map(g => g.i));
   try {
+    // ran 回传「实际执行的组号」：父进程据此校验覆盖，漏跑不能静默
     fs.writeFileSync(process.env.KOM_SELFTEST_RESULT,
-      JSON.stringify({ ...stats, secs: elapsedSecs() }));
+      JSON.stringify({ ...stats, ran: picked.map(g => g.n), secs: elapsedSecs() }));
   } catch { /* 尽力而为：写不出结果文件时父进程按崩溃计 */ }
   process.exit(stats.fail ? 1 : 0);
 }
@@ -74,10 +77,12 @@ if (SERIAL) {
   printSummary('');
 } else {
   const childPath = fileURLToPath(import.meta.url);
+  // 分片必须按组号 n 分配（不是数组下标）：子进程按 n 认领。用下标会让
+  // 「组号最大的那一组」永远无人认领，且不报错——静默假绿（组 86 曾因此漏跑 22 条断言）。
   const plans = [];
   for (let w = 0; w < WORKERS; w++) {
-    const groups = GROUP_FNS.map((_, i) => i).filter(i => i % WORKERS === w);
-    if (groups.length) plans.push({ w, groups });
+    const ns = GROUPS.map(g => g.n).filter(n => n % WORKERS === w);
+    if (ns.length) plans.push({ w, groups: ns });
   }
   const WORKER_TIMEOUT_MS = Math.max(10000, Number(process.env.KOM_SELFTEST_WORKER_TIMEOUT_MS) || 600000);
   const results = await Promise.all(plans.map(c => new Promise((resolve) => {
@@ -108,7 +113,7 @@ if (SERIAL) {
   for (const r of results) {
     if (!r.r) {
       stats.fail++;
-      stats.failures.push(`worker ${r.w}（组 ${r.groups.map(i => i + 1).join(',')}）${r.reason || `崩溃：无结果文件（退出码 ${r.code}）`}`);
+      stats.failures.push(`worker ${r.w}（组 ${r.groups.join(',')}）${r.reason || `崩溃：无结果文件（退出码 ${r.code}）`}`);
       continue;
     }
     stats.pass += r.r.pass;
@@ -122,6 +127,16 @@ if (SERIAL) {
       stats.fail++;
       stats.failures.push(`worker ${r.w} 退出码 ${r.code} 但自报失败 0——异常中断`);
     }
+  }
+  // 覆盖校验：每个组都必须被某个 worker 实际执行。分片口径与认领口径一旦不一致，
+  // 漏掉的组既不报错也不计数（只表现为总数偏小）——这里把它变成显式失败。
+  // 已崩溃的 worker 不参与判定（崩溃已单独记一条，避免同一原因报两次）。
+  const crashed = new Set(results.filter(r => !r.r).flatMap(r => r.groups));
+  const ran = new Set(results.flatMap(r => (r.r && Array.isArray(r.r.ran) ? r.r.ran : [])));
+  const missing = GROUPS.map(g => g.n).filter(n => !ran.has(n) && !crashed.has(n));
+  if (missing.length) {
+    stats.fail++;
+    stats.failures.push(`并行分片漏跑组 ${missing.join(',')}（注册 ${GROUPS.length} 组，实际执行 ${ran.size} 组）——检查 selftest.mjs 的分片与认领口径是否一致`);
   }
   printSummary(` · ${WORKERS} worker 并行`);
 }

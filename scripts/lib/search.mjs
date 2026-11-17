@@ -4,12 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText, todayStr } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordPresented } from './presented.mjs';
-import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint } from './markdown.mjs';
+import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
+import { normalize } from './normalize.mjs';
+import { tokenize } from './tokenize.mjs';
+import { bm25Score, buildIndex } from './bm25.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { findProject, samePath } from './project.mjs';
 
@@ -23,6 +26,8 @@ export const SEARCH_MAX_SHOWN = 20;
 export const LOW_HIT_MIN = 3;
 export const SEARCH_SNIPPET_LIMIT = 800;
 export const SEARCH_STDOUT_LIMIT = 12000;
+// BM25 打分的候选上限：超过时只重排原排序前 N 条（卡 O3-02 的性能兜底）
+export const BM25_MAX_DOCS = 200;
 // 片段渲染的三个预算参数（Q3-02 具名化）：省略标记预留 / 最短可展示剩余 / 命中词前上下文
 const SNIPPET_ELLIPSIS_RESERVE = 60;
 const SNIPPET_MIN_REMAIN = 24;
@@ -47,13 +52,24 @@ function targetMeta(t) {
     : name === ARCHIVE_FILE || name === DECISIONS_ARCHIVE_FILE;
   const category = logs ? 'logs' : name === 'decisions.md' || name === DECISIONS_ARCHIVE_FILE ? 'decisions'
     : name === 'open-loops.md' || name === ARCHIVE_FILE ? 'open-loops' : 'other';
-  return { ...t, category, archive };
+  // 来源层级（排序用）：知识条目 → 日志 → 批次卡 → 归档。层级高于 BM25——
+  // 日志里的「miss: 查询 → 文件」会原样命中查询词，纯按分数排会把事件记录顶到知识前面。
+  const tier = archive ? 3 : category === 'logs' ? 1 : category === 'batches' ? 2 : 0;
+  return { ...t, category, archive, tier };
 }
 
 // 先按命中优先选择行，再恢复原顺序；缺行与行内裁剪均显式标记。
 function snippet(unit, needles) {
-  const scored = unit.lines.map((line, i) => ({ ...line, i,
-    score: needles.filter(k => line.text.toLowerCase().includes(k)).length }));
+  // 片段排序按「命中 token 数」而非子串出现次数：长行靠重复子串刷分的空间被抹平。
+  // 单字 CJK 查询没有 token（tokenize 丢弃单字），退回子串计数，避免挑错行。
+  const needleTokens = [...new Set(needles.flatMap(n => tokenize(n)))];
+  const scored = unit.lines.map((line, i) => {
+    const toks = new Set(tokenize(line.text));
+    const score = needleTokens.length
+      ? needleTokens.filter(t => toks.has(t)).length
+      : needles.filter(k => normalize(line.text).includes(k)).length;
+    return { ...line, i, score };
+  });
   scored.sort((a, b) => b.score - a.score || a.i - b.i);
   const chosen = [];
   const render = rows => {
@@ -88,6 +104,16 @@ function snippet(unit, needles) {
     if (size(render(candidate)) <= SEARCH_SNIPPET_LIMIT) chosen.push({ ...line, display });
   }
   return render(chosen);
+}
+
+// 精确层（O3-03）：2 = 归一化后的完整查询串原样出现在标题或正文；1 = 每个查询词都进了标题；0 = 其他。
+// 它回答「像不像用户原话」。排序上放在来源层级之后、BM25 之前——日志里的 miss 记录
+// 原样抄了查询串，若让它压过层级，事件记录会重新顶掉知识条目（组 79 的 replay 排位会从 2/3 掉到 4/5）。
+function exactTierOf(hit, phrase, kws) {
+  const hay = normalize([...hit.unit.headings.map(h => h.title), hit.unit.text].join('\n'));
+  if (phrase && hay.includes(phrase)) return 2;
+  const title = normalize(hit.heading || '');
+  return kws.length && kws.every(k => title.includes(normalize(k))) ? 1 : 0;
 }
 
 // 一层记忆目录的检索目标（本项目/关联层/登记册项目共用）：prefix 决定输出标签——
@@ -193,6 +219,9 @@ function targetDateInfo(p) {
 function unitDateInfo(unit, p) {
   const fixed = targetDateInfo(p);
   if (fixed) return fixed;
+  // P1-1：`@起..止` 优先于「条目内首个日期」——否则区间起点会污染 --since/--until
+  const v = unitValidity(unit);
+  if (v) return { kind: 'range', from: v.from, to: v.to };
   const m = unit.text.match(/\d{4}-\d{2}-\d{2}/);
   return m ? { kind: 'day', day: m[0] } : null;
 }
@@ -201,6 +230,12 @@ function inTimeRange(info, since, until) {
   if (info.kind === 'day') {
     if (since && info.day < since) return false;
     if (until && info.day > until) return false;
+    return true;
+  }
+  if (info.kind === 'range') {
+    // 区间与查询区间相交即纳入（与月报口径一致）；开口侧不制造约束
+    if (since && info.to && info.to < since) return false;
+    if (until && info.from && info.from > until) return false;
     return true;
   }
   // 月报：区间与该月有交集即纳入（月内条目不再细分，粗粒度可解释）
@@ -215,10 +250,11 @@ function inTimeRange(info, since, until) {
 // 检索核心：目标枚举 + 标题链/条目 AND 匹配 + glossary 扩展重查（可选时间过滤）。
 // 抽成纯读函数供 cmdSearch 渲染与 reflect --eval 复用——eval 必须与真实检索同源，
 // 另写一套「近似匹配」会让度量结果与用户实际看到的检索脱节。
-export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '' }) {
+// globalHome：全局层根目录（默认真实 KOM_HOME）。bench 传沙箱空层，避免真实偏好污染评测。
+export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME }) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
-  for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(GLOBAL_HOME, f) });
+  for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(globalHome, f) });
   if (proj) {
     const relPrefix = `${path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.'}/`;
     targets.push(...layerTargets(proj.memDir, relPrefix));
@@ -238,6 +274,15 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   const hits = [];
   let skippedUnreadable = 0;
   let undated = 0;
+  // as-of 下无有效期条目的计数：它们仍返回（默认语义不变），但必须让人看见「这条没有时间依据」
+  let asOfUnmarked = 0;
+  // 有效期解析按 unit 缓存：同一 unit 会在过滤与入列各查一次
+  const validityCache = new Map();
+  const validityOf = u => {
+    if (!validityCache.has(u)) validityCache.set(u, unitValidity(u));
+    return validityCache.get(u);
+  };
+  const today = todayStr();
   // 规模观测（D-18）：首轮实际读入的解析量，由 cmdSearch 落盘、status 展示
   let parsedFiles = 0, parsedBytes = 0;
   // 扩展重查用到的备选词（首轮命中或未生成备选时为 null，输出不标注）
@@ -254,7 +299,8 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       seen = new Set(hits.map(h => `${h.t.p}|${h.unit.start}|${h.unit.type}`));
     }
     // 每个查询词一组备选：组内任一命中即算（OR），组间全部满足才命中（AND）
-    const groups = attempt === 0 ? kws.map(k => [k.toLowerCase()]) : usedAlts;
+    // 查询词也归一化：全角输入、连续空格与大小写不再影响命中（匹配语义不变，只消除表示差异）
+    const groups = attempt === 0 ? kws.map(k => [normalize(k)]) : usedAlts.map(g => g.map(normalize));
     const flat = groups.flat();
     for (let order = 0; order < unique.length; order++) {
       const t = unique[order];
@@ -267,7 +313,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       }
       if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
       let matching = searchUnits(md, { adr: t.category === 'decisions' }).filter(unit => {
-        const hay = [...unit.headings.map(h => h.title), unit.text].join('\n').toLowerCase();
+        const hay = normalize([...unit.headings.map(h => h.title), unit.text].join('\n'));
         return groups.every(group => group.some(k => hay.includes(k)));
       });
       if (since || until) {
@@ -277,46 +323,89 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
           return inTimeRange(di, since, until);
         });
       }
+      if (asOf) {
+        matching = matching.filter(u => {
+          const v = validityOf(u);
+          if (!v) { if (attempt === 0) asOfUnmarked++; return true; }
+          if (v.from && asOf < v.from) return false;
+          if (v.to && asOf > v.to) return false;
+          return true;
+        });
+      }
       // 一个标题已有命中的后代正文时，不再单独重复展示该标题。
       const covered = new Set(matching.filter(u => u.type !== 'heading').flatMap(u => u.headings.map(h => h.id)));
       for (const unit of matching) {
         if (unit.type === 'heading' && covered.has(unit.start)) continue;
         const heading = unit.headings.map(h => h.title).join(' > ');
-        const title = heading.toLowerCase();
-        const hay = [...unit.headings.map(h => h.title), unit.text].join('\n').toLowerCase();
         const deprecated = /\[已废弃[^\]\r\n]*\]/.test(heading) || unit.deprecated;
+        // 标题覆盖数（几个查询组进了标题）：既有契约「标题词数优先、连续短语次之」的第一档，
+        // 组 14 的 Top3 锁着它——exactTier 只能在覆盖数相同的条目之间再分高下。
+        const title = normalize(heading);
+        const titleHits = groups.filter(group => group.some(k => title.includes(k))).length;
         const key = `${t.p}|${unit.start}|${unit.type}`;
         if (seen && seen.has(key)) continue;
         if (seen) seen.add(key);
-        hits.push({ t, unit, heading, order, deprecated,
-          titleHits: groups.filter(group => group.some(k => title.includes(k))).length,
-          phrase: hay.includes(flat.join(' ')) ? 1 : 0 });
+        // 有效期状态（P1-1）：默认仍返回，只标注 + 同档降权；这里给出排序与渲染要用的三态
+        const validity = validityOf(unit);
+        const expired = !!(validity && validity.to && validity.to < today);
+        const notYet = !!(validity && validity.from && validity.from > today);
+        hits.push({ t, unit, heading, order, deprecated, titleHits, validity, expired, notYet });
       }
     }
     // 零命中与低命中都做一次扩展；命中够多则维持首轮结果（D-14）
     if (attempt === 0 && (hits.length >= LOW_HIT_MIN || !expanded)) break;
   }
-  hits.sort((a, b) => Number(a.deprecated) - Number(b.deprecated) || b.titleHits - a.titleHits ||
-    b.phrase - a.phrase || Number(a.t.archive) - Number(b.t.archive) || a.order - b.order || a.unit.start - b.unit.start);
-  return { hits, expanded, usedAlts, skippedUnreadable, undated, parsedFiles, parsedBytes, targets: unique, related };
+  // 排序键（O3-03 定型）：废弃态 → 来源层级 → 标题覆盖数 → 精确层 → BM25 → 文件顺序 → 条目起始行。
+  // 「来源层级」是状态/类别而不是相关性：归档与日志不该靠分数压过知识条目——
+  // 组 43（归档）与组 79（miss 账本自命中）都锁着这条契约。
+  // 末两级保证同分时同输入同输出。
+  const stateRank = h => Number(h.deprecated || h.expired || h.notYet);
+  const legacy = (a, b) => stateRank(a) - stateRank(b) ||
+    Number(a.t.archive) - Number(b.t.archive) || a.order - b.order || a.unit.start - b.unit.start;
+  // 性能兜底（卡 O3-02）：候选超过 BM25_MAX_DOCS 时只给「原排序前 N 条」打分，其余保持原排序垫底。
+  // 实测 5k 命中全量打分把 P95 从 185ms 拉到 298ms（> ×1.15 预算），故按卡里写好的退化开关执行。
+  let ranked = hits;
+  let tail = [];
+  if (hits.length > BM25_MAX_DOCS) {
+    const byLegacy = [...hits].sort(legacy);
+    ranked = byLegacy.slice(0, BM25_MAX_DOCS);
+    tail = byLegacy.slice(BM25_MAX_DOCS);
+  }
+  const queryTokens = tokenize([...new Set((usedAlts || kws.map(normalize)).flat())].join(' '));
+  const index = buildIndex(ranked.map(h => h.unit));
+  const phrase = normalize(kws.join(' '));
+  for (const h of ranked) { h.exactTier = exactTierOf(h, phrase, kws); h.bm25 = bm25Score(index, h.unit, queryTokens); }
+  for (const h of tail) { h.exactTier = 0; h.bm25 = 0; }
+  ranked.sort((a, b) => stateRank(a) - stateRank(b) ||
+    a.t.tier - b.t.tier ||
+    b.titleHits - a.titleHits || b.exactTier - a.exactTier || b.bm25 - a.bm25 ||
+    a.order - b.order || a.unit.start - b.unit.start);
+  if (tail.length) hits.splice(0, hits.length, ...ranked, ...tail);
+  return { hits, expanded, usedAlts, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related };
 }
 
 export function cmdSearch(args) {
   const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD]（标题链＋条目内 AND；不区分大小写）');
+  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD]（标题链＋条目内 AND；不区分大小写）');
   const contentScope = args.options?.scope ?? 'all';
   if (!SCOPES.includes(contentScope)) fail(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
   const since = String(args.options?.since || '').trim();
   const until = String(args.options?.until || '').trim();
+  const asOf = String(args.options?.['as-of'] || '').trim();
   for (const [k, v] of [['since', since], ['until', until]]) {
     if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) fail(`--${k} 需要 YYYY-MM-DD 日期（收到：${v}）`);
   }
   if (since && until && since > until) fail(`--since ${since} 晚于 --until ${until}：区间为空`);
+  // as-of 是「回到某一天」：形状合法但日历不存在（如 2026-02-30）会让结果静默变空，必须拒收
+  if (asOf && !validDay(asOf)) fail(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
   const all = !!args.flags.all;
   const proj = findProject(CWD);
-  const { hits, expanded, usedAlts, skippedUnreadable, undated, parsedFiles, parsedBytes, related } = searchMemory({ proj, kws, scope: contentScope, all, since, until });
+  const { hits, expanded, usedAlts, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, related } =
+    searchMemory({ proj, kws, scope: contentScope, all, since, until, asOf });
   const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
-  const timeNote = since || until ? ` · 时间 ${since || '…'}..${until || '…'}` : '';
+  const timeNote = since || until || asOf
+    ? ` · 时间 ${since || '…'}..${until || '…'}${asOf ? ` · as-of ${asOf}` : ''}`
+    : '';
 
   let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope}${timeNote} · 范围：${scope}\n`;
   output += `# 全局层：${clipped(GLOBAL_HOME, 500)}${proj ? ` · 项目层：${clipped(proj.memDir, 500)}` : ''}\n`;
@@ -332,7 +421,10 @@ export function cmdSearch(args) {
     if (shown >= SEARCH_MAX_SHOWN || (perFile.get(hit.t.p) || 0) >= SEARCH_PER_FILE_SHOWN) {
       limitOmitted++; continue;
     }
-    const state = `${hit.deprecated ? '已废弃' : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}`;
+    const state = `${hit.deprecated ? '已废弃'
+      : hit.expired ? `已过期（止于 ${hit.validity.to}）`
+        : hit.notYet ? `未生效（起于 ${hit.validity.from}）`
+          : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}`;
     const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}\n`
       + `   id：${hit.t.label}:${unitFingerprint(hit.unit)}\n`
       + `   路径：${clipped(hit.t.p, 400)}\n   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
@@ -357,6 +449,14 @@ export function cmdSearch(args) {
     output += undated
       ? `时间过滤排除无日期命中 ${undated} 条（只有日志/批次文件名或条目内 YYYY-MM-DD 可判区间；日条按日、月报与区间相交算）\n`
       : `时间过滤：所有命中均带可判日期\n`;
+  }
+  if (asOf) {
+    // 无命中时不能说「所有命中都带有效期」——零命中要能区分「筛掉了」与「本来没有」
+    output += !hits.length
+      ? `as-of ${asOf}：无命中（去掉 --as-of 可看默认检索；确认条目是否写了 @起..止，或该日是否落在区间外）\n`
+      : asOfUnmarked
+        ? `as-of ${asOf}：未标注时间 ${asOfUnmarked} 条仍列出（无 @起..止 的条目视为全程有效，不代表当时成立）\n`
+        : `as-of ${asOf}：所有命中都带有效期\n`;
   }
   output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；上限省略 ${limitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
   // 省略结果给继续入口（D-13）：至少点名最大来源，并给出不用改代码就能收窄的下一步

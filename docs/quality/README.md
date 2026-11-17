@@ -41,3 +41,27 @@ npm run quality:record -- --note "0.0.x 改了 XX，同套题分数不变/变化
 - 想覆盖新的检索能力（新增匹配维度）→ 加用例 + `quality:record` 记账 + note 说明
 - 检索引擎有意变更导致分数变化 → 不改题，`quality:record` 追加新分数行 + note
 - **不要为了让 CI 变绿而改题**——改题必须有 note 背书，history 就是审计线
+
+## 召回基准（bench，P0-2）
+
+上面那套是「反思质量」闸（5 题、锁死分数）。这里另有一套**召回基准**：外部 JSONL 语料装载到临时沙箱，逐题算 R@5 / MRR@5，用来跨版本、跨 commit 比较检索本身。
+
+| 文件 | 作用 |
+|---|---|
+| `bench/seed-300.jsonl` | 合成语料 300 题（正例 240 / 负例 60 = 20%）。每题带 `sessions`（装成沙箱 `log/<date>.md`）、`q`、`expect`、`anchor` |
+| `bench/baseline.json` | 相对基线：`r5 / mrr5 / negFp` + 测量日期与 commit |
+| `bench/norm-12.jsonl` | 归一化专项 12 题（正 8 / 负 4）：全角数字字母、全角句点/斜杠、大小写，只做等价形改写 |
+| `bench/norm-12.baseline.json` | 专项基线：改造前 `r5=0.125`，改造后 `1.0`——分数不能与 seed-300 互比 |
+
+跑法：
+
+```bash
+node scripts/kom.mjs bench --from docs/quality/bench/seed-300.jsonl --json
+node scripts/bench-gate.mjs        # CI 跑的就是这个：断言 r5 >= baseline - 0.02
+node scripts/bench-gate.mjs --from docs/quality/bench/norm-12.jsonl --baseline docs/quality/bench/norm-12.baseline.json
+```
+
+- **只在相对基线上判定**：题目难易变化不该被读成质量变化；要调阈值先改 `baseline.json` 并在 PR 里说明原因。
+- **负例占比 <20% 直接失败**：没有负例就测不出假阳性，R@5 可以靠堆正例刷上去。
+- **seed-300 是自证语料**：题面与装载内容同源，只保证「检索管道没断、排序没退」。换说法/跨域召回以第三方集为准——用 `scripts/bench-convert.mjs` 把自备语料转成同一格式后本地跑，结果同样落 `metrics.jsonl`。
+- `bench` 不写真实记忆层，只往项目 `local/reflect/metrics.jsonl` 追加一行 `cmd:"bench"`；`KOM_BENCH_KEEP=1` 可保留沙箱排查。

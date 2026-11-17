@@ -393,6 +393,8 @@ node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|
 node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  # 发布批次（4 张标准卡）
 node <skill目录>/scripts/kom.mjs drift [<文档>]    # 卡片勾选态 vs git 提交对账
 node <skill目录>/scripts/kom.mjs harvest [--days <N>]  # 采集既有指令文件 + git 近史为记忆种子
+node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库），--drop 删除
+node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：沙箱装载语料算 R@5/MRR@5，负例占比 <20% 直接失败
 node <skill目录>/scripts/kom.mjs doctor            # 部署与健康体检
 ```
 

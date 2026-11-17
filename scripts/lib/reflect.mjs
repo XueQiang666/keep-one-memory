@@ -12,7 +12,7 @@ import { GLOBAL_HOME } from './base.mjs';
 import { globalDismissPath, isGlobalScopeKey, projectDismissPath, readDismissedAt, writeDismissedAt } from './candidates.mjs';
 import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, learnedSet, otherProjectDismissals, syncDismissExport, writeLearnedTable, readLearned } from './learned.mjs';
 import { lockForCommand } from './lock.mjs';
-import { fenceStates, glossaryTerms, itemBlocks } from './markdown.mjs';
+import { fenceStates, glossaryTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { assertVersion, freshVerNote, noteVer, readLastVer } from './memory.mjs';
@@ -124,6 +124,48 @@ export function findStalePendingIn(memDir, files, scan = null, days = null) {
     }
   }
   return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+// ---------- supersedes 声明对账（P1-1）----------
+// 声明了「我替代谁」，但目标条目没标 [已废弃]（或指纹不存在）→ 只报告。
+// 指纹按 searchUnits 计算，与 kom search 的 id 同源；decisions 用 ADR 模式（整节为单元），
+// 否则同一份文件会解析出两种指纹，粘贴的 id 对不上。
+// 目标一旦被标 [已废弃]，原指纹会变，所以再按「剥掉废弃标记后」的文本比一次——
+// 否则按建议标记反而把声明变成悬空。
+const DEPRECATED_TAG_RE = /\[已废弃[^\]\r\n]*\]/g;
+function looseFingerprint(text) {
+  const norm = String(text).split(/\r?\n/).map(l => l.replace(DEPRECATED_TAG_RE, '').trim()).join('\n');
+  return unitFingerprint({ text: norm });
+}
+
+export function findSupersedeGaps(proj, scan = null) {
+  const byFile = new Map();
+  for (const f of REFLECT_SCAN_FILES) {
+    const md = readText(path.join(proj.memDir, f));
+    if (!md) continue;
+    const units = searchUnits(md, { adr: f === 'decisions.md' }).map(u => ({
+      file: f, fp: unitFingerprint(u), loose: looseFingerprint(u.text), line: u.start, raw: u.text, unit: u,
+    }));
+    byFile.set(f, units);
+    if (scan) { scan.files++; scan.entries += units.length; }
+  }
+  const gaps = [];
+  for (const [f, units] of byFile) {
+    for (const u of units) {
+      for (const target of supersedesTargets(u.unit)) {
+        const file = target.file ? path.basename(target.file) : '';
+        // 裸指纹 = 同项目层内唯一：在全部扫描文件里找（写全文件名则只查那份）
+        const pool = file ? (byFile.get(file) || []) : [...byFile.values()].flat();
+        const hit = pool.find(x => x.fp === target.fp || x.loose === target.fp);
+        if (!hit) {
+          gaps.push({ kind: 'dangling', file: f, line: u.line, target: `${file || '（未指定文件）'}:${target.fp}`, text: oneline(u.raw).slice(0, 80) });
+        } else if (!hit.raw.includes('[已废弃')) {
+          gaps.push({ kind: 'undeclared', file: f, line: u.line, target: `${hit.file}:${target.fp}`, targetLine: hit.line, text: oneline(u.raw).slice(0, 80) });
+        }
+      }
+    }
+  }
+  return gaps.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 
 // ---------- 判噪留痕（--dismiss / --undismiss）----------
@@ -299,6 +341,7 @@ function scanLine(scan, missDays, life = null) {
   return `扫描量：重复结论 ${b.dup.files} 文件/${b.dup.entries} 条目 · 老化 ${b.stale.files} 文件/${b.stale.entries} 条目`
     + ` · 缺词 ${b.missing.files} 日报/${b.missing.entries} 术语 · 漏检近 ${missDays} 天 ${b.miss.files} 日报/${b.miss.entries} 条 miss`
     + (b.cold && (b.cold.files || b.cold.entries) ? ` · 冷条目 ${b.cold.files} 文件/${b.cold.entries} 条目` : '')
+    + (b.supersede ? ` · supersedes ${b.supersede.files} 文件/${b.supersede.entries} 单元` : '')
     + (b.global ? ` · 全局时效 ${b.global.files} 文件/${b.global.entries} 条目` : '')
     + (life ? ` · 冷阈值 ${life.coldDays} 天` : '');
 }
@@ -308,17 +351,18 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
   const missDays = limits.missDays ?? cfgInt(null, 'reflect.missLedgerDays');
   const missingTerms = (missing && missing.terms) || [];
   const learnedSkipped = (missing && missing.learnedSkipped) || 0;
+  const gaps = limits.supersede || [];
   const lines = [`# kom reflect — 确定性反思候选（${todayStr()}）`, ''];
   const sl = scanLine(scan, missDays, limits.lifecycle);
   if (sl) lines.push(sl, '');
-  if (!dups.length && !stale.length && !missingTerms.length && !missLedger.total) {
+  if (!dups.length && !stale.length && !missingTerms.length && !missLedger.total && !gaps.length) {
     // 被判噪 / 停用词拦下的词不是「没发现」：零候选里必须能看出「过滤掉了多少」
     const suppressed = [];
     if (dismissedCount) suppressed.push(`${dismissedCount} 个已判噪`);
     if (learnedSkipped) suppressed.push(`${learnedSkipped} 个已学停用词`);
     lines.push(suppressed.length
-      ? `无候选：重复结论 / 待确认老化 / 漏检账本均为零；缺词侧 ${suppressed.join('、')}（均已确认过，不再列出：--list-dismissed / --list-learned 查看）。`
-      : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本均为零）。');
+      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账均为零；缺词侧 ${suppressed.join('、')}（均已确认过，不再列出：--list-dismissed / --list-learned 查看）。`
+      : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账均为零）。');
     lines.push('零候选 ≠ 零扫描：上面一行是本次实际扫描量；扫描量为零才是检测器没跑。');
     // 冷条目不是行动候选（不进「无候选」的判定），但信号要在必经路径可见：一行指向详情
     const life0 = limits.lifecycle;
@@ -333,6 +377,14 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
     lines.push(`  ${i + 1}. ${g.file} ${at}：「${g.key.slice(0, 60)}」`);
   });
   if (dups.length > 10) lines.push(`  …另有 ${dups.length - 10} 组未逐条列出`);
+  lines.push('');
+  lines.push(`supersedes 声明对账：${gaps.length} 条（只报告，--apply 不处理）`);
+  for (const g of gaps.slice(0, 10)) {
+    lines.push(g.kind === 'dangling'
+      ? `  - ${g.file}:${g.line} → ${g.target} 悬空（指纹找不到对应条目）：${g.text}`
+      : `  - ${g.file}:${g.line} → ${g.target}（目标行 ${g.targetLine}）未标 [已废弃]：${g.text}`);
+  }
+  if (gaps.length > 10) lines.push(`  …另有 ${gaps.length - 10} 条未逐条列出`);
   lines.push('');
   lines.push(`[待确认] 超过 ${staleDays} 天：${stale.length} 条（需人工裁定，不自动改写）`);
   for (const s of stale.slice(0, 10)) lines.push(`  - ${s.file}:${s.line}（${s.date}，${s.days} 天前）${s.text}`);
@@ -725,6 +777,13 @@ export function evalCoverage(proj) {
   return { user, generated, last, prev };
 }
 
+// 命中判定（bench 与 --eval 共用）：expect 匹配文件名/标题，anchor 匹配标题或条目正文。
+// 返回 1-based 名次，未进前 k 名返回 0。两处各写一份迟早分叉，单点在这里。
+export function rankOf(hits, c, k = EVAL_TOP_K) {
+  const idx = (hits || []).slice(0, k).findIndex(h => evalHitOf(h, c));
+  return idx < 0 ? 0 : idx + 1;
+}
+
 function evalHitOf(h, c) {
   const expect = String(c.expect || '');
   if (expect && !(h.t.label.includes(expect) || h.heading.includes(expect))) return false;
@@ -799,10 +858,10 @@ export function cmdEval(proj, args) {
     }
     const expect = String(c.expect || '').trim();
     if (!expect) { lines.push(`  ${i + 1}. ✗ 用例缺 expect：${JSON.stringify(c)}`); return; }
-    const rank = hits.slice(0, k).findIndex(h => evalHitOf(h, c));
-    const ok = rank >= 0;
+    const rank = rankOf(hits, c, k);
+    const ok = rank > 0;
     bump(bucket, ok); bump(bySrc.get(srcKey), ok); bump(bySplit[split], ok);
-    if (ok) { lines.push(`  ${i + 1}. ✓ 「${q}」→ ${expect}（第 ${rank + 1} 位）`); return; }
+    if (ok) { lines.push(`  ${i + 1}. ✓ 「${q}」→ ${expect}（第 ${rank} 位）`); return; }
     const lack = evalMissingToken(proj, c, q);
     lines.push(`  ${i + 1}. ✗ 「${q}」→ ${expect}（top ${k} 未命中，共 ${hits.length} 处命中${lack ? `；缺词：${lack} 不在 ${path.basename(expect)}` : ''}）`);
   });
@@ -1305,12 +1364,13 @@ export function cmdReflect(args) {
   }
   const scan = {
     dup: newScanBucket(), stale: newScanBucket(), missing: newScanBucket(), miss: newScanBucket(),
-    cold: newScanBucket(),
+    cold: newScanBucket(), supersede: newScanBucket(),
   };
   const dups = findDuplicateGroups(proj, scan.dup);
   const stale = findStalePending(proj, scan.stale);
   const missing = findMissingTerms(proj, scan.missing);
   const missed = findMissLedger(proj, undefined, scan.miss);
+  const supersede = findSupersedeGaps(proj, scan.supersede);
   // 条目生命周期（M9）：冷条目是信息段不是行动候选，不进零候选分支与候选总数
   const life = scanEntryLifecycle(proj, scan.cold);
   const dismissedCount = Object.keys(readDismissed(proj)).length;
@@ -1324,6 +1384,7 @@ export function cmdReflect(args) {
     missDays: cfgInt(proj, 'reflect.missLedgerDays'),
     lastReplay,
     lifecycle: life,
+    supersede,
   });
   console.log(report);
   // 指标账本（M1）：候选数与扫描量都要留史——只留当日快照答不了「这一版比上一版好吗」
@@ -1331,11 +1392,12 @@ export function cmdReflect(args) {
     appendMetric(proj, {
       cmd: 'reflect',
       dup: dups.length, stale: stale.length, missing: missing.terms.length, miss: missed.total,
-      cold: life.cold.length,
+      cold: life.cold.length, supersede: supersede.length,
       learnedSkipped: missing.learnedSkipped,
       scanned: {
         dup: scan.dup.files || 0, stale: scan.stale.files || 0,
         missing: scan.missing.files || 0, miss: scan.miss.files || 0,
+        supersede: scan.supersede.files || 0,
       },
     });
   } catch { /* 指标落盘失败不阻塞反思 */ }

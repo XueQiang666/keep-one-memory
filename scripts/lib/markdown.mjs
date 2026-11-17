@@ -155,7 +155,7 @@ export function searchUnits(markdown, { adr = false } = {}) {
     const content = part.filter(r => r.text.trim());
     if (!content.length) return;
     out.push({ type, headings: headings.map(h => ({ ...h })), start: content[0].no,
-      end: content.at(-1).no, lines: content.map(r => ({ no: r.no, text: r.text })),
+      end: content.at(-1).no, lines: content.map(r => ({ no: r.no, text: r.text, code: r.code })),
       text: content.map(r => r.text).join('\n'),
       deprecated: content.some(r => !r.code && /\[已废弃[^\]\r\n]*\]/.test(r.text)) });
   };
@@ -209,6 +209,63 @@ export function searchUnits(markdown, { adr = false } = {}) {
 // 内容一改指纹即变——id 失效是「这行记忆变了」的诚实信号，而不是误报。
 export function unitFingerprint(unit) {
   return createHash('md5').update(String(unit?.text ?? ''), 'utf8').digest('hex').slice(0, 10);
+}
+
+// ---------- 条目有效期（P1-1 单点）----------
+// 语法只有一种：`@YYYY-MM-DD..YYYY-MM-DD`，任一端可省略（`@起..` / `@..止`），闭区间。
+// `@` 必须紧邻日期或 `..`，所以 `@someone`、单个 `@..` 不算——宁漏不误报。
+// 只认条目内第一处合法区间；代码围栏内不算（围栏里的示例不是记忆本身）。
+export const VALIDITY_RE = /@(?:(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})?|\.\.(\d{4}-\d{2}-\d{2}))/;
+
+// 真实日历校验：`2026-02-30` 形状合法但不存在，静默当成日期会让 as-of 说谎
+export function validDay(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s))) return false;
+  const [y, m, d] = String(s).split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+// 返回 { from, to }（空串 = 该侧开口）；无合法区间返回 null。
+// 起晚于止视为写法有误：不猜、不纠正，按无区间处理（宁漏不误报）。
+export function unitValidity(unit) {
+  const rows = Array.isArray(unit?.lines) && unit.lines.length
+    ? unit.lines.filter(r => !r.code)
+    : [{ text: String(unit?.text ?? '') }];
+  for (const r of rows) {
+    const m = String(r.text).match(VALIDITY_RE);
+    if (!m) continue;
+    const from = m[1] || '';
+    const to = m[2] || m[3] || '';
+    if (!from && !to) continue;
+    if ((from && !validDay(from)) || (to && !validDay(to))) continue;
+    if (from && to && from > to) continue;
+    return { from, to };
+  }
+  return null;
+}
+
+// ---------- supersedes 声明（P1-1 单点）----------
+// 条目内独立一行 `supersedes: <id> [<id>…]`；id = 文件名:指纹 或裸指纹。
+// 只认 10 位小写 hex（与 unitFingerprint 同长）：写错长度不算声明——宁漏不误报。
+export const SUPERSEDES_RE = /^ {0,3}(?:(?:[-+*]|\d+[.)])\s+)?supersedes\s*:\s*(.+)$/i;
+const SUPERSEDE_ID_RE = /^(?:([^\s:,]+\.md):)?([0-9a-f]{10})$/;
+
+export function supersedesTargets(unit) {
+  const rows = Array.isArray(unit?.lines) && unit.lines.length
+    ? unit.lines.filter(r => !r.code)
+    : [{ text: String(unit?.text ?? '') }];
+  const out = [];
+  for (const r of rows) {
+    const m = String(r.text).match(SUPERSEDES_RE);
+    if (!m) continue;
+    for (const raw of m[1].split(/[\s,，、;；]+/)) {
+      const t = raw.trim();
+      if (!t) continue;
+      const id = t.match(SUPERSEDE_ID_RE);
+      if (id) out.push({ file: id[1] || '', fp: id[2] });
+    }
+  }
+  return out;
 }
 
 // 归档幂等标记（内容哈希）：归档写完、主文件没写成（进程被杀 / rename 失败）后重跑时，
