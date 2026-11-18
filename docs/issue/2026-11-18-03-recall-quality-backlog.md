@@ -110,3 +110,10 @@
 - 不做全局 AND 放宽（方案 A）：前置是 paraphrase 题集，本轮不建。
 - 不做别名加权、不做历史回填、不改 `snippet` 展示。
 - 不改 glossary 扩展触发判据。
+
+## 五、落地补记：paraphrase 种子集（2026-11-18）
+
+- 已建 `docs/quality/bench/paraphrase-16.jsonl` + `paraphrase-16.baseline.json`：混合式 16 题（p-* 纯换说法 6 / m-* 两字面一词换说法 6 / n-* 负例 4）。
+- 首跑 R@5 0/12 · MRR 0 · negFp 0；控制跑（正例 `q` 换成 `anchor`）R@5 = 1.0，证明 expect/anchor 接线无误。当前零命中是「AND 主路径 + 空 glossary」的预期读数，不是缺陷。
+- 与设计档口径的关系：漏检账本仍为空（无 `misses.jsonl`），本集是**种子**；后续真实 miss 按题只增不删。方案 A 立项前需用真实样本扩容复核，并按 A 重做负例定义（n-03/n-04 是 A 精度探针，不是 A 下的合法负例）。
+- 本集不接 CI 门（baseline 0 的相对门恒绿），只作跨版本对照与方案 A / 向量裁决的读数。

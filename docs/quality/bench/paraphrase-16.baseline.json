@@ -1,0 +1,9 @@
+{
+  "set": "paraphrase-16",
+  "r5": 0,
+  "mrr5": 0,
+  "negFp": 0,
+  "recordedAt": "2026-11-18",
+  "commit": "d2f9f83（工作树未提交）",
+  "note": "种子集首跑：12 道换说法正例在当前引擎（AND 主路径 + 空 glossary）全零命中，4 道负例零假阳性。控制跑（正例 q=anchor，set=paraphrase-16-control）R@5=1.0 证明 expect/anchor 接线无误。本集是语义缺口读数与方案 A 的验收面，不是 CI 门。"
+}

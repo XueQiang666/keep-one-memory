@@ -52,6 +52,8 @@ npm run quality:record -- --note "0.0.x 改了 XX，同套题分数不变/变化
 | `bench/baseline.json` | 相对基线：`r5 / mrr5 / negFp` + 测量日期与 commit |
 | `bench/norm-12.jsonl` | 归一化专项 12 题（正 8 / 负 4）：全角数字字母、全角句点/斜杠、大小写，只做等价形改写 |
 | `bench/norm-12.baseline.json` | 专项基线：改造前 `r5=0.125`，改造后 `1.0`——分数不能与 seed-300 互比 |
+| `bench/paraphrase-16.jsonl` | paraphrase 种子集 16 题（正 12 / 负 4 = 25%）：p-* 纯换说法 6 / m-* 两字面一词换说法 6 / n-* 负例 4；n-03/n-04 兼作方案 A 的精度探针 |
+| `bench/paraphrase-16.baseline.json` | 种子集首跑读数：R@5 0 · MRR 0 · negFp 0（语义缺口）；只作对照，不入 CI 门 |
 
 跑法：
 
@@ -59,9 +61,11 @@ npm run quality:record -- --note "0.0.x 改了 XX，同套题分数不变/变化
 node scripts/kom.mjs bench --from docs/quality/bench/seed-300.jsonl --json
 node scripts/bench-gate.mjs        # CI 跑的就是这个：断言 r5 >= baseline - 0.02
 node scripts/bench-gate.mjs --from docs/quality/bench/norm-12.jsonl --baseline docs/quality/bench/norm-12.baseline.json
+node scripts/kom.mjs bench --from docs/quality/bench/paraphrase-16.jsonl   # 种子集：只读数，无门
 ```
 
 - **只在相对基线上判定**：题目难易变化不该被读成质量变化；要调阈值先改 `baseline.json` 并在 PR 里说明原因。
 - **负例占比 <20% 直接失败**：没有负例就测不出假阳性，R@5 可以靠堆正例刷上去。
 - **seed-300 是自证语料**：题面与装载内容同源，只保证「检索管道没断、排序没退」。换说法/跨域召回以第三方集为准——用 `scripts/bench-convert.mjs` 把自备语料转成同一格式后本地跑，结果同样落 `metrics.jsonl`。
 - `bench` 不写真实记忆层，只往项目 `local/reflect/metrics.jsonl` 追加一行 `cmd:"bench"`；`KOM_BENCH_KEEP=1` 可保留沙箱排查。
+- **paraphrase-16 是种子集，不是自证集**：真实漏检账本（`misses.jsonl`）仍为空，先建 16 题做量杯；后续真实 miss 按题只增不删。当前 R@5 = 0 是「字面 AND + 空 glossary」的预期读数，表示语义缺口有多大，**不单独构成向量立项依据**（设计档三条判据须同时满足）。控制跑（正例 `q` 换成 `anchor`，set=`paraphrase-16-control`）应得 R@5 = 1.0，用来证明接线没错；不跟 seed-300 互比。
