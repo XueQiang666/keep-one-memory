@@ -12,7 +12,7 @@ import { GLOBAL_HOME } from './base.mjs';
 import { globalDismissPath, isGlobalScopeKey, projectDismissPath, readDismissedAt, writeDismissedAt } from './candidates.mjs';
 import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, learnedSet, otherProjectDismissals, syncDismissExport, writeLearnedTable, readLearned } from './learned.mjs';
 import { lockForCommand } from './lock.mjs';
-import { fenceStates, glossaryTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
+import { fenceStates, glossaryCollectedTerms, glossaryTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
@@ -236,13 +236,14 @@ export function findMissingTerms(proj, scan = null) {
       quotedFiles.get(t).add(f);
     }
   }
-  const glossary = (readText(path.join(proj.memDir, 'glossary.md')) || '').toLowerCase();
+  // F-25：已收录 = 术语名 + 别名；定义正文里偶然出现的词不算收录（否则短词会被永久抑制）。
+  const collected = glossaryCollectedTerms(proj);
   if (scan) scan.entries = asciiFiles.size + quotedFiles.size;
   const out = [];
   let learnedSkipped = 0;
   const push = (t, set, kind) => {
     const lower = t.toLowerCase();
-    if (glossary.includes(lower) || dismissed.has(lower)) return;
+    if (collected.has(lower) || dismissed.has(lower)) return;
     if (learned.has(lower)) { learnedSkipped++; return; }
     out.push({ term: t, files: set.size, kind, elsewhere: elsewhere.get(lower) || [] });
   };

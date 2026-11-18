@@ -18,3 +18,4 @@
 {"version":"0.0.45","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.45 指纹归一化（F-21），同套题分数不变"}
 {"version":"0.0.46","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.46 检索引导进常驻指针与 SKILL，同套题分数不变"}
 {"version":"0.0.47","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.47 CodeBuddy 进内置注册表，同套题分数不变"}
+{"version":"0.0.48","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.48 F-25 缺词判重改按已收录集合，同套题分数不变"}

@@ -122,6 +122,27 @@ function G54() {
   };
 
   {
+    // F-25：已收录 = 术语名 + 别名；定义正文里出现不算收录
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'glossary.md'),
+      '# 术语表\n\n'
+      + '| 术语 | 含义 | 出处 / 日期 |\n|---|---|---|\n'
+      + '| FuelCellZ | 主账户 | 2026-09-10 |\n'
+      + '| 燃料账户 | 指 FuelCellX 的余额〔别名：FuelCellY〕 | 2026-09-10 |\n');
+    for (const d of [DAYS_AGO(3), DAYS_AGO(2), DAYS_AGO(1)]) {
+      write(path.join(MEM(s), 'log', `${d}.md`),
+        `# ${d} 工作日志\n\n## 完成\n- 核对 FuelCellX 与 FuelCellY 与 FuelCellZ 与 FreeToken\n`);
+    }
+    const r = kom(['reflect'], s);
+    assert('F-25 定义正文出现仍提名', r.out.includes('FuelCellX'), r.out);
+    assert('F-25 术语名已收录不提名', !r.out.includes('FuelCellZ'), r.out);
+    assert('F-25 别名已收录不提名', !r.out.includes('FuelCellY'), r.out);
+    assert('F-25 未收录词正常提名', r.out.includes('FreeToken'), r.out);
+  }
+
+  {
     // 缺省（dry-run）：只产候选 + 写候选区，不改共享记忆层
     const s = setup();
     const before = read(path.join(MEM(s), 'decisions.md'));

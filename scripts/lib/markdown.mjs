@@ -308,3 +308,32 @@ export function glossaryTerms(proj) {
   }
   return out;
 }
+
+// F-25：glossary「已收录」口径 = 术语名（表格首列）+ 含义单元格里的〔别名：…〕。
+// 定义正文里偶然出现的词不算收录——否则短词（如 log）会被永久抑制，永远进不了缺词候选。
+// 与上面的 glossaryTerms 分开：那个是检索扩展用的词条表，这个只回答「这个词收没收录」。
+export function glossaryCollectedTerms(proj) {
+  if (!proj) return new Set();
+  const md = readText(path.join(proj.memDir, 'glossary.md'));
+  if (!md) return new Set();
+  const lines = md.split(/\r?\n/);
+  const fence = fenceStates(lines);
+  const out = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (fence[i]) continue;
+    const line = lines[i].trim();
+    if (!line.startsWith('|') || /^\|[\s:|-]+\|\s*$/.test(line)) continue;
+    const cells = line.split('|').slice(1, -1).map(c => c.trim());
+    const term = cells[0] || '';
+    if (term && term !== '术语' && !isPlaceholderLine(term)) out.add(term.toLowerCase());
+    for (const c of cells.slice(1)) {
+      for (const m of c.matchAll(/〔别名：([^〕]+)〕/g)) {
+        for (const a of m[1].split(/[、,，]/)) {
+          const v = a.trim();
+          if (v) out.add(v.toLowerCase());
+        }
+      }
+    }
+  }
+  return out;
+}
