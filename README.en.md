@@ -121,8 +121,9 @@ published to npm yet, so the template references the action instead of `npx`.
 
 - The project layer syncs with the project's git; the global layer is left to cloud storage or
   a private repo. This skill never uploads anything.
-- `init` adds `.keep-memory/local/`, `.kom-writer.json`, `.kom-lastver.json`, and
-  `batches/.current` to `.gitignore`; harvest candidates are not committed by default.
+- `init` adds `.keep-memory/local/`, `.kom-writer.json`, `.kom-lastver.json`,
+  `batches/.current`, and the atomic-write leftover glob `.*.tmp-*` to `.gitignore`;
+  harvest candidates are not committed by default.
 - No secrets are recorded; harvest mechanically redacts suspected secret lines and labels the
   candidate file as untrusted input.
 - Machine changes, branch concurrency, worktrees, and merge reconciliation:

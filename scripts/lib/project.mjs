@@ -11,6 +11,13 @@ import { CWD, exists, fail, info, writeText } from './base.mjs';
 // 另一层会永远读不到（init 因此拒绝同根双层）。
 export const MEM_DIR_RELS = ['.keep-memory', 'docs/memory'];
 
+// 记忆层相对仓库根的前缀（含结尾斜杠，如 `.keep-memory/` / `docs/memory/`）。
+// search 的 label、hits 的冷判定、lifecycle 的展示账比对共用这一处——记忆层位置可换，
+// 前缀不能各写一份（CR-2）。
+export function memRelPrefix(proj) {
+  return `${path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.'}/`;
+}
+
 // 从 start 向上查找项目记忆目录（.keep-memory 优先，其次 docs/memory）
 export function findProject(start) {
   let dir = path.resolve(start);

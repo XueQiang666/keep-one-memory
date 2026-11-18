@@ -14,7 +14,7 @@ import { normalize } from './normalize.mjs';
 import { tokenize } from './tokenize.mjs';
 import { bm25Score, buildIndex } from './bm25.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
-import { findProject, samePath } from './project.mjs';
+import { findProject, memRelPrefix, samePath } from './project.mjs';
 
 // ---------- 检索（search）—— 跨层找「记忆里写过什么」，替代全目录盲 grep ----------
 
@@ -278,7 +278,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(globalHome, f) });
   if (proj) {
-    const relPrefix = `${path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.'}/`;
+    const relPrefix = memRelPrefix(proj);
     targets.push(...layerTargets(proj.memDir, relPrefix));
   }
   for (const d of related) targets.push(...layerTargets(d, `关联层[${path.basename(path.dirname(d))}]/`));

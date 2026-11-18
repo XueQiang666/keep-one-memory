@@ -11,7 +11,7 @@
 - 记忆属于团队可共享的项目知识（术语、决策、约定），正常提交。
 - 纯个人视角的在途笔记与 harvest 候选区放 `.keep-memory/local/`；`kom init` 已自动把
   `.keep-memory/local/`、`.kom-writer.json`（并行检测写者登记）、`batches/.current`（批次指针）
-  写进项目 `.gitignore`。open-loops 仍建议提交（接力上下文通常无害）。
+  与原子写残留通配 `.*.tmp-*` 写进项目 `.gitignore`。open-loops 仍建议提交（接力上下文通常无害）。
   `.current` 不随 git 走的代价：clone / 换机后批次指针天然缺失——在途批次靠文件头
   「状态：进行中」自动认领（多个时 `kom batch adopt` 人工指定），见 batch-mode.md「跨机器接力」。
 - 若仓库是公司资产，注意 decisions / log 中不要写敏感商业信息。

@@ -385,7 +385,7 @@ export function cmdRecall(opts = {}) {
     // 半状态对账：卡态与焦点水位脱节（崩溃窗口）在开场就点名，别让它拖到下次 batch 操作才发现
     const half = batchHalfState(proj);
     if (half) console.log(`# ${half}`);
-    if (!ro) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
+    if (!ro) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall', opts.boot ? { session: opts.session } : {}); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }

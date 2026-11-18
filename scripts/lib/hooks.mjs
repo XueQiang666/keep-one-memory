@@ -53,8 +53,10 @@ function bootCommand(t) {
   return `${prefix}"${process.execPath}" "${script}" boot --format=${t.format}`;
 }
 
-function captureCommand() {
-  return `"${process.execPath}" "${path.join(SKILL_DIR, 'scripts', 'kom.mjs')}" capture --hook`;
+// 入口名进命令：散场证据要能回答「哪个编辑器那一场」（--entry 放在 --hook 前，
+// 保持既有「命令形态以 --hook 结尾」的幂等特征）。
+function captureCommand(t) {
+  return `"${process.execPath}" "${path.join(SKILL_DIR, 'scripts', 'kom.mjs')}" capture --entry=${t.id} --hook`;
 }
 
 function findKomHook(entry, re) {
@@ -157,7 +159,7 @@ function installOne(t) {
   const endList = Array.isArray(hooks.SessionEnd) ? hooks.SessionEnd : [];
   const endKept = endList.filter(e => !isCaptureEntry(e));
   if (t.sessionEnd !== false) {
-    endKept.push({ hooks: [{ type: 'command', command: captureCommand(), timeout: 15 }] });
+    endKept.push({ hooks: [{ type: 'command', command: captureCommand(t), timeout: 15 }] });
   }
   const next = { ...hooks, SessionStart: kept };
   if (endKept.length || t.sessionEnd !== false) next.SessionEnd = endKept;

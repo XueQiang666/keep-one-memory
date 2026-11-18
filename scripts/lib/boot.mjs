@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fail, readHookInput } from './base.mjs';
+import { fail, hookSessionId, readHookInput } from './base.mjs';
 import { cmdRecall } from './recall.mjs';
 
 export const BOOT_FORMATS = ['plain', 'json'];
@@ -48,6 +48,8 @@ export function cmdBoot(args = {}) {
     fail(`--format 只接受 ${BOOT_FORMATS.join(' / ')}（收到 ${format}）`);
   }
   const input = readHookInput();
+  // 会话标识只用于 lastver 的按场开场记账（CR-5）；宿主不提供时退回单槽 bootTs。
+  const session = hookSessionId(input);
   // 优先级：显式 --cwd > hook 事件里的 cwd > 当前进程目录。
   // hook 进程的 cwd 不可靠（IDE 会话可能开在任意目录），实测桌面版把项目根放在 stdin 里。
   // 先 resolve 再 chdir：--cwd 允许相对路径，chdir 之后再解析会相对新目录（差一层）
@@ -61,7 +63,7 @@ export function cmdBoot(args = {}) {
 
   let text = '';
   try {
-    text = captureStdout(() => cmdRecall({ boot: true, cwd: cwd || undefined }));
+    text = captureStdout(() => cmdRecall({ boot: true, cwd: cwd || undefined, session }));
   } catch (e) {
     // fail-open：hook 失败不该阻断会话，也不该在编辑器里弹红。
     // 但也不能静默——留一行原因，否则「hook 没生效」会退化成无从排查的玄学。

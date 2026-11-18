@@ -6,9 +6,10 @@
 // 证据落 local/pending/<date>.json：local/ 不进 MEMVER、不入 git、可整目录删除。
 // 同日重跑幂等：firstAt 保留、runs 递增、其余字段刷新。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-import { exists, fail, info, ok, readHookInput, readText, todayStr, writeText } from './base.mjs';
+import { exists, fail, hookSessionId, info, ok, readHookInput, readText, todayStr, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
@@ -124,7 +125,8 @@ export function cmdCapture(args) {
   // 且要算「这一场会话有没有写过日志」——判据是本场开场读时间（lastver.readTs）
   // 与当日日志 mtime 的先后。手工跑 capture 不写这两个字段，避免误报。
   const hookMode = !!args.flags?.hook;
-  const hookCwd = hookMode ? String(readHookInput()?.cwd || '') : '';
+  const hookInput = hookMode ? readHookInput() : null;
+  const hookCwd = String(hookInput?.cwd || '');
   const proj = requireProject(hookCwd || undefined);
   const dayArg = (args.positional[0] || '').trim();
   if (dayArg && !validDay(dayArg)) fail(`capture 需要 YYYY-MM-DD 日期（收到：${dayArg}）`);
@@ -158,9 +160,20 @@ export function cmdCapture(args) {
   const logExists = exists(logPath);
   const hookFields = {};
   if (hookMode) {
-    // bootTs 只由开场 boot 写；readTs 会被中途 recall 刷新，不能当本场起点
-    const bootTs = readLastVerInfo(proj)?.bootTs;
-    const sessionStart = typeof bootTs === 'number' && bootTs > 0 ? bootTs : null;
+    // 本场起点：优先按 session_id 配对的开场（多编辑器交错时 bootTs 单槽会被后开场者覆盖），
+    // 无 session_id 的老宿主退回 bootTs（与旧行为一致）。
+    const lv = readLastVerInfo(proj);
+    const session = hookSessionId(hookInput);
+    const own = session && lv?.boots ? lv.boots[session] : undefined;
+    const bootTs = lv?.bootTs;
+    const sessionStart = typeof own === 'number' && own > 0
+      ? own
+      : (typeof bootTs === 'number' && bootTs > 0 ? bootTs : null);
+    if (!session) {
+      info('宿主未提供 session_id：按最近一次开场判断（并行会话可能串账；重装钩子后按场配对）');
+    } else if (typeof own !== 'number') {
+      info(`本场入场记录缺失（${session.slice(0, 8)}…）：按最近一次开场判断`);
+    }
     // 本场是否真动过共享记忆：只有动过才值得说「没写日志」。
     // 否则纯问答会话也会因「今日有旧提交」落证据，下一次开场变成常态误报。
     const touched = sessionStart == null
@@ -174,6 +187,14 @@ export function cmdCapture(args) {
     const logM = logExists ? fs.statSync(logPath).mtimeMs : 0;
     hookFields.sessionStart = sessionStart;
     hookFields.unflushed = !logM || (sessionStart != null && logM < sessionStart);
+    // 归属字段：多入口并存时，下一次开场点名与排障都要能回答「谁、哪一场」。
+    hookFields.host = os.hostname();
+    hookFields.entry = String(args.options?.entry || hookInput?.entry || hookInput?.editor || '').trim() || 'unknown';
+    hookFields.session = session || null;
+  } else if (String(args.options?.entry || '').trim()) {
+    // 手工 capture 也可标注来源；手动跑不是「一场会话的散场」，不写 session/unflushed。
+    hookFields.host = os.hostname();
+    hookFields.entry = String(args.options.entry).trim();
   }
   const payload = {
     date: day,

@@ -255,7 +255,8 @@ function G110() {
     kom(['hook', 'install', '--target=qoder'], s);
     const j = JSON.parse(fs.readFileSync(p, 'utf8'));
     const endCmd = j.hooks?.SessionEnd?.[0]?.hooks?.[0]?.command || '';
-    assert('B19 安装同时写 SessionEnd（capture --hook）', endCmd.includes('capture --hook'), JSON.stringify(j.hooks));
+    assert('B19 安装同时写 SessionEnd（capture … --hook）', /capture\b[^\n]*--hook\s*$/.test(endCmd), JSON.stringify(j.hooks));
+    assert('B19 SessionEnd 命令带入口标记（--entry）', /--entry=qoder\b/.test(endCmd), endCmd);
     assert('B19 SessionEnd 不写 matcher（各宿主匹配对象不一）',
       !Object.prototype.hasOwnProperty.call(j.hooks?.SessionEnd?.[0] || {}, 'matcher'), JSON.stringify(j.hooks?.SessionEnd));
     kom(['hook', 'install', '--target=qoder'], s);

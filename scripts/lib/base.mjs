@@ -72,6 +72,13 @@ export function readHookInput() {
   } catch { return null; }
 }
 
+// 会话标识：只留可打印字符并限长；缺失返回空串（调用方退回单槽行为）。
+// boot 与 capture 共用同一清洗口径——同一个 id 在两边被清成不同形式就配不上对。
+export function hookSessionId(input) {
+  const raw = String(input?.session_id || input?.sessionId || '').trim();
+  return raw.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 128);
+}
+
 export function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
 }

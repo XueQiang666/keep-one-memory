@@ -290,10 +290,23 @@ export function wireProjectAgents(root, memDir) {
 // harvest 候选区与个人笔记放 <memDir>/local/，默认不进 git（候选区是待提炼原文，
 // 可能在 agent 提炼前就带着不该入库的内容）。机械状态文件（写者登记、批次指针）同样不入库。
 // 仓库有 .gitignore 就自动补行，没有则提示。
+// .gitignore 排除行单点：wire 写入与 doctor 体检必须认同一份清单。
+// 末项 `.*.tmp-*` 覆盖原子写的同目录残留（进程在 write 与 rename 之间被杀时留下
+// `.<文件名>.tmp-<pid>-<seq>`；点在开头不等于 git 忽略，F-19/CR-3）。
+export function localIgnoreEntries(rel) {
+  return [
+    `${rel}/local/`,
+    `${rel}/.kom-writer.json`,
+    `${rel}/.kom-lastver.json`,
+    `${rel}/batches/.current`,
+    '.*.tmp-*',
+  ];
+}
+
 export function ensureLocalIgnored(root, memDir) {
   const rel = path.relative(root, memDir).split(path.sep).join('/') || '.';
   const gitignore = path.join(root, '.gitignore');
-  const entries = [`${rel}/local/`, `${rel}/.kom-writer.json`, `${rel}/.kom-lastver.json`, `${rel}/batches/.current`];
+  const entries = localIgnoreEntries(rel);
   if (!exists(gitignore)) {
     // 仓库没有 .gitignore → 直接创建（审计 D3：只提示会让「init 自动写 .gitignore」的文档承诺落空）
     writeText(gitignore, `${entries.join('\n')}\n`);

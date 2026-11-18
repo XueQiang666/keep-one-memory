@@ -21,6 +21,7 @@ import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { readPresented } from './presented.mjs';
 import { cfgInt } from './config.mjs';
 import { appendMetric } from './metrics.mjs';
+import { memRelPrefix } from './project.mjs';
 
 // 与 REFLECT_SCAN_FILES 的差异：多 glossary（表格词条也是可被检索展示的条目）。
 // 归档与 log 不在此列（见文件头 ③）。
@@ -30,7 +31,7 @@ export const LIFECYCLE_SCAN_FILES = PROJECT_FILES;
 // search 行的 items.f 是带前缀的 label（全局/、关联层[..]、其他项目名），同名文件不能跨层互认。
 export function presentedEntryMap(proj, rows = null) {
   const list = rows || readPresented(proj, 0);
-  const relPrefix = `${path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.'}/`.toLowerCase();
+  const relPrefix = memRelPrefix(proj).toLowerCase();
   const map = new Map();
   let searchRows = 0;
   for (const row of list) {

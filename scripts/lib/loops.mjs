@@ -29,6 +29,17 @@ export function setFocusReady(proj) {
   return null;
 }
 
+// 条目本体（归档与判重同尺）：剥列表标记/勾选框/「（接自焦点 …）」快照前缀与尾部日期。
+// 两边同尺后做整条相等比较——子串相等不等于同一条（CR-1）。
+function itemBody(text) {
+  return String(text).trim()
+    .replace(/^(?:-|\d+\.)\s*\[(?: |x|X|~)\]\s*/, '')
+    .replace(/^(?:-|\d+\.)\s+/, '')
+    .replace(/^(?:（接自焦点[^）]*）\s*)+/, '')
+    .replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '')
+    .trim();
+}
+
 export function setFocus(proj, text, opts = {}) {
   const trimmed = oneline(text);
   if (!trimmed) fail('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
@@ -69,8 +80,7 @@ export function setFocus(proj, text, opts = {}) {
       // 已完成态快照（- [x] 勾行 / batch done 水位行的 ✅）不进「下一步」——那里只放未竟项，
       // 完成态的结论按模板进当日 log，否则每交付单元都在「下一步」堆一条死数据（反馈#9）
       const done = DONE_CHECKBOX_RE.test(t) || t.includes('✅');
-      const stripped = t.replace(/^(?:-|\d+\.)\s*\[( |x|~)\]\s*/, '').replace(/^(?:-|\d+\.)\s+/, '')
-        .replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '').trim();
+      const stripped = itemBody(t);
       if (stripped && stripped !== trimmed && !/^无在途批次/.test(stripped)) archived.push({ text: stripped, done });
     }
   }
@@ -83,16 +93,34 @@ export function setFocus(proj, text, opts = {}) {
     const doneArc = archived.filter(a => a.done);
     const openTexts = openArc.map(a => a.text);
     const nextHead = lines.findIndex(l => /^##\s*下一步/.test(l));
+    // 判重只看「下一步」分区内条目本体（精确相等）。裸 includes 会让「新焦点包含旧焦点」
+    // 或现场分区的偶然子串把整条旧焦点的存档静默吞掉（CR-1）。
+    const nextBodies = new Set();
+    if (nextHead !== -1) {
+      for (let i = nextHead + 1; i < lines.length && !SECTION_BOUNDARY_RE.test(lines[i]); i++) {
+        // 完成态条目不算「同条仍未竟」：它不能替代待归档的旧焦点。
+        if (DONE_CHECKBOX_RE.test(lines[i].trim()) || lines[i].includes('✅')) continue;
+        const body = itemBody(lines[i]);
+        if (body) nextBodies.add(body);
+      }
+    }
+    const kept = [];
+    const skipped = [];
     const moved = openTexts
-      .filter(old => !lines.some(l => l.includes(old)))
+      .filter(old => {
+        if (nextBodies.has(itemBody(old))) { skipped.push(old); return false; }
+        kept.push(old);
+        return true;
+      })
       .map(old => `- （接自焦点 ${todayStr()}）${old}`);
+    if (skipped.length) info(`旧焦点已在「下一步」，跳过重复归档：${skipped.join('；')}`);
     if (moved.length && nextHead !== -1) {
       lines.splice(nextHead + 1, 0, ...moved);
-      info(`旧焦点已挪进「下一步」：${openTexts.join('；')}`);
+      info(`旧焦点已挪进「下一步」：${kept.join('；')}`);
     } else if (moved.length) {
       // 缺「下一步」分区：归档项留在焦点区末尾（entry 之后），绝不静默丢（审计 D2）
       lines.splice(headIdx + guides.length + 2, 0, ...moved);
-      warn(`open-loops 缺「## 下一步」分区，旧焦点暂留「当前焦点」区末尾：${openTexts.join('；')}`);
+      warn(`open-loops 缺「## 下一步」分区，旧焦点暂留「当前焦点」区末尾：${kept.join('；')}`);
     }
     if (doneArc.length) {
       for (const a of doneArc) appendLog(proj, '## 完成', `- ${nowTime()} （接自焦点·已完成）${a.text}`);

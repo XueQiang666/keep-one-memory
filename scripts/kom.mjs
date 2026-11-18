@@ -254,8 +254,10 @@ function usage() {
                              变化的卡照样能捞出（长期欠账不被漏检）
   kom harvest [--days <N>]   采集现成知识：项目内既有指令文件 + git 近 N 天提交（默认 7）
                              写入 .keep-memory/local/harvest/ 候选区（默认不入 git），由 agent 提炼进记忆层
-  kom capture [--drop [日期]] [--hook]  收尾兜底：把「今天动过什么」落成证据（未提交变更 + 今日提交 + 焦点/下一步）
-                              --hook 由 SessionEnd 钩子调起：cwd 取 stdin，并记这一场是否没写日志
+  kom capture [--drop [日期]] [--hook] [--entry=<入口>]  收尾兜底：把「今天动过什么」落成证据（未提交变更 + 今日提交 + 焦点/下一步）
+                             --hook 由宿主 SessionEnd 调起：读 stdin 的 cwd/session_id，按本场开场判断「有没有动过记忆」；
+                             证据带 host/入口/会话字段（--entry 由安装器注入；旧钩子重装后才有；
+                             手工 capture 也可用 --entry 标注来源）
                              写 local/pending/<date>.json（不进 MEMVER/不入 git）；同日重跑幂等
                              --drop 删除当日证据（默认今天）；不自动生成日志内容
   kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]

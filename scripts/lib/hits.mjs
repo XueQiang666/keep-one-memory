@@ -12,6 +12,7 @@ import path from 'node:path';
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { relatedLayers, registryRows } from './search.mjs';
+import { memRelPrefix } from './project.mjs';
 
 
 const HITS_FILE = 'local/reflect/hits.jsonl';
@@ -128,6 +129,7 @@ export function hitStats(proj, days = 30) {
 export function coldFiles(proj) {
   const stats = hitStats(proj);
   const hitSet = new Set(stats.byFile.map(x => x.file));
+  const relPrefix = memRelPrefix(proj);
   let files = [];
   try { files = fs.readdirSync(proj.memDir).filter(f => f.endsWith('.md')).sort(); } catch { return { stats, cold: [] }; }
   const cold = [];
@@ -137,7 +139,7 @@ export function coldFiles(proj) {
     let sz = 0;
     try { sz = fs.statSync(p).size; } catch { continue; }
     if (sz < COLD_MIN_BYTES) continue;
-    const rel = `.keep-memory/${f}`;
+    const rel = `${relPrefix}${f}`;
     if (hitSet.has(rel) || hitSet.has(f)) continue;
     cold.push({ file: rel, kb: (sz / 1024).toFixed(1) });
   }

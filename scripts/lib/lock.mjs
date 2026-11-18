@@ -52,14 +52,30 @@ function ensureExitHook() {
   });
 }
 
+// 门闩删除失败的可容忍错误码：ENOENT＝已被别人清掉（等价成功）；EPERM/EACCES/EBUSY/
+// ENOTEMPTY＝Windows 杀软/索引器/占用。其余错误照抛，不拿「容错」掩盖真实故障。
+export function isTolerableGateError(code) {
+  return ['ENOENT', 'EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY'].includes(code);
+}
+
 // 创建、接管和释放都经过同一短临界区，防止复核后 unlink 删除了新锁。
 // 门闩不按时间自动删除：强杀恰好发生在此窗口时保守拒写，确认无写者后人工清理。
-function withGate(file, action) {
+// 导出供自测在 action 内构造「门闩删不掉」场景（ENOTEMPTY）。
+export function withGate(file, action) {
   const gate = `${file}.gate`;
   try { fs.mkdirSync(gate, { mode: 0o700 }); }
   catch (e) { return { ok: false, error: e }; }
   try { return action(); }
-  finally { fs.rmdirSync(gate); }
+  finally {
+    try { fs.rmdirSync(gate); }
+    catch (e) {
+      // 杀软/索引器短暂占住目录会让门闩删不掉；旧实现裸抛会把「释放失败」伪装成命令失败。
+      // 门闩残留不影响正确性：下次抢锁 mkdir 得到 EEXIST → 保守拒写并提示人工清理（见 lockBusyText）。
+      if (!isTolerableGateError(e.code)) throw e;
+      // 走 stderr：本原语被 bench 等 --json 命令间接使用，stdout 必须保持可解析。
+      process.stderr.write(`! 锁门闩残留（${e.code}）：${gate}；确认无 kom 写进程后可人工移除\n`);
+    }
+  }
 }
 
 function makeHandle(file, token) {

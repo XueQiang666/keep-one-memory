@@ -6,7 +6,7 @@ import { fail } from './base.mjs';
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'rounds', 'format', 'cwd', 'target'];
+export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'rounds', 'format', 'cwd', 'target', 'entry'];
 export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
@@ -41,7 +41,7 @@ export const CMD_SWITCHES = {
   merge:   { options: [], flags: ['json'] },
   config:  { options: ['basis', 'if-ver'], flags: [] },
   improve: { options: [], flags: [] },
-  capture: { options: [], flags: ['drop', 'hook'] },
+  capture: { options: ['entry'], flags: ['drop', 'hook'] },
   bench:   { options: ['from', 'with', 'scale', 'rounds'], flags: ['json', 'verbose'] },
   ui:      { options: ['out'], flags: ['open'] },
 };

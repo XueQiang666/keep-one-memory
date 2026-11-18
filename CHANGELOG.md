@@ -3,6 +3,34 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.51 — 2026-11-18
+
+### 修复：评审批三（CR-5 散场取证按会话归属，方案 A）
+
+- `boot` 按 stdin 的 `session_id` 记最近 8 个开场（`lastver.boots`，超限淘汰最旧）；`bootTs` 保留为单槽兼容。
+- `capture --hook` 优先用自己的 `session_id` 配对开场；无 `session_id` 的老宿主退回 `bootTs` 并提示。多编辑器交错开场时，先开场后关闭的那场不再被后开场的起点误判「没动过记忆」而静默丢证据。
+- 证据新增归属字段 `host` / `entry` / `session`；安装器把 `capture --entry=<目标>` 写进 SessionEnd 命令（旧钩子重装后生效，缺失记 `unknown`）。
+- 参数层：`--entry` 进白名单与命令参考（仅 `capture`，手工 capture 也可标注来源）；`boot` 的用法不变。`session_id` 统一清洗（可打印字符 + 128 字符上限），boot/capture 共用一处。
+- 自测：组 116（13 断言）+ 安装器断言补 `--entry` 与文档锚定各 1 条；全量 2792 通过 / 0 失败（2207 次 kom 子进程，117.0s），check 79/79。
+
+## 0.0.50 — 2026-11-18
+
+### 修复：评审批二（CR-4 门闩容错 + 审计账本更正）
+
+- **F-20 门闩容错**（组 115）：`lock.withGate` 的 `finally` 不再裸抛 `rmdirSync`——`ENOENT`（已清掉）/`EPERM`/`EACCES`/`EBUSY`/`ENOTEMPTY` 只向 stderr 提示「门闩残留，需人工清理」，白名单外错误照抛；残留门闩走「EEXIST → 保守拒写 + 人工清理」，不自愈。`withGate` 与 `isTolerableGateError` 导出作为测试缝（action 内塞哨兵复现 ENOTEMPTY + 白名单谓词断言）。
+- **审计账本更正**：`docs/issue/2026-11-15-00-deep-audit.md` 头行改为逐项可核对口径；更正 F-13（0.0.49 才修）、F-20（0.0.30 误记已修，0.0.50 实修）；F-14 拆 F-14a（已修）/ F-14b（usage 漂移，CR-8 未修）；遗留更新为 F-14b / F-26。
+- 自测：组 115（6 断言）；全量 2777 通过 / 0 失败（2184 次 kom 子进程，189.7s），check 79/79。
+
+## 0.0.49 — 2026-11-18
+
+### 修复：评审批一（CR-1 / CR-2 / CR-3）
+
+- **CR-1 换焦点去重改精确匹配**（组 112）：`setFocus` 归档判重不再用裸 `includes` 扫全文件，改为「下一步」分区内条目本体整条相等（剥列表/勾选/接自焦点前缀/日期同尺）；子串焦点与现场分区子串不再吞掉旧焦点存档，真重复跳过时给出提示。
+- **CR-2 冷记忆前缀收敛到单点**（组 113）：新增 `memRelPrefix(proj)`（`project.mjs`），search label / hits 冷判定 / lifecycle 展示账共用；`docs/memory` 布局被引用的文件不再误报冷，冷名单前缀按实际布局显示。
+- **CR-3 原子写 tmp 残留纳入忽略**（组 114 / F-19）：`localIgnoreEntries()` 增 `.*.tmp-*`（wire 写入与 doctor 体检共用）；`kom init` 与补行路径同源，已提交仓库的 tmp 残留不再污染 `git status`；README / sync-guide 说明同步。
+- 升级提示：老项目 `.gitignore` 缺 `.*.tmp-*` 时 `kom doctor` 会报缺排除行（退出码 1），跑一次 `kom init` 补行。
+- 自测：新增组 112–114（20 断言）；全量 2771 通过 / 0 失败（2184 次 kom 子进程，121.2s），check 79/79。
+
 ## 0.0.48 — 2026-11-18
 
 ### 修复：缺词判重改按「已收录集合」（F-25）

@@ -136,6 +136,12 @@ export function readLastVerInfo(proj) {
       bootTs: Object.prototype.hasOwnProperty.call(w, 'bootTs')
         ? (w.bootTs === null ? null : Number(w.bootTs) || 0)
         : null,
+      // 按会话记的开场（CR-5）：多编辑器交错开场时 capture 用自己的起点判「本场动没动过记忆」。
+      boots: (w.boots && typeof w.boots === 'object' && !Array.isArray(w.boots))
+        ? Object.fromEntries(Object.entries(w.boots)
+          .filter(([k, v]) => typeof k === 'string' && k && Number.isFinite(Number(v)))
+          .map(([k, v]) => [k, Number(v)]))
+        : {},
     };
   } catch { return null; }
 }
@@ -153,7 +159,8 @@ export const CHANNEL_READ_CMDS = ['recall', 'boot'];
 // 落指纹（读侧记录 / 写侧自续共用）。尽力而为：记不上就退化为「无缺省校验」，不阻塞主流程。
 // 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障。
 // 带上主机名：云盘回灌后，非本机落盘的 lastver 在缺省对账里直接拒写（F-03）
-export function noteVer(proj, kind, cmd) {
+export const BOOTS_CAP = 8;
+export function noteVer(proj, kind, cmd, extra = {}) {
   try {
     const mv = memVersion(proj);
     if (mv.ver === '-') return;
@@ -183,8 +190,18 @@ export function noteVer(proj, kind, cmd) {
     }
     // 本场开场时间只认 boot：recall 可能在任何时候跑，不能当作会话起点
     const prevBoot = prev && Object.prototype.hasOwnProperty.call(prev, 'bootTs') ? prev.bootTs : null;
-    if (kind === 'read' && cmd === 'boot') rec.bootTs = ts;
-    else if (prevBoot != null) rec.bootTs = prevBoot;
+    const boots = prev ? { ...prev.boots } : {};
+    if (kind === 'read' && cmd === 'boot') {
+      rec.bootTs = ts;
+      // 带 session_id 的 boot 额外记一条按会话的开场：bootTs 单槽会被后开场的宿主覆盖（CR-5）。
+      const sid = String(extra.session || '').trim();
+      if (sid) {
+        boots[sid] = ts;
+        const oldest = Object.keys(boots).sort((a, b) => boots[a] - boots[b]);
+        while (oldest.length > BOOTS_CAP) delete boots[oldest.shift()];
+      }
+    } else if (prevBoot != null) rec.bootTs = prevBoot;
+    if (Object.keys(boots).length) rec.boots = boots;
     writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
   } catch { /* ignore */ }
 }

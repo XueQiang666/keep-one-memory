@@ -10,7 +10,7 @@ import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
 import { CHANNEL_READ_CMDS, readLastVerInfo } from './memory.mjs';
-import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
+import { inlinePrefProblems, loadEditorEntries, localIgnoreEntries, pointerPathProblems } from './wire.mjs';
 import { cmdDoctorTeam } from './team.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
@@ -350,7 +350,7 @@ export function cmdDoctor(args = {}) {
       info(`提示：仓库没有 .gitignore；kom init 会写入 ${rel}/local/ 等排除行`);
     } else {
       const have = new Set(gi.split(/\r?\n/).map(l => l.trim()));
-      const need = [`${rel}/local/`, `${rel}/.kom-writer.json`, `${rel}/.kom-lastver.json`, `${rel}/batches/.current`].filter(x => !have.has(x));
+      const need = localIgnoreEntries(rel).filter(x => !have.has(x));
       if (need.length) bad(`.gitignore 缺 kom 排除行：${need.join('、')} → 重跑 kom init 自动补`);
       else ok('.gitignore 排除行齐全');
     }
