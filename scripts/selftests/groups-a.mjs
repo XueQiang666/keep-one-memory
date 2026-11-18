@@ -104,6 +104,16 @@ function G2() {
   }
 
   {
+    // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md：注册表必须有这个入口，wire 要写得进去
+    const s = sandbox();
+    fs.mkdirSync(path.join(s.tools, '.qoder-cn'), { recursive: true });
+    kom(['init', '--global'], s);
+    kom(['wire'], s);
+    const md = read(path.join(s.tools, '.qoder-cn', 'AGENTS.md')) || '';
+    assert('wire 写入 Qoder CN 的 AGENTS.md 指针', md.includes('keep-one-memory:start') && md.includes('收尾要写'), md.slice(0, 200));
+  }
+
+  {
     // 目录也不存在 → 不创建（不给未安装的编辑器留文件）
     const s = sandbox();
     editorFiles(s);

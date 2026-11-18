@@ -34,7 +34,8 @@ export const EDITOR_REGISTRY = [
   { name: 'CodeBuddy', dir: '.codebuddy', file: '.codebuddy/rules/RULE.mdc', header: '# RULE.mdc', skillSub: 'skills' },
   // 只有技能目录、没有已知全局指令文件的编辑器：doctor 检查安装形态并标「按需加载」
   { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
-  { name: 'Qoder', dir: '.qoder-cn', file: null, skillSub: 'skills' },
+  // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记）
+  { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
 ];
 // 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
 // 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。

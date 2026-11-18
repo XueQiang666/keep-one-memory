@@ -640,15 +640,15 @@ function G62() {
     assert('A1 未注册只提示不阻断', r.code === 0, r.out + r.err);
   }
 
-  // 无全局指令入口的注册编辑器被点名（Qoder 形态：有配置目录、无已知指令文件）
+  // 无全局指令入口的注册编辑器被点名（WorkBuddy 形态）
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
-    fs.mkdirSync(path.join(s.tools, '.qoder-cn'), { recursive: true });
+    fs.mkdirSync(path.join(s.tools, '.workbuddy'), { recursive: true });
     const r = kom(['doctor'], s);
-    assert('A1 Qoder 被点名', r.out.includes('Qoder'), r.out);
-    assert('A1 Qoder 标按需加载', r.out.includes('按需加载'), r.out);
-    assert('A1 Qoder 不阻断体检', r.code === 0, r.out + r.err);
+    assert('A1 WorkBuddy 被点名', r.out.includes('WorkBuddy'), r.out);
+    assert('A1 WorkBuddy 标按需加载', r.out.includes('按需加载'), r.out);
+    assert('A1 WorkBuddy 不阻断体检', r.code === 0, r.out + r.err);
   }
 
   // 注册表单点：入口表与安装检查表都从 EDITOR_REGISTRY 派生
@@ -658,7 +658,7 @@ function G62() {
     assert('A1 编辑器注册表存在', /export const EDITOR_REGISTRY = \[/.test(baseSrc), baseSrc.slice(0, 200));
     assert('A1 入口表由注册表派生', /EDITOR_REGISTRY\.filter/.test(baseSrc) && /export const EDITOR_ENTRIES/.test(baseSrc));
     assert('A1 安装检查表由注册表派生', /EDITOR_REGISTRY\.filter/.test(docSrc) && /export const SKILL_INSTALL_DIRS/.test(docSrc));
-    assert('A1 Qoder 与 WorkBuddy 在注册表', baseSrc.includes("'.qoder-cn'") && baseSrc.includes("'.workbuddy'"));
+    assert('A1 Qoder/WorkBuddy 注册表含 AGENTS.md 入口', baseSrc.includes("'.qoder-cn'") && baseSrc.includes("'.workbuddy'") && baseSrc.includes("'.qoder-cn/AGENTS.md'"));
     assert('A1 CodeBuddy 在注册表且指向规则文件', baseSrc.includes("'.codebuddy'") && baseSrc.includes('.codebuddy/rules/RULE.mdc'));
   }
 }
