@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
-import { eolOf, escapeRe, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, escapeRe, exists, fail, faultPoint, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
@@ -323,6 +323,7 @@ function batchSubStart(proj, b, args) {
   batchTransition(proj, b, 'start', () => {
     setCardMark(b, id, '~');
     saveBatch(b);
+    faultPoint('batch-after-card-save'); // 测试缝（CR-10）：卡已在途、焦点水位未推进
     focusWatermark(proj, `执行 ${b.name} · ${id} ${card.desc}`.trimEnd());
   });
   touchActivity(proj);

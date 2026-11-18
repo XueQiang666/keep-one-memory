@@ -1,9 +1,13 @@
-// 批四 / 批五修复卡（2026-11-18-04）：CR-6 只读层归属表；CR-7 两两内核压测与超限降级。
+// 批四～批六修复卡（2026-11-18-04）：CR-6 只读层归属表 / CR-7 两两内核压测 /
+// CR-8 usage 阈值单点 / CR-9 去 shell / CR-10 真 kill 注入 / CR-11 flaky 重试。
 // 从 groups-e 拆出：组 46 的架构块接近 60KB 上限，守卫本体留在调用侧，表与断言独立成组。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { SEARCH_MAX_SHOWN, SEARCH_PER_FILE_SHOWN, SEARCH_SNIPPET_LIMIT, SEARCH_STDOUT_LIMIT } from '../lib/search.mjs';
 
 // ---------- 组 117：只读层归属表（CR-6）----------
 // AF-1 的「禁边」只拦已知走法；这里改成表：读侧模块的全量依赖边逐条登记，多一条就红。
@@ -141,7 +145,115 @@ function G118() {
   }
 }
 
+// ---------- 组 119：usage 阈值接回单点（CR-8）----------
+function G119() {
+  group('usage 阈值接回单点（CR-8）');
+
+  const s = sandbox({});
+  const r = kom(['--help'], s);
+  assert('help 退出 0', r.code === 0, r.err);
+  const defs = JSON.parse(read(path.join(KOM_DIR_FOR_TEST, 'config.defaults.json'))).params;
+  const pairs = [
+    ['usage 检索最多条数单点', `最多${SEARCH_MAX_SHOWN}条`],
+    ['usage 每文件条数单点', `每文件${SEARCH_PER_FILE_SHOWN}条`],
+    ['usage 片段码点单点', `片段${SEARCH_SNIPPET_LIMIT}码点`],
+    ['usage 总输出码点单点', `总输出${SEARCH_STDOUT_LIMIT}码点`],
+    ['usage 注入条数单点', `前 ${defs['budget.nextInjectItems'].value} 条`],
+    ['usage 接力棒硬预算单点', `棒超 ${defs['budget.loopsHardKB'].value}KB`],
+    ['usage 日志单日预算单点', `单日 >${defs['budget.logDailyCapKB'].value}KB`],
+    ['usage 日志总量预算单点', `>${defs['budget.logTotalKB'].value}KB`],
+  ];
+  for (const [name, needle] of pairs) assertIncludes(name, r.out, needle);
+  const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs'));
+  assert('usage 不再手写检索阈值', !/最多20条|每文件5条|片段800码点|总输出12000码点/.test(src));
+  assert('usage 不再手写预算字面量', !/单日 >16KB|总量 >512KB|棒超 14KB|前 12 条/.test(src));
+}
+
+// ---------- 组 120：openFile 去 shell 拼接（CR-9）----------
+function G120() {
+  group('openFile 去 shell 拼接（CR-9）');
+
+  const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'ui.mjs'));
+  assert('ui 不再使用 shell:true', !/shell:\s*true/.test(src));
+  assert('openFile 走参数数组', /spawn\(cmd, argv,/.test(src) && /\['\/c', 'start', '', p\]/.test(src));
+  assert('路径不再拼进命令串', !/"\$\{p\}"/.test(src));
+}
+
+// ---------- 组 121：真 kill 注入（CR-10）----------
+function G121() {
+  group('真 kill 注入：半状态可检测、start 幂等自愈（CR-10）');
+
+  const s = sandbox({ git: true });
+  kom(['init'], s);
+  kom(['batch', 'new', '崩溃注入'], s);
+  // 两张卡：先正常收掉 F0，让焦点留下「F0 ✅ → 下一步 F1」水位——半状态判定只认 batch 写过的水印形态
+  kom(['batch', 'add', 'F0', '卡零'], s);
+  kom(['batch', 'add', 'F1', '卡一'], s);
+  kom(['recall'], s);
+  kom(['batch', 'start', 'F0'], s);
+  kom(['batch', 'done', 'F0'], s);
+  kom(['recall'], s);
+  const k = kom(['batch', 'start', 'F1'], s, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'batch-after-card-save' } });
+  const bDir = path.join(MEM(s), 'batches');
+  const batchFile = fs.readdirSync(bDir).find(f => f.endsWith('-崩溃注入.md'));
+  const batchText = read(path.join(bDir, batchFile || ''));
+  // Windows 的 self-SIGKILL 不报 signal（退出码 1），故以「卡已置 ~、焦点未推进」为硬证据
+  assert('注入 kill 后卡已在途（写卡已落盘）', k.code !== 0 && /- \[~\] F1/.test(batchText), `${k.code} ${k.err} ${batchText.slice(0, 100)}`);
+  const st = kom(['status'], s);
+  assert('半状态可检测（点名卡与补水位）', st.out.includes('批次半状态') && st.out.includes('F1'), st.out.slice(0, 300));
+  const heal = kom(['batch', 'start', 'F1'], s);
+  assert('重跑 start 幂等补水位', heal.code === 0 && heal.out.includes('已重推焦点水位'), heal.out + heal.err);
+  const onlyFault = kom(['batch', 'start', 'F1'], s, { env: { KOM_SELFTEST: '', KOM_SELFTEST_FAULT: 'batch-after-card-save' } });
+  assert('双闸：只给 FAULT 不触发', onlyFault.code === 0, onlyFault.err || onlyFault.out);
+  const onlySelf = kom(['batch', 'start', 'F1'], s, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: '' } });
+  assert('双闸：只给 SELFTEST 不触发', onlySelf.code === 0, onlySelf.err || onlySelf.out);
+}
+
+// ---------- 组 122：flaky 重试与现场采集（CR-11）----------
+function G122() {
+  group('自测器：flaky 重试与现场采集（CR-11）');
+
+  const selftest = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftest.mjs');
+  const runNested = (env) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kom-flaky-'));
+    const res = path.join(root, 'r.json');
+    const r = spawnSync(process.execPath, [selftest], {
+      cwd: KOM_DIR_FOR_TEST,
+      encoding: 'utf8',
+      env: { ...process.env, KOM_SELFTEST_ROOT: root, KOM_SELFTEST_GROUPS: '117', KOM_SELFTEST_RESULT: res, ...env },
+    });
+    let j = null;
+    try { j = JSON.parse(read(res)); } catch { /* 下面断言报 */ }
+    return { r, j, root };
+  };
+
+  const once = runNested({ KOM_SELFTEST_FLAKY_ONCE: '117' });
+  assert('一次性失败：重试通过后整体退出 0', once.r.status === 0 && !!once.j && once.j.fail === 0,
+    `${once.r.status} ${String(once.r.stderr).slice(-200)}`);
+  assert('flaky 记录含组号 / 现场路径 / 首跑尾巴',
+    !!once.j && Array.isArray(once.j.flaky) && once.j.flaky.length === 1
+    && once.j.flaky[0].group === 117 && !!once.j.flaky[0].sandbox
+    && String(once.j.flaky[0].tail).includes('模拟组 117'),
+    JSON.stringify(once.j && once.j.flaky).slice(0, 200));
+
+  const always = runNested({ KOM_SELFTEST_FLAKY_ALWAYS: '117' });
+  assert('持续失败：重试一次仍红', always.r.status !== 0 && !!always.j && always.j.fail > 0, String(always.r.status));
+  assert('持续失败不产生 flaky 记录', !!always.j && Array.isArray(always.j.flaky) && always.j.flaky.length === 0);
+
+  // 负向探针：关掉重试后，同一次模拟 flake 必须照常判红（重试不是装饰）
+  const off = runNested({ KOM_SELFTEST_FLAKY_ONCE: '117', KOM_SELFTEST_NO_RETRY: '1' });
+  assert('关掉重试：模拟 flake 必须红', off.r.status !== 0 && !!off.j && off.j.fail > 0, String(off.r.status));
+
+  for (const x of [once, always, off]) {
+    try { fs.rmSync(x.root, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+  }
+}
+
 export const groups = [
   { n: 117, fn: G117 },
   { n: 118, fn: G118 },
+  { n: 119, fn: G119 },
+  { n: 120, fn: G120 },
+  { n: 121, fn: G121 },
+  { n: 122, fn: G122 },
 ];

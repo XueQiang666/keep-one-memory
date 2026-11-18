@@ -350,11 +350,14 @@ footer b{color:var(--ink)}
 `;
 }
 
+// 打开产物（CR-9）：一律参数数组、不开 shell——路径里的引号/空格/特殊字符不再进命令解释器。
+// Windows 的 `start` 把第一个引号参数当窗口标题，故参数表里留一个空标题位。
 function openFile(p) {
-  const cmd = process.platform === 'win32' ? `start "" "${p}"`
-    : process.platform === 'darwin' ? `open "${p}"` : `xdg-open "${p}"`;
+  const [cmd, argv] = process.platform === 'win32'
+    ? ['cmd', ['/c', 'start', '', p]]
+    : process.platform === 'darwin' ? ['open', [p]] : ['xdg-open', [p]];
   try {
-    const child = spawn(cmd, { shell: true, detached: true, stdio: 'ignore' });
+    const child = spawn(cmd, argv, { detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', () => { /* 打不开只影响便利性 */ });
     child.unref();
   } catch { /* 同上 */ }

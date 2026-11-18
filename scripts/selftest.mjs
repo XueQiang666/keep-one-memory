@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { ROOT, elapsedSecs, stats } from './selftest-harness.mjs';
+import { ROOT, assert, elapsedSecs, restore, snapshot, stats, tailText } from './selftest-harness.mjs';
 import { groups as groupsA } from './selftests/groups-a.mjs';
 import { groups as groupsB } from './selftests/groups-b.mjs';
 import { groups as groupsC } from './selftests/groups-c.mjs';
@@ -44,8 +44,40 @@ if (!nums.every((n, i) => n === i + 1)) {
 }
 const GROUP_FNS = GROUPS.map(g => g.fn);
 
+// CR-11：失败组重试一次。重试通过 → 首跑计数与失败明细作废，记 flaky（含组号/现场/首跑尾巴），
+// 不许静默变绿；重试仍红 → 保留重试的失败明细并照常判红。重试上限固定 1 次。
+const FLAKY_ONCE = Number(process.env.KOM_SELFTEST_FLAKY_ONCE || 0);
+const FLAKY_ALWAYS = Number(process.env.KOM_SELFTEST_FLAKY_ALWAYS || 0);
+const injected = new Set();
+// 负向探针开关：关掉重试后，模拟 flake 必须照常红（验证重试不是装饰）
+const NO_RETRY = process.env.KOM_SELFTEST_NO_RETRY === '1';
+
+function runOne(i) {
+  const n = GROUPS[i].n;
+  const before = snapshot();
+  stats.groupN = n;
+  if (FLAKY_ALWAYS === n || (FLAKY_ONCE === n && !injected.has(n))) {
+    injected.add(n);
+    assert(`自测注入：模拟组 ${n} 一次性失败`, false);
+  }
+  GROUP_FNS[i]();
+  if (stats.fail === before.fail || NO_RETRY) { stats.groupN = null; return; }
+  const firstTail = tailText();
+  restore(before);
+  if (FLAKY_ALWAYS === n) assert(`自测注入：组 ${n} 持续失败`, false);
+  GROUP_FNS[i]();
+  if (stats.fail > before.fail) {
+    // 重试仍红：把首跑尾巴附在失败明细后面，省得只剩一句结论
+    stats.failures.push(`G${n} [重试仍红] 首跑现场尾巴：${firstTail.split('\n').slice(-3).join(' / ')}`);
+  } else {
+    stats.flaky.push({ group: n, sandbox: ROOT, tail: firstTail });
+    console.log(`  ↻ 组 ${n} 首跑失败、重试通过（flaky）；现场：${ROOT}`);
+  }
+  stats.groupN = null;
+}
+
 function runGroups(indices) {
-  for (const i of indices) GROUP_FNS[i]();
+  for (const i of indices) runOne(i);
 }
 
 if (process.env.KOM_SELFTEST_GROUPS) {
@@ -71,12 +103,19 @@ function printSummary(extra) {
   try {
     console.log('----------------------------------------------------');
     for (const f of stats.failures) console.log(`  ✗ ${f}`);
+    for (const f of stats.flaky) {
+      console.log(`  ↻ flaky：组 ${f.group}（首跑失败、重试通过${f.worker != null ? `，worker ${f.worker}` : ''}；现场 ${f.sandbox}）`);
+    }
     const secs = elapsedSecs().toFixed(1);
-    console.log(`自测完成：通过 ${stats.pass}，失败 ${stats.fail}（kom 子进程 ${stats.komCalls} 次 · 耗时 ${secs}s${extra || ''} · 沙箱：${ROOT}）`);
+    const flakyText = stats.flaky.length ? ` · flaky ${stats.flaky.length} 组` : '';
+    console.log(`自测完成：通过 ${stats.pass}，失败 ${stats.fail}（kom 子进程 ${stats.komCalls} 次 · 耗时 ${secs}s${flakyText}${extra || ''} · 沙箱：${ROOT}）`);
   } finally {
-    // 无论汇总本身是否抛错都清理沙箱；KOM_SELFTEST_KEEP=1 保留现场供排查
-    if (process.env.KOM_SELFTEST_KEEP !== '1') {
+    // flaky 现场必须保留（否则「首跑失败」的证据随沙箱消失）；KOM_SELFTEST_KEEP=1 保留全部
+    const keep = process.env.KOM_SELFTEST_KEEP === '1' || stats.flaky.length > 0;
+    if (!keep) {
       try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+    } else if (stats.flaky.length) {
+      console.log(`flaky 现场保留：${ROOT}（排查完可删）`);
     }
     process.exit(stats.fail ? 1 : 0);
   }
@@ -130,6 +169,7 @@ if (SERIAL) {
     stats.fail += r.r.fail;
     stats.komCalls += r.r.komCalls || 0;
     for (const f of r.r.failures) stats.failures.push(`[w${r.w}] ${f}`);
+    if (Array.isArray(r.r.flaky)) stats.flaky.push(...r.r.flaky.map(f => ({ ...f, worker: r.w })));
     if (r.reason) {
       stats.fail++;
       stats.failures.push(`worker ${r.w} ${r.reason}（自报通过 ${r.r.pass} / 失败 ${r.r.fail}）`);

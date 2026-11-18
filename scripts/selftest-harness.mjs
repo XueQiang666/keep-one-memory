@@ -11,9 +11,32 @@ import { fileURLToPath } from 'node:url';
 export const KOM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'kom.mjs');
 export const KOM_DIR_FOR_TEST = path.resolve(path.dirname(KOM), '..');
 export const ROOT = process.env.KOM_SELFTEST_ROOT || fs.mkdtempSync(path.join(os.tmpdir(), 'kom-selftest-'));
-export const stats = { pass: 0, fail: 0, failures: [], komCalls: 0 };
+export const stats = { pass: 0, fail: 0, failures: [], komCalls: 0, flaky: [] };
 const T0 = Date.now();
 export function elapsedSecs() { return (Date.now() - T0) / 1000; }
+
+// 现场采集（CR-11）：保留最近若干行输出，重试通过的组把首跑尾巴写进结果 JSON。
+// 只包 console.log（进度点走 stdout.write，不受影响），不改变任何输出行为。
+const tail = [];
+const origLog = console.log.bind(console);
+console.log = (...a) => {
+  try {
+    tail.push(a.map(x => String(x)).join(' '));
+    if (tail.length > 400) tail.splice(0, tail.length - 400);
+  } catch { /* 采集失败不影响输出 */ }
+  origLog(...a);
+};
+export function tailText(n = 60) { return tail.slice(-n).join('\n'); }
+// 组级快照/回滚：失败组重试一次时，首跑的计数与失败明细作废（重试通过按 flaky 记）
+export function snapshot() {
+  return { pass: stats.pass, fail: stats.fail, komCalls: stats.komCalls, failures: stats.failures.length };
+}
+export function restore(snap) {
+  stats.pass = snap.pass;
+  stats.fail = snap.fail;
+  stats.komCalls = snap.komCalls;
+  stats.failures.length = snap.failures;
+}
 
 // 进度与健壮性：每组打标题、每条 spawn 打点、失败即时输出。
 // 未捕获异常（如某文件缺失后的空引用）也必须打出累计汇总：assert 只记录不中断，
@@ -47,7 +70,8 @@ export function assert(name, cond, detail = '') {
   if (cond) { stats.pass++; return; }
   stats.fail++;
   const line = `${name}${detail ? ` — ${detail}` : ''}`;
-  stats.failures.push(line);
+  // 组号标签供重试逻辑定位失败组（CR-11）：失败明细必须能回答「哪一组红了」
+  stats.failures.push(stats.groupN ? `G${stats.groupN} ${line}` : line);
   console.log(`\n  ✗ ${line}`); // 失败即时可见，不等收尾汇总
 }
 

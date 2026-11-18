@@ -167,6 +167,14 @@ export function writeTextQuiet(p, content) {
 export function exists(p) {
   try { fs.accessSync(p); return true; } catch { return false; }
 }
+// 仅测试环境的故障点（CR-10）：KOM_SELFTEST=1 且 KOM_SELFTEST_FAULT=<点名> 才生效，
+// 命中即对自己发 SIGKILL——用来复现「两次写之间被强杀」的半状态。
+// 双闸缺一即完全惰性；按点名声而非写次数，避免被无关的机械写（锁/指纹）带偏。
+export function faultPoint(name) {
+  if (process.env.KOM_SELFTEST !== '1') return;
+  if (String(process.env.KOM_SELFTEST_FAULT || '') !== name) return;
+  process.kill(process.pid, 'SIGKILL');
+}
 // 进程是否仍存活（EPERM = 存在但无权限发信号，按存活处理）
 export function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }

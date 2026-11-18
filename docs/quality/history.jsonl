@@ -24,3 +24,4 @@
 {"version":"0.0.51","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.51 评审批三：散场取证按 session 归属 + 入口字段（方案 A），同套题分数不变"}
 {"version":"0.0.52","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"CR-6：只读层归属表（组 117）+ 检测器搬迁到 reflect-read-extra；improve/bench 不再依赖 reflect 写侧"}
 {"version":"0.0.53","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"CR-7：两两内核单点 + cross.pairwiseMaxEntries 超限降级（已截断 N 条）+ bench --pairwise 三档斜率；组 78 计数 39"}
+{"version":"0.0.54","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"CR-8 usage 阈值插值 / CR-9 去 shell / CR-10 双闸 kill 注入 / CR-11 flaky 重试与现场采集（组 119–122）"}

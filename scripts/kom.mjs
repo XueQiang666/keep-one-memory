@@ -96,7 +96,7 @@ import { cmdBench } from './lib/bench.mjs';
 import { cmdBoot } from './lib/boot.mjs';
 import { cmdBenchPairwise, cmdBenchScale } from './lib/scale.mjs';
 import { cmdCapture } from './lib/capture.mjs';
-import { cmdConfig } from './lib/config.mjs';
+import { cmdConfig, loadDefaults } from './lib/config.mjs';
 import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdMerge } from './lib/team.mjs';
@@ -111,7 +111,7 @@ import { requireProject } from './lib/project.mjs';
 import { cmdRecall, cmdStatus } from './lib/recall.mjs';
 import { cmdReflect } from './lib/reflect.mjs';
 import { cmdForget } from './lib/registry.mjs';
-import { cmdSearch } from './lib/search.mjs';
+import { SEARCH_MAX_SHOWN, SEARCH_PER_FILE_SHOWN, SEARCH_SNIPPET_LIMIT, SEARCH_STDOUT_LIMIT, cmdSearch } from './lib/search.mjs';
 import { cmdTidy } from './lib/tidy.mjs';
 import { cmdUi } from './lib/ui.mjs';
 import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
@@ -141,7 +141,25 @@ function recordWriter(cmd, args) {
   try { markWriter(requireProject(), entry.name, entry.kind); } catch { /* 尽力而为 */ }
 }
 
+// usage 里的阈值只做插值（CR-8 / F-14b）：数字的单点在 config.defaults.json 与 search.mjs 常量，
+// 正文禁止再抄一遍。usage 发生在任何项目上下文之前，这里显示的是默认值。
+function usageNumbers() {
+  let params = {};
+  try { params = loadDefaults().params || {}; } catch { /* 默认值缺失由各命令自己报错 */ }
+  const v = (k) => {
+    const n = Number(params[k]?.value);
+    return Number.isFinite(n) ? n : '?';
+  };
+  return {
+    loopsHardKB: v('budget.loopsHardKB'),
+    logDailyCapKB: v('budget.logDailyCapKB'),
+    logTotalKB: v('budget.logTotalKB'),
+    nextInjectItems: v('budget.nextInjectItems'),
+  };
+}
+
 function usage() {
+  const u = usageNumbers();
   console.log(`kom — keep-one-memory
   kom --help                打印本帮助（-h、help 同效，先于严格解析拦截）
   kom init --global          初始化全局记忆并向各编辑器指令文件写指针（KOM_HOME，默认 ~/.keep-one-memory）
@@ -161,7 +179,7 @@ function usage() {
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
   kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
-                             （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读；
+                             （接力棒 >6KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
                              另给近 7 天日志摘要：每篇「完成」前 2 条）
   kom boot [--format=plain|json] [--cwd <目录>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
                               （跳过自动瘦身，只写读侧指纹 cmd=boot）；cwd 缺省取 stdin 事件里的项目根
@@ -183,7 +201,7 @@ function usage() {
                              条目可写有效期：@2026-09-10..2026-11-15，任一端可省（@起.. / @..止），闭区间；
                              已过期条目默认仍返回，状态标「已过期（止于 D）」并与 [已废弃] 同档降权
                              词面零命中或命中少于 3 条时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，结果合并去重、来源随输出标注）
-                             按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多20条、每文件5条、片段800码点、总输出12000码点
+                             按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多${SEARCH_MAX_SHOWN}条、每文件${SEARCH_PER_FILE_SHOWN}条、片段${SEARCH_SNIPPET_LIMIT}码点、总输出${SEARCH_STDOUT_LIMIT}码点
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
    kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本
                              --replay  漏检重放（M6）：对近 30 天 miss 行逐条重跑 searchMemory，输出「已修复（第 N 位）/ 仍漏 / 无法重放」+ 复发查询；结果落 metrics；零 miss 时兜底跑冻结 eval 查询集的任务类用例
@@ -224,10 +242,10 @@ function usage() {
                              机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，
                              桩 14 天未处理自动降级为纯索引行）
                              决策轮转：[已废弃] 条目整节搬 decisions-archive.md（只搬不删）
-                             日志瘦身：单日 >16KB 时「完成」分区早期条目转存 log/archive/
-                             （结论/未竟不动）；>90 天或日报总量 >512KB 时并入 log/YYYY-MM.md
+                             日志瘦身：单日 >${u.logDailyCapKB}KB 时「完成」分区早期条目转存 log/archive/
+                             （结论/未竟不动）；>90 天或日报总量 >${u.logTotalKB}KB 时并入 log/YYYY-MM.md
                              （月度触发只选 30 天以上日报，search 命中不变）
-                             棒超 14KB 硬预算时按字节转存：最旧的「下一步」（分区 8KB）
+                             棒超 ${u.loopsHardKB}KB 硬预算时按字节转存：最旧的「下一步」（分区 8KB）
                              与旧现场条目（2KB 预算）；焦点/悬而未决不机械搬
                              recall 加载时自动跑（--days 默认 3）；--dry-run 预演不写盘
                              并行对撞：仅当另一 kom 进程仍在跑时才拒写；本会话自己的
@@ -294,7 +312,8 @@ function usage() {
   kom merge [--json]
                              记忆层冲突报告（只读，不自动合并）：逐文件列出冲突块，按条目判定
                              「并列新增 / 同键改写 / 条目重叠 / 一方删除」，带 owners 归属
-                             有冲突退出 1；处理后 git add，再跑一次确认归零`);
+                             有冲突退出 1；处理后 git add，再跑一次确认归零
+  说明：上文阈值均为默认值（config.defaults.json / 检索常量）；项目覆盖后以 kom config list 为准。`);
 }
 
 const argv = process.argv.slice(2);

@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.54 — 2026-11-18
+
+### 修复：评审批六（CR-8 / CR-9 / CR-10 / CR-11）
+
+- **usage 阈值接回单点**（CR-8）：`kom --help` 里的 12 条 / 20 条 / 每文件 5 条 / 800 / 12000 / 16KB / 512KB / 14KB 全部改为插值——预算读 `config.defaults.json`，检索常量直接 import `search.mjs`；正文末行注明「默认值，项目覆盖以 kom config list 为准」。改默认值后 usage 立即跟随（实测 14→15KB）。
+- **openFile 去 shell**（CR-9）：`kom ui --open` 改参数数组 `cmd /c start "" <路径>`（macOS `open`、Linux `xdg-open`），不再 `shell:true` 拼路径；含空格与中文的产物路径实测可打开。
+- **真 kill 注入**（CR-10，用户拍板接受测试缝）：`base.faultPoint(name)` 仅在 `KOM_SELFTEST=1` 且 `KOM_SELFTEST_FAULT=<点名>` 双闸命中时向自己发 SIGKILL；`batch start` 在「卡已置在途、焦点未推进」之间埋 `batch-after-card-save`。组 121 用真 kill 验证半状态可检测、`batch start` 幂等补水位，并断言单开任一变量均不触发。
+- **flaky 隔离与现场采集**（CR-11）：失败组重试一次（上限 1）；重试通过则首跑计数作废、记 `flaky{group,sandbox,tail}` 并保留沙箱；重试仍红照常判红并附首跑尾巴。失败明细带组号标签；`KOM_SELFTEST_NO_RETRY=1` 供负向探针关闭重试。
+- 自测：组 119（11）/ 120（3）/ 121（5）/ 122（5）；全量 2832 通过 / 0 失败（2235 次 kom 子进程，104.9s），check 82/82。
+
 ## 0.0.53 — 2026-11-18
 
 ### 修复：评审批五（CR-7 跨项目聚类规模护栏）
