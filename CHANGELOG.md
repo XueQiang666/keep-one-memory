@@ -3,6 +3,15 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.45 — 2026-11-18
+
+### 修复：MEMVER 指纹归一化（F-21）
+
+- `scripts/lib/memory.mjs` 的唯一哈希点先剥 BOM、把 CRLF/CR 统一为 LF 再取摘要：`autocrlf` 重检出、编辑器批量转换行尾不再被误判成并行写入而拒写。读侧写侧共用这一个哈希点，不存在第二套口径。
+- 代价（用户拍板）：既有 MEMVER 全部变更一次，所有项目 lastver 失效一次；升级后首次写命令前跑一次 `kom status` / `kom recall` 即恢复，不丢数据。
+- 组 28 增 4 条断言：CRLF 重写、BOM 前缀、BOM+CRLF 组合都不改变指纹；真实内容改动仍推进指纹。
+- 协议文档同步：`references/memory-architecture.md` 的「指纹算法」段改为归一化口径。
+
 ## 0.0.44 — 2026-11-18
 
 ### 新增：Trae / Trae CN 钩子目标（只有开场，没有散场）

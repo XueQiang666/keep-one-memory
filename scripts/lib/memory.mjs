@@ -23,6 +23,12 @@ import { findProject, samePath } from './project.mjs';
 // 只真正遍历一次，共享层写入后才失效重算；机械状态写不推进纪元。
 const memCache = new Map(); // memDir -> { epoch, value }
 
+// F-21：指纹取归一化内容（剥 BOM、CRLF/CR → LF）。autocrlf 重检出或编辑器批量转换行尾
+// 不应被误判成并行写入；真实内容变化仍会推进指纹。读侧写侧共用这一个哈希点。
+function normalizeForHash(s) {
+  return s.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
+
 // fresh：绕过进程内缓存强制重算。压测要测「写命令真实付多少」，缓存命中会把成本测成 0。
 export function memVersion(proj, { fresh = false } = {}) {
   const cacheKey = path.resolve(proj.memDir);
@@ -55,7 +61,7 @@ export function memVersion(proj, { fresh = false } = {}) {
           if (fs.existsSync(p)) { unreadable.push(r); hash.update(`${r}|UNREADABLE\n`); }
           continue;
         }
-        const ch = createHash('md5').update(content).digest('hex').slice(0, 12);
+        const ch = createHash('md5').update(normalizeForHash(content)).digest('hex').slice(0, 12);
         hash.update(`${r}|${ch}\n`);
         files++;
         bytes += Buffer.byteLength(content, 'utf8');

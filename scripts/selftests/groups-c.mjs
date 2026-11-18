@@ -174,6 +174,24 @@ function G28() {
   }
 
   {
+    // F-21：MEMVER 对 CRLF/BOM 归一——同一内容只改行尾或 BOM 不算改动；真实改动仍推进指纹
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const p = path.join(MEM(s), 'INDEX.md');
+    const lf = read(p);
+    const v1 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)[1];
+    fs.writeFileSync(p, lf.replace(/\n/g, '\r\n'), 'utf8');
+    assert('F-21 CRLF 重写不改变指纹', kom(['memver'], s).out.includes(v1));
+    fs.writeFileSync(p, '\uFEFF' + lf, 'utf8');
+    assert('F-21 BOM 前缀不改变指纹', kom(['memver'], s).out.includes(v1));
+    fs.writeFileSync(p, '\uFEFF' + lf.replace(/\n/g, '\r\n'), 'utf8');
+    assert('F-21 BOM+CRLF 组合不改变指纹', kom(['memver'], s).out.includes(v1));
+    fs.writeFileSync(p, lf + '\n真实改动\n', 'utf8');
+    assert('F-21 真实改动仍推进指纹', !kom(['memver'], s).out.includes(v1));
+  }
+
+  {
     // D3①：仓库没有 .gitignore 时 init 直接创建（而不是只提示）
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
