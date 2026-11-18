@@ -34,7 +34,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.45；自测并行 2744 通过 / 0 失败（106.3s），`npm run check` 78 / 78；质量闸 task 3/3 · canary 1/1 · neg 1/1（与 history 末行一致）
+- 版本 0.0.47；自测并行 2747 通过 / 0 失败（184.2s），`npm run check` 78 / 78；质量闸 task 3/3 · canary 1/1 · neg 1/1（与 history 末行一致）
 - 四台宿主已装 SessionStart + SessionEnd（2026-11-18）：Qoder CN（免重启即触发）/ Qoder / CodeBuddy / WorkBuddy AI；后者三台的 SessionEnd 宿主级触发待真实关会话核对；原 settings.json 备份在 `.keep-memory/local/hook-backup/`（gitignored）
 
 ### 调试现场（排查进行中才保留，解决后转入当日 log）
