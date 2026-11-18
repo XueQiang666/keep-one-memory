@@ -111,7 +111,8 @@ export function cmdInstall(args) {
     if (!globalReady) info(`将初始化全局层：${GLOBAL_HOME}`);
     info('将向已安装编辑器的全局指令文件写入指针（kom wire）');
   } else {
-    cmdInit({ flags: { global: true }, options: {} });
+    // 一键安装有自己的「下一步」清单，这里关掉 init 的 hook 提议，避免同一段建议出现两次
+    cmdInit({ flags: { global: true, 'no-hook': true }, options: {} });
   }
 
   // 3) 可选：技能目录链接（--link）
@@ -127,5 +128,6 @@ export function cmdInstall(args) {
   console.log('  1) 在项目根执行：kom init     （建立项目记忆层 + 仓库 AGENTS.md 指针）');
   console.log('  2) 每次开场执行：kom recall   （必读集 + git 现场 + MEMVER 指纹）');
   console.log('  3) 深度体检：kom doctor       （安装一致性 / 指针版本 / 候选区）');
+  console.log('  4) 装开场钩子：kom hook install（宿主在每个新会话自动跑 kom boot，不再靠模型记得）');
   if (dry) info('--dry-run：本次没有写入任何文件');
 }

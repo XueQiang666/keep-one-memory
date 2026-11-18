@@ -46,6 +46,24 @@ function detectIndent(raw) {
   return m ? m[1] : '  ';
 }
 
+// 「检测到宿主」只要求配置目录在，不要求 settings.json 已存在——首次安装恰恰发生在还没有配置时。
+export function presentTargets() {
+  return HOOK_TARGETS.filter(t => exists(path.join(TOOLS_HOME, t.dir)));
+}
+
+// init 结尾的提议：装与不装都要给出代价与出口。
+// 不直接装：写别人的编辑器配置是跨工具副作用，得用户点头（init.mjs 只负责把话说到）。
+export function suggestHookInstall() {
+  const present = presentTargets();
+  if (!present.length) {
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy）：先确认宿主，再 kom hook install --target=<id>');
+    return;
+  }
+  info(`下一步（可选）：装一次 SessionStart 钩子，开场读记忆由宿主保证，不再靠模型记得（检测到 ${present.map(t => t.name).join('、')}）`);
+  info('  kom hook install            # 装完需重启编辑器（配置在启动时快照）');
+  info('  不想装就忽略本提示；kom init --no-hook 可静默');
+}
+
 function settingsPath(t) {
   return path.join(TOOLS_HOME, t.dir, 'settings.json');
 }
@@ -159,7 +177,7 @@ export function cmdHook(args = {}) {
   const sub = args.positional[0] || '';
   const targets = pickTargets(args);
   // install/uninstall 只处理「配置目录已存在」的目标：没装这个编辑器就不该凭空造一个配置根
-  const present = targets.filter(t => exists(path.join(TOOLS_HOME, t.dir)));
+  const present = targets.filter(t => presentTargets().some(x => x.id === t.id));
   if (sub === 'install') {
     const skipped = targets.filter(t => !present.includes(t));
     if (!present.length) {
@@ -177,8 +195,9 @@ export function cmdHook(args = {}) {
   }
   if (sub === 'status' || sub === '') {
     let bad = 0;
+    const installed = new Set(presentTargets().map(x => x.id));
     for (const t of targets) {
-      if (!exists(path.join(TOOLS_HOME, t.dir))) { info(`— ${t.name}：未安装（无配置目录）`); continue; }
+      if (!installed.has(t.id)) { info(`— ${t.name}：未安装（无配置目录）`); continue; }
       if (statusOne(t).bad) bad++;
     }
     if (bad) process.exitCode = 1;

@@ -111,7 +111,22 @@ export function readLastVerInfo(proj) {
     const w = JSON.parse(raw);
     if (!w || typeof w.ver !== 'string' || !w.ver || w.ver === '-') return null;
     // ts/kind/cmd 一并给出：doctor 的「读侧断电」只能靠这条记账判断，而注入内容不落会话存档。
-    return { ver: w.ver, branch: typeof w.branch === 'string' ? w.branch : null, host: typeof w.host === 'string' ? w.host : null, ts: Number(w.ts) || 0, kind: typeof w.kind === 'string' ? w.kind : null, cmd: typeof w.cmd === 'string' ? w.cmd : null };
+    // fmt/readTs：读侧时间独立成字段——lastver 是单槽，写命令会把 kind 覆盖成 write，
+    // 若读侧状态只能从 kind 推断，一条 log 就能把「读侧从没跑过」洗成没跑过。
+    // readTs 为 null = 状态未知（旧档最后一次事件是写，读记录早被覆盖，不能断言没读过）。
+    return {
+      ver: w.ver,
+      branch: typeof w.branch === 'string' ? w.branch : null,
+      host: typeof w.host === 'string' ? w.host : null,
+      ts: Number(w.ts) || 0,
+      kind: typeof w.kind === 'string' ? w.kind : null,
+      cmd: typeof w.cmd === 'string' ? w.cmd : null,
+      fmt: Number(w.fmt) || 0,
+      readTs: Object.prototype.hasOwnProperty.call(w, 'readTs')
+        ? (w.readTs === null ? null : Number(w.readTs) || 0)
+        : null,
+      readCmd: typeof w.readCmd === 'string' ? w.readCmd : null,
+    };
   } catch { return null; }
 }
 
@@ -121,6 +136,10 @@ export function readLastBranch(proj) {
   return info ? info.branch : null;
 }
 
+// 开场读通道只认 recall / boot：memver、status、search、reflect 也落 kind='read'，
+// 但它们是会话中途的按需调用——刷掉 readTs 会让「开场从没跑过」和「N 天没跑」永远不报警。
+export const CHANNEL_READ_CMDS = ['recall', 'boot'];
+
 // 落指纹（读侧记录 / 写侧自续共用）。尽力而为：记不上就退化为「无缺省校验」，不阻塞主流程。
 // 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障。
 // 带上主机名：云盘回灌后，非本机落盘的 lastver 在缺省对账里直接拒写（F-03）
@@ -128,8 +147,31 @@ export function noteVer(proj, kind, cmd) {
   try {
     const mv = memVersion(proj);
     if (mv.ver === '-') return;
-    writeTextQuiet(path.join(proj.memDir, LASTVER_FILE),
-      JSON.stringify({ ver: mv.ver, ts: Date.now(), pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() }));
+    const ts = Date.now();
+    const prev = readLastVerInfo(proj);
+    const rec = { ver: mv.ver, ts, pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() };
+    // 读侧时间单独记：写命令会覆盖整份 lastver（单槽），读侧活跃度不能跟着被刷掉。
+    // 三种来源：新档直接带；旧档最后一次事件是开场读 → 用那次的 ts；其余旧档 → 未知（null）。
+    // 「未知」必须原样传下去：把「不知道」当成「没读过」会当场冤枉老用户。
+    const channelRead = kind === 'read' && CHANNEL_READ_CMDS.includes(cmd);
+    if (channelRead) {
+      rec.fmt = 2;
+      rec.readTs = ts;
+      rec.readCmd = cmd;
+    } else if (prev && prev.fmt === 2) {
+      rec.fmt = 2;
+      rec.readTs = prev.readTs;
+      rec.readCmd = prev.readCmd;
+    } else if (prev && CHANNEL_READ_CMDS.includes(prev.cmd)) {
+      rec.fmt = 2;
+      rec.readTs = Number(prev.ts) || 0;
+      rec.readCmd = prev.cmd;
+    } else {
+      rec.fmt = 2;
+      rec.readTs = prev ? null : 0; // 无档 = 确认没跑过开场读；旧档被写覆盖 = 不知道
+      rec.readCmd = null;
+    }
+    writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
   } catch { /* ignore */ }
 }
 

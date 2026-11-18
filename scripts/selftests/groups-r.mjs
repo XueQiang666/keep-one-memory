@@ -164,6 +164,9 @@ function G110() {
     lv.ts = Date.now() - 30 * 24 * 60 * 60 * 1000;
     lv.kind = 'read';
     lv.cmd = 'recall';
+    lv.fmt = 2;
+    lv.readTs = lv.ts;   // 读侧时间才是断电判据：ts/kind 会被写命令覆盖
+    lv.readCmd = 'recall';
     write(lvPath, JSON.stringify(lv));
     const r = kom(['doctor'], s);
     assert('B13 doctor 报读侧超期（>7 天）', /读侧 \d+ 天未跑/.test(r.out), r.out + r.err);

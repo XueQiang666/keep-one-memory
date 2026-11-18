@@ -11,3 +11,4 @@
 {"version":"0.0.38","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RQ-2 零命中降级：三词起覆盖度放宽 + 逐条标注 + metrics degraded/covMax；主路径 cov 恒 n/n，fixture 分数不变"}
 {"version":"0.0.39","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"doctor 覆盖修复：未注册目录的已装副本也做新鲜度比对；悬空链接改由 realpath 判定并报红（accessSync 看不出悬空）；主检索与记忆写入路径未动，fixture 分数不变"}
 {"version":"0.0.40","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"hook 通道（boot / 安装器 / 断电探测）不改检索与记忆写入路径，fixture 分数不变"}
+{"version":"0.0.41","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"hook 安装触发源 + lastver 读侧字段（readTs/fmt）只改记账与提示，不碰检索与记忆写入路径，fixture 分数不变"}

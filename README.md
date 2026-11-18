@@ -68,7 +68,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 
 | 命令 | 用途 |
 |---|---|
-| `init --global` / `init` | 初始化全局层 / 项目层，写编辑器与仓库指针 |
+| `init --global` / `init` | 初始化全局层 / 项目层，写编辑器与仓库指针；结尾提示装 SessionStart 钩子（`--no-hook` 静默） |
 | `install [--link] [--dry-run]` | 一键接入：预检 + 全局层 + 指针；`--link` 为已装编辑器建技能目录链接（不覆盖已有路径） |
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
 | `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |

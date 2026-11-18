@@ -7,6 +7,7 @@ import path from 'node:path';
 import { CWD, GLOBAL_HOME, TEMPLATES, exists, fail, info, ok, todayStr, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
+import { suggestHookInstall } from './hooks.mjs';
 import { MEM_DIR_RELS, findOrphanMemProject, findProject, memDirHasFiles, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
 import { registerProject } from './registry.mjs';
 import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectAgents } from './wire.mjs';
@@ -28,6 +29,7 @@ export function cmdInit(args) {
     }
     console.log('# 向各编辑器指令文件写入全局记忆指针（wire）');
     wireGlobal(args);
+    // hook 建议只在项目层首次初始化时发一次：全局层刚建完再说一遍是同一句话重复。
     return;
   }
 
@@ -139,6 +141,10 @@ export function cmdInit(args) {
   ensureLocalIgnored(root, memDir);
   ensureMemoryGitAttributes(root, memDir);
 
+  // hook 建议只发一次：记忆层刚建起来这一刻是唯一自然的时机，重复 init 不再念。
+  // 放在全局层缺失的提前 return 之前——否则首次 init 反而一句都不提。
+  if (fresh && !args.flags['no-hook']) suggestHookInstall();
+
   if (!exists(GLOBAL_HOME)) {
     warn(`全局记忆不存在（${GLOBAL_HOME}），请先执行：kom init --global`);
     return;
@@ -150,4 +156,5 @@ export function cmdInit(args) {
     const h = runHarvest({ root, memDir }, 7);
     if (h) info(`现成知识已采集 → ${path.relative(root, h.file)}（agent 开场按 capture-rules 提炼）`);
   }
+
 }

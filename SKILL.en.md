@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.40
+version: 0.0.41
 ---
 
 # Keep One Memory（kom）
@@ -50,6 +50,11 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
   editor settings, so a new session runs `kom boot` (same rendering as recall, skips tidy, records the read-side
   fingerprint only) instead of relying on the model remembering to call recall. WorkBuddy / WorkBuddy AI write
   `--format=json`; CodeBuddy writes `--format=plain`. Restart the host afterwards — hooks are snapshotted at startup.
+- **Offer the install proactively**: when `doctor` reports "the read side never recorded / has not run for N days",
+  or on the user's first use of this skill in a project, offer once to install the SessionStart hook
+  (`kom hook install`) — and state the cost: one SessionStart entry in the editor's `settings.json` plus a host
+  restart. If the user declines, do not ask again until they raise it or `doctor` flags it anew; `kom init`
+  prints the same hint at the end (`--no-hook` silences it).
 - `kom recall` prints the must-read set (2 global preference files + INDEX + baton + latest log), the **git scene** (branch / uncommitted changes / unpushed commits / last commit) and the **MEMVER fingerprint** (content hash — cloud-drive mtime drift does not trigger false alarms).
 - **Scene check**: uncommitted changes the baton never mentions mean the baton may be stale — trust the scene, confirm the difference with the user first. If the baton's "notes / scene status" declares where changes went (pushed as wip / on another machine), the declaration wins over the local SCENE.
 - **Write-before reconciliation is on by default**: read commands persist a last-read fingerprint; before writing memory (focus / log / batch / release / tidy) it is compared automatically and the write is refused when the layer changed externally within what this machine can detect (an explicit `--if-ver <fingerprint>` wins). If the fingerprint changed, replay `git log -p -- .keep-memory` first; a branch change too means a git checkout, not a parallel writer.

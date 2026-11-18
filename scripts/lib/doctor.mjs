@@ -9,7 +9,7 @@ import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_S
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
-import { readLastVerInfo } from './memory.mjs';
+import { CHANNEL_READ_CMDS, readLastVerInfo } from './memory.mjs';
 import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
 import { cmdDoctorTeam } from './team.mjs';
 
@@ -18,6 +18,28 @@ import { cmdDoctorTeam } from './team.mjs';
 // 读侧断电阈值：超过这么多天没有 recall/boot 记账，就点名「hook 可能没装」。
 // 7 天不是拍脑袋：偏好层停滞提醒也是这个量级，且覆盖一个完整工作周。
 export const HOOK_STALE_DAYS = 7;
+
+// 「真在用」的最小证据：log/ 或 batches/ 里有日志/批次，或接力棒有真焦点、决策有真条目。
+// 刚 init 的项目只有模板（全是 <占位> 行），拿它报「hook 未装」只是噪音——
+// 用户还没开始记东西，此刻该做的是 kom recall，不是装钩子。
+function hasRealMemory(memDir) {
+  for (const sub of ['log', 'batches']) {
+    try {
+      if (fs.readdirSync(path.join(memDir, sub)).some(f => f.endsWith('.md'))) return true;
+    } catch { /* 目录不存在即跳过 */ }
+  }
+  // 接力棒：模板占位行含 <…>，真条目不含——用「有没有 <」区分，不靠 isPlaceholderLine
+  // （模板那行 `- [ ] <正在做的事项 —— 一句话说清完成形态>` 去掉尖括号后仍有中文，会被误判成真内容）
+  const md = readText(path.join(memDir, 'open-loops.md'));
+  if (md && md.split(/\r?\n/).some(l => {
+    const t = l.trim();
+    return t && !t.startsWith('>') && !t.includes('<') && /^(?:-|\d+\.)\s/.test(t);
+  })) return true;
+  // 决策：模板标题是 <YYYY-MM-DD · …>，真条目是具体日期
+  const dec = readText(path.join(memDir, 'decisions.md'));
+  if (dec && /^###\s+\d{4}-\d{2}-\d{2}/m.test(dec)) return true;
+  return false;
+}
 
 // 项目层 Markdown 内联链接死链盘点：`[文本](目标)` 且目标解析后不存在。
 // 跳过外链（scheme:）、纯锚点（#开头）、围栏内行；`file.md#锚` 剥锚后查文件。
@@ -290,10 +312,27 @@ export function cmdDoctor(args = {}) {
     // 读侧断电探测：hook 没装、或装了但被宿主忽略，两种失效都只留下「lastver 很久没更新」这一条证据——
     // 注入内容不落会话存档（2026-11-18 实测），事后搜不到，只能靠这条记账。
     const lv = readLastVerInfo(proj);
-    if (lv && lv.kind === 'read' && (lv.cmd === 'boot' || lv.cmd === 'recall') && Number(lv.ts) > 0) {
-      const gap = Math.floor((Date.now() - Number(lv.ts)) / DAY_MS);
+    // 读侧活跃度只认 readTs：lastver 是单槽，写命令会覆盖 kind，
+    // 拿 kind 推断等于「最后一次事件不是读」→「从没读过」，一条 log 就能洗掉断电信号。
+    // 旧档（无 readTs）只有最后事件是开场读（recall / boot）时才认 ts；否则是「不知道」。
+    const readTs = lv
+      ? (lv.readTs != null ? lv.readTs : (CHANNEL_READ_CMDS.includes(lv.cmd) ? Number(lv.ts) || 0 : null))
+      : 0;
+    if (readTs === null) {
+      // 不知道：旧档最后一次事件不是开场读，读记录早被覆盖。
+      // 不指控（冤枉老用户比不说更糟），但给出口——存量项目正是靠这一条才知道有 hook 这回事。
+      info('读侧状态未知（记账里最后一次事件不是开场读，读记录已被覆盖）：如未装 hook，可 kom hook install');
+    } else if (!readTs) {
+      // 从未记账 = 最普遍的空通道：技能装了、hook 没装。只在「有记账且过期」时说话，
+      // 等于新项目永远听不到提示。空脚手架不报——刚 init 全是模板，先让用户开始记东西。
+      if (hasRealMemory(proj.memDir)) {
+        warn('读侧从未记账：hook 未装，或开场 recall/boot 被忽略 → kom hook install'
+          + '（也可每次开场手动 kom recall；确认不用 hook 可忽略此提示）');
+      }
+    } else {
+      const gap = Math.floor((Date.now() - readTs) / DAY_MS);
       if (gap > HOOK_STALE_DAYS) {
-        warn(`读侧 ${gap} 天未跑（最近 ${new Date(Number(lv.ts)).toISOString().slice(0, 10)} · kom ${lv.cmd}）：`
+        warn(`读侧 ${gap} 天未跑（最近 ${new Date(readTs).toISOString().slice(0, 10)} · kom ${(lv.readCmd || lv.cmd) || 'recall'}）：`
           + 'hook 可能未装或被忽略 → kom hook install；确认不用 hook 可忽略此提示');
       }
     }

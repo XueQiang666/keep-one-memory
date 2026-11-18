@@ -98,8 +98,15 @@ run 登记中心抢不到锁只跳过（尽力而为），不会让主命令失�
 `local/`、归档（`open-loops-archive.md` / `decisions-archive.md` / `log/archive/`）。
 读取失败的文件编入指纹（`路径|UNREADABLE`）并阻断写前校验——不可读文件不能从指纹里静默消失。
 
-**last-read 点文件** `.kom-lastver.json`（不入 git、不入指纹）：`{ ver, ts, pid, kind, cmd, branch, host }`。
+**last-read 点文件** `.kom-lastver.json`（不入 git、不入指纹）：`{ ver, ts, pid, kind, cmd, branch, host, fmt, readTs, readCmd }`。
 读命令（recall / status / memver / search）落当前指纹；写命令成功后自续新指纹——链式写不再互相拒。
+
+`readTs` / `readCmd` 是**读侧独立时间**：lastver 是单槽，写命令会把 `kind` 覆盖成 `write`，
+若读侧活跃度只从 `kind` 推断，一条 `log` 就能把「读侧从没跑过」洗成没跑过，也会把断电信号刷掉。
+`readTs` 只由**开场读**刷新（`recall` / `boot`），写命令原样带过；`memver` / `status` / `search` /
+`reflect` 也落 `kind='read'`，但它们发生在会话中途，不顶替开场读——否则断电信号永远不报警。
+`readTs` 为 `null` = **状态未知**（旧档最后一次事件不是开场读，读记录早被覆盖），
+`0` = 确认没跑过开场读。`fmt: 2` 标记新格式（无此字段的旧档按老规则读）。
 
 **写侧契约**（所有写命令统一）：写锁 → `assertVersionForWrite` → 写 → `noteVer('write')`。
 `assertVersionForWrite` 两分支：
