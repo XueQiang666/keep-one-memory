@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.52 — 2026-11-18
+
+### 修复：评审批四（CR-6 只读层守护升级为归属表）
+
+- 分层守护从「3 条禁边 + 单模块白名单」升级为**归属表**（组 117）：`recall` / `search` / `improve` / `bench` / `reflect-read` / `reflect-read-extra` / `cross` / `hits` / `scale` / `wrapup` / `lifecycle` / `timeliness` / `team` 逐模块登记允许依赖，出现白名单外的边即红，报错点名「模块 → 依赖（写命令层 / 未登记模块）」；白名单拼错模块名、模块缺失也会红。
+- 检测器搬迁：`reflectEntryKey` / `newScanBucket` / `findDuplicateGroups(In)` / `findStalePending(In)` / `readDismissed` / `findMissingTerms` 搬到新模块 `reflect-read-extra.mjs`（依赖 learned，与窄依赖的 `reflect-read.mjs` 分开，避免 recall 开场路径重新传递依赖写锁层）；`rankOf` / `EVAL_TOP_K` / `evalHitOf` 归入 `reflect-read.mjs`。`reflect.mjs` 保留写侧应用并 re-export 两个只读面，旧调用点不破。
+- `improve.mjs` / `bench.mjs` 改吃只读面，不再从 `reflect.mjs` 取纯读函数。
+- 自测文件：组 117 独立到 `groups-u.mjs`（groups-e 触及 60KB 上限）；组 46 的 AF-1 专项断言保留 recall 侧两条。
+- 自测：组 117（7 断言）；全量 2797 通过 / 0 失败（2207 次 kom 子进程，115.6s），check 81/81。负向探针：给 `bench.mjs` 加 `import { appendLog } from './loops.mjs'` → 组 117 报「bench.mjs → loops.mjs（写命令层）」变红，已撤回。
+
 ## 0.0.51 — 2026-11-18
 
 ### 修复：评审批三（CR-5 散场取证按会话归属，方案 A）

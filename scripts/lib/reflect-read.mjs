@@ -242,3 +242,21 @@ export function reflectReminder(proj) {
   if (sig.miss) parts.push(`新增 miss ${sig.miss} 条`);
   return `距上次 kom reflect ${gap} 天（${last}），期间${parts.join('、')}：有新信号才值得再跑一次（kom reflect；--stale-ok 消音 ${REFLECT_REMIND_DAYS} 天）`;
 }
+
+// ---------- 评测口径（bench / reflect --eval 共用）----------
+// 命中判定：expect 匹配文件名/标题，anchor 匹配标题或条目正文。
+// 返回 1-based 名次，未进前 k 名返回 0。两处各写一份迟早分叉，单点在这里。
+export const EVAL_TOP_K = 5;
+
+export function rankOf(hits, c, k = EVAL_TOP_K) {
+  const idx = (hits || []).slice(0, k).findIndex(h => evalHitOf(h, c));
+  return idx < 0 ? 0 : idx + 1;
+}
+
+export function evalHitOf(h, c) {
+  const expect = String(c.expect || '');
+  if (expect && !(h.t.label.includes(expect) || h.heading.includes(expect))) return false;
+  const anchor = String(c.anchor || '');
+  if (!anchor) return true;
+  return h.heading.includes(anchor) || String(h.unit.text || '').includes(anchor);
+}

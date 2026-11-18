@@ -22,3 +22,4 @@
 {"version":"0.0.49","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.49 评审批一：CR-1 焦点精确去重 / CR-2 冷前缀单点 / CR-3 tmp 忽略，同套题分数不变"}
 {"version":"0.0.50","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.50 评审批二：F-20 门闩容错落地 + 审计账本更正，同套题分数不变"}
 {"version":"0.0.51","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.51 评审批三：散场取证按 session 归属 + 入口字段（方案 A），同套题分数不变"}
+{"version":"0.0.52","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"CR-6：只读层归属表（组 117）+ 检测器搬迁到 reflect-read-extra；improve/bench 不再依赖 reflect 写侧"}

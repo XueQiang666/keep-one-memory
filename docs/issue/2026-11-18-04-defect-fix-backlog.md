@@ -4,7 +4,7 @@
 - 上游评审：2026-11-18 代码与架构评审（原件随 `research/` 按令删除；本档已内联可复跑证据与结论）
 - 复审基线：HEAD `8d42f5b`（v0.0.48，master）；**行号为 2026-11-18 18:00 前后快照**，开工前先 `git log` 现读
 - 复审方式：A1/A2 沙箱复现（AI 亲手跑）；A3/B1/B2/B4/C2 源码核对；C1 未复现（证据弱化）；审计账目逐条比对 git blame
-- 状态：**批一、批二、批三已落地**（0.0.49 / 0.0.50 / 0.0.51；组 112–116）；批四及以后未开工
+- 状态：**批一至批四已落地**（0.0.49 / 0.0.50 / 0.0.51 / 0.0.52；组 112–117）；批五及以后未开工
 - 组号分配：**112–122**（当前最大 111）；小卡可按批合并注册位
 - 单组验证命令（把 112 换成对应组号）：
   ```bash
@@ -108,9 +108,9 @@
 - 问题：`improve.mjs:14-20`、`bench.mjs:19` 仍从 `reflect.mjs`（导入 `lockForCommand`/`appendLog`/`touchActivity` 的写侧文件）取纯读函数；`groups-e.mjs:624-633` 只守 recall/reflect-read。
 - 修法：分两步——①在 `groups-e` 建立**读侧模块清单 + 依赖白名单**（显式列出 recall/status/search/improve/bench/reflect-read 等，逐模块全量边校验，禁写侧边）；②把 improve/bench 用到的纯读函数搬进 `reflect-read.mjs`（或新建 `reflect-read-extra.mjs` 并登记白名单），`reflect.mjs` 保持 re-export 不破旧调用。不要求本轮拆 `reflect.mjs` 的 1234 行。
 - 验收：
-  - [ ] 白名单外新增一条 import 即红（含「读侧模块 → reflect.mjs」）。
-  - [ ] 搬迁后 improve/bench 的全部既有断言绿；`npm run check` 绿。
-  - [ ] 守护报错信息点名「哪个模块、哪条边、属于哪一侧」。
+  - [x] 白名单外新增一条 import 即红（含「读侧模块 → reflect.mjs」）。
+  - [x] 搬迁后 improve/bench 的全部既有断言绿；`npm run check` 绿。
+  - [x] 守护报错信息点名「哪个模块、哪条边、属于哪一侧」。
 - 负向探针：给 `bench.mjs` 加一条 `import { appendLog } from './loops.mjs'` → 断言必须红。
 
 ### CR-7 · 跨项目聚类规模护栏（F-26 / B2）
@@ -231,3 +231,13 @@
 - 评审收口：同一 session 再次 boot（/clear、resume）按「重新开场」覆盖起点（语义如此，文档写明）；`session_id` 统一清洗并限长 128；手工 `capture --entry` 会落 `host`/`entry`（不再静默吞掉）；安装器断言补 `--entry`。
 - **已知边界（不在本轮）**：`local/pending/<date>.json` 仍是同日单文件——同一天多场会话先后散场时，后关闭者覆盖先关闭者的 `sessionStart`/`unflushed` 等字段（`runs` 累加保留）。多会话并存当日只保留最后一次；按会话分文件登记为后续候选，不改本轮行为。
 - 验证：组 116 共 13 断言全绿；全量 2792 通过 / 0 失败（2207 次 kom 子进程，117.0s），check 79/79。质量账已追加 v0.0.51。
+
+## 十一、批四落地补记（2026-11-18，0.0.52）
+
+- 守护：组 117 建**读侧归属表**（13 个模块 × 逐条依赖白名单 + 写命令层标签）；白名单外的边即红，报错形如「bench.mjs → loops.mjs（写命令层）」。另加两条防空转断言（模块缺失、白名单拼错模块名）+ 两条只读面禁写调用断言。
+- 搬迁：`reflectEntryKey` / `newScanBucket` / `findDuplicateGroups(In)` / `findStalePending(In)` / `dismissedPath` / `readDismissed` / `findMissingTerms` → `reflect-read-extra.mjs`（依赖 learned，与窄依赖的 `reflect-read.mjs` 分开——并进去会让 recall 开场路径重新传递依赖写锁层）；`rankOf` / `EVAL_TOP_K` / `evalHitOf` → `reflect-read.mjs`（bench 与 `--eval` 共用口径）。`reflect.mjs` 双 re-export，旧调用点不破。
+- 调用方：`improve.mjs` 拆成两行 import（`findMissLedger` 走 reflect-read，其余走 extra）；`bench.mjs` 的 `rankOf` 改走 reflect-read。
+- 文件拆分：组 117 独立到 `scripts/selftests/groups-u.mjs`（groups-e 加到 60.4KB 触发组 46 上限，拆出后为 56.1KB）；组 46 保留 AF-1 的 recall 两条专项断言。
+- 文档：`kom.mjs` 模块边界注释与 `INDEX.md` 模块地图补 `reflect-read-extra`，`reflect.mjs` 行改述为写侧应用。
+- 负向探针：bench 加 `import { appendLog } from './loops.mjs'` → 组 117 红（点名写命令层），已撤回。
+- 验证：组 117 共 7 断言全绿；全量 2797 通过 / 0 失败（2207 次 kom 子进程，115.6s），check 81/81。质量账已追加 v0.0.52。

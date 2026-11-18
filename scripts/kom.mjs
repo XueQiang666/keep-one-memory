@@ -77,8 +77,9 @@
 //   wire        编辑器指针块
 //   init        初始化
 //   recall      读侧（recall / status）
-//   reflect-read reflect 的只读面（反思提醒 / 漏检账本 / 评测覆盖）：不写文件、不取锁、不登记写者
-//   reflect     深度反思：检测 + 机械应用（写侧）；纯读导出统一在 reflect-read
+//   reflect-read reflect 的只读面（反思提醒 / 漏检账本 / 评测口径）：不写文件、不取锁、不登记写者
+//   reflect-read-extra reflect 的检测器只读面（重复 / 老化 / 缺词）：依赖 learned，供 improve 共用
+//   reflect     深度反思：检测 + 机械应用（写侧）；纯读导出统一在 reflect-read / reflect-read-extra
 //   tidy        机械瘦身
 //   loops       接力棒写侧（focus / log）
 //   search      跨层检索

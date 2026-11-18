@@ -21,8 +21,9 @@
 | `scripts/lib/` | 各命令与机制实现（memory / search / lock / git / batch / wire / install / doctor / team …） | 每文件一职责 |
 | `scripts/lib/team.mjs` | 团队最小面：冲突块解析与分类（merge）、owners 声明、协作卫生（doctor --team） | 只读，不自动合并 |
 | `owners.md` | 团队归属声明（可选，不进开场加载）：glob → @owner | 模板随 init 创建 |
-| `scripts/lib/reflect-read.mjs` | reflect 的只读面：反思提醒 / 漏检账本 / 评测覆盖；**不写文件、不取锁**（recall 只许依赖它） | 组 46 白名单守护 |
-| `scripts/lib/reflect.mjs` | 确定性反思写侧：重复结论 / 待确认老化 / 缺词 / `--apply` 机械处置、`--dismiss` 判噪、`--eval` 质量度量、`--global` 全局反思 | 不调用模型；纯读导出在 reflect-read |
+| `scripts/lib/reflect-read.mjs` | reflect 的只读面：反思提醒 / 漏检账本 / 评测口径（rankOf）；**不写文件、不取锁**（recall 只许依赖它） | 组 117 只读层归属表守护 |
+| `scripts/lib/reflect-read-extra.mjs` | reflect 的检测器只读面：重复结论 / 待确认老化 / 缺词（依赖 learned）；improve 与 reflect 共用 | 不写文件、不取锁；组 117 登记依赖面 |
+| `scripts/lib/reflect.mjs` | 确定性反思写侧：`--apply` 机械处置、`--dismiss` 判噪、`--eval` 质量度量、`--global` 全局反思 | 不调用模型；纯读导出在 reflect-read / reflect-read-extra |
 | `scripts/lib/timeliness.mjs` | 全局条目标记统计：`[待验证]` 超期 / `[已过期]` 悬空 / `[已验证]` | 只读 |
 | `scripts/lib/cross.mjs` | 跨项目模式发现：2-gram 聚类，≥2 项目提名 | 只提名不提升 |
 | `scripts/lib/global-tidy.mjs` | 全局层瘦身：废弃轮转 / 12KB 软预算 / 并条候选 | 只搬不删 |

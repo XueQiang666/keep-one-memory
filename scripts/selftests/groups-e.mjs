@@ -624,14 +624,7 @@ function G46() {
   assert('AF-1 recall 不 import reflect 写侧', !/from\s+['"]\.\/reflect\.mjs['"]/.test(libSource('recall.mjs')));
   assert('AF-1 recall 走 reflect 只读面', /from\s+['"]\.\/reflect-read\.mjs['"]/.test(libSource('recall.mjs')));
   assert('AF-1 reflect 仍 re-export 只读面（旧调用点不破）', /export \* from '\.\/reflect-read\.mjs'/.test(libSource('reflect.mjs')));
-  {
-    // 新模块自身必须是「层规则」而非又一圈禁边：依赖面白名单，多一个就红
-    const rrImports = [...libSource('reflect-read.mjs').matchAll(/from\s+['"]\.\/([a-z-]+)\.mjs['"]/g)].map(m => m[1]);
-    const RR_ALLOWED = ['base', 'candidates', 'config', 'markdown', 'metrics'];
-    assert('AF-1 reflect-read 依赖面限定在只读模块', rrImports.length > 0 && rrImports.every(n => RR_ALLOWED.includes(n)),
-      rrImports.join(','));
-    assert('AF-1 reflect-read 不含写侧调用', !/\b(lockForCommand|appendLog|setFocus|writeText|writeDismissedAt|markWriter)\s*\(/.test(libSource('reflect-read.mjs')));
-  }
+  // 只读层的依赖面白名单在组 117（表驱动，覆盖 recall 之外的读侧模块）
   assert('分区解析单点（tidy）', !/function\s+(sectionBounds|itemBlocks)\s*\(/.test(libSource('tidy.mjs')));
   assert('分区解析单点（recall）', !/function\s+batonSection\s*\(/.test(libSource('recall.mjs')));
 

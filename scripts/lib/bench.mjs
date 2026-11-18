@@ -16,7 +16,7 @@ import path from 'node:path';
 import { TEMPLATES, exists, fail, readText, todayStr, writeText } from './base.mjs';
 import { appendMetric } from './metrics.mjs';
 import { requireProject, scaffold } from './project.mjs';
-import { rankOf } from './reflect.mjs';
+import { rankOf } from './reflect-read.mjs';
 import { searchMemory } from './search.mjs';
 
 const NEG_MIN_SHARE = 0.2;

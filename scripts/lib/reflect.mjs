@@ -7,12 +7,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, daysBetween, eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { CWD, eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { GLOBAL_HOME } from './base.mjs';
 import { globalDismissPath, isGlobalScopeKey, projectDismissPath, readDismissedAt, writeDismissedAt } from './candidates.mjs';
-import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, learnedSet, otherProjectDismissals, syncDismissExport, writeLearnedTable, readLearned } from './learned.mjs';
+import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, syncDismissExport, writeLearnedTable, readLearned } from './learned.mjs';
 import { lockForCommand } from './lock.mjs';
-import { fenceStates, glossaryCollectedTerms, glossaryTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
+import { fenceStates, glossaryTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
@@ -21,113 +21,19 @@ import { searchMemory } from './search.mjs';
 import { touchActivity } from './registry.mjs';
 import { appendLog } from './loops.mjs';
 import { appendMetric, readMetrics } from './metrics.mjs';
-import { cfgInt, cfgList } from './config.mjs';
+import { cfgInt } from './config.mjs';
 import { scanEntryLifecycle, formatLifecycleSection, cmdCold } from './lifecycle.mjs';
 import { scanAssertions, formatAssertReport, cmdAssert } from './assertions.mjs';
-// AF-1：纯读面单点在 reflect-read.mjs——recall 直连它，不再经由本文件传递依赖写侧。
-import { EVAL_DEFAULT_FILE, EVAL_GENERATED_FILE, EVAL_LAST_FILE, REFLECT_DISMISS_FILE, REFLECT_REMIND_DAYS, REFLECT_SCAN_FILES, evalCoverage, findMissLedger, findMissRows, formatReflectSummary, reflectLastRun, reflectLastSummary, reflectRemindDismissed, reflectReminder, reflectSignalSince } from './reflect-read.mjs';
+// AF-1 / CR-6：纯读面单点在 reflect-read.mjs（依赖面窄）与 reflect-read-extra.mjs（检测器，依赖 learned）。
+// recall 直连 reflect-read，不经由本文件传递依赖写侧；本文件保留 re-export 供旧调用点使用。
+import { EVAL_DEFAULT_FILE, EVAL_GENERATED_FILE, EVAL_LAST_FILE, EVAL_TOP_K, REFLECT_DISMISS_FILE, REFLECT_REMIND_DAYS, REFLECT_SCAN_FILES, evalCoverage, evalHitOf, findMissLedger, findMissRows, formatReflectSummary, rankOf, reflectLastRun, reflectLastSummary, reflectRemindDismissed, reflectReminder, reflectSignalSince } from './reflect-read.mjs';
+import { dismissedPath, findDuplicateGroups, findDuplicateGroupsIn, findMissingTerms, findStalePending, findStalePendingIn, newScanBucket, readDismissed } from './reflect-read-extra.mjs';
 export * from './reflect-read.mjs';
+export * from './reflect-read-extra.mjs';
 
 // ---------- 反思候选检测（确定性子集）----------
-
-// 阈值与停用词的单点在 config.defaults.json（M5）：本文件不得再写同义字面量。
-// 缺词阈值与 [待确认] 老化都是项目参数；停用词是跨项目单点（项目专属噪声用 --dismiss，不在这里加）。
-
-// 条目归一化键：剥列表标记 / 勾选框 / 日期前缀，压空白转小写。
-// [已废弃] / [待确认] 标记不剥——废弃态与在效态不是重复，是替代关系。
-export function reflectEntryKey(text) {
-  let t = String(text).trim();
-  t = t.replace(/^(?:[-+*]|\d+[.)])\s*/, '');
-  t = t.replace(/^\[(?: |x|X|~)\]\s*/, '');
-  t = t.replace(/^\d{4}-\d{2}-\d{2}\s*·?\s*/, '');
-  return oneline(t).toLowerCase().replace(/[。\s]+$/, '');
-}
-
-function entryDate(text) {
-  const m = String(text).match(/\d{4}-\d{2}-\d{2}/);
-  return m ? m[0] : null;
-}
-
-// 单文件条目盘点：fence 内、占位行、过短键（<6 码点）不算条目
-function scanFileItems(memDir, f) {
-  const md = readForRewrite(path.join(memDir, f));
-  const lines = md.split(/\r?\n/);
-  const fence = fenceStates(lines);
-  const byKey = new Map();
-  for (const b of itemBlocks(lines, 0, lines.length)) {
-    if (fence[b.idx[0]]) continue;
-    if (isPlaceholderLine(b.text)) continue;
-    const key = reflectEntryKey(b.text);
-    if (key.length < 6) continue;
-    if (!byKey.has(key)) byKey.set(key, []);
-    byKey.get(key).push({ file: f, idx: b.idx, line: b.idx[0] + 1, raw: b.text, date: entryDate(b.text) });
-  }
-  return byKey;
-}
-
-// ---------- 扫描量（M0-b）----------
-// 每个检测器都要能回答「扫了多少」，否则零候选与检测器失灵在输出上完全一样。
-// 统一形状 { files, entries }；由调用方建桶、检测器累加，报告无条件打印。
-export function newScanBucket() {
-  return { files: 0, entries: 0 };
-}
-
-// 重复结论：同文件内归一化后全文一致的条目组（≥2 条）
-export function findDuplicateGroups(proj, scan = null) {
-  return findDuplicateGroupsIn(proj.memDir, REFLECT_SCAN_FILES, scan);
-}
-
-// 文件列表可变版本：项目层用 REFLECT_SCAN_FILES，全局层用 GLOBAL_CONTENT_FILES
-export function findDuplicateGroupsIn(memDir, files, scan = null) {
-  const groups = [];
-  for (const f of files) {
-    const p = path.join(memDir, f);
-    if (!readText(p)) continue;
-    let byKey;
-    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable，「0 候选」与「文件读不到」可分
-    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
-    if (scan) {
-      scan.files++;
-      for (const items of byKey.values()) scan.entries += items.length;
-    }
-    for (const [key, items] of byKey) {
-      if (items.length >= 2) groups.push({ file: f, key, items });
-    }
-  }
-  return groups;
-}
-
-// [待确认] 老化：带日期且超过阈值天数的条目（需人工裁定，永不自动改写）
-export function findStalePending(proj, scan = null) {
-  return findStalePendingIn(proj.memDir, REFLECT_SCAN_FILES, scan, cfgInt(proj, 'reflect.staleDays'));
-}
-
-export function findStalePendingIn(memDir, files, scan = null, days = null) {
-  const staleDays = days ?? cfgInt(null, 'reflect.staleDays');
-  const out = [];
-  for (const f of files) {
-    const p = path.join(memDir, f);
-    if (!readText(p)) continue;
-    let byKey;
-    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable
-    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
-    if (scan) {
-      scan.files++;
-      for (const items of byKey.values()) scan.entries += items.length;
-    }
-    for (const items of byKey.values()) {
-      for (const it of items) {
-        if (!it.raw.includes('[待确认')) continue;
-        if (!it.date) continue;
-        const days = daysBetween(it.date, todayStr());
-        if (days > staleDays) {
-          out.push({ file: f, line: it.line, date: it.date, days, text: oneline(it.raw).slice(0, 80) });
-        }
-      }
-    }
-  }
-  return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-}
+// 重复 / 老化 / 缺词的检测器已搬到只读面（CR-6）：纯检测在 reflect-read-extra.mjs，
+// 本文件只保留写侧应用（--apply / 判噪落盘）。阈值与停用词的单点仍在 config.defaults.json（M5）。
 
 // ---------- supersedes 声明对账（P1-1）----------
 // 声明了「我替代谁」，但目标条目没标 [已废弃]（或指纹不存在）→ 只报告。
@@ -175,88 +81,9 @@ export function findSupersedeGaps(proj, scan = null) {
 // 语义层判定某候选是噪声后落这里，下次不再重复提——没有留痕的反思会越用越吵：
 // 同一批噪声每次重提，第三次起人就开始无视整份报告，真候选也被跳过。
 // 只写 local/（不入 git、不入 MEMVER），记录原因与日期，可撤销。
-// 判噪表读写单点在 candidates.mjs（项目层缺词 / 全局层跨项目与并条）。
-// 这里保留项目层别名，供缺词检测与既有调用点使用。
-export function dismissedPath(proj) {
-  return projectDismissPath(proj);
-}
-
-export function readDismissed(proj) {
-  return readDismissedAt(projectDismissPath(proj));
-}
-
+// 判噪表读写单点在 candidates.mjs；读侧别名（dismissedPath / readDismissed）在 reflect-read-extra.mjs。
 function writeDismissed(proj, terms) {
   writeDismissedAt(projectDismissPath(proj), terms);
-}
-
-// 缺词候选：ASCII 标识符（≥3 个日报文件）与「」引用术语（≥2 个日报文件），
-// 且尚未出现在 glossary.md 中。纯候选清单，供 agent 评估补词，不自动落表。
-//
-// M4 判噪回流在这里落两点（都只读全局摘要，不读别的项目 local/）：
-//   ① 已学停用词直接不提名（跨项目确认过的噪声，本项目不必再踩一次）；
-//   ② 未达学习门槛但已被别的项目判噪的，候选行标注「已在 X 判噪」——不隐藏，只是不再裸提。
-// 返回 { terms, learnedSkipped }：skipped 是本次扫描里被学习表拦下的候选数（截断前），供报告与指标记账。
-export function findMissingTerms(proj, scan = null) {
-  const logDir = path.join(proj.memDir, 'log');
-  let files = [];
-  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return { terms: [], learnedSkipped: 0 }; }
-  if (scan) scan.files = files.length;
-  const dismissed = new Set(Object.keys(readDismissed(proj)).map(k => k.toLowerCase()));
-  const stopwords = new Set(cfgList(proj, 'reflect.stopwords').map(x => String(x).toLowerCase()));
-  const tokenMin = cfgInt(proj, 'reflect.tokenMinFiles');
-  const quotedMin = cfgInt(proj, 'reflect.quotedMinFiles');
-  const cap = cfgInt(proj, 'reflect.missingCap');
-  const learned = learnedSet();
-  const elsewhere = otherProjectDismissals(proj);
-  const asciiFiles = new Map(); // token -> Set(日报文件)
-  const quotedFiles = new Map();
-  for (const f of files) {
-    const md = readText(path.join(logDir, f));
-    if (!md) continue;
-    const lines = md.split(/\r?\n/);
-    const fence = fenceStates(lines);
-    const ascii = new Set();
-    const quoted = new Set();
-    lines.forEach((line, i) => {
-      if (fence[i]) return;
-      for (const m of line.matchAll(/[A-Za-z][A-Za-z0-9_-]{2,}/g)) {
-        if (!stopwords.has(m[0].toLowerCase())) ascii.add(m[0]);
-      }
-      for (const m of line.matchAll(/[「『]([^」』\n]{2,12})[」』]/g)) {
-        const t = m[1].trim();
-        if (t && !isPlaceholderLine(t)) quoted.add(t);
-      }
-    });
-    for (const t of ascii) {
-      if (!asciiFiles.has(t)) asciiFiles.set(t, new Set());
-      asciiFiles.get(t).add(f);
-    }
-    for (const t of quoted) {
-      if (!quotedFiles.has(t)) quotedFiles.set(t, new Set());
-      quotedFiles.get(t).add(f);
-    }
-  }
-  // F-25：已收录 = 术语名 + 别名；定义正文里偶然出现的词不算收录（否则短词会被永久抑制）。
-  const collected = glossaryCollectedTerms(proj);
-  if (scan) scan.entries = asciiFiles.size + quotedFiles.size;
-  const out = [];
-  let learnedSkipped = 0;
-  const push = (t, set, kind) => {
-    const lower = t.toLowerCase();
-    if (collected.has(lower) || dismissed.has(lower)) return;
-    if (learned.has(lower)) { learnedSkipped++; return; }
-    out.push({ term: t, files: set.size, kind, elsewhere: elsewhere.get(lower) || [] });
-  };
-  for (const [t, set] of asciiFiles) {
-    if (set.size >= tokenMin) push(t, set, '标识符');
-  }
-  for (const [t, set] of quotedFiles) {
-    if (set.size >= quotedMin) push(t, set, '引用术语');
-  }
-  return {
-    terms: out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term)).slice(0, cap),
-    learnedSkipped,
-  };
 }
 
 // ---------- 报告渲染 ----------
@@ -451,7 +278,6 @@ export function applyAppendMissingTerms(proj, missing, today) {
 //   ② 生成即冻结：文件存在就复用，只有 --regen 才重建；
 //   ③ 负例由「从未在任何文件里同现」的两段拼成，正确答案是零命中——能抓 OR 化与别名词过宽。
 
-export const EVAL_TOP_K = 5;
 export const EVAL_SEED_LIMIT = 12;
 export const EVAL_SCHEMA = 2;
 // 留出集比例：调参/补词只看 train，holdout 只做验收（否则等于拿考卷当练习册）
@@ -697,21 +523,7 @@ function buildEvalSet(proj) {
 }
 
 // status 用的覆盖信息：自建/自动生成条数 + 最近两次度量（第二次用来算 delta）。
-// 命中判定（bench 与 --eval 共用）：expect 匹配文件名/标题，anchor 匹配标题或条目正文。
-// 返回 1-based 名次，未进前 k 名返回 0。两处各写一份迟早分叉，单点在这里。
-export function rankOf(hits, c, k = EVAL_TOP_K) {
-  const idx = (hits || []).slice(0, k).findIndex(h => evalHitOf(h, c));
-  return idx < 0 ? 0 : idx + 1;
-}
-
-function evalHitOf(h, c) {
-  const expect = String(c.expect || '');
-  if (expect && !(h.t.label.includes(expect) || h.heading.includes(expect))) return false;
-  const anchor = String(c.anchor || '');
-  if (!anchor) return true;
-  return h.heading.includes(anchor) || String(h.unit.text || '').includes(anchor);
-}
-
+// 命中判定（rankOf / evalHitOf）单点在 reflect-read.mjs（bench 与 --eval 共用）。
 // 未命中归因：查询词里哪个在目标文件中根本不存在（补词/改词的对象就是这个）
 function evalMissingToken(proj, c, q) {
   const expect = String(c.expect || '').trim();

@@ -12,12 +12,12 @@ import { appendMetric, readMetrics } from './metrics.mjs';
 import { crossDismissCandidates } from './learned.mjs';
 import { requireProject } from './project.mjs';
 import { dirManifest, SKILL_INSTALL_DIRS } from './doctor.mjs';
+import { findMissLedger } from './reflect-read.mjs';
 import {
   findDuplicateGroups,
   findMissingTerms,
-  findMissLedger,
   findStalePending,
-} from './reflect.mjs';
+} from './reflect-read-extra.mjs';
 
 // ---------- 证据面 ----------
 

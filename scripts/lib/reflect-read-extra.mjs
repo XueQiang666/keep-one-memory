@@ -1,0 +1,195 @@
+// reflect-read-extra.mjs — reflect 的检测器只读面（CR-6）
+// 为什么不并进 reflect-read.mjs：缺词检测要读判噪表与跨项目学习表（learned.mjs），
+// 而 learned 自身依赖 lock——并进去会让 recall 的开场面重新传递依赖写锁层。
+// 本文件承接「只读但依赖面更宽」的检测器（重复 / 老化 / 缺词），供 improve 与 reflect 共用；
+// 依赖面在 groups-e 组 117 的只读层表里逐条登记。
+// 不写文件、不取锁：写侧应用（--apply / 判噪落盘）仍在 reflect.mjs。
+// 零依赖，Node 18+。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, todayStr } from './base.mjs';
+import { projectDismissPath, readDismissedAt } from './candidates.mjs';
+import { cfgInt, cfgList } from './config.mjs';
+import { learnedSet, otherProjectDismissals } from './learned.mjs';
+import { fenceStates, glossaryCollectedTerms, itemBlocks } from './markdown.mjs';
+import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
+
+// ---------- 反思候选检测（确定性子集）----------
+
+// 条目归一化键：剥列表标记 / 勾选框 / 日期前缀，压空白转小写。
+// [已废弃] / [待确认] 标记不剥——废弃态与在效态不是重复，是替代关系。
+export function reflectEntryKey(text) {
+  let t = String(text).trim();
+  t = t.replace(/^(?:[-+*]|\d+[.)])\s*/, '');
+  t = t.replace(/^\[(?: |x|X|~)\]\s*/, '');
+  t = t.replace(/^\d{4}-\d{2}-\d{2}\s*·?\s*/, '');
+  return oneline(t).toLowerCase().replace(/[。\s]+$/, '');
+}
+
+function entryDate(text) {
+  const m = String(text).match(/\d{4}-\d{2}-\d{2}/);
+  return m ? m[0] : null;
+}
+
+// 单文件条目盘点：fence 内、占位行、过短键（<6 码点）不算条目
+function scanFileItems(memDir, f) {
+  const md = readForRewrite(path.join(memDir, f));
+  const lines = md.split(/\r?\n/);
+  const fence = fenceStates(lines);
+  const byKey = new Map();
+  for (const b of itemBlocks(lines, 0, lines.length)) {
+    if (fence[b.idx[0]]) continue;
+    if (isPlaceholderLine(b.text)) continue;
+    const key = reflectEntryKey(b.text);
+    if (key.length < 6) continue;
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push({ file: f, idx: b.idx, line: b.idx[0] + 1, raw: b.text, date: entryDate(b.text) });
+  }
+  return byKey;
+}
+
+// ---------- 扫描量（M0-b）----------
+// 每个检测器都要能回答「扫了多少」，否则零候选与检测器失灵在输出上完全一样。
+// 统一形状 { files, entries }；由调用方建桶、检测器累加，报告无条件打印。
+export function newScanBucket() {
+  return { files: 0, entries: 0 };
+}
+
+// 重复结论：同文件内归一化后全文一致的条目组（≥2 条）
+export function findDuplicateGroups(proj, scan = null) {
+  return findDuplicateGroupsIn(proj.memDir, REFLECT_SCAN_FILES, scan);
+}
+
+// 文件列表可变版本：项目层用 REFLECT_SCAN_FILES，全局层用 GLOBAL_CONTENT_FILES
+export function findDuplicateGroupsIn(memDir, files, scan = null) {
+  const groups = [];
+  for (const f of files) {
+    const p = path.join(memDir, f);
+    if (!readText(p)) continue;
+    let byKey;
+    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable，「0 候选」与「文件读不到」可分
+    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    if (scan) {
+      scan.files++;
+      for (const items of byKey.values()) scan.entries += items.length;
+    }
+    for (const [key, items] of byKey) {
+      if (items.length >= 2) groups.push({ file: f, key, items });
+    }
+  }
+  return groups;
+}
+
+// [待确认] 老化：带日期且超过阈值天数的条目（需人工裁定，永不自动改写）
+export function findStalePending(proj, scan = null) {
+  return findStalePendingIn(proj.memDir, REFLECT_SCAN_FILES, scan, cfgInt(proj, 'reflect.staleDays'));
+}
+
+export function findStalePendingIn(memDir, files, scan = null, days = null) {
+  const staleDays = days ?? cfgInt(null, 'reflect.staleDays');
+  const out = [];
+  for (const f of files) {
+    const p = path.join(memDir, f);
+    if (!readText(p)) continue;
+    let byKey;
+    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable
+    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    if (scan) {
+      scan.files++;
+      for (const items of byKey.values()) scan.entries += items.length;
+    }
+    for (const items of byKey.values()) {
+      for (const it of items) {
+        if (!it.raw.includes('[待确认')) continue;
+        if (!it.date) continue;
+        const days = daysBetween(it.date, todayStr());
+        if (days > staleDays) {
+          out.push({ file: f, line: it.line, date: it.date, days, text: oneline(it.raw).slice(0, 80) });
+        }
+      }
+    }
+  }
+  return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+// ---------- 判噪表读侧（--dismiss / --undismiss 的消费端）----------
+// 判噪表读写单点在 candidates.mjs；这里只保留读与路径别名，写侧别名留在 reflect.mjs。
+export function dismissedPath(proj) {
+  return projectDismissPath(proj);
+}
+
+export function readDismissed(proj) {
+  return readDismissedAt(projectDismissPath(proj));
+}
+
+// 缺词候选：ASCII 标识符（≥3 个日报文件）与「」引用术语（≥2 个日报文件），
+// 且尚未出现在 glossary.md 中。纯候选清单，供 agent 评估补词，不自动落表。
+//
+// M4 判噪回流在这里落两点（都只读全局摘要，不读别的项目 local/）：
+//   ① 已学停用词直接不提名（跨项目确认过的噪声，本项目不必再踩一次）；
+//   ② 未达学习门槛但已被别的项目判噪的，候选行标注「已在 X 判噪」——不隐藏，只是不再裸提。
+// 返回 { terms, learnedSkipped }：skipped 是本次扫描里被学习表拦下的候选数（截断前），供报告与指标记账。
+export function findMissingTerms(proj, scan = null) {
+  const logDir = path.join(proj.memDir, 'log');
+  let files = [];
+  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return { terms: [], learnedSkipped: 0 }; }
+  if (scan) scan.files = files.length;
+  const dismissed = new Set(Object.keys(readDismissed(proj)).map(k => k.toLowerCase()));
+  const stopwords = new Set(cfgList(proj, 'reflect.stopwords').map(x => String(x).toLowerCase()));
+  const tokenMin = cfgInt(proj, 'reflect.tokenMinFiles');
+  const quotedMin = cfgInt(proj, 'reflect.quotedMinFiles');
+  const cap = cfgInt(proj, 'reflect.missingCap');
+  const learned = learnedSet();
+  const elsewhere = otherProjectDismissals(proj);
+  const asciiFiles = new Map(); // token -> Set(日报文件)
+  const quotedFiles = new Map();
+  for (const f of files) {
+    const md = readText(path.join(logDir, f));
+    if (!md) continue;
+    const lines = md.split(/\r?\n/);
+    const fence = fenceStates(lines);
+    const ascii = new Set();
+    const quoted = new Set();
+    lines.forEach((line, i) => {
+      if (fence[i]) return;
+      for (const m of line.matchAll(/[A-Za-z][A-Za-z0-9_-]{2,}/g)) {
+        if (!stopwords.has(m[0].toLowerCase())) ascii.add(m[0]);
+      }
+      for (const m of line.matchAll(/[「『]([^」』\n]{2,12})[」』]/g)) {
+        const t = m[1].trim();
+        if (t && !isPlaceholderLine(t)) quoted.add(t);
+      }
+    });
+    for (const t of ascii) {
+      if (!asciiFiles.has(t)) asciiFiles.set(t, new Set());
+      asciiFiles.get(t).add(f);
+    }
+    for (const t of quoted) {
+      if (!quotedFiles.has(t)) quotedFiles.set(t, new Set());
+      quotedFiles.get(t).add(f);
+    }
+  }
+  // F-25：已收录 = 术语名 + 别名；定义正文里偶然出现的词不算收录（否则短词会被永久抑制）。
+  const collected = glossaryCollectedTerms(proj);
+  if (scan) scan.entries = asciiFiles.size + quotedFiles.size;
+  const out = [];
+  let learnedSkipped = 0;
+  const push = (t, set, kind) => {
+    const lower = t.toLowerCase();
+    if (collected.has(lower) || dismissed.has(lower)) return;
+    if (learned.has(lower)) { learnedSkipped++; return; }
+    out.push({ term: t, files: set.size, kind, elsewhere: elsewhere.get(lower) || [] });
+  };
+  for (const [t, set] of asciiFiles) {
+    if (set.size >= tokenMin) push(t, set, '标识符');
+  }
+  for (const [t, set] of quotedFiles) {
+    if (set.size >= quotedMin) push(t, set, '引用术语');
+  }
+  return {
+    terms: out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term)).slice(0, cap),
+    learnedSkipped,
+  };
+}
