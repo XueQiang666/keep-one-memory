@@ -3,6 +3,60 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.44 — 2026-11-18
+
+### 新增：Trae / Trae CN 钩子目标（只有开场，没有散场）
+
+Trae 的全局钩子不在 `settings.json`，而是独立的 `~/.trae/hooks.json` / `~/.trae-cn/hooks.json`，顶层是 `version:1` + `hooks`；官方六类事件（SessionStart / UserPromptSubmit / PreToolUse / PostToolUse / Stop / Notification）**没有 SessionEnd**。
+
+- **新增 `--target=trae` / `--target=trae-cn`**：安装 `hooks.json` 里的 `SessionStart`（`--format=json`，输出的 `hookSpecificOutput.additionalContext` 与 Trae 契约一致）。`version` 缺省补 1；用户已有的其他事件条目原样保留。
+- **不写 matcher**：Trae 的 `matcher` 只对 PreToolUse / PostToolUse / Notification 有效，SessionStart 组里带上无效字段没有好处。
+- **不伪造 SessionEnd**：Trae 没有该事件，不拿 `Stop` 当替身（每个回合结束都会跑，会刷出噪声证据）。`status` 对 Trae 明确打印「SessionEnd 不适用（散场取证不可用）」；`uninstall` 与 install 对称，且不会把 `hooks.json` 删成缺 `hooks` 键的残件。
+- **Windows 调用符 `&`**：Trae 在 Windows 下用 PowerShell 执行 hook，命令以引号路径开头会被解析成字符串（`UnexpectedToken`，退出码 1）。Trae 两目标的命令前补 `& `；实测改后 Exit 0，stdout 的 `additionalContext` 正常注入（2026-11-18）。
+- **安装提示**：Trae 侧需在「设置 > Hooks」确认全局 Hook 已启用；运行方式若为「沙箱运行」，boot 读写 `.keep-memory` 会被拦，需切「本地自动运行」。
+- **组 110 增 7 条断言**：hooks.json 顶层 version 与 SessionStart 落位、PowerShell 调用符 `&`、SessionStart 不带 matcher、用户已有条目不被改动、不写 SessionEnd、status 文案、卸载后保留 version 与用户条目。
+
+### 修复：只读模式放行 `boot`（DSH 钩子链路）
+
+DSH（DeepSeek Harness）的 hook 由官方桥插件在受限沙箱里执行，写工作区与 `~/.dsh` 都 EPERM，`KOM_READ_ONLY=1` 是唯一能跑通的形态；但只读白名单漏了 `boot`，导致 `kom boot` 被入口拒收、开场不注入。
+
+- **`READ_ONLY_ALLOWED` 增 `boot`**：boot 与 recall 同源，写侧本就被 `readOnlyMode()` 守卫（跳过自动瘦身、lastver、展示账），放行不产生写副作用。
+- **代价明写**：只读 boot 不写读侧指纹，写前对账 fail-open；可写宿主仍用不带 `KOM_READ_ONLY` 的形态（`boot.mjs` 头注与命令参考已同步）。
+- **组 110 增 2 条断言（B24）**：只读 boot 输出合法 json、不落 `.kom-lastver.json`。
+
+### 修复：质量记录 `--note` 参数顺序
+
+`quality-record.mjs` 原先只认 `argv[0] === '--note'`，`--force --note "…"` 会把备注静默丢掉（0.0.44 记账时实测踩到）。改为顺序无关解析，支持 `--note=<备注>`；`--note` 缺值直接报错，不再静默。
+
+## 0.0.43 — 2026-11-18
+
+### 新增：SessionEnd 散场取证——收尾不再只靠模型记得
+
+0.0.42 只保证开场；会话结束时没写日志，下一场仍从旧水位接。SessionEnd 不能阻塞也不能唤醒模型，直接跑 `kom status` 的输出没人看；改成取证：证据落本地，下一次开场点名。
+
+- **`kom hook install` 同时写 `hooks.SessionEnd`**：命令为 `capture --hook`，不写 matcher（Qoder 匹配退出原因、CodeBuddy 无匹配语义，缺省即全部结束都记一笔）。`uninstall` 两侧对称清理；`status` 分别报告 SessionStart / SessionEnd，任一命令路径失效仍报红（退出码 1）。
+- **`kom capture --hook`**：cwd 取 stdin 事件（hook 进程目录不可靠）；额外记 `sessionStart`（本场开场读时间）与 `unflushed`（当日日志 mtime 早于开场读，或当日根本没有日志）。仍只写 `local/pending/`，不碰 MEMVER、不入 git。
+- **`kom boot` / `kom recall` 点名**：上一场记了 `unflushed` 且对应日志仍未补写时，输出「上次会话未收尾：<日期>…」；补写后自清（日志 mtime ≥ 散场时间即不再念）。今日缺日志仍由既有 `pendingNote` 负责，两条不重复。
+- **基础层**：`readHookInput` 从 boot 抽到 base（boot / capture 共用）；`requireProject` 支持从 hook 事件 cwd 找项目；`--hook` 进 capture 的合法开关白名单；lastver 新增 `bootTs`（只由 boot 写，会话中途 recall 不刷新）作为本场起点判据。
+- **组 110 增 14 条断言**：SessionEnd 安装 / 幂等 / status / 卸载保留原键；capture --hook 的 stdin cwd、`sessionStart`、`unflushed`、今日去重、跨日点名、补写自清；本场没动记忆不落证据、动过才落；中途 recall 不顶替本场起点（锁 `bootTs`）。
+- **端到端接线验证（2026-11-18）**：按装机写入的原命令喂真实 SessionEnd 事件，确认 pending 落盘、`boot` 点名成立；随后发现纯问答会话会因「今日旧提交」误落证据，补了「本场是否动过共享记忆」的门（`files` mtime ≥ 开场读，或开场后有过提交；开场读未知时保守放行）。现行为：没动过记忆的会话不落证据、下一次开场不误报。**宿主级 SessionEnd 尚未实机触发**：已装机的四台宿主需要真正关闭会话或退出应用才会发事件，API 层面的 stop 不算；待下一次真实关闭时核对 pending。
+
+## 0.0.42 — 2026-11-18
+
+### 新增：Qoder / Qoder CN 的 SessionStart 钩子目标
+
+`kom hook` 原来只认 WorkBuddy 两版与 CodeBuddy；Qoder 两版同为 SessionStart 通道，但目标表里没有它们，装了也用不上。
+
+- **新增 `--target=qoder` / `--target=qoder-cn`**：分别写 `~/.qoder/settings.json` 与 `~/.qoder-cn/settings.json` 的 `hooks.SessionStart`（`matcher:"startup"`、`--format=json`）。Qoder 的 SessionStart 从 stdout JSON 的 `hookSpecificOutput.additionalContext` 注入上下文（官方文档 extensions/hooks；本机 qoder-context 插件同为该形制），`kom boot --format=json` 的输出正好对上。
+- **检测 / 状态 / 卸载走同一条路径**：配置目录存在才算「已安装」；幂等按命令特征判定，不碰宿主 schema 之外的字段；命令里的绝对路径失效在 `status` 里报红（退出码 1）。
+- **实机验证（2026-11-18）**：四台宿主全部触发成功——
+  - Qoder CN：不重启宿主，安装后直接新开会话即触发（`.kom-lastver.json` 出现 `cmd=boot`）；追问探针会话，模型逐字复述注入首行 `# kom boot — hook 注入清单…`。
+  - Qoder：会话落点在其默认工作区（`Documents\Qoder\…`，无项目记忆），模型复述了首行与 `# project: 未找到项目记忆`——证明 hook 执行且注入送达（boot 的 fail-open 分支）。
+  - CodeBuddy：`HookExecutor` 日志记下执行命令 `kom.mjs boot --format=plain`，`cmd=boot` 落账，且 `HookMiddleware` 记「Stored hook contexts on request for later injection」。
+  - WorkBuddy AI：`cmd=boot` 落在本项目；会话 trace 里模型复述了注入首行。
+  - 安装提示据此按宿主区分：Qoder CN 明说「新开会话即生效」，其余仍提示重启（其余三台均为安装后新启动的进程）。
+- **组 110 增 5 条断言**：`--target=qoder` 只动 Qoder、写 json 格式、保留原有设置键、`--target=qoder-cn` 写另一边、重复安装不堆条目。
+
 ## 0.0.41 — 2026-11-18
 
 ### 修复：hook 装不上等于没装——补三个安装触发源

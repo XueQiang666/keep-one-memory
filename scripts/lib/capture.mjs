@@ -8,9 +8,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { exists, fail, info, ok, readText, todayStr, writeText } from './base.mjs';
+import { exists, fail, info, ok, readHookInput, readText, todayStr, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { sectionBounds } from './markdown.mjs';
+import { readLastVerInfo } from './memory.mjs';
 import { PENDING_DIR } from './paths.mjs';
 import { requireProject } from './project.mjs';
 import { wrapupDismissed } from './wrapup.mjs';
@@ -77,6 +78,14 @@ function todayCommits(proj, day) {
   });
 }
 
+// 本场会话开始后是否产生过共享记忆提交（不问条数明细，只判有无）
+function commitsSince(proj, iso) {
+  const rel = relOf(proj);
+  if (!rel) return 0;
+  const out = gitRun(proj.root, ['log', '--since', iso, '--pretty=%h', '-n', '50', '--', rel]);
+  return out ? out.split(/\r?\n/).filter(Boolean).length : 0;
+}
+
 // 分区取行：边界判定单点在 markdown.mjs（各模块只传标题正则）
 function sectionLines(md, re) {
   const lines = String(md || '').split(/\r?\n/);
@@ -111,7 +120,12 @@ function stalePending(proj, today) {
 }
 
 export function cmdCapture(args) {
-  const proj = requireProject();
+  // --hook：由宿主 SessionEnd 钩子调起。事件 JSON 里的 cwd 才是项目根，
+  // 且要算「这一场会话有没有写过日志」——判据是本场开场读时间（lastver.readTs）
+  // 与当日日志 mtime 的先后。手工跑 capture 不写这两个字段，避免误报。
+  const hookMode = !!args.flags?.hook;
+  const hookCwd = hookMode ? String(readHookInput()?.cwd || '') : '';
+  const proj = requireProject(hookCwd || undefined);
   const dayArg = (args.positional[0] || '').trim();
   if (dayArg && !validDay(dayArg)) fail(`capture 需要 YYYY-MM-DD 日期（收到：${dayArg}）`);
   if (dayArg && !args.flags.drop) fail('capture 只采集今天；指定日期只用于 --drop <日期>');
@@ -140,7 +154,27 @@ export function cmdCapture(args) {
 
   const md = readText(path.join(proj.memDir, 'open-loops.md')) || '';
   const prev = (() => { try { return JSON.parse(readText(target) || 'null'); } catch { return null; } })();
-  const logExists = exists(path.join(proj.memDir, 'log', `${day}.md`));
+  const logPath = path.join(proj.memDir, 'log', `${day}.md`);
+  const logExists = exists(logPath);
+  const hookFields = {};
+  if (hookMode) {
+    // bootTs 只由开场 boot 写；readTs 会被中途 recall 刷新，不能当本场起点
+    const bootTs = readLastVerInfo(proj)?.bootTs;
+    const sessionStart = typeof bootTs === 'number' && bootTs > 0 ? bootTs : null;
+    // 本场是否真动过共享记忆：只有动过才值得说「没写日志」。
+    // 否则纯问答会话也会因「今日有旧提交」落证据，下一次开场变成常态误报。
+    const touched = sessionStart == null
+      ? true // 开场读时间未知（老记录/未装 boot）：退回「今日有证据就算」，保守但不会漏
+      // git 提交时间只到秒：与开场同秒的旧提交会被 --since 收进来，故起点后移 1 秒
+      : files.some(f => f.mtime >= sessionStart) || commitsSince(proj, new Date(sessionStart + 1000).toISOString()) > 0;
+    if (!touched) {
+      info('本场没有共享记忆写入：不落散场证据');
+      return;
+    }
+    const logM = logExists ? fs.statSync(logPath).mtimeMs : 0;
+    hookFields.sessionStart = sessionStart;
+    hookFields.unflushed = !logM || (sessionStart != null && logM < sessionStart);
+  }
   const payload = {
     date: day,
     firstAt: prev && typeof prev.firstAt === 'number' ? prev.firstAt : now,
@@ -151,6 +185,7 @@ export function cmdCapture(args) {
     focus: currentFocus(md),
     next: nextItems(md),
     logExists,
+    ...hookFields,
   };
   writeText(target, `${JSON.stringify(payload, null, 2)}\n`);
   ok(`已落证据 ${files.length + commits.length} 项 → ${relTarget}`);
@@ -168,4 +203,28 @@ export function pendingNote(proj) {
   if (!exists(pendingPath(proj, day))) return null;
   if (exists(path.join(proj.memDir, 'log', `${day}.md`))) return null;
   return `待补证据：${PENDING_DIR}/${day}.json 记着今天动过的痕迹，但还没有今日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop`;
+}
+
+// SessionEnd 散场取证的消费端：哪一场会话结束时记了「这一场没写日志」，
+// 就把话说在下一次开场（boot 与 recall 共用这份渲染）。
+// 自清条件：对应日期的日志 mtime 晚于该场散场时间（lastAt）——补写过就不再念。
+// 今日缺日志的场合交给 pendingNote，避免同一件事说两遍。
+export function unclosedNote(proj) {
+  if (!proj || wrapupDismissed(proj)) return null;
+  const dir = path.join(proj.memDir, PENDING_DIR);
+  let files = [];
+  try { files = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse(); } catch { return null; }
+  const today = todayStr();
+  for (const f of files) {
+    let p = null;
+    try { p = JSON.parse(readText(path.join(dir, f)) || 'null'); } catch { continue; }
+    if (!p || p.unflushed !== true) continue;
+    const day = String(p.date || f.slice(0, 10));
+    const logPath = path.join(proj.memDir, 'log', `${day}.md`);
+    const logM = exists(logPath) ? fs.statSync(logPath).mtimeMs : 0;
+    if (logM >= (Number(p.lastAt) || 0)) continue;
+    if (day === today && !logM) continue;
+    return `上次会话未收尾：${day} 的散场取证之后没有当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
+  }
+  return null;
 }

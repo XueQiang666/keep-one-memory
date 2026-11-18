@@ -163,9 +163,10 @@ function usage() {
                              另给近 7 天日志摘要：每篇「完成」前 2 条）
   kom boot [--format=plain|json] [--cwd <目录>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
                               （跳过自动瘦身，只写读侧指纹 cmd=boot）；cwd 缺省取 stdin 事件里的项目根
-  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy]
-                              装 SessionStart 钩子：让「开场读记忆」由宿主执行，而不是提示词里的一行请求
-                              WorkBuddy 两版写 json 格式，CodeBuddy 写 plain；装完需重启编辑器生效
+  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn]
+                              装 SessionStart + SessionEnd 钩子：开场读记忆由宿主执行，散场落取证（capture --hook）
+                              WorkBuddy 两版 / Qoder 两版 / Trae 两版写 json 格式，CodeBuddy 写 plain；
+                              Trae 的全局配置是 hooks.json，且六类事件里没有 SessionEnd（只装开场）；装完需重启编辑器生效
   kom status [--cross] [--wrapup-ok]  两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
@@ -253,7 +254,8 @@ function usage() {
                              变化的卡照样能捞出（长期欠账不被漏检）
   kom harvest [--days <N>]   采集现成知识：项目内既有指令文件 + git 近 N 天提交（默认 7）
                              写入 .keep-memory/local/harvest/ 候选区（默认不入 git），由 agent 提炼进记忆层
-  kom capture [--drop [日期]] 收尾兜底：把「今天动过什么」落成证据（未提交变更 + 今日提交 + 焦点/下一步）
+  kom capture [--drop [日期]] [--hook]  收尾兜底：把「今天动过什么」落成证据（未提交变更 + 今日提交 + 焦点/下一步）
+                              --hook 由 SessionEnd 钩子调起：cwd 取 stdin，并记这一场是否没写日志
                              写 local/pending/<date>.json（不进 MEMVER/不入 git）；同日重跑幂等
                              --drop 删除当日证据（默认今天）；不自动生成日志内容
   kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]
@@ -297,13 +299,15 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 
 // 只读模式（KOM_READ_ONLY=1）：只放行纯读命令；tidy 降级为 dry-run；
 // batch 只允许 list。写命令直接拒收，避免「以为在只读」却写了记忆层。
-const READ_ONLY_ALLOWED = new Set(['recall', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge']);
+// boot 与 recall 同源、写侧都受 ro 守卫，必须放行：DSH 等宿主的 hook 运行在
+// 写沙箱受限的环境里，只读是它们唯一能注入的形态（代价：不写 lastver）。
+const READ_ONLY_ALLOWED = new Set(['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge']);
 if (cmd && readOnlyMode()) {
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / status / memver / search / drift / doctor / merge / config 查看 / batch list / tidy --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / config 查看 / batch list / tidy --dry-run；写命令已被拒收');
   }
 }
 

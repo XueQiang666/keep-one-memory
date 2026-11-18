@@ -123,10 +123,12 @@ export function findOrphanMemDir(start) {
   return found ? found.memDir : null;
 }
 
-export function requireProject() {
-  const proj = findProject(CWD);
+// start 缺省取进程启动目录；hook 进程的 cwd 不可靠，由调用方传入事件里的项目根
+export function requireProject(start) {
+  const base = start || CWD;
+  const proj = findProject(base);
   if (proj) return proj;
-  const orphan = findOrphanMemDir(CWD);
+  const orphan = findOrphanMemDir(base);
   if (orphan) {
     fail(`发现记忆目录 ${orphan} 但缺 INDEX.md（锚文件可能被误删）：\n`
       + '  跑 kom init 会在原位置补回 INDEX（已有文件不覆盖）；多层残留时 init 会先要求合并');

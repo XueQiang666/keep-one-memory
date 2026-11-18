@@ -1,11 +1,16 @@
-// hooks.mjs — SessionStart 钩子安装器：把「开场读记忆」从提示词变成宿主必执行的一步。
+// hooks.mjs — SessionStart / SessionEnd 钩子安装器：把开场读记忆与散场取证从「模型记得」变成宿主必执行的一步。
 //
-// 为什么需要它：指针块只是提示词里的一行要求，模型忽略就断。三家编辑器（实测 2026-11-18）
+// 为什么需要它：指针块只是提示词里的一行要求，模型忽略就断。已知宿主（实测 2026-11-18）
 // 都支持 SessionStart，且启动时快照配置——装完要重启宿主才生效。
+// SessionEnd 不保证实时生效（部分宿主启动时快照），但它只做取证，晚一场生效不影响正确性。
 //
 // 协议差异决定输出格式（见 boot.mjs 注释）：
 //   WorkBuddy / WorkBuddy AI（桌面）→ --format=json
+//   Qoder / Qoder CN               → --format=json（settings.json 的 hooks，SessionStart 读 additionalContext）
+//   Trae / Trae CN                 → --format=json（全局 hooks.json；六类事件里没有 SessionEnd）
 //   CodeBuddy（CLI/IDE）           → --format=plain
+//   SessionEnd 一律 capture --hook：输出不被依赖（宿主多不展示），证据落 local/pending，下一次开场点名。
+//   Trae 没有 SessionEnd 事件，只装 SessionStart——不拿 Stop 当替身（每次回合结束都跑会刷出噪声证据）。
 //
 // 幂等靠「命令特征」判定，不引入自定义字段：settings.json 的 schema 归宿主所有，
 // 多写一个键可能被校验丢弃，反而不幂等。特征限定到「生成形态」（以 --format=json|plain 结尾）：
@@ -20,9 +25,19 @@ export const HOOK_TARGETS = [
   { id: 'workbuddy', name: 'WorkBuddy', dir: '.workbuddy', format: 'json' },
   { id: 'workbuddy-ai', name: 'WorkBuddy AI', dir: '.workbuddy-ai', format: 'json' },
   { id: 'codebuddy', name: 'CodeBuddy', dir: '.codebuddy', format: 'plain' },
+  { id: 'qoder', name: 'Qoder', dir: '.qoder', format: 'json' },
+  { id: 'qoder-cn', name: 'Qoder CN', dir: '.qoder-cn', format: 'json' },
+  // hooksFile：Trae 的全局配置是独立的 hooks.json（不是 settings.json），顶层带 version；
+  // sessionEnd:false：官方六类事件（SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop/Notification）没有 SessionEnd。
+  // ps：Trae 在 Windows 下用 PowerShell 执行 hook；命令以引号路径开头必须加调用符 &（实测 2026-11-18）。
+  { id: 'trae', name: 'Trae', dir: '.trae', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true },
+  { id: 'trae-cn', name: 'Trae CN', dir: '.trae-cn', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true },
 ];
 
 const KOM_CMD_RE = /kom\.mjs"?\s+boot\b[^\n]*--format=(?:json|plain)\s*$/;
+// 散场取证：SessionEnd 调 capture --hook（读 stdin 的 cwd，记「这一场没写日志」）。
+// SessionEnd 不能阻塞也不能唤醒模型，所以输出一概不依赖宿主展示——证据落 pending，下一次开场点名。
+const CAPTURE_CMD_RE = /kom\.mjs"?\s+capture\b[^\n]*--hook\s*$/;
 
 // 存在性必须 realpath：accessSync 对悬空 junction 返回成功（0.0.39 的同款坑）。
 function pathUsable(p) {
@@ -30,15 +45,29 @@ function pathUsable(p) {
   try { fs.realpathSync(p); return true; } catch { return false; }
 }
 
-function bootCommand(format) {
+function bootCommand(t) {
   const script = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
-  // 引号必须成对：两个路径都可能带空格（Program Files / 用户名）
-  return `"${process.execPath}" "${script}" boot --format=${format}`;
+  // 引号必须成对：两个路径都可能带空格（Program Files / 用户名）。
+  // PowerShell 宿主（Trae）里引号路径不能裸放行首，前面必须有调用符 &。
+  const prefix = t.ps ? '& ' : '';
+  return `${prefix}"${process.execPath}" "${script}" boot --format=${t.format}`;
+}
+
+function captureCommand() {
+  return `"${process.execPath}" "${path.join(SKILL_DIR, 'scripts', 'kom.mjs')}" capture --hook`;
+}
+
+function findKomHook(entry, re) {
+  const hooks = Array.isArray(entry?.hooks) ? entry.hooks : [];
+  return hooks.find(h => h && h.type === 'command' && re.test(String(h.command || ''))) || null;
 }
 
 function isKomEntry(entry) {
-  const hooks = Array.isArray(entry?.hooks) ? entry.hooks : [];
-  return hooks.some(h => h && h.type === 'command' && KOM_CMD_RE.test(String(h.command || '')));
+  return !!findKomHook(entry, KOM_CMD_RE);
+}
+
+function isCaptureEntry(entry) {
+  return !!findKomHook(entry, CAPTURE_CMD_RE);
 }
 
 function detectIndent(raw) {
@@ -56,16 +85,16 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
-  info(`下一步（可选）：装一次 SessionStart 钩子，开场读记忆由宿主保证，不再靠模型记得（检测到 ${present.map(t => t.name).join('、')}）`);
+  info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
   info('  kom hook install            # 装完需重启编辑器（配置在启动时快照）');
   info('  不想装就忽略本提示；kom init --no-hook 可静默');
 }
 
 function settingsPath(t) {
-  return path.join(TOOLS_HOME, t.dir, 'settings.json');
+  return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
 }
 
 function loadSettings(t) {
@@ -88,14 +117,13 @@ function saveSettings(p, raw, json) {
 
 // 命令里写的是绝对路径（node 与技能本体）。本体一迁移、node 一升级，hook 就静默失效——
 // 这和悬空 junction 是同一类故障，必须当场点名，而不是等「怎么没注入」再查。
-function inspectEntry(entry) {
-  const hooks = Array.isArray(entry?.hooks) ? entry.hooks : [];
-  const cmd = hooks.find(h => h && h.type === 'command' && KOM_CMD_RE.test(String(h.command || '')));
+function inspectEntry(entry, cmdRe = KOM_CMD_RE) {
+  const cmd = findKomHook(entry, cmdRe);
   if (!cmd) return { state: 'none' };
   const quoted = [];
-  const re = /"([^"]+)"/g;
+  const quotedRe = /"([^"]+)"/g;
   let m;
-  while ((m = re.exec(cmd.command))) quoted.push(m[1]);
+  while ((m = quotedRe.exec(cmd.command))) quoted.push(m[1]);
   // 只把脚本/可执行类引号项当路径：--note "稍后补" 这类参数不该被判死链
   const paths = quoted.filter(p => /\.(?:exe|cmd|mjs|js)$/i.test(p));
   if (!paths.length) return { state: 'unparsed', command: cmd.command };
@@ -116,30 +144,61 @@ function pickTargets(args = {}) {
 
 function installOne(t) {
   const { p, raw, json } = loadSettings(t);
+  if (t.hooksFile && json.version == null) json.version = 1;
   const hooks = (json.hooks && typeof json.hooks === 'object') ? json.hooks : {};
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
   // 先清掉旧的自家条目再插：重复跑不会堆叠，换 node 路径也能被刷新
   const kept = list.filter(e => !isKomEntry(e));
-  kept.push({
-    matcher: 'startup',
-    hooks: [{ type: 'command', command: bootCommand(t.format), timeout: 15 }],
-  });
-  json.hooks = { ...hooks, SessionStart: kept };
+  // Trae 的 matcher 只对 PreToolUse / PostToolUse / Notification 有效，SessionStart 组里不写
+  const startHooks = [{ type: 'command', command: bootCommand(t), timeout: 15 }];
+  kept.push(t.hooksFile ? { hooks: startHooks } : { matcher: 'startup', hooks: startHooks });
+  // 散场：不写 matcher（各宿主对 SessionEnd 的匹配对象不一：Qoder 匹配退出原因、
+  // CodeBuddy 无匹配语义），缺省即「所有结束都记一笔」，兼容面最大。
+  const endList = Array.isArray(hooks.SessionEnd) ? hooks.SessionEnd : [];
+  const endKept = endList.filter(e => !isCaptureEntry(e));
+  if (t.sessionEnd !== false) {
+    endKept.push({ hooks: [{ type: 'command', command: captureCommand(), timeout: 15 }] });
+  }
+  const next = { ...hooks, SessionStart: kept };
+  if (endKept.length || t.sessionEnd !== false) next.SessionEnd = endKept;
+  else delete next.SessionEnd;
+  json.hooks = next;
   saveSettings(p, raw, json);
-  ok(`${t.name}：已写入 SessionStart（startup，--format=${t.format}）→ ${p}`);
-  info('生效条件：多数宿主启动时快照 hooks，需重启该编辑器；新开会话不读新配置');
+  const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
+  const startDesc = t.hooksFile ? '无 matcher' : 'startup';
+  ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${p}`);
+  if (t.sessionEnd === false) {
+    info(`${t.name} 没有 SessionEnd 事件：散场取证装不了；收尾请手动 kom capture，下一场开场会点名未收尾`);
+  }
+  if (t.id === 'trae' || t.id === 'trae-cn') {
+    info('Trae 侧要确认两处：设置 > Hooks 里「全局」Hook 已启用；运行方式若为「沙箱运行」，boot 读写 .keep-memory 会被拦，需切「本地自动运行」');
+  }
+  if (t.id === 'qoder-cn') {
+    info('实测（2026-11-18）：Qoder CN 新开会话即生效，无需重启；若没注入再重启');
+  } else {
+    info('生效条件：多数宿主启动时快照 hooks，需重启该编辑器；新开会话不读新配置');
+  }
 }
 
 function uninstallOne(t) {
   const { p, raw, json } = loadSettings(t);
+  if (t.hooksFile && raw === null) {
+    info(`${t.name}：没有 kom hook（无 ${p}）`);
+    return;
+  }
   const hooks = json.hooks;
   const list = Array.isArray(hooks?.SessionStart) ? hooks.SessionStart : [];
   const kept = list.filter(e => !isKomEntry(e));
-  const removed = list.length - kept.length;
+  const endList = Array.isArray(hooks?.SessionEnd) ? hooks.SessionEnd : [];
+  const endKept = endList.filter(e => !isCaptureEntry(e));
+  const removed = (list.length - kept.length) + (endList.length - endKept.length);
   if (removed) {
     if (kept.length) hooks.SessionStart = kept;
     else delete hooks.SessionStart;
-    if (hooks && !Object.keys(hooks).length) delete json.hooks;
+    if (endKept.length) hooks.SessionEnd = endKept;
+    else delete hooks.SessionEnd;
+    // hooks.json 的 hooks 键是必填；settings.json 则允许整体消失
+    if (hooks && !Object.keys(hooks).length && !t.hooksFile) delete json.hooks;
     saveSettings(p, raw, json);
     ok(`${t.name}：已移除 ${removed} 条 kom hook`);
   } else {
@@ -154,23 +213,38 @@ function statusOne(t) {
     return { bad: false };
   }
   const { json } = loadSettings(t);
-  const list = Array.isArray(json.hooks?.SessionStart) ? json.hooks.SessionStart : [];
-  const entry = list.find(isKomEntry);
-  if (!entry) {
-    info(`— ${t.name}：settings 存在但没有 kom hook → kom hook install --target=${t.id}`);
-    return { bad: false };
+  const startEntry = (Array.isArray(json.hooks?.SessionStart) ? json.hooks.SessionStart : []).find(isKomEntry);
+  const endEntry = (Array.isArray(json.hooks?.SessionEnd) ? json.hooks.SessionEnd : []).find(isCaptureEntry);
+  let bad = false;
+  if (!startEntry) {
+    info(`— ${t.name}：SessionStart 未装 → kom hook install --target=${t.id}`);
+  } else {
+    const r = inspectEntry(startEntry);
+    if (r.state === 'unparsed') {
+      info(`— ${t.name}：SessionStart 已装但命令里解析不出脚本路径（多为手工改写）→ 重跑 kom hook install --target=${t.id}`);
+    } else if (r.state === 'stale') {
+      console.log(`✗ ${t.name}：SessionStart 命令里的路径已失效（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
+      bad = true;
+    } else {
+      ok(`${t.name}：SessionStart 已装（startup，--format=${t.format}）`);
+    }
   }
-  const r = inspectEntry(entry);
-  if (r.state === 'unparsed') {
-    info(`— ${t.name}：已装但命令里解析不出脚本路径（多为手工改写）→ 重跑 kom hook install --target=${t.id}`);
-    return { bad: false };
+  if (t.sessionEnd === false) {
+    info(`— ${t.name}：SessionEnd 不适用（Trae 无此事件，散场取证不可用）`);
+  } else if (!endEntry) {
+    info(`— ${t.name}：SessionEnd（散场取证）未装 → 重跑 kom hook install --target=${t.id}`);
+  } else {
+    const r = inspectEntry(endEntry, CAPTURE_CMD_RE);
+    if (r.state === 'unparsed') {
+      info(`— ${t.name}：SessionEnd 已装但命令里解析不出脚本路径 → 重跑 kom hook install --target=${t.id}`);
+    } else if (r.state === 'stale') {
+      console.log(`✗ ${t.name}：SessionEnd 命令里的路径已失效（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
+      bad = true;
+    } else {
+      ok(`${t.name}：SessionEnd 已装（capture --hook）`);
+    }
   }
-  if (r.state === 'stale') {
-    console.log(`✗ ${t.name}：hook 命令里的路径已失效（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
-    return { bad: true };
-  }
-  ok(`${t.name}：hook 已装（SessionStart/startup，--format=${t.format}）`);
-  return { bad: false };
+  return { bad };
 }
 
 export function cmdHook(args = {}) {

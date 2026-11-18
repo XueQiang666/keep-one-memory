@@ -12,3 +12,6 @@
 {"version":"0.0.39","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"doctor 覆盖修复：未注册目录的已装副本也做新鲜度比对；悬空链接改由 realpath 判定并报红（accessSync 看不出悬空）；主检索与记忆写入路径未动，fixture 分数不变"}
 {"version":"0.0.40","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"hook 通道（boot / 安装器 / 断电探测）不改检索与记忆写入路径，fixture 分数不变"}
 {"version":"0.0.41","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"hook 安装触发源 + lastver 读侧字段（readTs/fmt）只改记账与提示，不碰检索与记忆写入路径，fixture 分数不变"}
+{"version":"0.0.42","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"hook 目标表新增 Qoder / Qoder CN（同一 SessionStart 通道、json 格式），不改检索与记忆写入路径，fixture 分数不变"}
+{"version":"0.0.43","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"SessionEnd 散场取证（capture --hook + 开场点名）；只动 hook 安装与 capture 记账，不改检索与记忆写入路径，fixture 分数不变"}
+{"version":"0.0.44","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Trae / Trae CN 钩子目标与 PowerShell 调用符；只读模式放行 boot（DSH 钩子）；质量记录 --note 参数顺序修复。只动 hook 安装与只读门禁，不改检索与记忆写入路径，fixture 分数不变"}

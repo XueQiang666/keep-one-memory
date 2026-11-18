@@ -4,32 +4,23 @@
 // 含把接力棒「完成」条目搬进归档）。hook 在「打开编辑器」时就触发，比模型主动跑
 // recall 更早更频繁，不能在这个时机改工作区。
 //
-// 为什么不能用 KOM_READ_ONLY=1：只读模式连 lastver 都不写，而 assertVersion 在
+// 正常宿主别用 KOM_READ_ONLY=1：只读模式连 lastver 都不写，而 assertVersion 在
 // 空指纹时直接放行（fail-open）——hook 占了读侧入口，却把写前对账的基线弄丢。
+// 例外是 DSH：它的 hook 跑在写沙箱受限的环境里（工作目录与 ~/.dsh 都 EPERM），
+// 只读 inject 是唯一能落地的形态，代价就是读侧指纹缺失；手动 recall 可补。
 //
 // 输出协议按宿主分两种：
-//   json  — WorkBuddy / WorkBuddy AI 桌面版：stdout 必须是 {hookSpecificOutput.additionalContext}
+//   json  — WorkBuddy / WorkBuddy AI / Qoder / Trae 桌面版：stdout 必须是 {hookSpecificOutput.additionalContext}
 //   plain — CodeBuddy Code：stdout 原样追加进上下文
 // 实测（2026-11-18）：桌面版 additionalContext 注入成立，内容被宿主包成
 // <system-reminder data-role="hook">，不落会话 jsonl，事后只能靠 lastver 判断是否跑过。
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fail } from './base.mjs';
+import { fail, readHookInput } from './base.mjs';
 import { cmdRecall } from './recall.mjs';
 
 export const BOOT_FORMATS = ['plain', 'json'];
-
-// hook 的事件 JSON 走 stdin（含 cwd）。TTY 下没有管道，直接跳过——
-// 手动跑 `kom boot` 时若去读 fd 0 会等键盘。
-export function readHookInput() {
-  if (process.stdin.isTTY) return null;
-  try {
-    const raw = fs.readFileSync(0, 'utf8');
-    if (!raw.trim()) return null;
-    return JSON.parse(raw);
-  } catch { return null; }
-}
 
 // stdout 捕获：recall 的渲染散落在几十处 console.log，改造成本远大于收益。
 // 劫持 process.stdout.write 是最小侵入面——不管内部怎么打，都先收起来，再决定包不包 JSON。

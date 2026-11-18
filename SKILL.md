@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.41
+version: 0.0.44
 ---
 
 # Keep One Memory（kom）
@@ -47,10 +47,10 @@ version: 0.0.41
 
 - **开场可由宿主保证**（`kom hook install`）：把 SessionStart 钩子写进编辑器配置，新会话由宿主跑
   `kom boot`（与 recall 同一份清单、跳过瘦身、只落读侧指纹），不再依赖模型记得调 recall。
-  WorkBuddy / WorkBuddy AI 写 `--format=json`，CodeBuddy 写 `--format=plain`；装完需重启宿主（配置在启动时快照）。
+  WorkBuddy / WorkBuddy AI / Qoder / Qoder CN / Trae / Trae CN 写 `--format=json`，CodeBuddy 写 `--format=plain`；多数宿主装完需重启（配置在启动时快照），Qoder CN 实测新开会话即生效。Trae 的全局配置是独立的 `hooks.json`，且官方六类事件里没有 SessionEnd——只能装开场，散场取证装不了；Windows 下 Trae 用 PowerShell 执行 hook，命令前带 `& ` 调用符。
 - **主动提议安装**：`doctor` 报「读侧从未记账 / 读侧 N 天未跑」，或用户首次在本项目用本技能时，
   主动问一次「要不要装 SessionStart 钩子（`kom hook install`）」，并讲清代价：编辑器 `settings.json`
-  里多一条 SessionStart 配置、装完要重启宿主。用户拒绝就不再重复问，等他自己提起或体检再次报红；
+  里多一条 SessionStart 配置、多数宿主装完要重启。用户拒绝就不再重复问，等他自己提起或体检再次报红；
   `kom init` 结尾也会打印同一句提示（`--no-hook` 静默）。
 - `kom recall` 输出必读集（全局偏好 2 件 + INDEX + 接力棒 + 近 1 日志）、**git 现场**
   （分支 / 未提交变更 / 未推笔数 / 最后提交）与 **MEMVER 指纹**（内容哈希，云盘 mtime 漂移不误报）。
@@ -96,8 +96,9 @@ version: 0.0.41
   `最后完成单元 ✅(版本，闭环残留) → 下一步 …（详见权威文档）`。
 - 机械保底：`kom log "…" --focus "当前在做…"` 或 `kom focus "…"`；不带 `--focus` 的进度类
   log 会警告。全局偏好 14 天无新条目 recall/status 提醒一次（写入自灭；`--stale-ok` 消音 30 天）。
-- 收尾兜底：支持会话结束钩子的编辑器在钩子里跑 `kom status`，接力棒停在旧水位就补
-  `kom log "…" --focus "…"`；不支持钩子的在 FLUSH 时手动跑。
+- 收尾兜底：`kom hook install` 会同时装 SessionEnd（跑 `kom capture --hook`，只落本地取证、不写日志）；
+  哪一场会话结束时没写日志，下一次开场（`kom boot` / `kom recall`）会点名「上次会话未收尾」，补写后自清。
+  没装钩子的宿主在 FLUSH 时手动跑 `kom capture`。
 
 ### 3. 收尾落盘（FLUSH）——任务完成、会话将结束、用户说"先到这"
 

@@ -4,6 +4,7 @@
 // 把分数与 docs/quality/history.jsonl 最后一行对比：相同则提示不追加（避免刷行），
 // 不同则追加一行 {version,date,set,...分数,note}。这就是「每版本 delta 记录」的落点。
 // 用法：node scripts/quality-record.mjs [--note "<备注>"] [--force]
+// 参数顺序无关：--force 与 --note 可互换；也支持 --note=<备注>。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +18,26 @@ const KOM = path.join(ROOT, 'scripts', 'kom.mjs');
 
 const argv = process.argv.slice(2);
 let note = '';
-if (argv[0] === '--note') { note = argv[1] || ''; }
+let force = false;
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--force') force = true;
+  else if (a === '--note') {
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--')) {
+      console.error('✗ --note 需要一个值');
+      process.exit(1);
+    }
+    note = v;
+    i++;
+  } else if (a.startsWith('--note=')) {
+    note = a.slice('--note='.length);
+    if (!note) {
+      console.error('✗ --note 需要一个值');
+      process.exit(1);
+    }
+  }
+}
 
 const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
@@ -65,7 +85,7 @@ const same = last && last.set === lastEval.set
   && last.taskP === lastEval.taskP && last.taskT === lastEval.taskT
   && last.canaryP === lastEval.canaryP && last.canaryT === lastEval.canaryT
   && last.negP === lastEval.negP && last.negT === lastEval.negT;
-if (same && !argv.includes('--force')) {
+if (same && !force) {
   console.log(`分数与历史一致（v${last.version}，${last.date}）：task ${lastEval.taskP}/${lastEval.taskT} · canary ${lastEval.canaryP}/${lastEval.canaryT} · neg ${lastEval.negP}/${lastEval.negT} —— 不追加（避免刷行；确要记录加 --force）`);
   cleanup();
   process.exit(0);

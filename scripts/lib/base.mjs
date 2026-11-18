@@ -58,6 +58,18 @@ export function ok(msg) { console.log(`✓ ${msg}`); }
 export function info(msg) { console.log(`  ${msg}`); }
 export function warn(msg) { console.log(`! ${msg}`); }
 
+// hook 事件 JSON 走 stdin（含 cwd）。TTY 下没有管道，直接跳过——
+// 手动跑 `kom boot` / `kom capture --hook` 时若去读 fd 0 会等键盘。
+// 放基础层：boot（开场）与 capture（散场）两个 hook 入口共用，不互相 import。
+export function readHookInput() {
+  if (process.stdin.isTTY) return null;
+  try {
+    const raw = fs.readFileSync(0, 'utf8');
+    if (!raw.trim()) return null;
+    return JSON.parse(raw);
+  } catch { return null; }
+}
+
 export function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
 }

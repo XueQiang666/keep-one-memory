@@ -5,8 +5,9 @@
 //   ③ 安装器幂等、可卸、路径一坏就红（本体迁移是这类 hook 最常见的死法）。
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-import { MEM, assert, group, kom, sandbox, write } from '../selftest-harness.mjs';
+import { MEM, TODAY, assert, group, kom, sandbox, write } from '../selftest-harness.mjs';
 
 function projectSandbox() {
   const s = sandbox({ git: true });
@@ -218,6 +219,181 @@ function G110() {
     const s = sandbox();
     const r = kom(['hook', 'uninstall'], s);
     assert('B17 无配置目录时卸载给出跳过说明', /跳过（无/.test(r.out), r.out + r.err);
+  }
+
+  // B18 Qoder 两版：同为 json 协议（SessionStart 从 additionalContext 注入），但目标必须分开写
+  {
+    const s = sandbox();
+    for (const d of ['.qoder', '.qoder-cn']) fs.mkdirSync(path.join(s.tools, d), { recursive: true });
+    write(path.join(s.tools, '.qoder', 'settings.json'), JSON.stringify({ enabledPlugins: { keep: true } }));
+    const r = kom(['hook', 'install', '--target=qoder'], s);
+    const qPath = path.join(s.tools, '.qoder', 'settings.json');
+    const cnPath = path.join(s.tools, '.qoder-cn', 'settings.json');
+    const q = JSON.parse(fs.readFileSync(qPath, 'utf8'));
+    const qCmd = q.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
+    assert('B18 --target=qoder 只动 Qoder，不碰 Qoder CN',
+      r.code === 0 && qCmd.includes('boot --format=json') && !fs.existsSync(cnPath), r.out + JSON.stringify(q));
+    assert('B18 Qoder 保留原有设置键', q.enabledPlugins?.keep === true, JSON.stringify(q));
+    const r2 = kom(['hook', 'install', '--target=qoder-cn'], s);
+    const cn = JSON.parse(fs.readFileSync(cnPath, 'utf8'));
+    const cnCmd = cn.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
+    assert('B18 --target=qoder-cn 写 Qoder CN 的 settings.json',
+      r2.code === 0 && cnCmd.includes('boot --format=json'), r2.out + JSON.stringify(cn));
+    kom(['hook', 'install', '--target=qoder'], s);
+    const q2 = JSON.parse(fs.readFileSync(qPath, 'utf8'));
+    assert('B18 重复安装 Qoder 仍只有一条 kom hook',
+      q2.hooks.SessionStart.filter(e => (e.hooks || []).some(h => String(h.command || '').includes('kom.mjs'))).length === 1,
+      JSON.stringify(q2.hooks.SessionStart));
+  }
+
+  // B19 散场取证：安装器必须把 SessionEnd 一起写上，且卸载对称、状态可查
+  {
+    const s = sandbox();
+    fs.mkdirSync(path.join(s.tools, '.qoder'), { recursive: true });
+    const p = path.join(s.tools, '.qoder', 'settings.json');
+    write(p, JSON.stringify({ enabledPlugins: { keep: true } }));
+    kom(['hook', 'install', '--target=qoder'], s);
+    const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const endCmd = j.hooks?.SessionEnd?.[0]?.hooks?.[0]?.command || '';
+    assert('B19 安装同时写 SessionEnd（capture --hook）', endCmd.includes('capture --hook'), JSON.stringify(j.hooks));
+    assert('B19 SessionEnd 不写 matcher（各宿主匹配对象不一）',
+      !Object.prototype.hasOwnProperty.call(j.hooks?.SessionEnd?.[0] || {}, 'matcher'), JSON.stringify(j.hooks?.SessionEnd));
+    kom(['hook', 'install', '--target=qoder'], s);
+    const j2 = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const count = (ev, needle) => (j2.hooks?.[ev] || []).filter(e => (e.hooks || []).some(h => String(h.command || '').includes(needle))).length;
+    assert('B19 重复安装仍各一条', count('SessionStart', 'kom.mjs') === 1 && count('SessionEnd', 'kom.mjs') === 1,
+      JSON.stringify(j2.hooks));
+    const r = kom(['hook', 'status', '--target=qoder'], s);
+    assert('B19 status 两件事都点到', /SessionStart 已装/.test(r.out) && /SessionEnd 已装/.test(r.out), r.out);
+    const ru = kom(['hook', 'uninstall', '--target=qoder'], s);
+    const j3 = JSON.parse(fs.readFileSync(p, 'utf8'));
+    assert('B19 卸载两侧都清掉且保留原有设置键',
+      ru.code === 0 && !j3.hooks && j3.enabledPlugins?.keep === true, JSON.stringify(j3));
+  }
+
+  // B20 散场取证的消费端：这一场没写日志要落成证据，并在下一场开场被点名；补写即自清
+  {
+    const s = projectSandbox();
+    // init 出来的记忆层在沙箱里还是未跟踪的：先提交成基线，再把 open-loops 弄脏，
+    // 否则 git status 只会给出一个「?? .keep-memory/」目录行，capture 按文件筛会一无所获
+    const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+    g(['add', '.keep-memory']);
+    g(['commit', '-qm', 'memory baseline']);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    fs.writeFileSync(loops, `${fs.readFileSync(loops, 'utf8')}\n- 组 110 散场取证夹具\n`, 'utf8');
+    const r = kom(['capture', '--hook'], s, {
+      cwd: s.home,
+      input: JSON.stringify({ session_id: 't', cwd: s.proj, hook_event_name: 'SessionEnd', reason: 'exit' }),
+    });
+    const pp = path.join(MEM(s), 'local', 'pending', `${TODAY}.json`);
+    assert('B20 capture --hook 用 stdin cwd 找到项目并落盘', r.code === 0 && fs.existsSync(pp), r.out + r.err);
+    const p = JSON.parse(fs.readFileSync(pp, 'utf8'));
+    assert('B20 记录本场开场读时间（可能未知）',
+      Object.prototype.hasOwnProperty.call(p, 'sessionStart'), JSON.stringify(p));
+    assert('B20 无当日日志时判未收尾', p.unflushed === true, JSON.stringify(p));
+    const r2 = kom(['recall'], s);
+    assert('B20 今日缺日志不重复念（交给 pendingNote）', !r2.out.includes('上次会话未收尾'), r2.out.slice(0, 1200));
+
+    // 跨日：昨天的散场取证没被补写——下一场开场必须点名
+    const yDate = new Date(`${TODAY}T00:00:00`);
+    yDate.setDate(yDate.getDate() - 1);
+    const y = `${yDate.getFullYear()}-${String(yDate.getMonth() + 1).padStart(2, '0')}-${String(yDate.getDate()).padStart(2, '0')}`;
+    write(path.join(MEM(s), 'local', 'pending', `${y}.json`), JSON.stringify({
+      date: y, lastAt: Date.now(), unflushed: true, files: [], commits: [], focus: '', next: [], logExists: false,
+    }));
+    const r3 = kom(['boot'], s);
+    assert('B20 下一场开场点名上次未收尾', r3.out.includes('上次会话未收尾') && r3.out.includes(y), r3.out.slice(0, 1600));
+
+    // 自清：补写昨日日志且 mtime 晚于散场时间
+    const lp = path.join(MEM(s), 'log', `${y}.md`);
+    write(lp, '# 日志\n');
+    const later = new Date(Date.now() + 60000);
+    fs.utimesSync(lp, later, later);
+    const r4 = kom(['boot'], s);
+    assert('B20 补写日志后不再念', !r4.out.includes('上次会话未收尾'), r4.out.slice(0, 1600));
+  }
+
+  // B21 本场活跃门：纯问答会话不落证据，动过记忆才落——否则每次开场都会常态误报
+  {
+    const s = projectSandbox();
+    const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+    g(['add', '.keep-memory']);
+    g(['commit', '-qm', 'memory baseline']);
+    kom(['boot'], s); // 记下本场开场读时间；此后没有任何记忆写入
+    const pp = path.join(MEM(s), 'local', 'pending', `${TODAY}.json`);
+    const input = JSON.stringify({ cwd: s.proj, hook_event_name: 'SessionEnd', reason: 'exit' });
+    const r = kom(['capture', '--hook'], s, { input });
+    assert('B21 开场后没动记忆：不落证据', !fs.existsSync(pp), r.out + r.err);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    fs.writeFileSync(loops, `${fs.readFileSync(loops, 'utf8')}\n- 组 110 活跃门夹具\n`, 'utf8');
+    const r2 = kom(['capture', '--hook'], s, { input });
+    assert('B21 动过记忆：落证据且判未收尾',
+      r2.code === 0 && fs.existsSync(pp) && JSON.parse(fs.readFileSync(pp, 'utf8')).unflushed === true,
+      r2.out + r2.err);
+  }
+
+  // B22 会话中途的 recall 不能顶替「本场起点」：日志写在开场之后、recall 之前，仍应判已收尾
+  {
+    const s = projectSandbox();
+    const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+    g(['add', '.keep-memory']);
+    g(['commit', '-qm', 'memory baseline']);
+    kom(['boot'], s);
+    const lv = JSON.parse(fs.readFileSync(path.join(MEM(s), '.kom-lastver.json'), 'utf8'));
+    const logPath = path.join(MEM(s), 'log', `${TODAY}.md`);
+    write(logPath, '# 日志\n');
+    const afterBoot = new Date(Number(lv.bootTs) + 1);
+    fs.utimesSync(logPath, afterBoot, afterBoot);
+    kom(['recall'], s); // 刷新 readTs，但不应影响本场起点
+    const loops = path.join(MEM(s), 'open-loops.md');
+    fs.writeFileSync(loops, `${fs.readFileSync(loops, 'utf8')}\n- 组 110 bootTs 夹具\n`, 'utf8');
+    kom(['capture', '--hook'], s, { input: JSON.stringify({ cwd: s.proj, hook_event_name: 'SessionEnd' }) });
+    const p = JSON.parse(fs.readFileSync(path.join(MEM(s), 'local', 'pending', `${TODAY}.json`), 'utf8'));
+    assert('B22 中途 recall 不顶替本场起点（已写日志则判已收尾）',
+      p.sessionStart === Number(lv.bootTs) && p.unflushed === false, JSON.stringify({ p, bootTs: lv.bootTs }));
+  }
+
+  // B23 Trae 的全局配置是独立 hooks.json（顶层 version），且六类事件里没有 SessionEnd：
+  // 只装 SessionStart，不写 matcher，也不拿 Stop 当散场替身。
+  {
+    const s = sandbox();
+    fs.mkdirSync(path.join(s.tools, '.trae-cn'), { recursive: true });
+    const p = path.join(s.tools, '.trae-cn', 'hooks.json');
+    const userGroup = { matcher: 'RunCommand', hooks: [{ type: 'command', command: 'echo user-hook' }] };
+    write(p, JSON.stringify({ version: 1, hooks: { PreToolUse: [userGroup] } }));
+    const r = kom(['hook', 'install', '--target=trae-cn'], s);
+    const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const start = j.hooks?.SessionStart?.[0] || {};
+    const cmd = start.hooks?.[0]?.command || '';
+    assert('B23 Trae 写 hooks.json（顶层 version + SessionStart）',
+      r.code === 0 && j.version === 1 && cmd.includes('boot --format=json'), r.out + JSON.stringify(j));
+    assert('B23 PowerShell 调用符 & 在（裸引号路径会被解析成字符串）', cmd.startsWith('& "'), cmd);
+    assert('B23 Trae 的 SessionStart 不写 matcher（只对工具/通知事件有效）',
+      !Object.prototype.hasOwnProperty.call(start, 'matcher'), JSON.stringify(start));
+    assert('B23 不碰用户已有条目', JSON.stringify(j.hooks.PreToolUse) === JSON.stringify([userGroup]), JSON.stringify(j.hooks));
+    assert('B23 Trae 没有 SessionEnd（不伪造 Stop 替身）', !j.hooks.SessionEnd, JSON.stringify(j.hooks));
+    const rs = kom(['hook', 'status', '--target=trae-cn'], s);
+    assert('B23 status 说清 SessionEnd 不适用',
+      /SessionStart 已装/.test(rs.out) && /SessionEnd 不适用/.test(rs.out), rs.out);
+    const ru = kom(['hook', 'uninstall', '--target=trae-cn'], s);
+    const j2 = JSON.parse(fs.readFileSync(p, 'utf8'));
+    assert('B23 卸载后 hooks.json 仍有 version 与用户条目',
+      ru.code === 0 && j2.version === 1 && JSON.stringify(j2.hooks.PreToolUse) === JSON.stringify([userGroup])
+      && !(j2.hooks.SessionStart || []).some(e => (e.hooks || []).some(h => String(h.command || '').includes('kom.mjs'))),
+      JSON.stringify(j2));
+  }
+
+  // B24 DSH：hook 跑在写沙箱受限的环境里，只读 boot 是唯一能注入的形态。
+  // 放行条件是不能有写副作用——代价是不写 lastver，写前对账会 fail-open（已记录在案）。
+  {
+    const s = projectSandbox();
+    const r = kom(['boot', '--format=json'], s, { env: { KOM_READ_ONLY: '1' } });
+    let j = null;
+    try { j = JSON.parse(r.out); } catch { /* 断言里报 */ }
+    assert('B24 只读模式放行 boot 且输出合法 json',
+      r.code === 0 && !!j && j.hookSpecificOutput?.additionalContext.includes('PROJECT'), r.out.slice(0, 300) + r.err);
+    const lv = path.join(MEM(s), '.kom-lastver.json');
+    assert('B24 只读 boot 不写 lastver（沙箱里写不进去的取舍）', !fs.existsSync(lv), fs.existsSync(lv) ? fs.readFileSync(lv, 'utf8') : '缺失');
   }
 }
 

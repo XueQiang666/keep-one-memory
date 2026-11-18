@@ -21,7 +21,7 @@ import { lastMetric, readMetrics } from './metrics.mjs';
 import { scaleStatusBlock } from './scale.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
 import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
-import { pendingNote } from './capture.mjs';
+import { pendingNote, unclosedNote } from './capture.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { findCrossProjectPatterns, crossSimMin } from './cross.mjs';
@@ -285,6 +285,9 @@ export function cmdRecall(opts = {}) {
     if (wrap) console.log(`# ${wrap}`);
     const pend = pendingNote(proj);
     if (pend) console.log(`# ${pend}`);
+    // 散场取证：上一场会话结束时记了「没写日志」——下一次开场一定看得见
+    const unclosed = unclosedNote(proj);
+    if (unclosed) console.log(`# ${unclosed}`);
     const ns = loopsStats(proj);
     const nextCap = nextInjectCap(proj);
     if (!dig && ns && ns.next > nextCap) {

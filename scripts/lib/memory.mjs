@@ -126,6 +126,10 @@ export function readLastVerInfo(proj) {
         ? (w.readTs === null ? null : Number(w.readTs) || 0)
         : null,
       readCmd: typeof w.readCmd === 'string' ? w.readCmd : null,
+      // 只由 boot 写：会话中途的 recall 会刷新 readTs，拿它当「本场开场」会误报收尾。
+      bootTs: Object.prototype.hasOwnProperty.call(w, 'bootTs')
+        ? (w.bootTs === null ? null : Number(w.bootTs) || 0)
+        : null,
     };
   } catch { return null; }
 }
@@ -171,6 +175,10 @@ export function noteVer(proj, kind, cmd) {
       rec.readTs = prev ? null : 0; // 无档 = 确认没跑过开场读；旧档被写覆盖 = 不知道
       rec.readCmd = null;
     }
+    // 本场开场时间只认 boot：recall 可能在任何时候跑，不能当作会话起点
+    const prevBoot = prev && Object.prototype.hasOwnProperty.call(prev, 'bootTs') ? prev.bootTs : null;
+    if (kind === 'read' && cmd === 'boot') rec.bootTs = ts;
+    else if (prevBoot != null) rec.bootTs = prevBoot;
     writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
   } catch { /* ignore */ }
 }

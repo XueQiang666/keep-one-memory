@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.41
+version: 0.0.44
 ---
 
 # Keep One Memory（kom）
@@ -48,8 +48,11 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
 
 - **The opening can be guaranteed by the host** (`kom hook install`): it writes a SessionStart hook into the
   editor settings, so a new session runs `kom boot` (same rendering as recall, skips tidy, records the read-side
-  fingerprint only) instead of relying on the model remembering to call recall. WorkBuddy / WorkBuddy AI write
-  `--format=json`; CodeBuddy writes `--format=plain`. Restart the host afterwards — hooks are snapshotted at startup.
+  fingerprint only) instead of relying on the model remembering to call recall. WorkBuddy / WorkBuddy AI /
+  Qoder / Qoder CN / Trae / Trae CN write `--format=json`; CodeBuddy writes `--format=plain`. Most hosts snapshot hooks at startup, so restart them;
+  Qoder CN was measured to pick up a new hook on the next session without a restart. Trae keeps its global
+  config in a standalone `hooks.json` and has no SessionEnd event, so only the opening hook can be installed;
+  on Windows Trae runs hooks through PowerShell, so the command needs a leading `& ` call operator.
 - **Offer the install proactively**: when `doctor` reports "the read side never recorded / has not run for N days",
   or on the user's first use of this skill in a project, offer once to install the SessionStart hook
   (`kom hook install`) — and state the cost: one SessionStart entry in the editor's `settings.json` plus a host
@@ -72,7 +75,7 @@ Two kinds of content, two ways to write them (details in [references/capture-rul
 - **Preferences / knowledge** (style, terminology, decisions, conventions): note them, flush at natural pauses; when unsure ask once or mark `[unconfirmed]` without interrupting the task. Global layer goes through `kom pref "<conclusion>" [--sec <section>]` (`--style` / `--tool` route it; `--sec` may be omitted and lands in "other preferences"); date and source are filled automatically, duplicates are detected. Machine/environment knowledge goes straight into global toolchain.
 - **Progress** (current focus, problem being investigated): **write before, not after** — a session can die at any moment and the next one must continue. Five refresh moments (takeover / delivery unit / change of direction / blocked investigation / long session) are in capture-rules. Focus carries a watermark: `last completed unit ✅(version, open residue) → next …（see authoritative doc）`.
 - Mechanical fallback: `kom log "…" --focus "currently doing…"` or `kom focus "…"`; a progress log without `--focus` warns. Global preferences with no new entry for 14 days get one reminder in recall/status (self-clearing on write; `--stale-ok` silences it for 30 days).
-- End-of-session fallback: editors with a session-end hook run `kom status` there and add `kom log "…" --focus "…"` when the baton still sits at an old watermark; without hooks, do it manually at FLUSH.
+- End-of-session fallback: `kom hook install` also writes a SessionEnd hook running `kom capture --hook` (local evidence only, never writes a log). When a session ends without a log entry, the next opening (`kom boot` / `kom recall`) says "the last session was not wrapped up"; writing the log clears it. Without hooks, run `kom capture` manually at FLUSH.
 
 ### 3. Flush at the end — task done, session ending, "let's stop here"
 
