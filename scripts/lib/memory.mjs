@@ -104,13 +104,14 @@ export function readLastVer(proj) {
 }
 
 // lastver 全量信息（ver / branch / host 一次解析）；无记录或坏档返回 null
-function readLastVerInfo(proj) {
+export function readLastVerInfo(proj) {
   const raw = readText(path.join(proj.memDir, LASTVER_FILE));
   if (!raw) return null;
   try {
     const w = JSON.parse(raw);
     if (!w || typeof w.ver !== 'string' || !w.ver || w.ver === '-') return null;
-    return { ver: w.ver, branch: typeof w.branch === 'string' ? w.branch : null, host: typeof w.host === 'string' ? w.host : null };
+    // ts/kind/cmd 一并给出：doctor 的「读侧断电」只能靠这条记账判断，而注入内容不落会话存档。
+    return { ver: w.ver, branch: typeof w.branch === 'string' ? w.branch : null, host: typeof w.host === 'string' ? w.host : null, ts: Number(w.ts) || 0, kind: typeof w.kind === 'string' ? w.kind : null, cmd: typeof w.cmd === 'string' ? w.cmd : null };
   } catch { return null; }
 }
 

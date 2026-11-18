@@ -6,7 +6,7 @@ import { fail } from './base.mjs';
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'rounds'];
+export const VALUE_OPTIONS = ['dir', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'rounds', 'format', 'cwd', 'target'];
 export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
@@ -24,6 +24,8 @@ export const CMD_SWITCHES = {
   unwire:  { options: [], flags: ['project', 'force'] },
   forget:  { options: ['dir'], flags: ['force'] },
   recall:  { options: [], flags: [] },
+  boot:    { options: ['format', 'cwd'], flags: [] },
+  hook:    { options: ['target'], flags: [] },
   status:  { options: [], flags: ['cross', 'wrapup-ok'] },
   memver:  { options: [], flags: [] },
   search:  { options: ['scope', 'since', 'until', 'as-of'], flags: ['all'] },

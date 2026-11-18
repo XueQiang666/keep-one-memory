@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.38
+version: 0.0.40
 ---
 
 # Keep One Memory（kom）
@@ -45,6 +45,9 @@ version: 0.0.38
 探测项目根 → node <skill目录>/scripts/kom.mjs recall → 按清单读记忆 → 三句话简报
 ```
 
+- **开场可由宿主保证**（`kom hook install`）：把 SessionStart 钩子写进编辑器配置，新会话由宿主跑
+  `kom boot`（与 recall 同一份清单、跳过瘦身、只落读侧指纹），不再依赖模型记得调 recall。
+  WorkBuddy / WorkBuddy AI 写 `--format=json`，CodeBuddy 写 `--format=plain`；装完需重启宿主（配置在启动时快照）。
 - `kom recall` 输出必读集（全局偏好 2 件 + INDEX + 接力棒 + 近 1 日志）、**git 现场**
   （分支 / 未提交变更 / 未推笔数 / 最后提交）与 **MEMVER 指纹**（内容哈希，云盘 mtime 漂移不误报）。
 - **现场校验**：接力棒没提到的未提交改动 = 棒可能过期，以现场为准，先向用户确认差异；

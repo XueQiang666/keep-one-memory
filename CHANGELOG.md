@@ -3,6 +3,50 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.40 — 2026-11-18
+
+### 新增：SessionStart 钩子安装器与 `boot` 入口（问题 2）
+
+开场读记忆此前只有两条软通道——全局指针块与项目 AGENTS.md，二者都是提示词里的一行要求。模型忽略就断，且断了没有任何迹象。先做实机验证（WorkBuddy 桌面版 37.10.3-43），三条证据：
+
+- **触发**：`~/.workbuddy/settings.json` 的 `hooks.SessionStart`（`matcher: startup`）在新会话被执行，探针记录 `host=workbuddy-desktop cwd=D:\workspace\keep-one-memory source=startup`；
+- **注入**：随机暗号被模型原样复现（提问文本里不含该串），说明 `hookSpecificOutput.additionalContext` 真进了模型可见上下文，宿主还自动包成 `<system-reminder data-role="hook">`；
+- **不落存档**：会话 `projects/*.jsonl` 的 user 消息里没有这段注入——它走 ACP/provider 层，事后搜不到，只能靠 lastver 判断跑没跑过。
+
+据此落三件：
+
+- **`kom boot`**：与 recall 同一份渲染，但**跳过自动瘦身**（实测完整 recall 在稳态写 5 个文件，含把接力棒「完成」条目搬进归档——hook 在打开编辑器时触发，不能让这个时机改工作区）；只写 lastver（`cmd=boot`），省掉它会让 `assertVersion` 因空指纹直接放行（写保护 fail-open）。`--format=plain|json` 对应 CLI 与桌面两派；cwd 取 `--cwd` > stdin 事件 `cwd` > 进程目录（hook 进程的 cwd 不可靠）；异常一律 `exit 0` 并留一行原因。
+- **`kom hook install|status|uninstall`**：写三家 `settings.json`——WorkBuddy 与 WorkBuddy AI 用 json 格式，CodeBuddy 用 plain。幂等靠命令特征（`kom.mjs … boot`）判定，不引入自定义字段（schema 归宿主所有，多写键可能被校验丢弃）。`status` 校验命令里的绝对路径：本体一迁移 hook 就静默失效，与悬空 junction 同类，必须当场报红（退出码 1）。
+- **断电探测**：`doctor` 读 lastver，`kind=read` 且超过 7 天就点名「hook 可能未装或被忽略」。超期只提示不阻断——老项目与不用 hook 的用户不该被体检判红。`readLastVerInfo` 因此导出并补 `ts/kind/cmd` 三字段。
+
+未闭合：`.workbuddy-ai` 与国内版共用同一二进制、靠 `WORKBUDDY_CONFIG_DIR` 切配置根（`getWorkbuddyConfigDir()` 是唯一入口），推断同构但未实机验证；CodeBuddy 只按官方文档写 plain，未实机跑。
+
+### 审查期修正（两轴审查后落）
+
+- **boot 不再写展示账**：只跳过 autoTidy 不够——`recall` 末尾的 M2 会话标记还会往 `presented.jsonl` 落一行。hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，把 search 命中率整体拉低；boot 本来也不是用户发起的检索。B15 用文件字节守卫这条。
+- **安装器的路径校验改 `lstat` + `realpath`**：初版用 `exists()`（`accessSync`）判命令里的绝对路径，与本批 doctor 刚修过的悬空 junction 是同一个盲区——链接坏掉时报绿。B16 造悬空 junction 锁住。
+- **识别正则收紧到「生成形态」**（以 `--format=json|plain` 结尾）：初版 `/kom\.mjs"?\s+boot\b/` 会把用户在同一 hook 里加的 `--cwd` 等参数当作自家条目删掉重建，参数静默丢失。现在只清能原样重建的条目。
+- **`status` 增加「解析不出脚本路径」态**：命令被手工改成不带引号时，初版收不到任何路径、直接判正常；现在明说「多为手工改写，建议重装」，且只把 `.exe/.cmd/.mjs/.js` 结尾的引号项当路径（`--note "稍后补"` 不会被误判死链）。
+- **`uninstall` 对缺配置目录不再静默**：跳过必须留下文字，否则用户以为已经拆干净。
+- 只读模式的取舍：`boot` 与 `hook` 都不进 `READ_ONLY_ALLOWED`——前者要写 lastver，后者写宿主配置。`KOM_READ_ONLY=1` 下两者一律拒收，与「只读 = 无写副作用」的契约一致。
+
+- 验证：新组 110 = 29 断言（B1–B17）；全量 **2695 通过 / 0 失败**（6 worker，121.9s；基线 2666 + 29）；`npm run check` **77 / 77**；质量闸 task 3/3 · canary 1/1 · neg 1/1（0.0.40 已追加 history 行）。同批放宽组 C 的命令数断言：不再写死 24（每加命令都要改测试等于维护税），改为「≥24 且点名 boot/hook」。
+
+## 0.0.39 — 2026-11-18
+
+### 修复：体检对「未注册目录」与「悬空链接」都是盲的
+
+`kom doctor` 报「✓ 体检通过」的同时，本机有一份技能副本指向不存在的旧仓库——`.minimax` 的 junction 仍指 `D:\workspace\skills-workbench\keep-one-memory`（仓库改名迁移时漏改的一条）。**修复前后 doctor 输出逐字相同**，因为两处判据各漏一半：
+
+- **未注册目录完全不比对**：只有从注册表派生的 `SKILL_INSTALL_DIRS` 才做 manifest 比对，其余一律只打一行「该技能副本未做新鲜度比对」。用户「两个都用」的 `.qoder` / `.workbuddy-ai` 恰在此列——同产品第二目录，与已注册的 `.qoder-cn` / `.workbuddy` 并存。
+- **存在性判据看不出悬空**：`exists()` 走 `accessSync`，对悬空 junction 返回成功；只有 `realpathSync` 抛 ENOENT。注册目录掉进这段时会报「缺 scripts/kom.mjs，安装不完整」——把链接问题说成内容问题。
+
+修法：单个安装点的判定抽成 `checkInstall()`，注册与未注册共用同一份；存在性改用 `lstat`（不跟随重解析点），「解析不开」单独判并明说「链接无法解析」。未注册仍不阻断——变的只是「注册」不再决定「检不检」。`discoverUnregisteredEditors` 增 `hasSkill` 字段，不让调用方从 `via` 文案里猜（两者都命中时 `via` 只报指令文件）。
+
+本机现状：14 个含技能副本的目录（6 注册 + 8 未注册）全部逐一比对，另有 1 个自定义指令入口（DSH，无技能副本）只参与指针检查；`.minimax` 链接已重指本体。
+
+- 验证：新组 109 = 5 断言；全量 **2666 通过 / 0 失败**（6 worker，119.8s；基线 2661 + 5）；`npm run check` **74 / 74**；两条负向探针（未注册不比对 → 3 条红；悬空当健康 → 2 条红）。`groups-f` 已 62KB、顶破 60KB 体积契约，故新组独立成 `groups-q.mjs`（与 groups-l/m/n 同一处置）。
+
 ## 0.0.38 — 2026-11-18
 
 召回质量第二刀（RQ-2，组 108）：「换了个说法就整条查不到」的另一半在检索侧——一词不匹配，AND 让结果直接归零，没有中间态。这一轮补上**有界放宽**：原词 AND 与 glossary 扩展都为零时，再做一次覆盖度查询，并且必须标注。

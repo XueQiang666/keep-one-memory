@@ -109,6 +109,8 @@ export function kom(args, s, opts = {}) {
   const r = spawnSync(process.execPath, [KOM, ...args], {
     cwd: opts.cwd ?? s.proj,
     encoding: 'utf8',
+    // hook 入口从 stdin 读事件 JSON（含 cwd）：测试必须能喂管道，否则 B7 只能靠 --cwd 近似
+    input: opts.input,
     env: {
       ...process.env,
       KOM_HOME: opts.home ?? s.home,

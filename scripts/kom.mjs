@@ -91,6 +91,7 @@ import { fail } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdBench } from './lib/bench.mjs';
+import { cmdBoot } from './lib/boot.mjs';
 import { cmdBenchScale } from './lib/scale.mjs';
 import { cmdCapture } from './lib/capture.mjs';
 import { cmdConfig } from './lib/config.mjs';
@@ -98,6 +99,7 @@ import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdMerge } from './lib/team.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
+import { cmdHook } from './lib/hooks.mjs';
 import { cmdInit } from './lib/init.mjs';
 import { cmdInstall } from './lib/install.mjs';
 import { cmdFocus, cmdLog } from './lib/loops.mjs';
@@ -159,6 +161,11 @@ function usage() {
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >6KB 时摘要注入：焦点 + 下一步前 12 条 + 现场，全文按需读；
                              另给近 7 天日志摘要：每篇「完成」前 2 条）
+  kom boot [--format=plain|json] [--cwd <目录>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
+                              （跳过自动瘦身，只写读侧指纹 cmd=boot）；cwd 缺省取 stdin 事件里的项目根
+  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy]
+                              装 SessionStart 钩子：让「开场读记忆」由宿主执行，而不是提示词里的一行请求
+                              WorkBuddy 两版写 json 格式，CodeBuddy 写 plain；装完需重启编辑器生效
   kom status [--cross] [--wrapup-ok]  两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
@@ -310,6 +317,8 @@ try {
     case 'unwire': cmdUnwire(args); break;
     case 'forget': cmdForget(args); break;
     case 'recall': cmdRecall(); break;
+    case 'boot': cmdBoot(args); break;
+    case 'hook': cmdHook(args); break;
     case 'status': cmdStatus(args); break;
     case 'memver': cmdMemver(); break;
     case 'search': cmdSearch(args); break;

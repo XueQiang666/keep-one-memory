@@ -5,14 +5,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
+import { readLastVerInfo } from './memory.mjs';
 import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
 import { cmdDoctorTeam } from './team.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
+
+// 读侧断电阈值：超过这么多天没有 recall/boot 记账，就点名「hook 可能没装」。
+// 7 天不是拍脑袋：偏好层停滞提醒也是这个量级，且覆盖一个完整工作周。
+export const HOOK_STALE_DAYS = 7;
 
 // 项目层 Markdown 内联链接死链盘点：`[文本](目标)` 且目标解析后不存在。
 // 跳过外链（scheme:）、纯锚点（#开头）、围栏内行；`file.md#锚` 剥锚后查文件。
@@ -59,7 +64,9 @@ const KNOWN_INSTRUCTION_FILES = [...new Set([
 ])];
 
 // 未注册的编辑器配置目录：扫 TOOLS_HOME 的点目录与 .config 一层，发现「像编辑器配置」
-// 但不在注册表里的目录，只提示（不计体检失败）——接入新编辑器可以走 editors.json，不必改代码。
+// 但不在注册表里的目录。只提示不阻断——接入新编辑器可以走 editors.json，不必改代码。
+// hasSkill 单独给出而不是让调用方从 via 文案里猜：两者都命中时 via 只报指令文件，
+// 技能副本仍需比对（「未注册」只说明没进 wire 的指针维护，不说明可以不检查）。
 // extraDirs = editors.json 自定义条目已解析的配置目录（自定义注册同样算「已注册」）。
 export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
   const out = [];
@@ -83,7 +90,7 @@ export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
     if (registered.has(path.resolve(dir))) continue;
     const hit = KNOWN_INSTRUCTION_FILES.find(f => exists(path.join(dir, f)));
     const hasSkill = exists(path.join(dir, 'skills', 'keep-one-memory'));
-    if (hit || hasSkill) out.push({ dir, via: hit ? `含 ${hit}` : '含 skills/keep-one-memory' });
+    if (hit || hasSkill) out.push({ dir, via: hit ? `含 ${hit}` : '含 skills/keep-one-memory', hasSkill });
   }
   return out;
 }
@@ -139,24 +146,34 @@ export function cmdDoctor(args = {}) {
   if (selfScan.unreadable.length) {
     bad(`本体（${SKILL_DIR}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
   }
-  for (const e of SKILL_INSTALL_DIRS) {
-    const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
-    if (!exists(inst)) continue;
+  // 存在性用 lstat 判：它不跟随重解析点，悬空 junction 也算「装了」。
+  // exists()(accessSync) 对悬空 junction 返回成功，两者都会让「坏链」显得存在——
+  // 只有 realpathSync 会抛 ENOENT，所以「解析得开」必须单独判一次。
+  const present = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
+  // 单个安装点：junction/本体 即时生效；普通拷贝整目录比对；解析不开就是坏链。
+  // 注册目录与「发现了但未注册」的目录共用这一份判据：分开写会让未注册副本永远只落一句
+  // 「未做新鲜度比对」，而坏掉的那份恰好躲进「不存在则跳过」与「未注册则不比对」的缝里
+  // （2026-11-18 实测：.minimax 的链接悬空已久，修复前后 doctor 输出逐字相同）。
+  const checkInstall = (label, inst) => {
     let real = null;
-    try { real = fs.realpathSync(inst); } catch { /* keep null */ }
-    if (real && samePath(real, self)) {
-      ok(`${e.name}：junction/本体 → 仓库内容即时生效`);
-      continue;
+    try { real = fs.realpathSync(inst); } catch { /* 悬空或不可解析 */ }
+    if (!real) {
+      bad(`${label}：${inst} 链接无法解析（目标不存在或悬空）→ 删除后重建：cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
+      return false;
+    }
+    if (samePath(real, self)) {
+      ok(`${label}：junction/本体 → 仓库内容即时生效`);
+      return true;
     }
     const copyScan = dirManifest(inst);
     const copyMan = copyScan.man;
     if (copyScan.unreadable.length) {
-      bad(`${e.name}：${inst} 有 ${copyScan.unreadable.length} 个交付物无法校验（读取失败：${copyScan.unreadable.slice(0, 4).join('、')}${copyScan.unreadable.length > 4 ? ' …' : ''}）`);
-      continue;
+      bad(`${label}：${inst} 有 ${copyScan.unreadable.length} 个交付物无法校验（读取失败：${copyScan.unreadable.slice(0, 4).join('、')}${copyScan.unreadable.length > 4 ? ' …' : ''}）`);
+      return false;
     }
     if (!copyMan.has('scripts/kom.mjs')) {
-      bad(`${e.name}：${inst} 缺 scripts/kom.mjs，安装不完整`);
-      continue;
+      bad(`${label}：${inst} 缺 scripts/kom.mjs，安装不完整`);
+      return false;
     }
     const diffs = [];
     for (const [rel, h] of selfManifest) {
@@ -166,11 +183,17 @@ export function cmdDoctor(args = {}) {
       if (!selfManifest.has(rel)) diffs.push(`${rel}（多余）`);
     }
     if (diffs.length) {
-      bad(`${e.name}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
+      bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
       info(`修复：删除该目录后重建 junction → cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
-    } else {
-      ok(`${e.name}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
+      return false;
     }
+    ok(`${label}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
+    return true;
+  };
+  for (const e of SKILL_INSTALL_DIRS) {
+    const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
+    if (!present(inst)) continue;
+    checkInstall(e.name, inst);
   }
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
   for (const e of EDITOR_REGISTRY) {
@@ -178,12 +201,15 @@ export function cmdDoctor(args = {}) {
     if (!exists(path.join(TOOLS_HOME, e.dir))) continue;
     info(`${e.name}：无全局指令入口（按需加载：靠 skill 触发或项目指针）`);
   }
-  // 发现到配置目录但未注册的编辑器：只提示不阻断（接入走 editors.json，不必改代码）。
-  // 含 skills/keep-one-memory 的目录是已经装了技能、却没纳入新鲜度检查的副本——点名比沉默安全。
+  // 发现到配置目录但未注册的编辑器：装了技能副本就照常做新鲜度比对——注册只决定
+  // kom wire 要不要维护指针，不决定该不该检查。「未注册」本身仍是提示，不阻断。
   const customDirs = loadEditorEntries().map(e => e.dir || path.dirname(e.file));
   for (const d of discoverUnregisteredEditors(TOOLS_HOME, customDirs)) {
-    info(`发现未注册的编辑器配置目录 ${d.dir}（${d.via}）——如需接入：在 editors.json 注册后重跑 kom wire`
-      + `${d.via.includes('skills/') ? '；该技能副本未做新鲜度比对' : ''}`);
+    if (d.hasSkill) checkInstall(`${path.basename(d.dir)}（未注册）`, path.join(d.dir, 'skills', 'keep-one-memory'));
+    info(`发现未注册的编辑器配置目录 ${d.dir}（${d.via}）——`
+      + (d.hasSkill
+        ? '技能副本已按上一行结论处理；注册（editors.json）只是让 kom wire 一并维护指针'
+        : '如需接入：在 editors.json 注册后重跑 kom wire'));
   }
 
   // 2) 指针块版本：有块但缺 recall 行 = 旧单行版，能力没接上；
@@ -261,6 +287,16 @@ export function cmdDoctor(args = {}) {
   const proj = findProject(CWD);
   if (proj) {
     ok(`项目记忆：${proj.memDir}`);
+    // 读侧断电探测：hook 没装、或装了但被宿主忽略，两种失效都只留下「lastver 很久没更新」这一条证据——
+    // 注入内容不落会话存档（2026-11-18 实测），事后搜不到，只能靠这条记账。
+    const lv = readLastVerInfo(proj);
+    if (lv && lv.kind === 'read' && (lv.cmd === 'boot' || lv.cmd === 'recall') && Number(lv.ts) > 0) {
+      const gap = Math.floor((Date.now() - Number(lv.ts)) / DAY_MS);
+      if (gap > HOOK_STALE_DAYS) {
+        warn(`读侧 ${gap} 天未跑（最近 ${new Date(Number(lv.ts)).toISOString().slice(0, 10)} · kom ${lv.cmd}）：`
+          + 'hook 可能未装或被忽略 → kom hook install；确认不用 hook 可忽略此提示');
+      }
+    }
     // 同根双层：旧版 init 会在 docs/memory 项目里另建 .keep-memory，两层都“健康”但只读得到一层
     for (const d of shadowedMemDirs(proj.root, proj.memDir)) {
       bad(`同一项目根另有记忆层 ${d}，被 ${proj.memDir} 遮蔽（发现顺序 .keep-memory 优先）→ 合并或移除其中一层`);

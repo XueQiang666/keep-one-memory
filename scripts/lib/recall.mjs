@@ -174,17 +174,22 @@ function batchHalfState(proj) {
   return `批次半状态：卡 ${gap.id} 已在途，但焦点还停在「${gap.prev} ✅ → 下一步 ${gap.id}」——start 的卡态已落盘、水位没跟上；跑 kom batch start ${gap.id} 幂等补水位`;
 }
 
-export function cmdRecall() {
-  const proj = findProject(CWD);
+export function cmdRecall(opts = {}) {
+  const proj = findProject(opts.cwd || CWD);
   const ro = readOnlyMode();
-  console.log('# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');
+  console.log(opts.boot
+    ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
+    : '# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');
   console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
   // 并行疑似只判一次：瘦身的跳过判断与文末提示共用同一份（瘦身前）快照，防瘦身后 mtime 刷新自触发提示
   const par = proj ? parallelSessionSuspected(proj) : null;
   if (proj) {
     // 加载即瘦身：机械转存先行，其后 MEMVER 输出都基于瘦身后状态。
     // 弱信号（本地写者登记能解释）照常瘦身——只在强信号时由 autoTidyAtRecall 内部跳过
+    // boot（hook 入口）与只读的区别：同样不碰记忆内容，但必须写 lastver——
+    // 空指纹会让写前对账 fail-open（见 boot.mjs 头注）。
     if (ro) console.log('# 只读模式：跳过自动瘦身与指纹写入');
+    else if (opts.boot) console.log('# hook 模式：跳过自动瘦身（瘦身仍由 kom recall / 收尾做）');
     else autoTidyAtRecall(proj, par);
     console.log(`# project_root: ${proj.root}`);
     console.log(`# memory_dir: ${proj.memDir}`);
@@ -298,7 +303,9 @@ export function cmdRecall() {
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
     console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
-    if (!ro) {
+    // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
+    // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
+    if (!ro && !opts.boot) {
       try {
         const last = lastPresentedMs(proj, 'recall');
         if (!last || Date.now() - last > RECALL_DEDUPE_MS) {
@@ -375,7 +382,7 @@ export function cmdRecall() {
     // 半状态对账：卡态与焦点水位脱节（崩溃窗口）在开场就点名，别让它拖到下次 batch 操作才发现
     const half = batchHalfState(proj);
     if (half) console.log(`# ${half}`);
-    if (!ro) noteVer(proj, 'read', 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
+    if (!ro) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall'); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }

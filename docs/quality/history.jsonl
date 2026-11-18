@@ -9,3 +9,5 @@
 {"version":"0.0.36","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"AF-2 批次半状态对账：recall/status 按焦点水印比对卡态（人手焦点不判），batch start 幂等补水位；检索与写路径未变，fixture 分数不变"}
 {"version":"0.0.37","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RQ-1 别名纪律：capture-rules 条目别名一节 + status 别名覆盖行 + 模板注释示例；检索与搬运路径未改，fixture 分数不变"}
 {"version":"0.0.38","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RQ-2 零命中降级：三词起覆盖度放宽 + 逐条标注 + metrics degraded/covMax；主路径 cov 恒 n/n，fixture 分数不变"}
+{"version":"0.0.39","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"doctor 覆盖修复：未注册目录的已装副本也做新鲜度比对；悬空链接改由 realpath 判定并报红（accessSync 看不出悬空）；主检索与记忆写入路径未动，fixture 分数不变"}
+{"version":"0.0.40","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"hook 通道（boot / 安装器 / 断电探测）不改检索与记忆写入路径，fixture 分数不变"}
