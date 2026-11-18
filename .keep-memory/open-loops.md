@@ -11,13 +11,11 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 0.0.45 已推送（9d023e1）；待办：三台 SessionEnd 实测（宿主内需先写过记忆再退出）；可选 F-25 口径（2026-11-18）
+- [ ] 0.0.46–0.0.47 已推送（7a6b1c1）；待办：三台 SessionEnd 实测（CodeBuddy 在跑）或 F-25 口径（2026-11-18）
 
 ## 下一步
-- （接自焦点 2026-11-18）0.0.43 已交付未提交（SessionEnd 散场取证；宿主级触发待真实关会话）→ 下一步 commit 或 paraphrase 题集（push 需明说）
 - 宿主级 SessionEnd 触发核对：Qoder CN 已验证（2026-11-18 14:55）；Qoder / CodeBuddy / WorkBuddy AI 三台已装待实测——该场会话需先动过共享记忆（写过 log/focus 等）再真实退出应用，否则 `capture --hook` 不落证据（touched 门）；退出后看 `.keep-memory/local/pending/<日期>.json` 的 runs/lastAt 是否推进；API stop 不算会话结束
 - paraphrase 题集扩容：真实漏检账本攒到样本后按题只增不删并重跑基线——方案 A 立项前置，仍需用真实样本复核
-- WorkBuddy 桌面版（`.workbuddy`）当前未装 hook——上次验证后未保留；要装就 `kom hook install --target=workbuddy`
 
 - 审计遗留 3 项（F-28 / AF-1 / AF-2 / F-21 已修，权威清单见 `docs/issue/2026-11-15-00-deep-audit.md` 修复状态）：
   - 需先定口径：F-25（「定义列出现」是否算已收录）、F-19（连 doctor 排除行清单 + manifest 一起改）

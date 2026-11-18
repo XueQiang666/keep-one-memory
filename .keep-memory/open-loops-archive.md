@@ -38,3 +38,10 @@
 
 <!-- kom-tidy:7b00f7448b -->
 - [x] （接自焦点 2026-11-18）F-21 已修并推送（0.0.45，9d023e1）；commit/push 已完成
+
+## 2026-11-18 16:44 tidy（转出 3 条：完成态 3 · 焦点快照 0 · 现场 0）
+
+<!-- kom-tidy:55aaf67960 -->
+- [x] （接自焦点 2026-11-18）0.0.45 已推送（9d023e1）；三台 SessionEnd 与 F-25 已并入新焦点
+- [x] （接自焦点 2026-11-18）0.0.43 早并入 c19b720 起的提交，快照过期
+- [x] WorkBuddy 桌面版 hook 已装（2026-11-18 核对：SessionStart + SessionEnd）；重装用 `kom hook install --target=workbuddy`
