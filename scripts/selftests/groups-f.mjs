@@ -638,6 +638,7 @@ function G62() {
     assert('A1 入口表由注册表派生', /EDITOR_REGISTRY\.filter/.test(baseSrc) && /export const EDITOR_ENTRIES/.test(baseSrc));
     assert('A1 安装检查表由注册表派生', /EDITOR_REGISTRY\.filter/.test(docSrc) && /export const SKILL_INSTALL_DIRS/.test(docSrc));
     assert('A1 Qoder 与 WorkBuddy 在注册表', baseSrc.includes("'.qoder-cn'") && baseSrc.includes("'.workbuddy'"));
+    assert('A1 CodeBuddy 在注册表且指向规则文件', baseSrc.includes("'.codebuddy'") && baseSrc.includes('.codebuddy/rules/RULE.mdc'));
   }
 }
 

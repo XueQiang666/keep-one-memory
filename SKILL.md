@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。当开始项目工作、切换编辑器或会话、需要恢复「最近/正在干什么」、用户说「记一下/记住」、完成任务需留下下次上下文时调用。"
-version: 0.0.45
+version: 0.0.47
 ---
 
 # Keep One Memory（kom）
@@ -48,6 +48,7 @@ version: 0.0.45
 - **开场可由宿主保证**（`kom hook install`）：把 SessionStart 钩子写进编辑器配置，新会话由宿主跑
   `kom boot`（与 recall 同一份清单、跳过瘦身、只落读侧指纹），不再依赖模型记得调 recall。
   WorkBuddy / WorkBuddy AI / Qoder / Qoder CN / Trae / Trae CN 写 `--format=json`，CodeBuddy 写 `--format=plain`；多数宿主装完需重启（配置在启动时快照），Qoder CN 实测新开会话即生效。Trae 的全局配置是独立的 `hooks.json`，且官方六类事件里没有 SessionEnd——只能装开场，散场取证装不了；Windows 下 Trae 用 PowerShell 执行 hook，命令前带 `& ` 调用符。
+- **会话中查具体条目用 `kom search <关键词…>`**：条目级检索、结果带 id，比整文件翻读快；没装钩子、模型没跑 recall 的会话里，常驻指针块也会给同一条提示。
 - **主动提议安装**：`doctor` 报「读侧从未记账 / 读侧 N 天未跑」，或用户首次在本项目用本技能时，
   主动问一次「要不要装 SessionStart 钩子（`kom hook install`）」，并讲清代价：编辑器 `settings.json`
   里多一条 SessionStart 配置、多数宿主装完要重启。用户拒绝就不再重复问，等他自己提起或体检再次报红；

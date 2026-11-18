@@ -30,6 +30,8 @@ export const EDITOR_REGISTRY = [
   { name: 'opencode', dir: '.config/opencode', file: '.config/opencode/AGENTS.md', header: '# AGENTS.md' },
   // gemini-cli 同源目录结构（commands/file-history/shell-snapshots），沿用 QWEN.md 惯例
   { name: 'QwenWork CN', dir: '.qwenworkcn', file: '.qwenworkcn/QWEN.md', header: '# QWEN.md', skillSub: 'skills' },
+  // CodeBuddy 的用户级规则文件（UI「用户规则」= alwaysApply 的 RULE.mdc，YAML 头 + Markdown）
+  { name: 'CodeBuddy', dir: '.codebuddy', file: '.codebuddy/rules/RULE.mdc', header: '# RULE.mdc', skillSub: 'skills' },
   // 只有技能目录、没有已知全局指令文件的编辑器：doctor 检查安装形态并标「按需加载」
   { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
   { name: 'Qoder', dir: '.qoder-cn', file: null, skillSub: 'skills' },

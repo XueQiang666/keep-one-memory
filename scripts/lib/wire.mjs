@@ -200,6 +200,8 @@ export function wireGlobal(args = {}) {
       ]
       : []),
     `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
+    // 检索引导必须进常驻块：只写在 recall 输出里，没装钩子/没跑 recall 的会话看不到这个能力。
+    `- 查具体条目（历史决策 / 术语 / 日志细节）先跑 \`node ${quotedCli} search <关键词…>\`：条目级检索、带 id，比盲读文件快；不确定记忆里有没有时也用它。`,
     // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
     `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`，知识类用 \`--note\`。`,
   ];
@@ -232,7 +234,7 @@ export function wireGlobal(args = {}) {
   if (wired === 0) {
     if (broken.length) warn(`本次未写入任何入口（${broken.length} 个残缺、${skipped.length} 个未安装）`);
     else warn('未发现任何已安装编辑器的指令文件，本次没有写入');
-    info('支持的入口：~/.claude/CLAUDE.md、~/.codex/AGENTS.md、~/.zcode/AGENTS.md、~/.gemini/GEMINI.md、~/.config/opencode/AGENTS.md');
+    info('支持的入口：~/.claude/CLAUDE.md、~/.codex/AGENTS.md、~/.zcode/AGENTS.md、~/.gemini/GEMINI.md、~/.config/opencode/AGENTS.md、~/.qwenworkcn/QWEN.md、~/.codebuddy/rules/RULE.mdc、~/.dsh/AGENTS.md');
     info('安装任意一个后重跑 kom wire');
   } else {
     info(`本次共写入 ${wired} 个入口${broken.length ? `；另有 ${broken.length} 个残缺入口未写入` : ''}`);
@@ -266,6 +268,8 @@ export function wireProjectAgents(root, memDir) {
   const lines = [
     `- 项目记忆（开工先读）：\`${rel}/INDEX.md\`（定位 / 常用命令 / 术语）与 \`${rel}/open-loops.md\`（进度接力棒，接着上次干）。`,
     `- 本项目约定见 \`${rel}/conventions.md\`；历史决策见 \`${rel}/decisions.md\`。`,
+    // 项目块也写检索引导：它是随 git 走、跨机器生效的那一份，不依赖本机是否装了钩子。
+    `- 查具体条目先检索：\`kom search <关键词…>\`（条目级、带 id；跨层含日志与归档），比盲读文件快。`,
     // 项目块同样要写「收尾」：只在开场读、收尾不写，接力棒与日志会停在旧水位（用户反馈的断链点）。
     `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：用 \`kom log "<摘要>" --focus "<下一步>"\`（或 \`kom focus "<焦点>"\`）更新 \`${rel}/open-loops.md\` 与当日 \`${rel}/log/\`；不写等于下次会话从旧水位开始。`,
     // 项目块随 git 走、跨机器共享，不写本机绝对路径；指向全局指针块里已写好的脚本路径（审计 D7）

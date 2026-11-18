@@ -3,6 +3,25 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.47 — 2026-11-18
+
+### 新增：CodeBuddy 进入内置编辑器注册表（指针可达用户规则文件）
+
+- CodeBuddy 的用户级规则 `~/.codebuddy/rules/RULE.mdc`（CodeBuddy 设置里「用户规则 / alwaysApply」就是它）此前只能靠 `editors.json` 手工挂；现纳入 `EDITOR_REGISTRY`：`.codebuddy` 目录存在即由 `kom wire` 自动维护指针块。
+- 与钩子通道互补：CodeBuddy 已有 SessionStart / SessionEnd；这次补的是常驻指令通道——没跑 hook 的会话也能看到 recall 与 `kom search` 引导。
+- 注册表断言新增 1 条：CodeBuddy 在册且 file 指向 `rules/RULE.mdc`；`wire` 的「支持的入口」提示同步补上该路径。
+- 本机 `editors.json` 里临时的同名自定义条目已删，避免与内置入口重复（载荷按绝对路径去重，但配置应单一来源）。
+
+## 0.0.46 — 2026-11-18
+
+### 优化：检索引导进常驻指针与 SKILL
+
+- 背景：`kom search` 原来只在 recall/boot 输出末尾与 SKILL 加载后可见；没装钩子、模型也没跑 recall 的会话看不到这个能力。用户拍板「常驻指针 + SKILL」双写。
+- `kom wire` 的全局指针块新增一行检索引导（带脚本绝对路径的 `search` 命令）；`kom init` 写的项目 `AGENTS.md` 块也新增一行（不带本机路径，随 git 跨机器生效）。
+- `SKILL.md` / `SKILL.en.md` 的 RECALL 节各补一条「会话中查具体条目用 `kom search`」。
+- 指针块断言新增 2 条：全局块与项目块都必须含检索引导（缺任一处即红）。
+- 已装机的旧指针块不会自动更新：需要重跑 `kom wire` / `kom init` 才拿到新行。
+
 ## 0.0.45 — 2026-11-18
 
 ### 修复：MEMVER 指纹归一化（F-21）

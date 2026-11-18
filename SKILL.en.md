@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.45
+version: 0.0.47
 ---
 
 # Keep One Memory（kom）
@@ -59,6 +59,7 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
   restart. If the user declines, do not ask again until they raise it or `doctor` flags it anew; `kom init`
   prints the same hint at the end (`--no-hook` silences it).
 - `kom recall` prints the must-read set (2 global preference files + INDEX + baton + latest log), the **git scene** (branch / uncommitted changes / unpushed commits / last commit) and the **MEMVER fingerprint** (content hash — cloud-drive mtime drift does not trigger false alarms).
+- **In-session lookup**: `kom search <terms…>` does entry-level retrieval with ids across layers; prefer it over blindly reading whole files. `recall` / `boot` also print this hint in their "on demand" line.
 - **Scene check**: uncommitted changes the baton never mentions mean the baton may be stale — trust the scene, confirm the difference with the user first. If the baton's "notes / scene status" declares where changes went (pushed as wip / on another machine), the declaration wins over the local SCENE.
 - **Write-before reconciliation is on by default**: read commands persist a last-read fingerprint; before writing memory (focus / log / batch / release / tidy) it is compared automatically and the write is refused when the layer changed externally within what this machine can detect (an explicit `--if-ver <fingerprint>` wins). If the fingerprint changed, replay `git log -p -- .keep-memory` first; a branch change too means a git checkout, not a parallel writer.
 - **Protection boundary (best-effort)**: catches two local processes writing at once, direct edits between read and write, and `tidy` crash reruns. It cannot catch two live sessions feeding each other, delayed cloud-drive sync, an editor writing right after an edit, or cross-machine concurrency — those rely on MEMVER + `git log -p` + manual merges. Not a hard guarantee.

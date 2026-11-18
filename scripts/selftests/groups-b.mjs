@@ -983,6 +983,8 @@ function G27() {
     const projectMd = read(path.join(s.proj, 'AGENTS.md')) || '';
     assert('全局指针块含收尾要写', globalMd.includes('收尾要写') && globalMd.includes('log "<摘要>" --focus'), globalMd.slice(-200));
     assert('项目 AGENTS 含收尾要写', projectMd.includes('收尾要写') && projectMd.includes('kom log'), projectMd.slice(-200));
+    assert('全局指针块含检索引导', globalMd.includes('search <关键词'), globalMd.slice(-400));
+    assert('项目 AGENTS 含检索引导', projectMd.includes('kom search'), projectMd.slice(-400));
     assertIncludes('recall 末尾提示收尾要写', kom(['recall'], s).out, '收尾要写');
     assertIncludes('recall 提示 log/focus 命令', kom(['recall'], s).out, 'kom log "<摘要>" --focus');
   }
