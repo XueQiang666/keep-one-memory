@@ -80,6 +80,7 @@
 //   reflect-read reflect 的只读面（反思提醒 / 漏检账本 / 评测口径）：不写文件、不取锁、不登记写者
 //   reflect-read-extra reflect 的检测器只读面（重复 / 老化 / 缺词）：依赖 learned，供 improve 共用
 //   reflect     深度反思：检测 + 机械应用（写侧）；纯读导出统一在 reflect-read / reflect-read-extra
+//   pairwise    两两相似度内核（cross 聚类 / global-tidy 并条 / bench --pairwise 压测共用）
 //   tidy        机械瘦身
 //   loops       接力棒写侧（focus / log）
 //   search      跨层检索
@@ -93,7 +94,7 @@ import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/arg
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdBench } from './lib/bench.mjs';
 import { cmdBoot } from './lib/boot.mjs';
-import { cmdBenchScale } from './lib/scale.mjs';
+import { cmdBenchPairwise, cmdBenchScale } from './lib/scale.mjs';
 import { cmdCapture } from './lib/capture.mjs';
 import { cmdConfig } from './lib/config.mjs';
 import { cmdImprove } from './lib/improve.mjs';
@@ -274,6 +275,12 @@ function usage() {
                              判定只对 @20000 生效（阈值 热读 p95 500ms / MEMVER 写 300ms）；
                              未覆盖 20000 就明说不判定，不拿小档冒充结论
                              status 读这条账本展示「规模实测」，不现场压测
+  kom bench --pairwise <n[,n…]> [--json]
+                             两两相似度内核压测（CR-7）：合成多项目条目，量跨项目聚类与
+                             全局并条候选的 O(n²) 内核耗时（默认建议 200,500,1000）
+                             纯内存夹具，不建沙箱、不碰真实记忆层；输出首末档斜率判定
+                             条目超限（cross.pairwiseMaxEntries）时的降级计数在
+                             status --cross / tidy --global 输出里，不在这里
   kom ui [--out <路径|->] [--open]
                              只读单页健康面板：条目/冷条目/废弃/待确认、文件健康表、冷条目榜、
                              未收口（焦点/下一步/断链/capture 快照）、近 30 天活跃度
@@ -342,8 +349,9 @@ try {
     case 'harvest': cmdHarvest(args); break;
     case 'capture': cmdCapture(args); break;
     case 'bench':
-      // 两种口径互斥：--from 跑真实语料（质量），--scale 跑合成规模（成本）
+      // 三种口径互斥：--from 跑真实语料（质量），--scale 跑单项目规模，--pairwise 跑两两内核（O(n²)）
       if (String(args.options?.scale || '').trim()) cmdBenchScale(args);
+      else if (String(args.options?.pairwise || '').trim()) cmdBenchPairwise(args);
       else cmdBench(args);
       break;
     case 'ui': cmdUi(args); break;

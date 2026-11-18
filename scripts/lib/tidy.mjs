@@ -11,7 +11,7 @@ import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SU
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
-import { requireProject } from './project.mjs';
+import { findProject, requireProject } from './project.mjs';
 import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 import { cfgInt } from './config.mjs';
 
@@ -622,7 +622,8 @@ export function cmdTidy(args) {
   const dry = !!args.flags['dry-run'];
   // 全局层瘦身（G2）：不依赖项目层，故在 requireProject 之前分流
   if (args.flags.global) {
-    const g = tidyGlobal({ dryRun: dry });
+    // 项目参数（两两比较上限）只在能从 CWD 认出项目时生效；认不出就用默认值。
+    const g = tidyGlobal({ dryRun: dry, proj: findProject(process.cwd()) });
     if (!g.files.length) {
       warn('全局记忆未初始化或无内容文件 → kom init --global');
       return;

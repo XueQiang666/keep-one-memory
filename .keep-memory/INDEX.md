@@ -24,6 +24,7 @@
 | `scripts/lib/reflect-read.mjs` | reflect 的只读面：反思提醒 / 漏检账本 / 评测口径（rankOf）；**不写文件、不取锁**（recall 只许依赖它） | 组 117 只读层归属表守护 |
 | `scripts/lib/reflect-read-extra.mjs` | reflect 的检测器只读面：重复结论 / 待确认老化 / 缺词（依赖 learned）；improve 与 reflect 共用 | 不写文件、不取锁；组 117 登记依赖面 |
 | `scripts/lib/reflect.mjs` | 确定性反思写侧：`--apply` 机械处置、`--dismiss` 判噪、`--eval` 质量度量、`--global` 全局反思 | 不调用模型；纯读导出在 reflect-read / reflect-read-extra |
+| `scripts/lib/pairwise.mjs` | 两两相似度内核：跨项目聚类（`pairwiseClusters`）/ 全局并条候选（`pairwisePairs`） | 纯计算；`bench --pairwise` 直接压测这两处 O(n²) |
 | `scripts/lib/timeliness.mjs` | 全局条目标记统计：`[待验证]` 超期 / `[已过期]` 悬空 / `[已验证]` | 只读 |
 | `scripts/lib/cross.mjs` | 跨项目模式发现：2-gram 聚类，≥2 项目提名 | 只提名不提升 |
 | `scripts/lib/global-tidy.mjs` | 全局层瘦身：废弃轮转 / 12KB 软预算 / 并条候选 | 只搬不删 |

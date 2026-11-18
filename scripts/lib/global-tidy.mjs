@@ -12,8 +12,9 @@ import { candidateKey, globalDismissPath, isDismissed, readDismissedAt } from '.
 import { entryBody } from './entries.mjs';
 import { lockForCommand } from './lock.mjs';
 import { archiveMarker } from './markdown.mjs';
+import { pairwisePairs } from './pairwise.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
-import { grams, jaccard } from './text-sim.mjs';
+import { grams } from './text-sim.mjs';
 import { cfgInt, cfgNum } from './config.mjs';
 
 // 单文件软预算：全局层是每会话全量注入，不是档案柜。
@@ -33,10 +34,13 @@ export const GLOBAL_DUP_MIN_LEN = 20;
 
 const ENTRY_RE = /^-\s+\d{4}-\d{2}-\d{2}\s·/;
 
-// 返回 { files, moved, dupCandidates, dryRun }
+// 返回 { files, moved, dupCandidates, truncated, cap, dryRun }
+// truncated：超两两比较上限而没参与并条比对的条目 [{ f, count }]——超限降级必须可数。
 export function tidyGlobal(opts = {}) {
   const dryRun = !!opts.dryRun;
-  const report = { files: [], moved: 0, dupCandidates: [], dryRun };
+  const proj = opts.proj || null;
+  const cap = cfgInt(proj, 'cross.pairwiseMaxEntries');
+  const report = { files: [], moved: 0, dupCandidates: [], truncated: [], cap, dryRun };
   if (!exists(GLOBAL_HOME)) return report;
   if (!dryRun) lockForCommand(GLOBAL_HOME, 'tidy --global');
   // 全局判噪表：人工否决过的并条候选不再列出（键 = dup:两条正文排序后的内容哈希）
@@ -93,15 +97,15 @@ export function tidyGlobal(opts = {}) {
       .filter(i => !lines[i].includes('[已废弃'))
       .map(i => ({ i, body: entryBody(lines[i]) }))
       .filter(e => e.body && e.body.length >= GLOBAL_DUP_MIN_LEN);
-    for (let a = 0; a < entries.length; a++) {
-      for (let b = a + 1; b < entries.length; b++) {
-        const sim = jaccard(grams(entries[a].body), grams(entries[b].body));
-        if (sim >= globalDupSim()) {
-          const key = candidateKey('dup', [entries[a].body, entries[b].body].sort().join('\n'));
-          if (!isDismissed(dismissed, key)) {
-            report.dupCandidates.push({ f, lineA: entries[a].i + 1, lineB: entries[b].i + 1, sim, key });
-          }
-        }
+    if (entries.length > cap) {
+      report.truncated.push({ f, count: entries.length - cap });
+      entries.length = cap;
+    }
+    const pairs = pairwisePairs(entries.map(e => grams(e.body)), globalDupSim());
+    for (const p of pairs) {
+      const key = candidateKey('dup', [entries[p.a].body, entries[p.b].body].sort().join('\n'));
+      if (!isDismissed(dismissed, key)) {
+        report.dupCandidates.push({ f, lineA: entries[p.a].i + 1, lineB: entries[p.b].i + 1, sim: p.sim, key });
       }
     }
   }
@@ -121,6 +125,10 @@ export function reportGlobalTidy(r) {
     const kb = (x.bytes / 1024).toFixed(1);
     if (x.overBudget) warn(`${x.f}: ${kb}KB 超 ${(globalBudgetBytes() / 1024) | 0}KB 软预算：先轮转 [已废弃]、再并条，最后才考虑人工压缩`);
     else info(`${x.f}: ${kb}KB / 预算 ${(globalBudgetBytes() / 1024) | 0}KB`);
+  }
+  const truncated = (r.truncated || []).reduce((n, x) => n + x.count, 0);
+  if (truncated) {
+    warn(`全局并条比对已截断 ${truncated} 条（上限 ${r.cap}）：${r.truncated.map(x => `${x.f} ${x.count} 条`).join('、')}；调大 kom config set cross.pairwiseMaxEntries <n> --basis "<依据>"`);
   }
   if (r.dupCandidates.length) {
     warn(`全局同主题候选 ${r.dupCandidates.length} 对（相似度 ≥${globalDupSim()}）：人工判断是否同一件事的多个版本，并条或标 [已废弃]`);

@@ -10,10 +10,11 @@ import { GLOBAL_HOME, readText, stripComments } from './base.mjs';
 import { candidateKey, globalDismissPath, isDismissed, readDismissedAt } from './candidates.mjs';
 import { entryBody } from './entries.mjs';
 import { fenceStates } from './markdown.mjs';
+import { pairwiseClusters } from './pairwise.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { registryRows } from './search.mjs';
 import { grams, jaccard } from './text-sim.mjs';
-import { cfgNum } from './config.mjs';
+import { cfgInt, cfgNum } from './config.mjs';
 
 // 跨项目聚类取 related 档（不同措辞表达同一原则；宁多提，人工判）。
 // 单点在 config.defaults.json（scope=global）：默认值必须等于 SIMILARITY_TIERS.related，
@@ -61,10 +62,16 @@ function globalEntries() {
   return out;
 }
 
-// 返回 { patterns: [{ projects, sample, members }], scanned: { projects, entries } }
-export function findCrossProjectPatterns() {
+// 两两比较的条目上限：O(n²) 无上限会把 recall 拖成秒级卡顿。
+// 超限只截断「比较面」并回传计数，由调用方点名（不静默、不改变已扫描总数）。
+export function pairwiseMaxEntries(proj = null) {
+  return cfgInt(proj, 'cross.pairwiseMaxEntries');
+}
+
+// 返回 { patterns: [{ projects, sample, members }], scanned: { projects, entries, truncated } }
+export function findCrossProjectPatterns(proj = null) {
   const rows = registryRows();
-  const scanned = { projects: 0, entries: 0 };
+  const scanned = { projects: 0, entries: 0, truncated: 0 };
   if (rows.length < 2) return { patterns: [], scanned };
   const entries = [];
   const seen = new Set();
@@ -77,33 +84,22 @@ export function findCrossProjectPatterns() {
   }
   scanned.projects = seen.size;
   scanned.entries = entries.length;
+  const cap = pairwiseMaxEntries(proj);
+  if (entries.length > cap) {
+    scanned.truncated = entries.length - cap;
+    entries.length = cap;
+  }
   if (entries.length < 2) return { patterns: [], scanned };
 
-  // 并查集：两两比较建边，连通分量即「同一模式」
-  const parent = entries.map((_, i) => i);
-  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) parent[rb] = ra; };
-  const pairSim = new Map();
-  for (let i = 0; i < entries.length; i++) {
-    for (let j = i + 1; j < entries.length; j++) {
-      if (entries[i].project === entries[j].project) continue; // 同项目内不算跨项目
-      const s = jaccard(entries[i].grams, entries[j].grams);
-      if (s >= crossSimMin()) { union(i, j); pairSim.set(`${i}:${j}`, s); }
-    }
-  }
-
-  const clusters = new Map();
-  entries.forEach((e, i) => {
-    const r = find(i);
-    if (!clusters.has(r)) clusters.set(r, []);
-    clusters.get(r).push(e);
-  });
+  // 并查集：两两比较建边，连通分量即「同一模式」（内核单点在 pairwise.mjs）
+  const clusters = pairwiseClusters(entries.map(e => e.grams), entries.map(e => e.project), crossSimMin());
 
   const promoted = globalEntries();
   // 全局判噪表：人工否决过的候选不再提名。键 = cross:内容哈希（条目行号会漂移，不能进键）。
   const dismissed = readDismissedAt(globalDismissPath());
   const result = [];
-  for (const members of clusters.values()) {
+  for (const idxs of clusters) {
+    const members = idxs.map(i => entries[i]);
     const projects = [...new Set(members.map(m => m.project))];
     if (projects.length < 2) continue;
     // 代表文本：取最短的一条（最短通常是最凝练的表述）；sample 只用于展示

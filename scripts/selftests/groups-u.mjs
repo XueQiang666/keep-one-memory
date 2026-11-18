@@ -1,9 +1,9 @@
-// 批四修复卡（2026-11-18-04）：CR-6 只读层归属表。
+// 批四 / 批五修复卡（2026-11-18-04）：CR-6 只读层归属表；CR-7 两两内核压测与超限降级。
 // 从 groups-e 拆出：组 46 的架构块接近 60KB 上限，守卫本体留在调用侧，表与断言独立成组。
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, assert, group, read } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 
 // ---------- 组 117：只读层归属表（CR-6）----------
 // AF-1 的「禁边」只拦已知走法；这里改成表：读侧模块的全量依赖边逐条登记，多一条就红。
@@ -26,9 +26,9 @@ function G117() {
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
-    cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'prefs', 'search', 'text-sim'],
+    cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
     hits: ['base', 'markdown', 'project', 'search'],
-    scale: ['base', 'lock', 'memory', 'project', 'search'],
+    scale: ['base', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
     wrapup: ['base', 'git', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
     timeliness: ['base', 'config', 'markdown', 'prefs'],
@@ -74,6 +74,74 @@ function G117() {
     && !/from\s+['"]\.\/reflect\.mjs['"]/.test(libSource('bench.mjs')));
 }
 
+// ---------- 组 118：规模护栏——两两内核压测与超限降级（CR-7 / F-26）----------
+function G118() {
+  group('规模护栏：两两内核压测与超限降级（CR-7）');
+
+  // 压测档：三档 + 斜率判定；JSON 机读
+  {
+    const s = sandbox({});
+    const r = kom(['bench', '--pairwise', '100,200,400'], s);
+    const rows = (r.out.match(/^\s+\d+\s+\d+\s+\d+\s*$/gm) || []).length;
+    assert('pairwise 压测三档输出', r.code === 0 && rows === 3, `code=${r.code} rows=${rows} ${r.out}${r.err}`);
+    assertIncludes('pairwise 输出斜率判定', r.out, '斜率判定');
+    const j = kom(['bench', '--pairwise', '100,200', '--json'], s);
+    let o = null;
+    try { o = JSON.parse(j.out); } catch { /* 下面断言报 */ }
+    assert('pairwise JSON 可解析且含两档与斜率', j.code === 0 && !!o && o.kind === 'pairwise'
+      && Array.isArray(o.sizes) && o.sizes.length === 2 && o.slope && typeof o.slope.crossRatio === 'number',
+      String(j.out).slice(0, 160));
+  }
+
+  // 口径互斥：--pairwise 不得与 --scale / --from 混用
+  {
+    const s = sandbox({});
+    const r = kom(['bench', '--pairwise', '100', '--scale', '100'], s);
+    assert('pairwise 与 scale 互斥', r.code !== 0 && /不能与/.test(r.err + r.out), r.err || r.out);
+  }
+
+  // 跨项目聚类超限：两项目 6 条条目，cap=1 → 已截断 5 条
+  {
+    const s1 = sandbox({ name: 'p1' });
+    const s2 = sandbox({ name: 'p2' });
+    kom(['init', '--global'], s1);
+    kom(['init'], s1);
+    kom(['init'], s2, { home: s1.home });
+    const entries = [
+      '- 统一使用 pnpm 管理依赖，禁止 npm 混用',
+      '- 提交信息中文，分支用 feat/fix 前缀',
+      '- 新增组件必须同目录放样式文件',
+    ];
+    for (const s of [s1, s2]) {
+      const p = path.join(MEM(s), 'conventions.md');
+      write(p, `${read(p)}\n${entries.join('\n')}\n`);
+    }
+    const base = kom(['status', '--cross'], s1);
+    assert('默认上限不截断（未触发降级提示）', base.code === 0 && !base.out.includes('已截断'), base.out);
+    const set = kom(['config', 'set', 'cross.pairwiseMaxEntries', '1', '--basis', '自测：验证降级计数'], s1);
+    assert('cap 可被项目配置覆盖', set.code === 0, set.err || set.out);
+    const r = kom(['status', '--cross'], s1);
+    assert('跨项目聚类超限输出「已截断 5 条」', r.code === 0 && r.out.includes('已截断 5 条'), r.out);
+    assertIncludes('降级提示带上限与调大方式', r.out, 'cross.pairwiseMaxEntries');
+  }
+
+  // 全局并条超限：4 条带日期条目，cap=1 → 已截断 3 条
+  {
+    const s = sandbox({});
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const p = path.join(s.home, 'profile.md');
+    const extra = [1, 2, 3, 4].map(i => `- ${TODAY} · 偏好 ${i}：先看证据再下结论，记录 ${i}。出处：自测`).join('\n');
+    write(p, `${read(p)}\n${extra}\n`);
+    const base = kom(['tidy', '--global', '--dry-run'], s);
+    assert('全局并条默认不截断', base.code === 0 && !base.out.includes('已截断'), base.out + base.err);
+    kom(['config', 'set', 'cross.pairwiseMaxEntries', '1', '--basis', '自测：验证并条降级计数'], s);
+    const r = kom(['tidy', '--global', '--dry-run'], s);
+    assert('全局并条超限输出「已截断 3 条」', r.code === 0 && r.out.includes('已截断 3 条'), r.out + r.err);
+  }
+}
+
 export const groups = [
   { n: 117, fn: G117 },
+  { n: 118, fn: G118 },
 ];

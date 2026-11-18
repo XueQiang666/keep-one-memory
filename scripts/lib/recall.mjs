@@ -24,7 +24,7 @@ import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.m
 import { pendingNote, unclosedNote } from './capture.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
-import { findCrossProjectPatterns, crossSimMin } from './cross.mjs';
+import { findCrossProjectPatterns, crossSimMin, pairwiseMaxEntries } from './cross.mjs';
 import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
 import { evalCoverage, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
 import { coldFiles } from './hits.mjs';
@@ -683,7 +683,10 @@ export function cmdStatus(args = {}) {
   // 跨项目模式自动发现（L1）：不等 [待提升] 手工标记，主动扫已登记项目的条目簇。
   // 语义门槛（够不够第 3 次复现、该不该提升）仍是 agent 判断——这里只保证「候选不靠谁想起来」。
   if (args.flags && args.flags.cross) {
-    const { patterns, scanned } = findCrossProjectPatterns();
+    const { patterns, scanned } = findCrossProjectPatterns(proj);
+    if (scanned.truncated) {
+      warn(`跨项目聚类已截断 ${scanned.truncated} 条（上限 ${pairwiseMaxEntries(proj)}）：只比较前 ${scanned.entries} 条；调大 kom config set cross.pairwiseMaxEntries <n> --basis "<依据>"`);
+    }
     if (!patterns.length) {
       info(`跨项目模式候选：无（已扫描 ${scanned.projects} 个项目 / ${scanned.entries} 条条目，未发现 ≥${crossSimMin()} 相似度的跨项目模式）`);
     } else {

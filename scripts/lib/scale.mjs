@@ -23,7 +23,9 @@ import { DAY_MS, TEMPLATES, fail, nowStamp, readForRewrite, readText, todayStr, 
 import { withBestEffortLock } from './lock.mjs';
 import { memVersion } from './memory.mjs';
 import { requireProject, scaffold } from './project.mjs';
+import { pairwiseClusters, pairwisePairs } from './pairwise.mjs';
 import { searchMemory } from './search.mjs';
+import { SIMILARITY_TIERS, grams } from './text-sim.mjs';
 
 // 判定单点：bench 输出、status 画像、文档口径都读这里，禁止各写一份
 export const SCALE_THRESHOLDS = { n: 20000, hotP95Ms: 500, memverMs: 300 };
@@ -161,6 +163,78 @@ export function measureScale(size, rounds = 3) {
   });
 
   return { n: size, rounds, ...read, ...write };
+}
+
+// ---------- 多项目登记册压测档（CR-7 / F-26）----------
+// 只量两两内核（pairwise.mjs）：文件读取是 O(n)，斜率由比较面决定；
+// 夹具纯内存合成，不建沙箱、不碰真实记忆层，比单项目档隔离得更彻底。
+export const PAIRWISE_SIZES = [200, 500, 1000];
+export const PAIRWISE_MAX_SIZE = 5000;
+const PAIRWISE_PROJECTS = 10;
+
+export function buildPairwiseFixture(n) {
+  const gramsList = [];
+  const projects = [];
+  for (let i = 0; i < n; i++) {
+    const body = `统一口径 ${i % 37}：${'填充'.repeat(i % 5)} 记录${i}`;
+    gramsList.push(grams(body));
+    projects.push(`p${i % PAIRWISE_PROJECTS}`);
+  }
+  return { gramsList, projects };
+}
+
+export function measurePairwise(size, rounds = 3) {
+  const { gramsList, projects } = buildPairwiseFixture(size);
+  const time = (fn) => {
+    const t = [];
+    for (let i = 0; i < rounds; i++) {
+      const t0 = performance.now();
+      fn();
+      t.push(performance.now() - t0);
+    }
+    return Math.round(Math.min(...t));
+  };
+  // 档位与默认阈值同源：cross.simMin 默认 = related，global.dupSim 默认 = rewrite
+  const crossMs = time(() => pairwiseClusters(gramsList, projects, SIMILARITY_TIERS.related));
+  const dupMs = time(() => pairwisePairs(gramsList, SIMILARITY_TIERS.rewrite));
+  return { n: size, rounds, crossMs, dupMs };
+}
+
+// 斜率判定：末档/首档耗时比 ÷ (档位比)²。≈1 即 n²；判据只描述形状，不设通过线。
+export function judgePairwiseSlope(rows) {
+  if (!rows || rows.length < 2) return { ok: false, growth: 0, crossRatio: 0, dupRatio: 0, verdict: '档位不足两档，无法判定斜率' };
+  const a = rows[0];
+  const b = rows[rows.length - 1];
+  const growth = (Number(b.n) / Number(a.n)) ** 2;
+  const ratio = (x, y) => Number((x / Math.max(0.05, y)).toFixed(2));
+  const crossRatio = ratio(b.crossMs / growth, a.crossMs);
+  const dupRatio = ratio(b.dupMs / growth, a.dupMs);
+  const shape = (x) => (x >= 0.5 && x <= 2 ? '≈n²' : (x < 0.5 ? '低于 n²' : '高于 n²'));
+  return {
+    ok: true, growth: Number(growth.toFixed(1)), crossRatio, dupRatio,
+    verdict: `跨项目聚类 ${shape(crossRatio)}（实测/预测 ${crossRatio}）· 并条候选 ${shape(dupRatio)}（实测/预测 ${dupRatio}）`,
+  };
+}
+
+export function cmdBenchPairwise(args) {
+  const raw = String(args.options?.pairwise || '').trim();
+  if (args.options?.from || args.options?.with || String(args.options?.scale || '').trim()) {
+    fail('--pairwise 不能与 --from/--with/--scale 同用：口径互斥（语料质量 / 单项目规模 / 两两内核）');
+  }
+  const sizes = parseScaleSizes(raw, undefined).sizes;
+  const tooBig = sizes.filter(n => n > PAIRWISE_MAX_SIZE);
+  if (tooBig.length) fail(`--pairwise 档位上限 ${PAIRWISE_MAX_SIZE}（O(n²) 会更慢，压测本身成了负担）：${tooBig.join(',')}`);
+  const rows = sizes.map(n => measurePairwise(n));
+  const slope = judgePairwiseSlope(rows);
+  if (args.flags?.json) {
+    console.log(JSON.stringify({ kind: 'pairwise', sizes: rows, slope }, null, 2));
+    return;
+  }
+  const head = ['条目', '跨项目聚类ms', '并条候选ms'];
+  const body = rows.map(r => [String(r.n), String(r.crossMs), String(r.dupMs)]);
+  console.log(renderTable(head, body));
+  console.log(`斜率判定（首档→末档，n² 应放大 ${slope.growth} 倍）：${slope.verdict}`);
+  console.log('  说明：只量两两内核，不含文件读取（O(n)）；超限降级的计数在 status --cross / tidy --global 输出。');
 }
 
 // ---------- 判定 ----------
@@ -311,6 +385,9 @@ export function cmdBenchScale(args) {
   const rawScale = String(args.options?.scale || '').trim();
   if (args.options?.from || args.options?.with) {
     fail('--scale 不能与 --from/--with 同用：前者压测合成的规模夹具，后者跑真实语料（两种口径不能混）');
+  }
+  if (String(args.options?.pairwise || '').trim()) {
+    fail('--scale 不能与 --pairwise 同用：一个量单项目规模，一个量两两内核（两种口径不能混）');
   }
   if (args.flags?.verbose) fail('--verbose 只用于 --from 语料模式：--scale 规模压测的输出已经逐档给全字段');
   const { sizes, rounds } = parseScaleSizes(rawScale, args.options?.rounds);

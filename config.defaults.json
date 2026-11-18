@@ -303,6 +303,15 @@
       "label": "跨项目模式去重相似度（已提名的不重复提）",
       "why": "与 SIMILARITY_TIERS.rewrite 同档（同一句话的改写）"
     },
+    "cross.pairwiseMaxEntries": {
+      "value": 2000,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 100000,
+      "label": "两两相似度比较的条目上限（跨项目聚类 / 全局并条）",
+      "why": "O(n²) 无上限会秒级卡顿；超限显式降级并报「已截断 N 条」。2000 是临时护栏，等真实大登记册样本再定值（挂账 2026-11-18-04 CR-7）"
+    },
     "global.timelinessDays": {
       "value": 30,
       "type": "int",
