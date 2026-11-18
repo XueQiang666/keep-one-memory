@@ -11,14 +11,12 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 0.0.44 已提交 c19b720（push 本轮完成）；下一步真实关会话验证 SessionEnd；Trae 全局 Hook 已代开、运行方式=本地自动运行，WorkBuddy/Trae/DSH 验证实例已关闭。（2026-11-18）
+- [ ] paraphrase-16 种子集已建（R@5 0/12，控制跑 1.0，未接 CI 门）；下一步：F-25/F-21 拍板或 commit（均需令）（2026-11-18）
 
 ## 下一步
 - （接自焦点 2026-11-18）0.0.43 已交付未提交（SessionEnd 散场取证；宿主级触发待真实关会话）→ 下一步 commit 或 paraphrase 题集（push 需明说）
-- 提交 0.0.42 + 0.0.43（0.0.43 含 SessionEnd 散场取证；commit 需你明说）
-- 推送 0.0.41 + 0.0.42 + 0.0.43（本地领先 origin/master 1 个提交，加完两笔变 3 个）——按约定 push 需你明说
-- 宿主级 SessionEnd 触发核对：四台已装，真实关闭会话/退出应用后看 `.keep-memory/local/pending/<日期>.json` 是否带 `unflushed`；API stop 不算会话结束
-- 补 paraphrase 题集（方案 A 的唯一前置，本轮未建；见 `docs/issue/2026-11-18-03-recall-quality-backlog.md`）
+- 宿主级 SessionEnd 触发核对：Qoder CN 已验证（2026-11-18 14:55）；Qoder / CodeBuddy / WorkBuddy AI 三台已装待实测，真实关闭会话/退出应用后看 `.keep-memory/local/pending/<日期>.json` 是否带 `unflushed`；API stop 不算会话结束
+- paraphrase 题集扩容：真实漏检账本攒到样本后按题只增不删并重跑基线——方案 A 立项前置，仍需用真实样本复核
 - WorkBuddy 桌面版（`.workbuddy`）当前未装 hook——上次验证后未保留；要装就 `kom hook install --target=workbuddy`
 
 - 审计遗留 4 项（0.0.36 后剩余；F-28 / AF-1 / AF-2 已修，权威清单见 `docs/issue/2026-11-15-00-deep-audit.md` 修复状态）：
@@ -34,6 +32,7 @@
 - [ ] 审计 F-25 口径：「定义列出现」是否算已收录（`findMissingTerms` 整文子串判重，短词如 "log" 会永久抑制候选）· 提出于 2026-11-18
 - [ ] 审计 F-21 是否启用指纹归一化：修掉 MEMVER 对 CRLF/BOM 敏感会一次性作废全部 lastver（所有项目读侧基线重置）· 提出于 2026-11-18
 - [ ] P2-1 发布前置：许可证（MIT / Apache-2.0）与 `files` / `bin` 白名单——已拍板暂不发布，启用前需重定 · 提出于 2026-11-18
+- [ ] Stop 钩子取舍观察：约 2026-12-02 前统计未收尾率（`unflushed=true` 场次 ÷ 有散场取证场次），≥3 场且 ≥20% 重开评估窄形态（决策见 decisions.md 2026-11-18）· 提出于 2026-11-18
 
 ## 备注 / 现场状态
 
