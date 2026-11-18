@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.36
+version: 0.0.38
 ---
 
 # Keep One Memory（kom）
@@ -100,7 +100,7 @@ node <skill-dir>/scripts/kom.mjs wire            # (re)write global pointers: ne
 node <skill-dir>/scripts/kom.mjs recall          # startup list + git scene + MEMVER + pointer self-check (tidy on load)
 node <skill-dir>/scripts/kom.mjs status          # health and freshness of both layers (incl. injection meter)
 node <skill-dir>/scripts/kom.mjs ui [--out <path|->] [--open]  # single-file read-only panel (no scripts, no external links): overview / file health / cold entries / open loops / activity; never writes memory
-node <skill-dir>/scripts/kom.mjs search <terms…> [--all] [--scope <kind>]  # heading chain + intra-entry AND, ranked with source/line; on zero lexical hits do one glossary synonym re-query; kinds all|decisions|open-loops|logs|batches|archive
+node <skill-dir>/scripts/kom.mjs search <terms…> [--all] [--scope <kind>]  # heading chain + intra-entry AND, ranked with source/line; on zero lexical hits do one glossary synonym re-query, then (≥3 terms) one coverage-based relaxation labelled "partial x/y"; kinds all|decisions|open-loops|logs|batches|archive
 node <skill-dir>/scripts/kom.mjs reflect [--apply] [--words]  # deterministic reflection: duplicate conclusions / stale [unconfirmed] / missing terms (--apply deprecates older duplicates, --words registers "needs definition"; --dismiss/--undismiss, --learn/--unlearn/--list-learned cross-project stopwords; thresholds via kom config)
 node <skill-dir>/scripts/kom.mjs config [list|<param>]  # current values and source (default / project override / cross-project locked)
 node <skill-dir>/scripts/kom.mjs config set <param> <value> --basis "<metric>"  # project params only; every change recorded

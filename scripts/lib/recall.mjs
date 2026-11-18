@@ -11,7 +11,7 @@ import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
 import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
@@ -397,16 +397,42 @@ export function susShort(text) {
 
 // ---------- status ----------
 
+// 表格分隔行（`|---|:--:|`）：countTableRows 与别名覆盖共用一份，避免同一条口径两处各写正则
+const TABLE_SEPARATOR_RE = /^\s*\|[\s:|-]+\|\s*$/;
+
 export function countTableRows(md) {
   let n = 0;
   for (const line of stripComments(md).split(/\r?\n/)) {
     if (!/^\s*\|/.test(line)) continue;
-    if (/^\|[\s:|-]+\|\s*$/.test(line)) continue; // 分隔行
+    if (TABLE_SEPARATOR_RE.test(line)) continue; // 分隔行
     if (isPlaceholderLine(line)) continue;
     n++;
   }
   // 减去表头一行
   return Math.max(0, n - 1);
+}
+
+// ---------- 别名覆盖（RQ-1）----------
+// 「写入留别名」是纪律，纪律必须可机械观测，否则重演提升队列「规则写了 17 天没人执行」。
+// 口径：分母 = 条目 unit 数（adr / list / table）。标题与导语不算条目——否则分区多的文件
+// 分母被结构行撑大，三个文件的比值不可比（设计档 §3.8）；表格表头行同理只是列名。
+// 分子 = 带别名标记的条目数。标记两种形态，因为文件结构不同：列表 / ADR 用缩进续行
+// `  别名：`（随父条目并入同一 unit），术语表是表格（没有续行语法），标记落在单元格里。
+// 只观测不门禁：覆盖为 0 也只提示，不改退出码。
+const ALIAS_LINE_RE = /^[ \t]+别名[：:]/m;
+const ALIAS_CELL_RE = /别名[：:]/;
+const ENTRY_UNIT_TYPES = new Set(['adr', 'list', 'table']);
+const ALIAS_FILES = [['decisions.md', true], ['conventions.md', false], ['glossary.md', false]];
+
+function aliasCoverage(md, { adr = false } = {}) {
+  const lines = String(md || '').split(/\r?\n/);
+  const units = searchUnits(md, { adr }).filter(u => {
+    if (!ENTRY_UNIT_TYPES.has(u.type)) return false;
+    // 表头行 = 单行 table unit 且紧随其后的原始行是分隔行。u.end 是 1-based，lines[u.end] 即下一行
+    return !(u.type === 'table' && u.lines.length === 1 && TABLE_SEPARATOR_RE.test(lines[u.end] || ''));
+  });
+  const withAlias = units.filter(u => (u.type === 'table' ? ALIAS_CELL_RE : ALIAS_LINE_RE).test(u.text)).length;
+  return { total: units.length, withAlias };
 }
 
 export function cmdStatus(args = {}) {
@@ -568,6 +594,17 @@ export function cmdStatus(args = {}) {
     info('展示信号：近 30 天无记录（recall / search 跑过即累积；只读模式不写）');
   }
   info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
+  // 别名覆盖（RQ-1）：只观测不门禁——让「没写」在输出里出现，剩下的靠纪律
+  const aliasCov = ALIAS_FILES.map(([f, adr]) => ({
+    name: f.replace(/\.md$/, ''),
+    ...aliasCoverage(readText(path.join(proj.memDir, f)) || '', { adr }),
+  }));
+  info(`别名覆盖：${aliasCov.map(c => `${c.name} ${c.withAlias}/${c.total}`).join(' · ')}`);
+  // 空文件（total=0）不提示：没有条目就没有可覆盖的对象，报了只会制造噪音
+  const uncovered = aliasCov.filter(c => c.total > 0 && !c.withAlias).map(c => c.name);
+  if (uncovered.length) {
+    info(`别名覆盖为 0：${uncovered.join(' / ')}（新条目按 capture-rules 补「别名：」行，换说法才搜得到）`);
+  }
   // 开场注入仪表：必读集每会话固定注入，超预算先收最大文件（每 KB 都乘以会话数）
   const load = loadSetBytes(proj);
   info(`开场注入 ${(load.bytes / 1024).toFixed(1)}KB / 软预算 ${Math.round(loadBudgetBytes(proj) / 1024)}KB（最大 ${load.top.name} ${(load.top.bytes / 1024).toFixed(1)}KB）`);

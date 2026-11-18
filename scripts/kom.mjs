@@ -14,7 +14,8 @@
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
 //   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>] [--since/--until/--as-of <日期>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
 //                                                         条目可写 @起..止 有效期：过期仍返回、标「已过期」并与 [已废弃] 同档降权；--as-of 回到指定日期查
-//                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注）
+//                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注；
+//                                                         仍零命中且查询 ≥3 词时再做一次覆盖度降级（≥ceil(n/2) 组命中即列出），每条标「部分匹配 x/y」）
 //   node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  确定性反思 v1：重复结论 / [待确认] 老化 / glossary 缺词候选（报告 + 候选区；--apply 机械废弃重复旧条目，--words 补词登记，--dismiss/--undismiss 判噪留痕，--learn/--unlearn 学习停用词跨项目回流）
 //   node <skill目录>/scripts/kom.mjs config [list|log|<参数名>]  参数现值与来源（默认/项目覆盖/跨项目锁定）
 //   node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（写调参账本）

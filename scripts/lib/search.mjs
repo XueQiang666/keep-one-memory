@@ -24,6 +24,11 @@ export const SEARCH_PER_FILE_SHOWN = 5;
 export const SEARCH_MAX_SHOWN = 20;
 // 低命中扩展门槛（D-14）：首轮命中少于此数时也做一次 glossary 扩展，与「零命中」共用同一条路径
 export const LOW_HIT_MIN = 3;
+// 零命中降级的生效门槛（RQ-2）：组数少于此值不放宽。n=2 时 ceil(n/2)=1 等于 OR，
+// 含任一常用词的条目会被整批捞回——冻结负例「离线凭据 灰度闸」正是这种形状（两词都在语料里，
+// 但没有一条同时含两词），放宽即假阳性、组 81 当场红。不是保守取舍，是实测结论：
+// docs/plan/2026-11-18-recall-quality-design.md §4.7 一。
+export const DEGRADE_MIN_GROUPS = 3;
 export const SEARCH_SNIPPET_LIMIT = 800;
 export const SEARCH_STDOUT_LIMIT = 12000;
 // BM25 打分的候选上限：超过时只重排原排序前 N 条（卡 O3-02 的性能兜底）
@@ -249,11 +254,26 @@ function inTimeRange(info, since, until) {
   return true;
 }
 
+// 备选词序不影响命中的去重：同一表述写两遍不重复计组——`燃料 燃料 谐振腔` 否则会凑出三组、
+// 让「至少留一个词不匹配」的不变式失效（一个词被两个同组命中即够阈值）。
+function dedupeGroups(groups) {
+  const seen = new Set();
+  return groups.filter(g => {
+    const key = g.join('\u0000');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 // 检索核心：目标枚举 + 标题链/条目 AND 匹配 + glossary 扩展重查（可选时间过滤）。
 // 抽成纯读函数供 cmdSearch 渲染与 reflect --eval 复用——eval 必须与真实检索同源，
 // 另写一套「近似匹配」会让度量结果与用户实际看到的检索脱节。
 // globalHome：全局层根目录（默认真实 KOM_HOME）。bench 传沙箱空层，避免真实偏好污染评测。
-export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME }) {
+// degrade：零命中降级开关。用户侧 `kom search` 恒开；度量路径（bench / reflect --eval / --replay）
+// 传 false——它们量的是严格 AND 的引擎，放宽属于用户侧兜底，混进度量会让漏检账本
+// 把「放宽后捞到」记成「已修复」，也会让跨版本分数不可比（组 108 的 B10 锁着这条）。
+export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true }) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(globalHome, f) });
@@ -289,45 +309,71 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   let parsedFiles = 0, parsedBytes = 0;
   // 扩展重查用到的备选词（首轮命中或未生成备选时为 null，输出不标注）
   let usedAlts = null;
+  // 降级真正生效时的口径（未生效为 null）：总组数与入列阈值，供输出标注与 metrics 记账
+  let degradation = null;
   // 首轮用原始关键词；词面零命中时用 glossary 备选词扩展重查一次（R1）。
   // 扩展是「备选词之间 OR、关键词之间仍 AND」：原始词永远在场，扩展词只负责捞回换了说法的条目。
   const expanded = expandKeywords(kws, glossaryTerms(proj));
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // 组的两种形态各归一化、去重一次，三轮按需取用——不在每轮里重造再各归一化一遍
+  const kwGroups = dedupeGroups(kws.map(k => [normalize(k)]));
+  const altGroups = expanded ? dedupeGroups(expanded.alts.map(g => g.map(normalize))) : null;
+  // 轮次顺序（RQ-2）：原词 AND → 扩展词 AND → 覆盖度降级。降级必须是最后一招：
+  // 反过来会让弱相关结果先填满命中集，扩展从此不再触发（设计档 §4.2）。
+  for (let attempt = 0; attempt < 3; attempt++) {
     let seen = null;
+    let groups;
     if (attempt === 1) {
-      if (!expanded) break; // 没生成任何备选：维持首轮结果，不产噪
+      // 低命中扩展（D-14）：首轮命中够多就不扫第二遍；没生成备选也不产噪
+      if (!expanded || hits.length >= LOW_HIT_MIN) continue;
       usedAlts = expanded.alts;
       // 低命中扩展是「合并」而不是重扫替换：首轮已命中的条目不重复入列
       seen = new Set(hits.map(h => `${h.t.p}|${h.unit.start}|${h.unit.type}`));
+      groups = altGroups;
+    } else if (attempt === 2) {
+      // 度量路径不吃降级（bench / reflect --eval / --replay 传 degrade:false）
+      if (!degrade) break;
+      // 前两轮只要有结果就不降级：主路径与扩展的精确性优先于召回。
+      // 这一轮已是最后一轮，跳过即终止——用 break 而不是 continue，免得「跳过本轮」和「没有下一轮」靠位置去猜。
+      if (hits.length) break;
+      // 组复用扩展实际用过的集合（有扩展则含备选词），不另造第四套表述。
+      // 分支有组 108 的 B8 锁着：只靠备选词才命中的条目，若这里退回原词就一条也捞不到。
+      groups = altGroups ?? kwGroups;
+      if (groups.length < DEGRADE_MIN_GROUPS) break;
+      degradation = { total: groups.length, minCov: Math.ceil(groups.length / 2) };
+    } else {
+      groups = kwGroups;
     }
-    // 每个查询词一组备选：组内任一命中即算（OR），组间全部满足才命中（AND）
-    // 查询词也归一化：全角输入、连续空格与大小写不再影响命中（匹配语义不变，只消除表示差异）
-    const groups = attempt === 0 ? kws.map(k => [normalize(k)]) : usedAlts.map(g => g.map(normalize));
-    const flat = groups.flat();
+    // 每词一组备选：组内任一命中即算（OR），组数达标才入列。
+    // 主路径的 minCov = 组数，等价于原来的 groups.every(...) —— 旧排序与旧断言不受影响。
+    const minCov = degradation ? degradation.minCov : groups.length;
     for (let order = 0; order < unique.length; order++) {
       const t = unique[order];
       if (scope !== 'all' && !(scope === 'archive' ? t.archive : t.category === scope)) continue;
       const md = readText(t.p);
       if (md == null) {
-        // 目标来自目录枚举，读不到只可能是权限/占用（Q1-02）：静默跳过会让「无命中」说谎
-        if (exists(t.p)) skippedUnreadable++;
+        // 目标来自目录枚举，读不到只可能是权限/占用（Q1-02）：静默跳过会让「无命中」说谎。
+        // 只在首轮计数：同一个文件三轮都读不到，按三次报会把「跳过了几个文件」放大
+        if (attempt === 0 && exists(t.p)) skippedUnreadable++;
         continue;
       }
       if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
-      let matching = searchUnits(md, { adr: t.category === 'decisions' }).filter(unit => {
+      // 命中判定与覆盖度同源：cov 一次算出、同时决定入列与排序，不给「算了但没记」留缝
+      let matching = [];
+      for (const unit of searchUnits(md, { adr: t.category === 'decisions' })) {
         const hay = normalize([...unit.headings.map(h => h.title), unit.text].join('\n'));
-        return groups.every(group => group.some(k => hay.includes(k)));
-      });
+        const cov = groups.filter(group => group.some(k => hay.includes(k))).length;
+        if (cov >= minCov) matching.push({ unit, cov });
+      }
       if (since || until) {
-        matching = matching.filter(u => {
-          const di = unitDateInfo(u, t.p);
+        matching = matching.filter(({ unit }) => {
+          const di = unitDateInfo(unit, t.p);
           if (!di) { if (attempt === 0) undated++; return false; }
           return inTimeRange(di, since, until);
         });
       }
       if (asOf) {
-        matching = matching.filter(u => {
-          const v = validityOf(u);
+        matching = matching.filter(({ unit }) => {
+          const v = validityOf(unit);
           if (!v) { if (attempt === 0) asOfUnmarked++; return true; }
           if (v.from && asOf < v.from) return false;
           if (v.to && asOf > v.to) return false;
@@ -335,8 +381,9 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
         });
       }
       // 一个标题已有命中的后代正文时，不再单独重复展示该标题。
-      const covered = new Set(matching.filter(u => u.type !== 'heading').flatMap(u => u.headings.map(h => h.id)));
-      for (const unit of matching) {
+      const covered = new Set(matching.filter(({ unit }) => unit.type !== 'heading')
+        .flatMap(({ unit }) => unit.headings.map(h => h.id)));
+      for (const { unit, cov } of matching) {
         if (unit.type === 'heading' && covered.has(unit.start)) continue;
         const heading = unit.headings.map(h => h.title).join(' > ');
         const deprecated = /\[已废弃[^\]\r\n]*\]/.test(heading) || unit.deprecated;
@@ -351,19 +398,19 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
         const validity = validityOf(unit);
         const expired = !!(validity && validity.to && validity.to < today);
         const notYet = !!(validity && validity.from && validity.from > today);
-        hits.push({ t, unit, heading, order, deprecated, titleHits, validity, expired, notYet });
+        hits.push({ t, unit, heading, order, deprecated, titleHits, cov, validity, expired, notYet });
       }
     }
-    // 零命中与低命中都做一次扩展；命中够多则维持首轮结果（D-14）
-    if (attempt === 0 && (hits.length >= LOW_HIT_MIN || !expanded)) break;
   }
-  // 排序键（O3-03 定型）：废弃态 → 来源层级 → 标题覆盖数 → 精确层 → BM25 → 文件顺序 → 条目起始行。
+  // 排序键（O3-03 定型）：废弃态 → 来源层级 → 覆盖度 → 标题覆盖数 → 精确层 → BM25 → 文件顺序 → 条目起始行。
   // 「来源层级」是状态/类别而不是相关性：归档与日志不该靠分数压过知识条目——
   // 组 43（归档）与组 79（miss 账本自命中）都锁着这条契约。
+  // 覆盖度（RQ-2）只在降级轮有区分度：主路径入列即全组命中，cov 恒为 n/n，故旧排序结果不变。
   // 末两级保证同分时同输入同输出。
   const stateRank = h => Number(h.deprecated || h.expired || h.notYet);
   const legacy = (a, b) => stateRank(a) - stateRank(b) ||
-    Number(a.t.archive) - Number(b.t.archive) || a.order - b.order || a.unit.start - b.unit.start;
+    Number(a.t.archive) - Number(b.t.archive) || b.cov - a.cov ||
+    a.order - b.order || a.unit.start - b.unit.start;
   // 性能兜底（卡 O3-02）：候选超过 BM25_MAX_DOCS 时只给「原排序前 N 条」打分，其余保持原排序垫底。
   // 实测 5k 命中全量打分把 P95 从 185ms 拉到 298ms（> ×1.15 预算），故按卡里写好的退化开关执行。
   let ranked = hits;
@@ -380,15 +427,16 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   for (const h of tail) { h.exactTier = 0; h.bm25 = 0; }
   ranked.sort((a, b) => stateRank(a) - stateRank(b) ||
     a.t.tier - b.t.tier ||
+    b.cov - a.cov ||
     b.titleHits - a.titleHits || b.exactTier - a.exactTier || b.bm25 - a.bm25 ||
     a.order - b.order || a.unit.start - b.unit.start);
   if (tail.length) hits.splice(0, hits.length, ...ranked, ...tail);
-  return { hits, expanded, usedAlts, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related };
+  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related };
 }
 
 export function cmdSearch(args) {
   const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD]（标题链＋条目内 AND；不区分大小写）');
+  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
   const contentScope = args.options?.scope ?? 'all';
   if (!SCOPES.includes(contentScope)) fail(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
   const since = String(args.options?.since || '').trim();
@@ -402,7 +450,7 @@ export function cmdSearch(args) {
   if (asOf && !validDay(asOf)) fail(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
   const all = !!args.flags.all;
   const proj = findProject(CWD);
-  const { hits, expanded, usedAlts, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, related } =
+  const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, related } =
     searchMemory({ proj, kws, scope: contentScope, all, since, until, asOf });
   const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
   const timeNote = since || until || asOf
@@ -412,6 +460,13 @@ export function cmdSearch(args) {
   let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope}${timeNote} · 范围：${scope}\n`;
   output += `# 全局层：${clipped(GLOBAL_HOME, 500)}${proj ? ` · 项目层：${clipped(proj.memDir, 500)}` : ''}\n`;
   if (usedAlts) output += `! glossary 扩展：${clipped(expanded.note.join('；'), 400)}（备选词 OR、原关键词 AND；词条来源 项目层 glossary.md）\n`;
+  // 降级必须显式标注（RQ-2）：静默放宽会让用户把部分匹配当成全部命中，比漏检更难发现
+  if (degradation) {
+    const top = hits.length ? Math.max(...hits.map(h => h.cov)) : 0;
+    output += hits.length
+      ? `! 原查询零命中，已放宽为部分匹配（命中 ${top}/${degradation.total} 组）；入列阈值 ${degradation.minCov}/${degradation.total} 组，各条标注自己的覆盖度\n`
+      : `! 原查询零命中，已放宽为部分匹配（入列阈值 ${degradation.minCov}/${degradation.total} 组）仍无命中——比严格 AND 更强的「记忆里没有」证据，可减词或换成 glossary 里已有的说法\n`;
+  }
   const perFile = new Map();
   let shown = 0, limitOmitted = 0, budgetOmitted = 0;
   // 展示账（M2）：只记真正进了输出的条目——被上限/预算省掉的没端到眼前，不能算「展示过」
@@ -427,13 +482,18 @@ export function cmdSearch(args) {
       : hit.expired ? `已过期（止于 ${hit.validity.to}）`
         : hit.notYet ? `未生效（起于 ${hit.validity.from}）`
           : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}`;
-    const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}\n`
+    // 降级轮的每条命中都标自己的覆盖度：汇总行给的是最高值，个体可能只是刚过阈值
+    const covTag = degradation ? ` · 部分匹配 ${hit.cov}/${degradation.total} 组` : '';
+    const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}${covTag}\n`
       + `   id：${hit.t.label}:${unitFingerprint(hit.unit)}\n`
       + `   路径：${clipped(hit.t.p, 400)}\n   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
       + snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat());
     if (size(output) + size(block) > bodyLimit) { budgetOmitted++; continue; }
     output += block; shown++; perFile.set(hit.t.p, (perFile.get(hit.t.p) || 0) + 1);
-    shownItems.push({ f: hit.t.label, fp: unitFingerprint(hit.unit), r: rank + 1 });
+    // 逐条覆盖度是明细，归 presented；metrics 只存聚合（分工见 metrics.mjs 头注）
+    const shownItem = { f: hit.t.label, fp: unitFingerprint(hit.unit), r: rank + 1 };
+    if (degradation) shownItem.cov = hit.cov;
+    shownItems.push(shownItem);
   }
   const filesHit = new Set(hits.map(h => h.t.p)).size;
   if (skippedUnreadable) {
@@ -477,6 +537,15 @@ export function cmdSearch(args) {
       appendMetric(proj, {
         cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,
         hits: hits.length, shown,
+        // 降级轮的口径（RQ-2）：degraded 与最高覆盖度是日后裁决「要不要做全局放宽」的唯一数据来源。
+        // 只记「命中几条」等于什么都没记——零命中降级后仍为 0 条的那种也要留下痕迹。
+        // 逐条覆盖度不进这里（metrics 存聚合、presented 存明细，分工见 metrics.mjs 头注）。
+        ...(degradation
+          ? {
+            degraded: true, minCov: degradation.minCov,
+            covMax: hits.length ? Math.max(...hits.map(h => h.cov)) : 0,
+          }
+          : {}),
       });
       recordPresented(proj, {
         cmd: 'search', level: 'entry', q: kws.join(' '),

@@ -7,3 +7,5 @@
 {"version":"0.0.34","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"F-28 + AF-1：tidyLoops 围栏感知、reflect-read 只读面抽取与分层守护升级；检索与写路径未变，fixture 分数不变"}
 {"version":"0.0.35","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"P2-2 团队最小面：kom merge 冲突报告（并列新增/同键改写/条目重叠/一方删除）、owners.md 声明、doctor --team 协作卫生；检索与写路径未变，fixture 分数不变"}
 {"version":"0.0.36","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"AF-2 批次半状态对账：recall/status 按焦点水印比对卡态（人手焦点不判），batch start 幂等补水位；检索与写路径未变，fixture 分数不变"}
+{"version":"0.0.37","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RQ-1 别名纪律：capture-rules 条目别名一节 + status 别名覆盖行 + 模板注释示例；检索与搬运路径未改，fixture 分数不变"}
+{"version":"0.0.38","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RQ-2 零命中降级：三词起覆盖度放宽 + 逐条标注 + metrics degraded/covMax；主路径 cov 恒 n/n，fixture 分数不变"}
