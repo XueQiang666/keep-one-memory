@@ -6,10 +6,10 @@
 ### 2026-11-20 · decisions.md 的冷信号用 INDEX 检索入口化解，不改冷判据
 
 - 背景：`kom status` 报 `decisions.md` 冷（13 条 / 18.5KB，近 30 天零 `hit:`、零引擎消费）。它没有引擎消费路径（只被 `kom search` 解析展示、被 status 计数），13 条决策里多数是一次性拍板、不会反复引用，于是长期挂在冷名单上。
-- 选项：A 把 `decisions.md` 并进 `NON_KNOWLEDGE` 排除集 / B 放宽冷判据（把 `presented.jsonl` 的「展示过」并进来）/ C 补 INDEX 检索入口、保留冷信号 / D 并条瘦身到 20KB 以内。
-- 决定：C，并把 D 记为待办（18.5KB 已接近决策库软上限）。
+- 选项：A 把 `decisions.md` 并进 `NON_KNOWLEDGE` 排除集 / B 放宽冷判据（把 `presented.jsonl` 的「展示过」并进来）/ C 补 INDEX 检索入口、保留冷信号 / D 并条瘦身（可读性与检索精度）。
+- 决定：C；D 同日接着执行（14 → 11 条、19.9KB → 16.6KB）。**D 不是为了预算**——`budget.decisionsWarnKB` 是 48KB（只告警不轮转），20KB 是开场必读集的 `budget.loadKB`，而 `decisions.md` 不在必读集里；此前的「接近软上限」说法是误读参数。
 - 原因：A/B 都是把「没人引用」这个事实藏起来——冷信号的价值就是提示「这条知识写下去没被用上」；C 只解决「找不到」，找得到之后是否被引用仍应如实暴露。D 是体积治理，属另一件事，不该混进冷判据讨论。
-- 验证：`INDEX.md` 新增「按问题找决策」四条检索入口并逐条跑通——`kom search 冷记忆 CR-12` → decisions 行 16、`MCP 重开条件` → 行 45、`指令文件 入口` → 行 119、`钩子 TOML` → 行 109；开场注入 20.5KB → 19.9KB（INDEX 压到 5.1KB、当日日志 20:47 条目压到 300B）。
+- 验证：`INDEX.md` 新增「按问题找决策」四条检索入口并逐条跑通（行号为并条后）——`kom search 冷记忆 CR-12` → decisions 行 26、`MCP 重开条件` → 行 56、`指令文件 入口` → 行 6、`钩子 TOML` → 行 36；开场注入 20.5KB → 19.9KB（INDEX 压到 5.1KB、当日日志 20:47 条目压到 300B）。
 - 出处：2026-11-20 对话；记忆层改动，无版本位。
   别名：decisions 冷、INDEX 检索入口、冷信号不改判据、并条、NON_KNOWLEDGE
 
@@ -33,15 +33,16 @@
 - 出处：2026-11-20 对话；版本 0.0.59。
   别名：冷记忆误报、NON_KNOWLEDGE、别名回填、usedAuto 不进冷判定、CR-12
 
-### 2026-11-20 · Kimi 桌面版技能目录手工 junction，不进注册表
+### 2026-11-20 · Kimi 接入三步：hook 走 TOML 块级增删 → 补跨工具通用入口 → 技能目录手工 junction
 
-- 背景：0.0.57 补了通用指令入口后，AGENTS.md 通道已闭环（新会话 `agentsMdPaths` 含 `C:/Users/14520/.agents/AGENTS.md`），但 keep-one-memory 始终不出现在桌面版 `# Skills` 里。查内核发现两处：① 宿主一旦传 `skillDirs`，`UserFileSkillSource.load()` 直接 `return { skills: [] }`（kernel-bundle.mjs:167453），`~/.agents/skills` 与品牌 `skills/` 都不再扫；② 桌面版 `skillDirs` = `resolveSkillsRoot()` = `D:\KimiData\daimon-share\daimon\skills`（`extra_skill_dirs` 与它同源）。
-- 选项：A 往 `EDITOR_REGISTRY` 加一条指向 `D:\KimiData\...` 的绝对路径条目，让 `install --link` 覆盖 / B 手工 `mklink /J` 一次，写进文档 / C 设 `KIMI_SKILLS_ROOT` 环境变量指到 `~/.agents/skills`。
-- 决定：B。文档落在 `references/command-reference.md` 的「技能目录」段与 `README.md` / `README.en.md` 安装段；代码不动。
-- 原因：A 会破坏注册表「`dir` 相对 `TOOLS_HOME`」的约定，`wire` / `doctor` / `install` 三处的相对化逻辑都要加分支，而收益只是一台机器的环境配置；C 会让宿主改读通用根，但 `KIMI_SKILLS_ROOT` 是产品级全局开关，影响同一台机器上所有 Daimon 实例、且与产品自己的技能管理（`skillManagement`）抢所有权，副作用大于收益。B 是一次性动作，且链接不会被打扫掉——`copyBuiltinSkillsIntoManagedRoot` 只删清单 `.daimon-managed-builtin-skills.json` 里记过且源里已消失的项。
-- 验证：16:12:03 建链接，16:31 新开会话后 `### User` 组从 16 项变 17 项、`keep-one-memory` 在列。**同一进程新开会话即生效，不必重启**——重扫发生在 `SessionLifecycleService.create` 的 `reloadSources(["user","explicit","extra","plugin"])`（kernel-bundle.mjs:173733），`ExplicitFileSkillSource` 无文件 watcher，已有会话不会自己刷新。
-- 出处：2026-11-20 对话；版本 0.0.58（仅文档与 CHANGELOG，无代码改动）。
-  别名：Daimon 技能根、mklink 技能目录、桌面版技能不加载、skillDirs 短路
+- 背景：用户下令“加上钩子和新增 AGENTS.md 并加指针”。Kimi Code 是本机唯一没进 `HOOK_TARGETS` 的编辑器，hook 写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组；先按“理论取舍自行拍板”判定“不建 `~/.agents/AGENTS.md`”。
+- 事实（推翻该判断）：本机跑的不是 Kimi Code CLI 而是 Kimi 桌面版（Daimon bundle），数据根 `D:\KimiData\daimon-share\daimon\runtime\kimi-code\`，`~/.kimi-code` 是 2026-11-05 的陈旧安装、完全不读。桌面版启动时 `syncDaimonKimiCodePrivateConfig` 用 `buildDaimonKimiCodePrivateConfigToml` 重建 config.toml（只含 default_model / extra_skill_dirs / thinking / loop_control / mcp / providers / models / services 八段），手工追加的 `[[hooks]]` 下次启动即被抹掉（日志 `sync=updated` 实证）；内核 `loadAgentsMdForRoots`（kernel-bundle.mjs:112169）在 `brandDir/AGENTS.md` 之后**并列**回退到 `realHome/.agents/AGENTS.md`；`userRoots` 的用户级通用技能根是 `~/.agents/skills`；宿主一旦传 `skillDirs`，`UserFileSkillSource.load()` 直接 `return { skills: [] }`（:167453），而桌面版的 `skillDirs` = `resolveSkillsRoot()` = `D:\KimiData\daimon-share\daimon\skills`。
+- 决定：三步都落地——① `HOOK_TARGETS` 加 `kimi-code`，TOML 按块做文本增删、不引 TOML 依赖，卸载能逐字节还原用户原有配置；② `EDITOR_REGISTRY` 补第 11 项通用 `.agents`（指令 `~/.agents/AGENTS.md` 与技能 `~/.agents/skills` 同根），`.kimi-code/AGENTS.md` 保留给真 CLI；③ 技能根用手工 `mklink /J` 链到 `D:\KimiData\daimon-share\daimon\skills`，不进注册表。
+- 原因：品牌私有路径（`D:\KimiData\...`）升级与每次启动都可能被重建，写进去等于赌它不清理；`~/.agents` 是内核明写的跨工具通用位置，跨版本稳且指令与技能同根。不把 Daimon 塞进 `EDITOR_REGISTRY` 是因为 `dir` 语义是“相对 `TOOLS_HOME`”，塞绝对路径会破坏这条约定（`wire` / `doctor` / `install` 三处都要加分支），真要接走 `editors.json` 自定义条目（已支持绝对路径）。也不设 `KIMI_SKILLS_ROOT`——那是产品级全局开关，影响同机所有 Daimon 实例，且与产品自己的 `skillManagement` 抢所有权。
+- 验证：hook 装完用 `python tomllib` 校验合法、块数 2；新会话 `agentsMdPaths` 含 `C:/Users/14520/.agents/AGENTS.md`；16:12:03 建 junction，16:31 新开会话 `### User` 组 16 → 17 项（同一进程新开会话即生效，重扫在 `SessionLifecycleService.create` 的 `reloadSources`，kernel-bundle.mjs:173733，无文件 watcher）；链接不会被打扫掉——`copyBuiltinSkillsIntoManagedRoot` 只删清单内且源里已消失的项。
+- 顺带修正：`wire` 的 `wired===0` 入口清单原先写死、漏了 Qoder CN / Kimi Code / 通用 .agents 三家，改为从 `EDITOR_ENTRIES` 派生。
+- 出处：2026-11-20 对话；`scripts/lib/hooks.mjs`（toml 分支）、`scripts/lib/base.mjs`、`scripts/lib/wire.mjs:237`；自测组 110 B21 与组 1 指针断言；版本 0.0.56 / 0.0.57 / 0.0.58
+  别名：kimi-code hook、TOML 块级增删、config.toml hooks、~/.agents、通用入口、跨工具指令、agents 回退、Daimon 技能根、mklink 技能目录、skillDirs 短路
 
 ### 2026-11-15 · 深度反思采用"候选制"双层架构
 
@@ -52,14 +53,14 @@
 - 出处：2026-11-15 选型复议对话，`docs/plan/2026-11-15-memory-vision-vs-infra-review.md`
   别名：反思双层、候选制、reflect 候选、语义候选
 
-### 2026-11-15 · MCP / 向量 / sqlite 维持不引入，重开条件成文
+### 2026-11-15 · MCP / 向量 / sqlite 维持不引入（2026-11-20 复议后重开条件改为 M1 / M2）
 
-- 背景：用户问"会学习的记忆银行是否必须 MCP + 向量 + sqlite 才行"。
+- 背景：2026-11-15 用户问“会学习的记忆银行是否必须 MCP + 向量 + sqlite 才行”；2026-11-20 又问“当期项目是否有必要接入 mcp 外接插件”。
 - 选项：立即引入三项基建 / 维持 Markdown 唯一事实源 + 成文重开条件。
-- 决定：维持不引入；重开条件落档复议文档——向量 = 漏检账本攒出成批案例且 glossary 扩展救不动；sqlite = 条目过万且检索实测变慢（且只能当派生缓存）；MCP = 目标编辑器既无指令文件注入又不能跑 node。
-- 原因：三者都不解决真正难的三件事（召回质量可度量、反思不跑偏、沉淀置信度）；sqlite 当事实源会破坏 git diff / MEMVER / 编辑器中立这套最大资产。
-- 出处：2026-11-15 对话，`docs/plan/2026-11-15-memory-vision-vs-infra-review.md`
-  别名：三项基建、重开条件、不引入向量、不引入 sqlite
+- 决定：维持不引入。向量 = 漏检账本攒出成批案例且 glossary 扩展救不动；sqlite = 条目过万且检索实测变慢（且只能当派生缓存）；MCP 的原条件“目标编辑器既无指令文件注入又不能跑 node”作废——MCP server 自身也跑 node，该条件永不成立，改为 M1（P2-1 真发布且有 ≥2 位外部用户反馈“客户端既不能写指令文件也不便跑 CLI”）与 M2（某宿主配置 MCP 后既读不了指令文件也执行不了 CLI 且用户有真实记忆需求），任一成立才重开；原 C1 只读适配器撤销。
+- 原因：三者都不解决真正难的三件事（召回质量可度量、反思不跑偏、沉淀置信度）；sqlite 当事实源会破坏 git diff / MEMVER / 编辑器中立这套最大资产；MCP 只解决分发面，而本机 4 个 MCP 配置全是空表、无记忆类服务，分发门槛 P2-1 已拍板暂不发布，成本是常驻进程与分发维护，收益侧 CLI 已给（search 192 ms / recall 451 ms、1793 字符），写路径外露还会把“谁能改记忆”的所有权边界交给对端。
+- 出处：2026-11-15 对话 `docs/plan/2026-11-15-memory-vision-vs-infra-review.md`；2026-11-20 复议 `docs/plan/2026-11-20-mcp-integration-recheck.md`
+  别名：三项基建、重开条件、不引入向量、不引入 sqlite、MCP 复议、M1 M2、C1 作废、外接插件
 
 ### 2026-11-15 · reflect 补词只登记不撰写
 
@@ -106,35 +107,3 @@
 - 原因：B 会让只出现在别名里的旧叫法重复提名；C 是误抑制的根因。定义正文不是「已收录词条」，不应参与判重。
 - 出处：2026-11-18 对话；实现 `markdown.mjs:glossaryCollectedTerms` + 组 54 四条断言。
   别名：术语判重、别名判重、缺词误抑制、glossary 子串
-
-### 2026-11-20 · MCP 外接插件维持不引入，C1 条件项作废改为 M1 / M2
-
-- 背景：用户问“当期项目是否有必要接入 mcp 外接插件”。原重开条件写作“目标编辑器无指令文件注入且不能跑 node”，但 MCP server 自身也跑在 node 上，该条件永不成立。
-- 选项：A 维持不接、把条件说穿并换成可观测触发 / B 按原 C1 在 P2-1 启动后做只读适配器 / C 立刻做只读 MCP 适配器。
-- 决定：A。原 C1 撤销，替换为 M1（P2-1 真发布且有 ≥2 位外部用户反馈“客户端既不能写指令文件也不便跑 CLI”）与 M2（某宿主配置 MCP 后既读不了指令文件也执行不了 CLI 且用户有真实记忆需求）；任一成立才重开。
-- 原因：MCP 只解决“没有指令文件机制 / 不愿读文件”的分发面，而本机 4 个 MCP 配置全是空表、无任何记忆类服务；分发面门槛 P2-1 已拍板暂不发布；成本一侧是常驻进程与分发维护，收益侧 CLI 已给（search 192 ms / recall 451 ms、1793 字符）。写路径经 MCP 外露还会把“谁能改记忆”的所有权边界交给对端。
-- 出处：2026-11-20 对话，`docs/plan/2026-11-20-mcp-integration-recheck.md`
-  别名：MCP 复议、M1 M2、C1 作废、外接插件
-
-### 2026-11-20 · Kimi Code 接入：hook 走 TOML 块级增删，跨工具 ~/.agents/AGENTS.md 不建 [hook 部分仍有效；“不建 ~/.agents”已废弃 → 见同日“补跨工具通用入口”]
-
-- 背景：Kimi Code 是本机已装编辑器里唯一没进 `HOOK_TARGETS` 的一家，且它的 hook 位置和格式都与既有 JSON 宿主不同——写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组里。用户下令“加上钩子和新增 AGENTS.md 并加指针”。
-- 选项：A 给 hook 加 kimi-code 目标（TOML 块级增删）＋ 在 `~/.kimi-code/AGENTS.md` 写指针 / B 只建跨工具的 `~/.agents/AGENTS.md`（Kimi 文档也认它）/ C 两者都做。
-- 决定：A（按“理论取舍自行拍板”约定落档，未回头确认）。`EDITOR_REGISTRY` 登记 `.kimi-code` → `~/.kimi-code/AGENTS.md`；`~/.agents/AGENTS.md` 刻意不建。
-- 原因：① Kimi 官方文档把 `$KIMI_CODE_HOME/AGENTS.md` 定为自己必然读的专属入口，`~/.agents/AGENTS.md` 只是“也可以放”的通用位置；② 本机实测 14 家里只有 Kimi 一家文档提到 `~/.agents`，其余只把它当 skills 目录的路径前缀，建了等于只为一家复制一份内容；③ hook 侧 Kimi 同时支持 SessionStart 与 SessionEnd，两件事都能装，比 Trae 那类“只有开场”的宿主完整，值得做成正式目标而不是靠指针兜底。
-- 原因（技术侧）：不引入 TOML 解析依赖——只为一个宿主的 hooks 数组破坏零依赖承诺不划算；`[[hooks]]` 是块结构，按块做文本增删即可，且卸载能逐字节还原用户原有配置（自测 B21 直接断言字符串相等）。
-- 出处：2026-11-20 对话；实现 `scripts/lib/hooks.mjs`（toml 分支）与 `base.mjs` 注册表条目；自测组 110 B21。
-  别名：kimi-code hook、TOML 块级增删、config.toml hooks
-
-### 2026-11-20 · 补跨工具通用入口 `~/.agents/AGENTS.md`（推翻同日“不建”的取舍）
-
-- 背景：上一节按“本机只有 Kimi 一家文档认 `~/.agents`”判定不建。但用户重启 Kimi 客户端后 hook 没有触发，实测发现本机跑的根本不是 Kimi Code CLI，而是 Kimi 桌面版（Daimon bundle）：数据根在 `D:\KimiData\daimon-share\daimon\runtime\kimi-code\`，`~/.kimi-code` 是 2026-11-05 的陈旧安装、桌面版完全不读。
-- 事实：① 桌面版启动时 `syncDaimonKimiCodePrivateConfig` 用 `buildDaimonKimiCodePrivateConfigToml` 重建 config.toml（只含 default_model / extra_skill_dirs / thinking / loop_control / mcp / providers / models / services 八段），手工追加的 `[[hooks]]` 下次启动即被抹掉，日志 `sync=updated` 实证；② 内核 `loadAgentsMdForRoots`（kernel-bundle.mjs:112169）在 `brandDir/AGENTS.md` 之后**并列**回退到 `realHome/.agents/AGENTS.md` 或 `.agents/agents.md`（只取第一个命中）；③ `userRoots` 的用户级通用技能根是 `~/.agents/skills`，品牌根是 `brandHome/skills`。
-- 选项：A 写品牌私有路径 `D:\KimiData\daimon-share\daimon\runtime\kimi-code\home\AGENTS.md` / B 写 `~/.agents/AGENTS.md`（通用回退，且技能也在同根）/ C 两处都写。
-- 决定：B。`EDITOR_REGISTRY` 补第 11 项 `{ name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', skillSub: 'skills' }`；不新增指向 `D:\KimiData\...` 的注册项。
-- 原因：品牌路径属产品私有运行时目录，升级与每次启动都可能被重建，写进去等于赌它不清理；`~/.agents` 是内核明写的跨工具通用位置，跨版本稳，且技能根与指令文件同根，一处覆盖两件事。不新增 Daimon 注册项是因为 `EDITOR_REGISTRY` 的 `dir` 语义是“相对 TOOLS_HOME”，塞绝对路径会破坏这条约定；真要接 Daimon 走 `editors.json` 自定义条目即可（已支持绝对路径）。
-- 顺带修正：`wire` 的 `wired===0` 入口清单原先写死，漏了 Qoder CN / Kimi Code / 通用 .agents 三家，改为从 `EDITOR_ENTRIES` 派生。
-- 出处：2026-11-20 对话；实现 `scripts/lib/base.mjs`、`scripts/lib/wire.mjs:237`；自测组 1 新增 `~/.agents/AGENTS.md` 指针断言；版本 0.0.57。
-
----
-  别名：~/.agents、通用入口、跨工具指令、agents 回退

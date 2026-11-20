@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] decisions.md 已 19.9KB 接近软上限，待并条瘦身；未推送七笔（7be68ef 起）等用户说「推送」；kom reflect 15 条缺词候选待筛（2026-11-20）
+- [ ] decisions.md 并条完成（11 条 / 16.6KB）；未推送八笔等用户说「推送」；kom reflect 15 条缺词候选待筛（2026-11-20）
 
 ## 下一步
 - 宿主级 SessionEnd 触发核对：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台已装待实测——该场会话需先动过共享记忆（写过 log/focus 等）再真实退出应用，否则 `capture --hook` 不落证据（touched 门）；退出后看 `.keep-memory/local/pending/<日期>.json` 的 runs/lastAt 是否推进；API stop 不算会话结束
@@ -27,8 +27,8 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.59；自测并行 2850 通过 / 0 失败（142.5s，6 worker），`npm run check` 82 / 82；质量闸 task 3/3 · canary 1/1 · neg 1/1（与 history 末行 v0.0.59 一致）
-- 两笔已提交未推送：`b3d1ff1`（CR-12 冷记忆排除归档/声明类，0.0.59）、`857ac4c`（深度审计档账本收口）——等用户明确说「推送」
+- 版本 0.0.61；自测并行 2865 通过 / 0 失败（140.4s，6 worker），`npm run check` 83 / 83；质量闸 task 3/3 · canary 1/1 · neg 1/1（与 history 末行 v0.0.61 一致）
+- 未推送七笔（等用户明确说「推送」）：`c4e8094`（INDEX 补 decisions 检索入口 + 瘦身）、`7be68ef`（0.0.61 SKILL 标准化）、`fd96d92`、`0183777`（0.0.60 引擎消费账）、`8925f8a`、`b3d1ff1`（0.0.59 CR-12）、`857ac4c`（审计账本收口）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN 只有 SessionStart（宿主无 SessionEnd 事件）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 Kimi Code CLI：不读 `~/.kimi-code`、其 `config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写，所以 `--target=kimi-code` 的 hook 本机无法验证，功能保留给装了 CLI 的机器；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），两条均已实测生效
 审计遗留 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53），权威清单与逐条证据见 `docs/issue/2026-11-15-00-deep-audit.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
