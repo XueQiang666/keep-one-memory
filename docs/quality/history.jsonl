@@ -30,3 +30,4 @@
 {"version":"0.0.57","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"通用 .agents/AGENTS.md 入口：EDITOR_REGISTRY 补第 11 项 + wire 入口清单改派生 + 自测 A1/组1 各补断言"}
 {"version":"0.0.58","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Kimi 桌面版技能目录补记：install --link 覆盖不到产品私有技能根，需手工 junction 且新开会话重扫（0.0.58）"}
 {"version":"0.0.59","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"冷记忆不把归档/声明类文件判冷（CR-12）：NON_KNOWLEDGE 排除集 + OWNERS_FILE 单点到 paths + 别名回填 22 条 + 组 123（0.0.59）"}
+{"version":"0.0.60","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"引擎侧消费账：glossary 扩展真被用上时记 engine.jsonl，冷判定并入引擎消费 + 组 124（0.0.60）"}

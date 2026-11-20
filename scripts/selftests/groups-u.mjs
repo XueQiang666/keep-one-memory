@@ -25,13 +25,13 @@ function G117() {
     recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'git', 'hits', 'learned', 'limits', 'logs',
       'markdown', 'memory', 'metrics', 'paths', 'prefs', 'presented', 'project', 'reflect-read', 'scale', 'search',
       'stale', 'tidy', 'timeliness', 'wire', 'wrapup'],
-    search: ['args', 'base', 'markdown', 'memory', 'metrics', 'normalize', 'paths', 'presented', 'project', 'tokenize'],
+    search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'normalize', 'paths', 'presented', 'project', 'tokenize'],
     improve: ['base', 'config', 'doctor', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
-    hits: ['base', 'markdown', 'paths', 'project', 'search'],
+    hits: ['base', 'engine', 'markdown', 'paths', 'project', 'search'],
     scale: ['base', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
     wrapup: ['base', 'git', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
@@ -305,6 +305,73 @@ function G123() {
   }
 }
 
+// ---------- 组 124：引擎侧消费账（glossary 扩展真被用上时记账）----------
+// 显式命中（hits.jsonl）记「agent 引用过这条记忆」；engine.jsonl 记「引擎自己读了这个文件并据此改了结果」。
+// 没有这一档时，glossary.md 每次 search 都被 expandKeywords 读、却永远进不了命中账，会被判成冷记忆——
+// 那是代理失真，不是过期。两本账分列（CR-12 同一理由：口径不同不合并）。
+function G124() {
+  group('引擎侧消费账：glossary 扩展真被用上时记账');
+
+  const pad = (n) => `${'- 2026-11-01 · 条目：'.padEnd(20, 'x')}${'填充'.repeat(n)}\n`;
+  const engineFile = (s) => path.join(MEM(s), 'local', 'reflect', 'engine.jsonl');
+  const engineLines = (s) => {
+    const raw = read(engineFile(s)) || '';
+    return raw.split(/\r?\n/).filter(Boolean);
+  };
+  // 词条 ⊂ 查询词 → 词面零命中 → 扩展重查命中（groups-f R2 已验证该路径）
+  const setup = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'glossary.md'),
+      '# 术语表（glossary）\n\n| 术语 | 含义 | 出处 / 日期 |\n|---|---|---|\n'
+      + `| 燃料账户 | 本项目指预算池 | 2026-11-15 |\n\n${pad(200)}`);
+    write(path.join(MEM(s), 'decisions.md'),
+      '# 决策\n\n### 2026-11-15 · 燃料账户落地\n\n- 燃料账户按卷分配，单源口径\n');
+    return s;
+  };
+
+  {
+    const s = setup();
+    const r = kom(['search', '燃料账户余额'], s);
+    assertIncludes('E1 扩展确实触发（前置）', r.out, 'glossary 扩展');
+    const lines = engineLines(s);
+    assert('E1 扩展触发后落一笔引擎消费', lines.length === 1, lines.join(' | '));
+    const row = lines.length ? JSON.parse(lines[0]) : {};
+    assert('E1 记的是 glossary.md', String(row.file || '').endsWith('glossary.md'), JSON.stringify(row));
+    assert('E1 原因是 glossary-expand', row.why === 'glossary-expand', JSON.stringify(row));
+
+    // 同日同文件同原因去重：再跑一次不应堆成两行（否则账本退化成调用日志）
+    kom(['search', '燃料账户余额'], s);
+    assert('E2 同日同因不重复记账', engineLines(s).length === 1, engineLines(s).join(' | '));
+
+    // 直接命中不扩展 → 不记账（读了一遍却没生成备选词不算「用了」）
+    kom(['search', '燃料账户按卷'], s);
+    assert('E3 未触发扩展不记账', engineLines(s).length === 1, engineLines(s).join(' | '));
+
+    // status 要能看见这一档，且 glossary.md 因引擎消费不再被判冷
+    const st = kom(['status'], s);
+    const out = st.out + st.err;
+    assertIncludes('E4 status 列出引擎消费', out, '引擎消费（近 30 天）：1 次');
+    const coldLine = out.split('\n').filter(l => l.includes('冷记忆')).join('\n');
+    assert('E4 引擎用过的 glossary 不判冷', !coldLine.includes('glossary.md'), coldLine || out);
+  }
+
+  // 源码守卫：接线只在 usedAlts 非空时记；冷判定确实并入了引擎账
+  {
+    const searchSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'search.mjs')) || '';
+    const hitsSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'hits.mjs')) || '';
+    const engineSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'engine.mjs')) || '';
+    assert('E5 search 只在 usedAlts 非空时记账',
+      /if\s*\(usedAlts\)\s*recordEngineUse\(/.test(searchSrc), searchSrc.slice(0, 900));
+    assert('E5 hits 冷判定并入引擎账',
+      /engineStats\(proj\)/.test(hitsSrc) && /for\s*\(const e of engine\.byFile\)\s*hitSet\.add/.test(hitsSrc));
+    assert('E5 engine 账本与命中账分开存',
+      /export const ENGINE_FILE = 'local\/reflect\/engine\.jsonl'/.test(engineSrc)
+      && /const HITS_FILE = 'local\/reflect\/hits\.jsonl'/.test(hitsSrc));
+  }
+}
+
 export const groups = [
   { n: 117, fn: G117 },
   { n: 118, fn: G118 },
@@ -313,4 +380,5 @@ export const groups = [
   { n: 121, fn: G121 },
   { n: 122, fn: G122 },
   { n: 123, fn: G123 },
+  { n: 124, fn: G124 },
 ];

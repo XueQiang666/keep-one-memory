@@ -581,14 +581,19 @@ export function cmdStatus(args = {}) {
       warn(`接力棒 ${(st.bytes / 1024).toFixed(0)}KB 超预算（≈${Math.round(loopsBudgetBytes(proj) / 1024)}KB）：交付报告的归宿是 CHANGELOG/log/reviews，棒上留一行水位与指针；kom tidy 只搬机械可判的，语义压缩交 agent 在收尾时做`);
     }
   }
-  const { stats: hitS, cold } = coldFiles(proj);
+  const { stats: hitS, cold, engine: engS } = coldFiles(proj);
   if (hitS.total) {
     info(`命中反馈（近 30 天）：${hitS.total} 次 / ${hitS.byFile.length} 个文件（kom log 正文写 hit: <文件>[:<指纹>] 记引用）`);
-    if (cold.length) {
-      warn(`冷记忆 ${cold.length} 个（近 30 天零引用）：${cold.slice(0, 5).map(c => `${c.file}（${c.kb}KB）`).join('、')}——确认是否过期、该并条或该补索引`);
-    }
   } else {
     info('命中反馈：近 30 天无记录（kom log 正文写 hit: <文件>[:<指纹>] 即可累积，用来区分活记忆/冷记忆）');
+  }
+  // 引擎侧消费（L2 补充）：与显式命中分开列——它答的是「哪个文件还在被引擎读」，
+  // 不是「哪条记忆支撑了判断」；合并成单一命中率会让两个口径都失真（CR-12 同理）。
+  if (engS.total) {
+    info(`引擎消费（近 30 天）：${engS.total} 次 / ${engS.byFile.length} 个文件（${engS.byFile.slice(0, 3).map(e => `${e.file}·${e.why}`).join('、')}）——search 的 glossary 扩展真生成备选词时记账，无需 hit:`);
+  }
+  if (cold.length && (hitS.total || engS.total)) {
+    warn(`冷记忆 ${cold.length} 个（近 30 天零引用且零引擎消费）：${cold.slice(0, 5).map(c => `${c.file}（${c.kb}KB）`).join('、')}——确认是否过期、该并条或该补索引`);
   }
   // 展示-使用账本（M1/M2）：presented 是分母，used 分显式与文件级自动两档，永不合并成单一命中率
   const pRows = readPresented(proj, 30);

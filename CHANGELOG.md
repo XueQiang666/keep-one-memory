@@ -3,6 +3,19 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.60 — 2026-11-20
+
+### 新增：引擎侧消费账（glossary 扩展真被用上时记账）
+
+- **问题**：0.0.59 把冷记忆的误报修到「只剩真冷」，但剩下的两个里 `glossary.md` 仍是代理失真——它每次 `kom search` 都被 `expandKeywords(kws, glossaryTerms(proj))` 读，扩展真的生成备选词并据此重查时，这个文件显然在用，可它永远不会出现在 `hit:` 账里（agent 引用的是决策/条目，不是术语表）。于是它被永久判冷。
+- **修法**：新增独立账本 `local/reflect/engine.jsonl`（`scripts/lib/engine.mjs`），记「引擎自己用了这个文件」——目前一档：`cmdSearch` 里 `usedAlts` 非空（扩展真生成备选词并重查过）时记 `glossary.md · glossary-expand`。只在 `proj && !readOnlyMode()` 分支内写，与 metrics / presented 同一守卫。
+- **为什么不并进 hits.jsonl**：两本账回答两个问题——显式命中答「哪条记忆支撑了判断」，引擎消费答「哪个文件还在被引擎读」。混成一本会让 status 的「命中 N 次」同时含 agent 引用与机器行为，数字不可解释（CR-12 的同一理由：口径不同不合并）。
+- **为什么按天去重**：扩展在每次 search 都可能触发，逐次记账会把账本灌成调用日志，反而看不出「哪天开始不再被读」；同日同文件同原因只留一行，趋势仍可读。
+- **冷判定并入**：`coldFiles()` 把 `engineStats(proj).byFile` 并进 `hitSet`，`glossary.md` 因此不再被判冷；`decisions.md` 仍会报冷——它确实没有引擎消费路径（只被 search 解析展示、被 status 计数），那是**合理信号**，不靠放宽判据消掉。
+- **status 输出**：新增独立一行 `引擎消费（近 30 天）：N 次 / M 个文件（…）——search 的 glossary 扩展真生成备选词时记账，无需 hit:`；冷记忆 warn 改为「近 30 天零引用且零引擎消费」，且不再嵌在「有显式命中」的分支里（只有引擎消费、没有显式命中时也要能报冷）。
+- **自测：新增组 124（11 条断言）**：扩展确实触发（前置）、落一笔、记的是 `glossary.md`、原因是 `glossary-expand`、同日同因不重复、未扩展不记账、status 列出引擎消费、引擎用过的 glossary 不判冷，以及三条源码守卫（`search` 只在 `usedAlts` 非空时记、`hits` 冷判定并入引擎账、两个账本文件名分开）。G117 读侧依赖白名单同步给 `search` / `hits` 补 `engine`。
+- **文档同步**：`references/memory-hygiene.md` 的冷记忆判据补「零引擎消费」，并新增「引擎消费账」一条说明两本账的分工与去重理由。
+
 ## 0.0.59 — 2026-11-20
 
 ### 修复：冷记忆把归档与声明类文件误判成「冷」（CR-12）

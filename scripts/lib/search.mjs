@@ -7,6 +7,7 @@ import path from 'node:path';
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText, todayStr } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
+import { recordEngineUse } from './engine.mjs';
 import { recordPresented } from './presented.mjs';
 import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
@@ -551,6 +552,10 @@ export function cmdSearch(args) {
         cmd: 'search', level: 'entry', q: kws.join(' '),
         hits: hits.length, shown, items: shownItems,
       });
+      // 引擎侧消费（L2 补充）：glossary 扩展真的生成了备选词并据此重查过，说明 glossary.md
+      // 被引擎读过且改变了结果集——它不会出现在 hit: 账里（agent 没引用它），但显然不是死文件。
+      // 只在 usedAlts 非空时记：读了一遍却没生成备选词（无词条可扩）不算「用了」。
+      if (usedAlts) recordEngineUse(proj, `${memRelPrefix(proj)}glossary.md`, 'glossary-expand');
     } catch { /* 观测落盘是附赠信号，不阻塞检索 */ }
     noteVer(proj, 'read', 'search');
   }

@@ -4,12 +4,13 @@
 //   约定：kom log 正文写 `hit: <文件>[:<指纹>]` 即记一次命中（文件相对记忆层根）；
 //         指纹 = search 输出的条目内容哈希（10 位 hex），行号写法仍兼容旧记录
 //   落盘：local/reflect/hits.jsonl（append-only，不入 git、不入 MEMVER）
-//   消费：status 统计近 30 天命中分布 + 冷记忆（知识文件近 30 天零命中且非必读集）
+//   消费：status 统计近 30 天命中分布 + 冷记忆（知识文件近 30 天零命中且零引擎消费、非必读集）
 // 边界：只做机械计数，不评分、不自动降级——价值判断归 agent。
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { engineStats } from './engine.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE } from './paths.mjs';
 import { relatedLayers, registryRows } from './search.mjs';
@@ -130,13 +131,18 @@ export function hitStats(proj, days = 30) {
   return { total, byFile: [...map.values()].sort((a, b) => b.count - a.count) };
 }
 
-// 冷记忆：记忆层顶层知识文件里，近 N 天零命中、非必读集、非归档/声明类、体积过门槛
+// 冷记忆：记忆层顶层知识文件里，近 N 天零命中且零引擎消费、非必读集、非归档/声明类、体积过门槛
 export function coldFiles(proj) {
   const stats = hitStats(proj);
   const hitSet = new Set(stats.byFile.map(x => x.file));
+  // 引擎侧消费（engine.jsonl）也算「用过」：search 的 glossary 扩展真的生成备选词并据此重查时，
+  // glossary.md 已被引擎读过、且改变了结果——它没被 agent 写 hit:，但不能因此判成死文件。
+  // 与 CR-12 的口径一致：不把「展示过」并进来（那是 presented 的事），只并「引擎确实用了」。
+  const engine = engineStats(proj);
+  for (const e of engine.byFile) hitSet.add(e.file);
   const relPrefix = memRelPrefix(proj);
   let files = [];
-  try { files = fs.readdirSync(proj.memDir).filter(f => f.endsWith('.md')).sort(); } catch { return { stats, cold: [] }; }
+  try { files = fs.readdirSync(proj.memDir).filter(f => f.endsWith('.md')).sort(); } catch { return { stats, cold: [], engine }; }
   const cold = [];
   for (const f of files) {
     if (HOT_ALWAYS.has(f)) continue;
@@ -149,5 +155,5 @@ export function coldFiles(proj) {
     if (hitSet.has(rel) || hitSet.has(f)) continue;
     cold.push({ file: rel, kb: (sz / 1024).toFixed(1) });
   }
-  return { stats, cold };
+  return { stats, cold, engine };
 }
