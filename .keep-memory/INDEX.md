@@ -19,7 +19,7 @@
 |---|---|---|
 | `scripts/kom.mjs` | 全部命令入口（init / recall / search / log / focus / batch / doctor …） | 子命令拆在 lib/ |
 | `scripts/lib/` | 各命令与机制实现（memory / search / lock / git / batch / wire / install / doctor …） | 每文件一职责 |
-| `scripts/lib/reflect-read.mjs`、`reflect-read-extra.mjs` | reflect 的只读面（反思提醒 / 漏检账本 / 评测口径 / 检测器） | 不写文件、不取锁；recall 只许依赖它们（组 117 守护） |
+| `scripts/lib/reflect-read.mjs`、`reflect-read-extra.mjs` | reflect 只读面（提醒 / 漏检 / 评测） | 不写文件、不取锁（组 117 守护） |
 | `scripts/lib/reflect.mjs` | 确定性反思写侧：`--apply` / `--dismiss` / `--eval` / `--global` | 不调用模型 |
 | `scripts/lib/pairwise.mjs` | 两两相似度内核（跨项目聚类 / 全局并条候选） | `bench --pairwise` 压测这两处 O(n²) |
 | `scripts/lib/timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 全局层时效标记 / 跨项目 2-gram 提名 / 全局瘦身 | 只读或只搬不删 |
@@ -52,6 +52,10 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [conventions.md](conventions.md) — 本项目必须遵守的约定
 - [open-loops.md](open-loops.md) — 在途事项与下一步（**恢复上下文先看它**）
 - [log/](log/) — 每日轨迹摘要
+
+### 按问题找决策
+
+[decisions.md](decisions.md) 13 条，按主题搜比通读快：`kom search 冷记忆 CR-12`（判冷口径）· `kom search MCP 重开条件`（为何不接）· `kom search 指令文件 入口`（各编辑器入口）· `kom search 钩子 TOML`（hook 宿主）。
 
 ## 排期与选型文档
 
