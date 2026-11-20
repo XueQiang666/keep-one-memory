@@ -52,8 +52,9 @@ npm run quality:record -- --note "0.0.x 改了 XX，同套题分数不变/变化
 | `bench/baseline.json` | 相对基线：`r5 / mrr5 / negFp` + 测量日期与 commit |
 | `bench/norm-12.jsonl` | 归一化专项 12 题（正 8 / 负 4）：全角数字字母、全角句点/斜杠、大小写，只做等价形改写 |
 | `bench/norm-12.baseline.json` | 专项基线：改造前 `r5=0.125`，改造后 `1.0`——分数不能与 seed-300 互比 |
-| `bench/paraphrase-16.jsonl` | paraphrase 种子集 16 题（正 12 / 负 4 = 25%）：p-* 纯换说法 6 / m-* 两字面一词换说法 6 / n-* 负例 4；n-03/n-04 兼作方案 A 的精度探针 |
-| `bench/paraphrase-16.baseline.json` | 种子集首跑读数：R@5 0 · MRR 0 · negFp 0（语义缺口）；只作对照，不入 CI 门 |
+| `bench/paraphrase-28.jsonl` | 当前 paraphrase 集 28 题（正 20 / 负 8 = 28.6%）：paraphrase-16 的 16 题原样继承（逐字节未改）+ 新增 p-07..p-14（题面取自真实用户原话与真实机制）、n-05..n-08（干净负例：查询词在整份语料里不出现） |
+| `bench/paraphrase-28.baseline.json` | 扩容后首跑：R@5 0 · MRR 0 · negFp 0；控制跑（q=anchor）R@5 1.000 / MRR 0.975——证明 28 题接线无误 |
+| `bench/paraphrase-16.jsonl` / `paraphrase-16.baseline.json` | 已并入 paraphrase-28 的历史集（16 题原样躺在 28 里），保留作对照；两套题不互比分数 |
 
 跑法：
 
@@ -61,11 +62,13 @@ npm run quality:record -- --note "0.0.x 改了 XX，同套题分数不变/变化
 node scripts/kom.mjs bench --from docs/quality/bench/seed-300.jsonl --json
 node scripts/bench-gate.mjs        # CI 跑的就是这个：断言 r5 >= baseline - 0.02
 node scripts/bench-gate.mjs --from docs/quality/bench/norm-12.jsonl --baseline docs/quality/bench/norm-12.baseline.json
-node scripts/kom.mjs bench --from docs/quality/bench/paraphrase-16.jsonl   # 种子集：只读数，无门
+node scripts/kom.mjs bench --from docs/quality/bench/paraphrase-28.jsonl   # 当前 paraphrase 集：只读数，无门
 ```
 
 - **只在相对基线上判定**：题目难易变化不该被读成质量变化；要调阈值先改 `baseline.json` 并在 PR 里说明原因。
 - **负例占比 <20% 直接失败**：没有负例就测不出假阳性，R@5 可以靠堆正例刷上去。
 - **seed-300 是自证语料**：题面与装载内容同源，只保证「检索管道没断、排序没退」。换说法/跨域召回以第三方集为准——用 `scripts/bench-convert.mjs` 把自备语料转成同一格式后本地跑，结果同样落 `metrics.jsonl`。
 - `bench` 不写真实记忆层，只往项目 `local/reflect/metrics.jsonl` 追加一行 `cmd:"bench"`；`KOM_BENCH_KEEP=1` 可保留沙箱排查。
-- **paraphrase-16 是种子集，不是自证集**：真实漏检账本（`misses.jsonl`）仍为空，先建 16 题做量杯；后续真实 miss 按题只增不删。当前 R@5 = 0 是「字面 AND + 空 glossary」的预期读数，表示语义缺口有多大，**不单独构成向量立项依据**（设计档三条判据须同时满足）。控制跑（正例 `q` 换成 `anchor`，set=`paraphrase-16-control`）应得 R@5 = 1.0，用来证明接线没错；不跟 seed-300 互比。
+- **paraphrase-28 是种子集，不是自证集**：真实漏检账本（`misses.jsonl`）仍为空，题集是从 16 题扩到 28 题做量杯（2026-11-20 扩容：+8 正 +4 负，只增不删）；后续真实 miss 按题只增不删。当前 R@5 = 0 是「字面 AND + 空 glossary」的预期读数，表示语义缺口有多大，**不单独构成向量立项依据**（设计档三条判据须同时满足）。控制跑（正例 `q` 换成 `anchor`，set=`paraphrase-28-control`）应得 R@5 = 1.000 / MRR@5 0.975，用来证明接线没错；不跟 seed-300、也不跟 paraphrase-16 互比。
+- **两条真实零命中查询没入集**：2026-11-18「复审 final_review 文档复审」与 2026-11-20「孤儿层」是真实发生的零命中，但「该不该找到」尚未裁决——把未裁决的期望写进评测，等于替引擎定错标准。裁决后按同样格式补题。
+- **n-03/n-04 是近似负例，口径待重做**：它们的查询词在语料里能找到，但没在同一 unit 内共现，所以当前字面引擎仍零命中；这只说明没被误伤，不说明定义正确。方案 A（放宽 AND）立项时必须重做负例定义——放宽后这类题会开始假阳性，正是精度探针要测的东西。
