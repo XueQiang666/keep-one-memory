@@ -96,6 +96,7 @@ function scanLine(scan, missDays, life = null) {
   const b = { dup: z, stale: z, missing: z, miss: z, cold: z, ...scan };
   return `扫描量：重复结论 ${b.dup.files} 文件/${b.dup.entries} 条目 · 老化 ${b.stale.files} 文件/${b.stale.entries} 条目`
     + ` · 缺词 ${b.missing.files} 日报/${b.missing.entries} 术语 · 漏检近 ${missDays} 天 ${b.miss.files} 日报/${b.miss.entries} 条 miss`
+    + (b.miss.autoPending ? `（含自动起账待裁决 ${b.miss.autoPending}）` : '')
     + (b.cold && (b.cold.files || b.cold.entries) ? ` · 冷条目 ${b.cold.files} 文件/${b.cold.entries} 条目` : '')
     + (b.supersede ? ` · supersedes ${b.supersede.files} 文件/${b.supersede.entries} 单元` : '')
     + (b.global ? ` · 全局时效 ${b.global.files} 文件/${b.global.entries} 条目` : '')
@@ -161,7 +162,15 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
   if (missLedger.total) {
     lines.push('');
     lines.push(`漏检账本（近 ${missDays} 天）：${missLedger.total} 条${missLedger.top.length ? `；高频 Top ${missLedger.top.length}：` : ''}`);
-    for (const t of missLedger.top) lines.push(`  - ${t.term}（${t.count} 次，${t.files} 个日报）`);
+    for (const t of missLedger.top) lines.push(`  - ${t.term}（${t.count} 次，${t.files} 天）`);
+    // 自动起账（P1）：search 零命中机械落账的行没有期望，待 agent 裁决——单列，不混进热度表冒充 ground truth
+    if (missLedger.autoPending) {
+      lines.push(`  自动起账待裁决 ${missLedger.autoPending} 条（search 零命中自动记入，无期望）：逐条裁决“该不该找到”——`);
+      for (const r of (missLedger.autoRows || []).slice(0, 5)) {
+        lines.push(`  - 「${r.q}」（${r.pending} 次，${r.dates.join('、')}）`);
+      }
+      lines.push('    该找到 → kom log 正文写 miss: <词> → <期望> 补期望（同查询自动行随即让位）；不该找到 → 无需动作，留作负例证据');
+    }
     // 重放闭环（M6）：账本是热度表，重放才回答「现在能否召回」。上次结果就地展示，不用翻账。
     const lr = limits.lastReplay;
     lines.push(lr
@@ -667,12 +676,27 @@ export function cmdReplay(proj, args) {
       + ' —— 复发率下降 + 修复率上升，才是「记忆在用中变好」的两个信号（§八）');
     if (agg.still) lines.push('仍漏的查询不用重抄：补上词条/别名后，下次重放验证是否修复');
   } else {
+    // 自动起账（P1）：日志 miss 行为零时看自动账——待裁决行单列（无期望不能重放），不冒充 ground truth
+    const autoOnly = findMissLedger(proj, days);
+    if (autoOnly.autoPending) {
+      lines.push('', `输入源：自动漏检账（近 ${days} 天待裁决 ${autoOnly.autoPending} 条，来自 search 零命中，无期望不能重放）`);
+      for (const r of autoOnly.autoRows.slice(0, 5)) {
+        lines.push(`  - 「${r.q}」（${r.pending} 次，${r.dates.join('、')}）——裁决“该不该找到”：该找到就在 kom log 正文写 miss: ${r.q} → <期望>，下次重放才有 ground truth`);
+      }
+      source = 'auto';
+      queries = autoOnly.autoRows.length;
+      console.log(lines.join('\n'));
+      try {
+        appendMetric(proj, { cmd: 'replay', source, window: days, queries, total: autoOnly.autoPending, fixed: 0, still: 0, unplayable: 0, relapse: 0 });
+      } catch { /* 指标落盘失败不阻塞重放 */ }
+      return;
+    }
     source = 'eval';
     const hasUser = !!readText(path.resolve(proj.memDir, EVAL_DEFAULT_FILE));
     const hasGen = !!readText(path.resolve(proj.memDir, EVAL_GENERATED_FILE));
     if (!hasUser && !hasGen) {
       lines.push('', `输入源：无 —— 近 ${days} 天零 miss 行，也没有冻结查询集（诚实零，不是报错）`);
-      lines.push('两条路起账：① kom log 正文写 miss: <词> → <期望文件>（真实失败样本，唯一自带 ground truth）；② kom reflect --eval 生成查询集');
+      lines.push('两条路起账：① kom search 零命中会自动记入 local/reflect/misses.jsonl（无需人工动作，期望待裁决）；② kom log 正文写 miss: <词> → <期望文件>（真实失败样本，唯一自带 ground truth）；另可 kom reflect --eval 生成查询集');
       console.log(lines.join('\n'));
       return;
     }

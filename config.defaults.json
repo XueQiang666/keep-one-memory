@@ -245,6 +245,24 @@
       "label": "presented.jsonl 体积上限（KB）",
       "why": "local/ 没有别的轮转机制，这个文件必须自带裁剪"
     },
+    "budget.missesKB": {
+      "value": 64,
+      "type": "int",
+      "scope": "project",
+      "min": 4,
+      "max": 4096,
+      "label": "misses.jsonl 体积上限（KB）",
+      "why": "自动行 ≈80B 且同日同查询去重，64KB ≈800 行，足够数月漏检样本；local/ 无其他轮转，必须自带裁剪"
+    },
+    "budget.missesKeepDays": {
+      "value": 180,
+      "type": "int",
+      "scope": "project",
+      "min": 7,
+      "max": 3650,
+      "label": "misses.jsonl 保留天数",
+      "why": "P1 判据要攒「真实漏检 ≥20 例」，窗口须明显长于 missLedgerDays 的 30 天回看；半年外的失败样本对当下裁决无参考价值"
+    },
     "budget.presentedKeepDays": {
       "value": 90,
       "type": "int",

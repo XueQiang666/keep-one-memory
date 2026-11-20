@@ -26,7 +26,7 @@ import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { findCrossProjectPatterns, crossSimMin, pairwiseMaxEntries } from './cross.mjs';
 import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
-import { evalCoverage, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
+import { evalCoverage, findMissLedger, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
 import { coldFiles } from './hits.mjs';
 import { autoTidyAtRecall, decisionsWarnBytes, loadBudgetBytes, loadSetBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
@@ -601,6 +601,13 @@ export function cmdStatus(args = {}) {
   }
   if (cold.length && (hitS.total || engS.total)) {
     warn(`冷记忆 ${cold.length} 个（近 30 天零引用且零引擎消费）：${cold.slice(0, 5).map(c => `${c.file}（${c.kb}KB）`).join('、')}——确认是否过期、该并条或该补索引`);
+  }
+  // 漏检账本（P1 自动起账）：search 零命中机械落账后，待裁决数必须在必经点可见——
+  // 否则账攒了没人裁决，P1「真实漏检 ≥20 例」依旧凑不齐（旧零代码约定失败的同一形态）。
+  const missLedgerS = findMissLedger(proj);
+  if (missLedgerS.total) {
+    info(`漏检账本（近 ${cfgInt(proj, 'reflect.missLedgerDays')} 天）：${missLedgerS.total} 条`
+      + (missLedgerS.autoPending ? `，其中自动起账待裁决 ${missLedgerS.autoPending} 条（search 零命中，无期望）——kom reflect 看明细，裁决后 kom log 写 miss: <词> → <期望>` : ''));
   }
   // 展示-使用账本（M1/M2）：presented 是分母，used 分显式与文件级自动两档，永不合并成单一命中率
   const pRows = readPresented(proj, 30);

@@ -15,14 +15,18 @@ import { projectDismissPath } from './candidates.mjs';
 import { cfgInt } from './config.mjs';
 import { fenceStates } from './markdown.mjs';
 import { readMetrics } from './metrics.mjs';
+import { missStats } from './misses.mjs';
+import { normalize } from './normalize.mjs';
 
 // 参与条目级扫描的共享文件（glossary 是表格、log 是轨迹，不在此列；归档是历史，不翻旧账）
 export const REFLECT_SCAN_FILES = ['INDEX.md', 'decisions.md', 'conventions.md', 'open-loops.md'];
 
-// ---------- 漏检账本消费端（L3）----------
-// 账本本身只是 `kom log --note "miss: <关键词> → 期望命中 <…>"` 的文本行（零代码约定），
-// 原先只有写入端没有消费端——「攒 2 周/10 条后复盘」全靠人记着。这里做机械汇总：
-// 读近 N 天日志里的 miss 行，按关键词计数取 Top K，复盘时直接看表。
+// ---------- 漏检账本消费端（L3 + P1 自动起账）----------
+// 两个来源，一个口径：
+//   ① 日志 miss: 行（`kom log --note "miss: <关键词> → 期望命中 <…>"`）——自带期望，唯一 ground truth；
+//   ② misses.jsonl 自动行（0.0.63 起 search 零命中机械落账）——只有查询没有期望，待 agent 裁决。
+// 同一查询两边都有时日志行优先（已裁决），自动行让位不双计。这里做机械汇总：
+// 按关键词计数取 Top K，复盘时直接看表；自动行的待裁决数单列（status / reflect 提示补期望）。
 
 // miss 行的机械解析（写入端零约定，消费端只认这一种形状）：
 //   miss: <查询> → <期望>    箭头 → 或 ->，两边可带引号/反引号
@@ -58,20 +62,36 @@ export const MISS_LEDGER_TOP = 5;
 export function findMissLedger(proj, days = cfgInt(proj, 'reflect.missLedgerDays'), scan = null) {
   const { lines } = missLinesIn(proj, days, scan);
   const counts = new Map();
+  const logQueries = new Set();
   for (const { date, text } of lines) {
     const kw = missSplit(text)[0].replace(/[`「」『』"“”']/g, '').trim();
     if (!kw) continue;
-    const key = kw.toLowerCase();
+    // 归一化键与检索同一把尺（NFKC + 小写 + 空白折叠）：全角/半角、多空格写法算同一查询
+    const key = normalize(kw);
+    logQueries.add(key);
     if (!counts.has(key)) counts.set(key, { term: kw, count: 0, files: new Set() });
     const e = counts.get(key);
     e.count++;
     e.files.add(date);
   }
+  // 自动起账（P1）：未裁决的自动行并入热度表；已裁决（窗口内有同查询日志 miss 行）让位不双计。
+  // total = 日志行 + 未裁决自动行——scanLine 的 entries 与 reflectSignalSince 的增量基准都用它，两处必须同口径。
+  const auto = missStats(proj, days, logQueries);
+  for (const r of auto.rows) {
+    if (!r.pending) continue;
+    const key = normalize(r.q);
+    if (!counts.has(key)) counts.set(key, { term: r.q, count: 0, files: new Set() });
+    const e = counts.get(key);
+    e.count += r.pending;
+    for (const d of r.dates) e.files.add(d);
+  }
   const top = [...counts.values()]
     .map(x => ({ term: x.term, count: x.count, files: x.files.size }))
     .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
     .slice(0, MISS_LEDGER_TOP);
-  return { total: lines.length, top };
+  const total = lines.length + auto.pending;
+  if (scan) { scan.entries = total; scan.autoPending = auto.pending; }
+  return { total, top, autoTotal: auto.total, autoPending: auto.pending, autoRows: auto.rows.filter(r => r.pending) };
 }
 
 // 重放用例（M6）：按「查询 + 期望」聚合窗口内的 miss 行，保留日期。

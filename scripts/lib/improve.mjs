@@ -215,13 +215,13 @@ export function cmdImprove() {
   lines.push(`证据面：metrics ${windowDays} 天 ${metricsRows.length} 行（eval ${metricsRows.filter(r => r.cmd === 'eval').length}`
     + ` · replay ${metricsRows.filter(r => r.cmd === 'replay').length} · reflect ${metricsRows.filter(r => r.cmd === 'reflect').length}）`
     + ` · 缺词候选 ${missing.length} · 重复结论 ${dups.length} 组 · [待确认] ${stale.length} 条（门槛 ${staleMin}）`
-    + ` · miss 账本 ${missLedger.total} 条 · 判噪回流 ${crossRows.length} · 调参账本 ${evidence.lastTuning ? '有' : '无'} · 安装漂移 ${deploy.length} 处`);
+    + ` · miss 账本 ${missLedger.total} 条${missLedger.autoPending ? `（自动起账待裁决 ${missLedger.autoPending}）` : ''} · 判噪回流 ${crossRows.length} · 调参账本 ${evidence.lastTuning ? '有' : '无'} · 安装漂移 ${deploy.length} 处`);
   if (!suggestions.length) {
     lines.push('');
     lines.push('提案 0 条：所有规则都跑过、门槛未达。下面交代每条规则的证据量与门槛——零提案 ≠ 零扫描：');
     lines.push(`  - IMP-EVAL-DROP：同套题相邻对比需要每个 set ≥2 行 eval——当前 eval 行 ${metricsRows.filter(r => r.cmd === 'eval').length} 条`);
     lines.push(`  - IMP-GLOSSARY：缺词候选 ${missing.length} 个（reflect.tokenMinFiles 门槛未达的不列）`);
-    lines.push(`  - IMP-MISS-REPEAT：miss 账本 ${missLedger.total} 条（复发需同词 ≥2 个日报）`);
+    lines.push(`  - IMP-MISS-REPEAT：miss 账本 ${missLedger.total} 条（复发需同词 ≥2 天；自动起账行未裁决也计入热度）`);
     lines.push(`  - IMP-REPLAY-STILL：需要一次 cmd=replay 且 still>0 的 metrics 行——当前 ${metricsRows.filter(r => r.cmd === 'replay' && r.still > 0).length} 条`);
     lines.push(`  - IMP-LEARNED：跨项目判噪回流 ${crossRows.length} 个（需 ≥2 项目判噪）`);
     lines.push(`  - IMP-DUP：重复结论 ${dups.length} 组（≥1 组即提案）`);

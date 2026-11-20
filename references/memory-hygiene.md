@@ -43,7 +43,8 @@
 - `kom status` 统计近 30 天命中分布；对知识文件（非 INDEX/open-loops、非归档与声明类、≥512B）近 30 天零命中且零引擎消费列「冷记忆」。归档（`open-loops-archive.md` / `decisions-archive.md`）与 `owners.md` 不判冷：前者是机械转存的旧接力棒、后者只在 `kom merge` 报告与 `doctor --team` 按需读，两者天生不会被 `hit:` 引用——不排除的话，新建项目一 init 就会因为 owners.md 模板已过 512B 而立刻报冷。
 - **引擎消费账（0.0.60 起）**：`local/reflect/engine.jsonl` 记「引擎自己用了这个文件」——目前一档：`kom search` 的 glossary 同义扩展真生成了备选词并据此重查时，记 `glossary.md · glossary-expand`（同日同文件同原因去重）。它与显式 `hit:` 分开统计、分开展示：前者答「哪条记忆支撑了判断」，后者答「哪个文件还在被引擎读」；混成一本会让「命中 N 次」同时含 agent 引用与机器行为。判冷时两者都算「用过」——`glossary.md` 每次 search 都被读，没有这一档就永远是「冷」，那是代理失真不是过期。
 - **展示账（0.0.23 起）**：`kom search` 自动把「真正进了输出的条目」记进 `local/reflect/presented.jsonl`（文件 + 指纹 + 位次），`kom recall` 记一行会话标记与注入成本——不需要 agent 额外动作。`kom log` 时按摘要做文件级自动匹配（提到的文件必须出现在窗口内的检索结果里），与显式 `hit:` 分列统计；条目级语义匹配不做，避免用假阳性污染指标。
-- 只读模式（`KOM_READ_ONLY=1`）不写展示账与指标账；两个账本都在 `local/` 下，不入 git、不入 MEMVER。
+- **漏检账本自动起账（0.0.63 起，P1）**：`kom search` 全类别（scope=all）真零命中（无读取失败、无时间过滤）时自动记一行 `local/reflect/misses.jsonl`（日期 + 查询 + `src:"search-zero"`，同日同查询归一化去重；scope 收窄 / 只读模式 / eval / replay 度量路径不记——收窄类别的零命中问的是「这一类里有没有」，不是语义漏检）。自动行**只有查询没有期望**——“该不该找到”未裁决前不替引擎定标准；agent 复盘裁决后在 `kom log` 正文写 `miss: <词> → <期望>`，同查询自动行随即让位不双计。`status` / `reflect` 单列“自动起账待裁决 N 条”，`reflect --replay` 对无期望行只列不重放。旧零代码约定（纯靠人手写 miss: 行）账本长期 0 条，P1「真实漏检 ≥20 例」永远不满足——自动起账补的就是这个断点。
+- 只读模式（`KOM_READ_ONLY=1`）不写展示账、指标账与漏检账；这些账本都在 `local/` 下，不入 git、不入 MEMVER。
 - 冷记忆不是错误，是**待确认信号**：可能是过期、可能是该并条、也可能是该补进 INDEX 的检索入口——判断归 agent，不要自动删除。
 
 ## 全局记忆的时效标注（防记忆腐烂）

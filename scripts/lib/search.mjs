@@ -8,6 +8,7 @@ import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlacehol
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
+import { recordMiss } from './misses.mjs';
 import { recordPresented } from './presented.mjs';
 import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
@@ -453,6 +454,12 @@ export function cmdSearch(args) {
   const proj = findProject(CWD);
   const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, related } =
     searchMemory({ proj, kws, scope: contentScope, all, since, until, asOf });
+  // 漏检账本记账资格（P1）：真零命中 + 全类别（scope=all）+ 无读取失败（读不到 ≠ 没有）+ 无时间过滤。
+  // scope 收窄的零命中不算——那问的是「这一类里有没有」，条目可能在别的类别（如 conventions），
+  // 不是「记忆里有没有」的语义漏检；时间过滤同理。只读模式与无项目层不记，与 metrics / presented 同一守卫；
+  // eval / replay 走 searchMemory 不经过这里。
+  const missEligible = !!proj && !readOnlyMode() && !hits.length && contentScope === 'all'
+    && !skippedUnreadable && !since && !until && !asOf;
   const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
   const timeNote = since || until || asOf
     ? ` · 时间 ${since || '…'}..${until || '…'}${asOf ? ` · as-of ${asOf}` : ''}`
@@ -507,6 +514,12 @@ export function cmdSearch(args) {
     if (!skippedUnreadable && expanded) {
       output += `已尝试 glossary 扩展（${clipped(expanded.note.join('；'), 400)}）仍无命中；词条不匹配可先补进 glossary.md\n`;
     }
+    // 漏检自动起账（P1）：全类别真零命中即机械落账，不再靠人记得写 miss: 行。
+    // 措辞描述机制而非本次结果：记账是尽力而为（锁忙跳过），且同日重复查询去重后不再新增行——
+    // 两种情况下这行提示都必须逐字稳定（相同查询标准输出稳定是既有契约）。
+    if (missEligible) {
+      output += '# 零命中自动起账：local/reflect/misses.jsonl（同日同查询去重）；裁决“该不该找到”后在 kom log 正文写 miss: <词> → <期望> 补期望，status / reflect 提示待裁决\n';
+    }
   }
   if (since || until) {
     output += undated
@@ -556,6 +569,8 @@ export function cmdSearch(args) {
       // 被引擎读过且改变了结果集——它不会出现在 hit: 账里（agent 没引用它），但显然不是死文件。
       // 只在 usedAlts 非空时记：读了一遍却没生成备选词（无词条可扩）不算「用了」。
       if (usedAlts) recordEngineUse(proj, `${memRelPrefix(proj)}glossary.md`, 'glossary-expand');
+      // 漏检账本（P1）：全类别真零命中自动起账，资格判定在 missEligible（scope=all、无读取失败、无时间过滤）
+      if (missEligible) recordMiss(proj, kws.join(' '));
     } catch { /* 观测落盘是附赠信号，不阻塞检索 */ }
     noteVer(proj, 'read', 'search');
   }

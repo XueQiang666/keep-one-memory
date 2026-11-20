@@ -204,9 +204,10 @@ function usage() {
                              已过期条目默认仍返回，状态标「已过期（止于 D）」并与 [已废弃] 同档降权
                              词面零命中或命中少于 3 条时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，结果合并去重、来源随输出标注）
                              按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多${SEARCH_MAX_SHOWN}条、每文件${SEARCH_PER_FILE_SHOWN}条、片段${SEARCH_SNIPPET_LIMIT}码点、总输出${SEARCH_STDOUT_LIMIT}码点
-                             local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）
+                             local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）；
+                             全类别真零命中（无读取失败、无时间过滤）自动记入漏检账本 local/reflect/misses.jsonl（同日同查询去重，只读模式不记）
    kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本
-                             --replay  漏检重放（M6）：对近 30 天 miss 行逐条重跑 searchMemory，输出「已修复（第 N 位）/ 仍漏 / 无法重放」+ 复发查询；结果落 metrics；零 miss 时兜底跑冻结 eval 查询集的任务类用例
+                             --replay  漏检重放（M6）：对近 30 天 miss 行逐条重跑 searchMemory，输出「已修复（第 N 位）/ 仍漏 / 无法重放」+ 复发查询；结果落 metrics；零 miss 时先看自动账（待裁决行无期望不能重放，单列），再兜底跑冻结 eval 查询集的任务类用例
                              缺省只检测并回显报告 + 写候选区 local/reflect/<日期>.md；报告首行固定打印扫描量（零候选也打，区分「干净」与「没跑」）；--apply 机械应用：
                              重复结论的旧条目标 [已废弃]（保留最新，不删除、幂等），记当日日志审计；
                              --words 与 --apply 同用时把缺词候选登记为 glossary「待补定义」行（只登记不撰写，幂等、消毒管道字符）
