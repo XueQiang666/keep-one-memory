@@ -12,7 +12,7 @@
 - **关键取舍（decisions 2026-11-21）**：自动行**只有查询没有期望**——“该不该找到”未裁决前不替引擎定标准（paraphrase 扩容对「未裁决不入集」的否决同样适用于机器记账）。起账机械、裁决人工：agent 裁决后在 `kom log` 正文写 `miss: <词> → <期望>`，消费端按窗口内同查询认已裁决、自动行让位不双计。
 - **消费端**：`findMissLedger` 合并两源（日志 miss 行 + 未裁决自动行），`total` 同口径供扫描量行与 `reflectSignalSince` 增量基准；`reflect` 漏检段单列「自动起账待裁决 N 条」+ 逐条查询与裁决指引；`status` 新增漏检账本行（含待裁决数）；`reflect --replay` 零日志 miss 行时先列自动账待裁决行（无期望不能重放，`source:"auto"` 落 metrics），再兜底 eval 查询集；`improve` 证据面带待裁决数。热度表单位从「个日报」改为「天」（自动行不在日报里）。
 - **输出契约**：零命中输出新增一行机制说明（措辞描述机制而非本次结果——记账尽力而为且同日去重，两种情况下提示逐字稳定，「相同查询标准输出稳定」既有断言不破）。
-- **自测**：新增组 126（44 条断言：落行 / 去重 / 归一化 / 资格边界（scope 收窄、时间过滤、只读、无项目层、eval 不污染）/ reflect 与 status 可见 / 裁决让位 / replay 不冒充 / 跨日复发 / 轮转 / 源码守卫）；组 78 参数面 39→41；组 117 白名单登记 `search→misses`、`reflect-read→misses/normalize`；组 50 入口瘦身守卫触发——分组注册表拆出 `scripts/selftest-groups.mjs`（入口只留调度，新增分组不再挤入口体积）。
+- **自测**：新增组 126（47 条断言：落行 / 去重 / 归一化 / 资格边界（scope 收窄、时间过滤、只读、无项目层、eval 不污染）/ reflect 与 status 可见 / 裁决让位 / replay 不冒充 / 跨日复发 / 轮转 / 源码守卫）；组 78 参数面 39→41；组 117 白名单登记 `search→misses`、`reflect-read→misses/normalize`；组 50 入口瘦身守卫触发——分组注册表拆出 `scripts/selftest-groups.mjs`（入口只留调度，新增分组不再挤入口体积）。
 - **文档**：`references/memory-hygiene.md` 补自动起账条目；`references/command-reference.md` 的 search / status / reflect / --replay 四行同步；`kom.mjs` 帮助文案同步；前置清单 P1 状态改「起账通道已通，样本累积中」、§六 回填口径更正（replay 是消费端不是写入端）；glossary「漏检账本」词条与 decisions 新条目（带别名）。
 - **未改**：日志 `miss:` 行仍是唯一自带 ground truth 的通道；`reflect --eval` 题源、`bench`、排序键、降级语义全部不变。
 
