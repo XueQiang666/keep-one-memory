@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 缺词判噪闭环（26/26 + 2 入表，术语 7 条）；远端已到 `7a5695f`（八笔已推送），仅 `f7a7011` 未推送；待确认 1 条待向用户确认（2026-11-20）
+- [ ] 全部已推送（远端 HEAD be4ea94）；下一步可选：宿主级 SessionEnd 触发核对 / paraphrase 题集扩容（2026-11-20）
 
 ## 下一步
 - 宿主级 SessionEnd 触发核对：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台已装待实测——该场会话需先动过共享记忆（写过 log/focus 等）再真实退出应用，否则 `capture --hook` 不落证据（touched 门）；退出后看 `.keep-memory/local/pending/<日期>.json` 的 runs/lastAt 是否推进；API stop 不算会话结束
@@ -28,7 +28,7 @@
 ## 备注 / 现场状态
 
 - 版本 0.0.61；自测并行 2865 通过 / 0 失败（140.4s，6 worker），`npm run check` 83 / 83；质量闸 task 3/3 · canary 1/1 · neg 1/1（与 history 末行 v0.0.61 一致）
-- 未推送一笔：`f7a7011`（本次 glossary 判噪）；此前八笔（`7a5695f` 起）已在 21:2x–21:3x 间被推到 origin/master（本会话未执行 push，远端 HEAD 实测 = `7a5695f`）
+- 已全部推送：`be4ea94`（glossary 判噪）于 21:46 推到 origin/master，远端 HEAD = `be4ea94`，工作树干净、无待推提交
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN 只有 SessionStart（宿主无 SessionEnd 事件）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 Kimi Code CLI：不读 `~/.kimi-code`、其 `config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写，所以 `--target=kimi-code` 的 hook 本机无法验证，功能保留给装了 CLI 的机器；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），两条均已实测生效
 审计遗留 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53），权威清单与逐条证据见 `docs/issue/2026-11-15-00-deep-audit.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
