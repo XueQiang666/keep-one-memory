@@ -32,3 +32,4 @@
 {"version":"0.0.59","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"冷记忆不把归档/声明类文件判冷（CR-12）：NON_KNOWLEDGE 排除集 + OWNERS_FILE 单点到 paths + 别名回填 22 条 + 组 123（0.0.59）"}
 {"version":"0.0.60","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"引擎侧消费账：glossary 扩展真被用上时记 engine.jsonl，冷判定并入引擎消费 + 组 124（0.0.60）"}
 {"version":"0.0.61","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"SKILL.md 标准化：frontmatter 补 metadata(emoji/requires) + 新增何时使用与输出标准 + 三个时刻改名执行清单 + en 镜像同序（0.0.61）"}
+{"version":"0.0.62","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.62 过程进开场：recall 摘要带每日 LESSON、收尾要求留路径与依据指针"}

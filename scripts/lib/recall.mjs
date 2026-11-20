@@ -255,7 +255,9 @@ export function cmdRecall(opts = {}) {
       }
     }
     // 近 7 天摘要：只注入最近 1 篇是稳态，但隔几天回来会漏掉中间结论——补 7 天窗口内
-    // 每篇「完成」前 2 条（单条 60 字）。只认日报；月度合并文件是旧档，不参与。
+    // 每篇「完成」前 2 条 + 「结论 / 踩坑」前 1 条（单条 60 字）。只认日报；月度合并文件是旧档，不参与。
+    // 为什么带结论/踩坑：只摘「完成」等于只交结果——下一场知道做了什么，不知道试过什么、哪里死了、
+    // 为什么改道，于是重走一遍。结论/踩坑是过程的第一落点（死路与判断都写在这里），必须进开场。
     const today = todayStr();
     const weekRows = [];
     const weekDays = [];
@@ -264,20 +266,25 @@ export function cmdRecall(opts = {}) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || daysBetween(day, today) > 7) continue;
       const md = readText(f);
       if (!md) continue;
-      let inDone = false, taken = 0;
+      let sec = '', taken = 0, lessons = 0;
       for (const line of md.split(/\r?\n/)) {
-        if (/^##\s/.test(line)) { inDone = /^##\s*完成/.test(line); continue; }
-        if (!inDone || taken >= 2) continue;
+        if (/^##\s/.test(line)) { sec = /^##\s*结论/.test(line) ? 'lesson' : /^##\s*完成/.test(line) ? 'done' : ''; continue; }
         const m = line.match(/^-\s+(.*\S)/);
         if (!m) continue;
-        const text = m[1].length > 60 ? `${m[1].slice(0, 60)}…` : m[1];
-        weekRows.push(`SUMMARY ${day} · ${text}`);
-        taken++;
+        if (sec === 'done' && taken < 2) {
+          const text = m[1].length > 60 ? `${m[1].slice(0, 60)}…` : m[1];
+          weekRows.push(`SUMMARY ${day} · ${text}`);
+          taken++;
+        } else if (sec === 'lesson' && lessons < 1) {
+          const text = m[1].length > 70 ? `${m[1].slice(0, 70)}…` : m[1];
+          weekRows.push(`LESSON ${day} · ${text}`);
+          lessons++;
+        }
       }
-      if (taken) weekDays.push(day);
+      if (taken || lessons) weekDays.push(day);
     }
     if (weekRows.length) {
-      console.log(`# 近 7 天日志摘要（${weekDays.length} 篇，每篇「完成」前 2 条；全文按需读）`);
+      console.log(`# 近 7 天日志摘要（${weekDays.length} 篇，每篇「完成」前 2 条 +「结论/踩坑」前 1 条；全文按需读）`);
       weekRows.forEach(r => console.log(r));
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上

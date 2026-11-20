@@ -180,7 +180,7 @@ function usage() {
   kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >6KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
-                             另给近 7 天日志摘要：每篇「完成」前 2 条）
+                             另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）
   kom boot [--format=plain|json] [--cwd <目录>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
                               （跳过自动瘦身，只写读侧指纹 cmd=boot）；cwd 缺省取 stdin 事件里的项目根
   kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code]
