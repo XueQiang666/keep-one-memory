@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.58 — 2026-11-20
+
+### 补记：Kimi 桌面版的技能目录要手工链，且只认产品私有那一个根
+
+- **结论先行：`install --link` 覆盖不到这类宿主。** 它遍历 `EDITOR_REGISTRY` 里带 `skillSub` 的条目，目标是 `TOOLS_HOME/<dir>/<skillSub>/keep-one-memory`，只能表达「配置目录在用户主目录下」这个形状。Kimi 桌面版（Daimon bundle）的技能根是 `D:\KimiData\daimon-share\daimon\skills`（由 `resolveSkillsRoot()` 从 `shareDir` 推出，`extra_skill_dirs` 与它同源），落在产品私有路径上，注册表表达不了，`--link` 也就碰不到。
+- **更要紧的是：它只认这一个根。** 宿主一旦传了 `skillDirs`，内核 `UserFileSkillSource.load()` 就直接 `return { skills: [] }`（`kernel-bundle.mjs:167453`），`~/.agents/skills` 与品牌 `skills/` 都不再扫。0.0.57 建的 `~/.agents/skills/keep-one-memory` 对桌面版无效——这条在 0.0.57 的 CHANGELOG 里没写清，是本次补记的主因。
+- **端到端实测（本机 2026-11-20）**：16:12:03 手工 `mklink /J` 建链接后，16:03 那批会话仍是 `agentsMdPaths` 有值但 `# Skills` 无 keep-one-memory；16:31 新开会话后 `### User` 组从 16 项变 17 项，`keep-one-memory: 跨编辑器/跨会话统一记忆… Path: D:/KimiData/daimon-share/daimon/skills/keep-one-memory/SKILL.md` 出现在列表里。**同一进程内新开会话即生效，不必重启**——`SessionLifecycleService.create` 会跑 `workdir.skills.reloadSources(["user","explicit","extra","plugin"])`（`kernel-bundle.mjs:173733`），已有会话不会自己刷新。
+- **链接不会被打扫掉**：`copyBuiltinSkillsIntoManagedRoot`（`_internal/c-WIKXGUGN.js`）只删「`.daimon-managed-builtin-skills.json` 里记过、且源里已消失」的项，清单外的目录一律不动。所以手工 junction 是可持续的，不是一次性 hack。
+- **文档同步**：`references/command-reference.md` 新增「技能目录」段（判据 + 为什么是那条路径 + 重扫时机）；`README.md` / `README.en.md` 的安装段补「例外：技能目录在用户主目录之外的宿主」；`SKILL.md` / `SKILL.en.md` 补一条同义要点。
+- **不做的**：不往 `EDITOR_REGISTRY` 加绝对路径条目。注册表的 `dir` 语义是「相对 `TOOLS_HOME`」，为一家宿主破例会让 `wire` / `doctor` / `install` 三处的相对化逻辑都要加分支；这条属于本机环境配置，写进文档让使用者手工做一次更合适。
+
 ## 0.0.57 — 2026-11-20
 
 ### 新增：跨工具通用入口 `~/.agents/AGENTS.md`

@@ -28,3 +28,4 @@
 {"version":"0.0.55","date":"2026-11-18","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Qoder CN 纳入全局指针入口（.qoder-cn/AGENTS.md）；doctor 按需加载样例改用 WorkBuddy；组 A1 补 wire 写入与注册表映射断言"}
 {"version":"0.0.56","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Kimi Code 接入：hook 目标改为 TOML 块级增删 + 注册表补 ~/.kimi-code/AGENTS.md 指针入口"}
 {"version":"0.0.57","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"通用 .agents/AGENTS.md 入口：EDITOR_REGISTRY 补第 11 项 + wire 入口清单改派生 + 自测 A1/组1 各补断言"}
+{"version":"0.0.58","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Kimi 桌面版技能目录补记：install --link 覆盖不到产品私有技能根，需手工 junction 且新开会话重扫（0.0.58）"}

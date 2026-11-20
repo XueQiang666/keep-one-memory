@@ -3,6 +3,15 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-11-20 · Kimi 桌面版技能目录手工 junction，不进注册表
+
+- 背景：0.0.57 补了通用指令入口后，AGENTS.md 通道已闭环（新会话 `agentsMdPaths` 含 `C:/Users/14520/.agents/AGENTS.md`），但 keep-one-memory 始终不出现在桌面版 `# Skills` 里。查内核发现两处：① 宿主一旦传 `skillDirs`，`UserFileSkillSource.load()` 直接 `return { skills: [] }`（kernel-bundle.mjs:167453），`~/.agents/skills` 与品牌 `skills/` 都不再扫；② 桌面版 `skillDirs` = `resolveSkillsRoot()` = `D:\KimiData\daimon-share\daimon\skills`（`extra_skill_dirs` 与它同源）。
+- 选项：A 往 `EDITOR_REGISTRY` 加一条指向 `D:\KimiData\...` 的绝对路径条目，让 `install --link` 覆盖 / B 手工 `mklink /J` 一次，写进文档 / C 设 `KIMI_SKILLS_ROOT` 环境变量指到 `~/.agents/skills`。
+- 决定：B。文档落在 `references/command-reference.md` 的「技能目录」段与 `README.md` / `README.en.md` 安装段；代码不动。
+- 原因：A 会破坏注册表「`dir` 相对 `TOOLS_HOME`」的约定，`wire` / `doctor` / `install` 三处的相对化逻辑都要加分支，而收益只是一台机器的环境配置；C 会让宿主改读通用根，但 `KIMI_SKILLS_ROOT` 是产品级全局开关，影响同一台机器上所有 Daimon 实例、且与产品自己的技能管理（`skillManagement`）抢所有权，副作用大于收益。B 是一次性动作，且链接不会被打扫掉——`copyBuiltinSkillsIntoManagedRoot` 只删清单 `.daimon-managed-builtin-skills.json` 里记过且源里已消失的项。
+- 验证：16:12:03 建链接，16:31 新开会话后 `### User` 组从 16 项变 17 项、`keep-one-memory` 在列。**同一进程新开会话即生效，不必重启**——重扫发生在 `SessionLifecycleService.create` 的 `reloadSources(["user","explicit","extra","plugin"])`（kernel-bundle.mjs:173733），`ExplicitFileSkillSource` 无文件 watcher，已有会话不会自己刷新。
+- 出处：2026-11-20 对话；版本 0.0.58（仅文档与 CHANGELOG，无代码改动）。
+
 ### 2026-11-15 · 深度反思采用"候选制"双层架构
 
 - 背景：记忆愿景四要素缺深度反思一环；让脚本全自动改记忆会与 MEMVER 写前对账冲突——核心问题是"谁有权改记忆"。

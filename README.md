@@ -32,6 +32,17 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
 只有 `~/.agents/` 这条读得到。
 
+**例外：技能目录在用户主目录之外的宿主。** `install --link` 只链注册表里的
+`<配置目录>/skills/keep-one-memory` 这个形状。Kimi 桌面版把技能根放在产品私有路径
+（本机 `D:\KimiData\daimon-share\daimon\skills`），而且**一旦宿主传了 `skillDirs`，内核就不再读
+`~/.agents/skills`**，所以要手工链一次、并且新开会话才生效：
+
+```bat
+cmd /c mklink /J "D:\KimiData\daimon-share\daimon\skills\keep-one-memory" "D:\path\to\keep-one-memory"
+```
+
+判据与命令细节见 `references/command-reference.md` 的「技能目录」段。
+
 一条命令接入（推荐）：`install` 会做 Node 版本预检、初始化全局层、写指针，`--link` 再为**已安装**的
 编辑器建技能目录链接（Windows 用 junction，不需要管理员），已存在的一律不覆盖：
 

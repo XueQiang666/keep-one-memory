@@ -36,6 +36,18 @@ user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 The last one is the cross-tool entry: hosts that keep their brand directory in a product-private
 path and rewrite it on every launch (Kimi desktop) can only read `~/.agents/`.
 
+**Exception: hosts whose skill directory lives outside the user home.** `install --link` only links
+the `<config-dir>/skills/keep-one-memory` shape from the registry. Kimi desktop keeps its skill root
+in a product-private path (here `D:\KimiData\daimon-share\daimon\skills`), and **once the host passes
+`skillDirs`, the kernel no longer reads `~/.agents/skills`** — so link it by hand and open a new
+session for it to take effect:
+
+```bat
+cmd /c mklink /J "D:\KimiData\daimon-share\daimon\skills\keep-one-memory" "D:\path\to\keep-one-memory"
+```
+
+See the "skill directory" section of `references/command-reference.md` for the reasoning and checks.
+
 One-command setup (recommended): `install` checks the Node version, initializes the global layer and
 writes pointers; with `--link` it also links the skill directory into every **installed** editor
 (junction on Windows, no admin rights needed). Existing paths are never overwritten:

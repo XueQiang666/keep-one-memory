@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.57
+version: 0.0.58
 ---
 
 # Keep One Memory（kom）
@@ -59,6 +59,11 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
   also writes the cross-tool entry `~/.agents/AGENTS.md` (skill link goes to `~/.agents/skills`). Hosts such
   as Kimi desktop keep their brand directory in a product-private path and rewrite their config on every
   launch, so the generic entry is the only one they read.
+- **Hosts whose skill directory lives outside the user home are out of reach for `install --link`**: it only
+  links the `<config-dir>/skills/keep-one-memory` shape from the registry. Kimi desktop's skill root is a
+  product-private path (here `D:\KimiData\daimon-share\daimon\skills`), and **once the host passes
+  `skillDirs`, the kernel stops reading `~/.agents/skills`** — that one root is all it sees. Link it by hand
+  with `mklink /J`, and open a new session for the rescan (there is no file watcher).
 - **Offer the install proactively**: when `doctor` reports "the read side never recorded / has not run for N days",
   or on the user's first use of this skill in a project, offer once to install the SessionStart hook
   (`kom hook install`) — and state the cost: one SessionStart entry in the editor's `settings.json` plus a host
