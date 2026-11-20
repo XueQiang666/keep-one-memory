@@ -28,7 +28,7 @@
 ## 备注 / 现场状态
 
 - 版本 0.0.61；自测并行 2865 通过 / 0 失败（140.4s，6 worker），`npm run check` 83 / 83；质量闸 task 3/3 · canary 1/1 · neg 1/1（与 history 末行 v0.0.61 一致）
-- 已全部推送：`be4ea94`（glossary 判噪）于 21:46 推到 origin/master，远端 HEAD = `be4ea94`，工作树干净、无待推提交
+- 已全部推送：本地与 origin/master 同步（2026-11-20 21:46 起无待推提交）；此前八笔曾在本会话之外被推上去，push 前先用 `git ls-remote origin refs/heads/master` 核对远端 HEAD，别只信本地 ahead 计数
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN 只有 SessionStart（宿主无 SessionEnd 事件）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 Kimi Code CLI：不读 `~/.kimi-code`、其 `config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写，所以 `--target=kimi-code` 的 hook 本机无法验证，功能保留给装了 CLI 的机器；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），两条均已实测生效
 审计遗留 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53），权威清单与逐条证据见 `docs/issue/2026-11-15-00-deep-audit.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
