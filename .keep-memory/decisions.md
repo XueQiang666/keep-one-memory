@@ -68,7 +68,7 @@
 - 原因：MCP 只解决“没有指令文件机制 / 不愿读文件”的分发面，而本机 4 个 MCP 配置全是空表、无任何记忆类服务；分发面门槛 P2-1 已拍板暂不发布；成本一侧是常驻进程与分发维护，收益侧 CLI 已给（search 192 ms / recall 451 ms、1793 字符）。写路径经 MCP 外露还会把“谁能改记忆”的所有权边界交给对端。
 - 出处：2026-11-20 对话，`docs/plan/2026-11-20-mcp-integration-recheck.md`
 
-### 2026-11-20 · Kimi Code 接入：hook 走 TOML 块级增删，跨工具 ~/.agents/AGENTS.md 不建
+### 2026-11-20 · Kimi Code 接入：hook 走 TOML 块级增删，跨工具 ~/.agents/AGENTS.md 不建 [hook 部分仍有效；“不建 ~/.agents”已废弃 → 见同日“补跨工具通用入口”]
 
 - 背景：Kimi Code 是本机已装编辑器里唯一没进 `HOOK_TARGETS` 的一家，且它的 hook 位置和格式都与既有 JSON 宿主不同——写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组里。用户下令“加上钩子和新增 AGENTS.md 并加指针”。
 - 选项：A 给 hook 加 kimi-code 目标（TOML 块级增删）＋ 在 `~/.kimi-code/AGENTS.md` 写指针 / B 只建跨工具的 `~/.agents/AGENTS.md`（Kimi 文档也认它）/ C 两者都做。
@@ -76,5 +76,15 @@
 - 原因：① Kimi 官方文档把 `$KIMI_CODE_HOME/AGENTS.md` 定为自己必然读的专属入口，`~/.agents/AGENTS.md` 只是“也可以放”的通用位置；② 本机实测 14 家里只有 Kimi 一家文档提到 `~/.agents`，其余只把它当 skills 目录的路径前缀，建了等于只为一家复制一份内容；③ hook 侧 Kimi 同时支持 SessionStart 与 SessionEnd，两件事都能装，比 Trae 那类“只有开场”的宿主完整，值得做成正式目标而不是靠指针兜底。
 - 原因（技术侧）：不引入 TOML 解析依赖——只为一个宿主的 hooks 数组破坏零依赖承诺不划算；`[[hooks]]` 是块结构，按块做文本增删即可，且卸载能逐字节还原用户原有配置（自测 B21 直接断言字符串相等）。
 - 出处：2026-11-20 对话；实现 `scripts/lib/hooks.mjs`（toml 分支）与 `base.mjs` 注册表条目；自测组 110 B21。
+
+### 2026-11-20 · 补跨工具通用入口 `~/.agents/AGENTS.md`（推翻同日“不建”的取舍）
+
+- 背景：上一节按“本机只有 Kimi 一家文档认 `~/.agents`”判定不建。但用户重启 Kimi 客户端后 hook 没有触发，实测发现本机跑的根本不是 Kimi Code CLI，而是 Kimi 桌面版（Daimon bundle）：数据根在 `D:\KimiData\daimon-share\daimon\runtime\kimi-code\`，`~/.kimi-code` 是 2026-11-05 的陈旧安装、桌面版完全不读。
+- 事实：① 桌面版启动时 `syncDaimonKimiCodePrivateConfig` 用 `buildDaimonKimiCodePrivateConfigToml` 重建 config.toml（只含 default_model / extra_skill_dirs / thinking / loop_control / mcp / providers / models / services 八段），手工追加的 `[[hooks]]` 下次启动即被抹掉，日志 `sync=updated` 实证；② 内核 `loadAgentsMdForRoots`（kernel-bundle.mjs:112169）在 `brandDir/AGENTS.md` 之后**并列**回退到 `realHome/.agents/AGENTS.md` 或 `.agents/agents.md`（只取第一个命中）；③ `userRoots` 的用户级通用技能根是 `~/.agents/skills`，品牌根是 `brandHome/skills`。
+- 选项：A 写品牌私有路径 `D:\KimiData\daimon-share\daimon\runtime\kimi-code\home\AGENTS.md` / B 写 `~/.agents/AGENTS.md`（通用回退，且技能也在同根）/ C 两处都写。
+- 决定：B。`EDITOR_REGISTRY` 补第 11 项 `{ name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', skillSub: 'skills' }`；不新增指向 `D:\KimiData\...` 的注册项。
+- 原因：品牌路径属产品私有运行时目录，升级与每次启动都可能被重建，写进去等于赌它不清理；`~/.agents` 是内核明写的跨工具通用位置，跨版本稳，且技能根与指令文件同根，一处覆盖两件事。不新增 Daimon 注册项是因为 `EDITOR_REGISTRY` 的 `dir` 语义是“相对 TOOLS_HOME”，塞绝对路径会破坏这条约定；真要接 Daimon 走 `editors.json` 自定义条目即可（已支持绝对路径）。
+- 顺带修正：`wire` 的 `wired===0` 入口清单原先写死，漏了 Qoder CN / Kimi Code / 通用 .agents 三家，改为从 `EDITOR_ENTRIES` 派生。
+- 出处：2026-11-20 对话；实现 `scripts/lib/base.mjs`、`scripts/lib/wire.mjs:237`；自测组 1 新增 `~/.agents/AGENTS.md` 指针断言；版本 0.0.57。
 
 ---

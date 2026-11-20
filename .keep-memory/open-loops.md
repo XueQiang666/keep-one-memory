@@ -11,9 +11,10 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] Kimi Code 客户端重启后验证 hook 真触发（.kom-lastver.json 应出现 cmd=boot）；之后按 open-loops 接 F-14b / F-26（2026-11-20）
+- [ ] Kimi 桌面版重启后确认加载 ~/.agents/AGENTS.md：新会话 wire.jsonl 的 agentsMdPaths 应出现该路径（此前 6 个会话全是 []）（2026-11-20）
 
 ## 下一步
+- （接自焦点 2026-11-20）Kimi Code 客户端重启后验证 hook 真触发（.kom-lastver.json 应出现 cmd=boot）；之后按 open-loops 接 F-14b / F-26
 - （接自焦点 2026-11-20）0.0.55 已提交推送；下个 Qoder CN 新会话验证指针块注入；MCP 已复审判定不接（2026-11-20，见 docs/plan/2026-11-20-mcp-integration-recheck.md）
 - （接自焦点 2026-11-20）0.0.55 已提交推送；下个 Qoder CN 新会话验证指针块注入；国际版 .qoder 暂不登记（2026-11-18 拍板）
 - （接自焦点 2026-11-18）F-25 已修（0.0.48，2751/0）；下一步：commit 本批（需令）或三台 SessionEnd 实测
