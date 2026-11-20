@@ -51,6 +51,19 @@ function G102() {
   // 预算：现约 17KB；给到 24KB 余量，超了说明又在往入口堆历史/细节
   assert('V5 SKILL.md 体积在预算内（<24KB）', Buffer.byteLength(skill) < 24 * 1024,
     `${(Buffer.byteLength(skill) / 1024).toFixed(1)}KB`);
+
+  // V6 标准骨架：入口是「技能卡」而不是「能力说明书」——frontmatter 要有平台元数据，
+  // 正文要能回答「何时用 / 按什么清单做 / 产出什么形态」三问，否则模型得读完整篇才动手。
+  const meta = fm ? (fm[1].match(/^metadata:\s*(.+)$/m) || [])[1] || '' : '';
+  assert('V6 frontmatter 带 openclaw 元数据', /openclaw/.test(meta) && /emoji/.test(meta), meta);
+  assert('V6 frontmatter 声明 node 依赖', /bins/.test(meta) && /node/.test(meta), meta);
+  const skeleton = ['## 何时使用', '## 执行清单', '## 输出标准'];
+  const missSkel = skeleton.filter(h => !new RegExp(`^${h}`, 'm').test(skill));
+  assert('V6 SKILL.md 有标准三段骨架', missSkel.length === 0, `缺：${missSkel.join(' / ')}`);
+  assert('V6 骨架顺序符合「何时用 → 怎么执行 → 产出形态」',
+    skill.indexOf('## 何时使用') < skill.indexOf('## 执行清单') &&
+    skill.indexOf('## 执行清单') < skill.indexOf('## 输出标准'),
+    `何时使用@${skill.indexOf('## 何时使用')} 执行清单@${skill.indexOf('## 执行清单')} 输出标准@${skill.indexOf('## 输出标准')}`);
 }
 
 export const groups = [

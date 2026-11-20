@@ -1,7 +1,8 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.60
+version: 0.0.61
+metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
 # Keep One Memory（kom）
@@ -14,6 +15,15 @@ switching editors, machines or sessions picks up where the last one stopped.
 > truth; this file must match it (enforced by selftest group 104). Reference docs under
 > `references/` are currently written in Chinese.
 
+## When to use
+
+- Starting or resuming work on a project, switching projects, editors or machines, or restoring context in a new session.
+- The user says remember this / always do it this way, or states a long-lived preference, term, decision or convention.
+- A task finishes, a session is ending, or the user says let's stop here — leave progress the next session can pick up.
+- Looking up past decisions, terms, previous progress, or answering "where were we" / "do you remember".
+- Running several projects in parallel, promoting a project-level habit to the global layer, or sharing one memory across a team.
+- **Trigger check**: ask "where did we stop" in a fresh session; if the skill does not fire, first look for the keep-one-memory pointer block in an instruction file (`~/.claude/CLAUDE.md` etc.), then run `kom doctor`.
+
 ## Version and upgrade rules
 
 - The `version` in `SKILL.md` frontmatter is the single source of truth; starts at `0.0.1`, format `MAJOR.MINOR.PATCH`.
@@ -23,22 +33,7 @@ switching editors, machines or sessions picks up where the last one stopped.
 - **The changelog lives only in `CHANGELOG.md`**: `SKILL.md` is loaded into the model context on every use, so it keeps only the version, the rules and a pointer. History and delivery details never go back in.
 - The version, the `CHANGELOG.md` entry and the skill change itself must land in the same Git commit. Commit only when the user asks; never commit or push just because the version changed.
 
-## Two channels: instructions through a deterministic entry, memory on demand
-
-- **Instruction channel (preferences/conventions, guaranteed by default; except dual-active / cross-machine conflicts)**: `kom wire` writes a "read global memory first" pointer into the user-level instruction file of every installed editor (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, …; an existing config directory counts as installed, missing files are created, the block is marked and idempotent). Instruction files are injected into every session, so **style and workflow preferences do not depend on this skill being triggered**; editors that never load the skill still honor them.
-- **Data channel (progress / jargon / decisions, on demand)**: the dynamic memory this skill curates (table below). The skill is the curator: it recognizes, records and prevents rot; any agent can read these files directly without the skill.
-
-## Two memory layers + a trail
-
-| Layer | Location | Content | Sync |
-|---|---|---|---|
-| Global long-term | `~/.keep-one-memory/` (`KOM_HOME` may point at a cloud drive) | profile, coding-style, toolchain, project registry | cloud drive / private git; entry pointers written by `kom wire` |
-| Project-specific | `<project root>/.keep-memory/` | INDEX, glossary, decisions, conventions, open-loops | with the project git; repository `AGENTS.md` points at the entry |
-| Recent trail | `<project root>/.keep-memory/log/YYYY-MM-DD.md` | what was done today, key conclusions | with the project git |
-
-File responsibilities and directory layout: [references/memory-architecture.md](references/memory-architecture.md).
-
-## Three moments
+## Execution checklist: three moments
 
 ### 1. Recall at session start — new session, project switch, "do you remember"
 
@@ -95,6 +90,30 @@ Two kinds of content, two ways to write them (details in [references/capture-rul
 2. Append/update today's `log`: summary and conclusions only, no process dump (prefer `kom log`, which also refreshes registry activity). Name the memory you relied on ("per the X rule in decisions.md") — that sentence is both the basis for usedAuto and the task-class source for eval; without it both signals stay empty forever.
 3. Cross-project habits follow capture-rules' "promotion" path: mark `[promote]` in the project layer (status lists the queue mechanically), and after it shows up in a 3rd project run `kom pref` globally and remove the mark by hand. Host memory keeps only one line: a kom pointer + one-sentence summary (iron rule 8); the body always lives in the kom layer — two copies always drift.
 4. Remind the user: project memory syncs with git; the global layer depends on a cloud drive/repository (see sync-guide).
+
+## Output standards
+
+- **Markdown only**: headings, tables, lists, checkboxes — no editor-specific format.
+- **Every entry carries a date and a source**; superseded entries get `[已废弃]` instead of deletion; guesses get `（待确认）`.
+- **Fixed locations**: project layer `.keep-memory/` (or `--dir docs/memory`), global layer `~/.keep-one-memory/`, machine-local ledgers `local/` (never committed).
+- **Opening brief is three sentences**: what the project is / last progress and next step / which preferences were loaded. Never re-read the whole memory aloud.
+- **Flush produces two artifacts**: the baton (state + next steps + open questions + scene) and today's log (summary and conclusions, naming the memories relied on).
+- **Verifiable**: after writing, `kom status` shows no new overdue entries, dead links or cold memory, and `kom doctor` passes.
+
+## Two channels: instructions through a deterministic entry, memory on demand
+
+- **Instruction channel (preferences/conventions, guaranteed by default; except dual-active / cross-machine conflicts)**: `kom wire` writes a "read global memory first" pointer into the user-level instruction file of every installed editor (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, …; an existing config directory counts as installed, missing files are created, the block is marked and idempotent). Instruction files are injected into every session, so **style and workflow preferences do not depend on this skill being triggered**; editors that never load the skill still honor them.
+- **Data channel (progress / jargon / decisions, on demand)**: the dynamic memory this skill curates (table below). The skill is the curator: it recognizes, records and prevents rot; any agent can read these files directly without the skill.
+
+## Two memory layers + a trail
+
+| Layer | Location | Content | Sync |
+|---|---|---|---|
+| Global long-term | `~/.keep-one-memory/` (`KOM_HOME` may point at a cloud drive) | profile, coding-style, toolchain, project registry | cloud drive / private git; entry pointers written by `kom wire` |
+| Project-specific | `<project root>/.keep-memory/` | INDEX, glossary, decisions, conventions, open-loops | with the project git; repository `AGENTS.md` points at the entry |
+| Recent trail | `<project root>/.keep-memory/log/YYYY-MM-DD.md` | what was done today, key conclusions | with the project git |
+
+File responsibilities and directory layout: [references/memory-architecture.md](references/memory-architecture.md).
 
 ## Batch mode
 
