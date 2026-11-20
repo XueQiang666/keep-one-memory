@@ -36,6 +36,9 @@ export const EDITOR_REGISTRY = [
   { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
   // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记）
   { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）；
+  // 注意跨工具的 ~/.agents/AGENTS.md 是另一个文件，本表不登记（只 Kimi 一家文档确认读它）。
+  { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
 ];
 // 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
 // 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。

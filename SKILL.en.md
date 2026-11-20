@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.55
+version: 0.0.56
 ---
 
 # Keep One Memory（kom）
@@ -49,10 +49,12 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
 - **The opening can be guaranteed by the host** (`kom hook install`): it writes a SessionStart hook into the
   editor settings, so a new session runs `kom boot` (same rendering as recall, skips tidy, records the read-side
   fingerprint only) instead of relying on the model remembering to call recall. WorkBuddy / WorkBuddy AI /
-  Qoder / Qoder CN / Trae / Trae CN write `--format=json`; CodeBuddy writes `--format=plain`. Most hosts snapshot hooks at startup, so restart them;
+  Qoder / Qoder CN / Trae / Trae CN / Kimi Code write `--format=json`; CodeBuddy writes `--format=plain`. Most hosts snapshot hooks at startup, so restart them;
   Qoder CN was measured to pick up a new hook on the next session without a restart. Trae keeps its global
   config in a standalone `hooks.json` and has no SessionEnd event, so only the opening hook can be installed;
-  on Windows Trae runs hooks through PowerShell, so the command needs a leading `& ` call operator.
+  on Windows Trae runs hooks through PowerShell, so the command needs a leading `& ` call operator. Kimi Code
+  is the only TOML host: its hook lives in a `[[hooks]]` block of `~/.kimi-code/config.toml`, and only the
+  `event` / `matcher` / `command` / `timeout` fields are accepted (one extra key breaks its whole config load).
 - **Offer the install proactively**: when `doctor` reports "the read side never recorded / has not run for N days",
   or on the user's first use of this skill in a project, offer once to install the SessionStart hook
   (`kom hook install`) — and state the cost: one SessionStart entry in the editor's `settings.json` plus a host

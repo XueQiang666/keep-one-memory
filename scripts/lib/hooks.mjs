@@ -32,6 +32,10 @@ export const HOOK_TARGETS = [
   // ps：Trae 在 Windows 下用 PowerShell 执行 hook；命令以引号路径开头必须加调用符 &（实测 2026-11-18）。
   { id: 'trae', name: 'Trae', dir: '.trae', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true },
   { id: 'trae-cn', name: 'Trae CN', dir: '.trae-cn', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true },
+  // Kimi Code 的 hook 写在 config.toml 的 [[hooks]] 数组里（TOML，不是 JSON）：走块级文本增删分支。
+  // 它同时支持 SessionStart（matcher=startup|resume）与 SessionEnd（matcher=exit|archive），
+  // 且 stdout 会追加进开场上下文——与 kom boot --format=json 同构，所以 format 仍是 json。
+  { id: 'kimi-code', name: 'Kimi Code', dir: '.kimi-code', format: 'json', hooksFile: 'config.toml', toml: true },
 ];
 
 const KOM_CMD_RE = /kom\.mjs"?\s+boot\b[^\n]*--format=(?:json|plain)\s*$/;
@@ -60,7 +64,10 @@ function captureCommand(t) {
 }
 
 function findKomHook(entry, re) {
-  const hooks = Array.isArray(entry?.hooks) ? entry.hooks : [];
+  if (!entry) return null;
+  // TOML 块先被归一成 { event, matcher, command } 再喂进来；JSON 条目仍是 { type, hooks: [...] }
+  if (typeof entry.command === 'string') return re.test(entry.command) ? entry : null;
+  const hooks = Array.isArray(entry.hooks) ? entry.hooks : [];
   return hooks.find(h => h && h.type === 'command' && re.test(String(h.command || ''))) || null;
 }
 
@@ -87,7 +94,7 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
   info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
@@ -99,11 +106,101 @@ function settingsPath(t) {
   return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
 }
 
+// ---------- TOML 宿主（Kimi Code）：整块增删，不做通用 TOML 解析 ----------
+// 为什么不引 TOML 库：只为一个宿主的 hooks 数组引入解析器，会把零依赖与 8KB 体积一起打破；
+// 而 hooks 是「块」级结构，按 [[hooks]] 切块做文本增删，既不碰用户其他配置，也不需要理解整个
+// TOML。代价是只认规则化的块（见 tomlHookBlocks），非规则的块一律不认——install 会追加自己的
+// 块，uninstall 也不会误删它，最坏情况是留下一条 user 手写的重复块，不会把配置写坏。
+const TOML_BLOCK_HEAD = /^\s*\[\[hooks\]\]\s*$/;
+
+// 按 [[hooks]] 切块，返回 [起始行, 结束行(不含)] 区间；块结束于下一个 [[ / [ 表头或文件尾
+function tomlBlockRanges(lines) {
+  const ranges = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!TOML_BLOCK_HEAD.test(lines[i])) continue;
+    let j = i + 1;
+    while (j < lines.length) {
+      const s = lines[j].trim();
+      if (s.startsWith('[')) break;
+      j++;
+    }
+    ranges.push([i, j]);
+  }
+  return ranges;
+}
+
+// 块内取一个简单键值：只认单行字符串，但要先「反转义」再说——TOML 里 Windows 路径写成
+// "C:\\a\\kom.mjs"，不解出来就带着双反斜杠，匹配不到按单反斜杠写的命令特征。
+function tomlField(blockLines, key) {
+  const re = new RegExp(`^\\s*${key}\\s*=\\s*(?:"((?:[^"\\\\]|\\\\.)*)"|'([^']*)')`);
+  for (const l of blockLines) {
+    const m = l.match(re);
+    if (m) {
+      const v = m[1] !== undefined ? m[1] : m[2];
+      return v.replace(/\\(["\\nrt])/g, (_, c) => ({ '"': '"', '\\': '\\', n: '\n', r: '\r', t: '\t' }[c]));
+    }
+  }
+  return null;
+}
+
+// 块 → 可用的 hook 描述（与 JSON 宿主的 entry 同形，复用 installOne/statusOne 的判定）
+function tomlHookBlocks(raw) {
+  const lines = raw.split('\n');
+  return tomlBlockRanges(lines).map(([a, b]) => {
+    const body = lines.slice(a, b);
+    const command = tomlField(body, 'command');
+    return { start: a, end: b, event: tomlField(body, 'event'), command };
+  });
+}
+
+function tomlQuote(v) {
+  return `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+// 一个要写的块：字段顺序固定（event → matcher → command → timeout），与官方示例一致
+function tomlHookBlock(fields) {
+  const out = ['[[hooks]]'];
+  for (const k of ['event', 'matcher', 'command', 'timeout']) {
+    if (fields[k] === undefined || fields[k] === null) continue;
+    out.push(`${k} = ${typeof fields[k] === 'number' ? fields[k] : tomlQuote(fields[k])}`);
+  }
+  return out;
+}
+
+// 从块列表里摘掉 keep 返回 false 的块（连同块前紧邻的空行），返回改写后的全文与删除条数。
+function tomlDropBlocks(raw, keep) {
+  const lines = raw.split('\n');
+  const blocks = tomlHookBlocks(raw);
+  const drop = blocks.filter(b => !keep(b));
+  if (!drop.length) return { text: raw, removed: 0 };
+  // 用「标记后过滤」而不是游标切片：多个块被删时游标容易串位，逐行打标记最直白
+  const kill = new Set();
+  for (const b of drop) {
+    for (let i = b.start; i < b.end; i++) kill.add(i);
+    // 块前紧邻的空行一并删：否则删完会在原位留下双空行
+    let k = b.start - 1;
+    while (k >= 0 && lines[k].trim() === '') { kill.add(k); k--; }
+  }
+  const out = lines.filter((_, i) => !kill.has(i));
+  // 只压我们自己删出来的多余空行，并重写恰好一个文件尾换行；
+  // 没有删块时原样返回，绝不过滤/重排用户原有格式
+  let text = out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '');
+  return { text: text ? text + '\n' : '', removed: drop.length };
+}
+
+function tomlAppendBlocks(text, blocks) {
+  const add = blocks.map(b => b.join('\n')).join('\n\n');
+  if (!text.trim()) return add + '\n';
+  const sep = text.endsWith('\n') ? '' : '\n';
+  return text + sep + '\n' + add + '\n';
+}
+
 function loadSettings(t) {
   const p = settingsPath(t);
   const raw = readForRewrite(p);
-  if (raw === null) return { p, raw: null, json: {} };
+  if (raw === null) return { p, raw: null, ...(t.toml ? { text: '' } : { json: {} }) };
   if (!raw.trim()) fail(`${p} 是空文件：拒绝当作空配置覆盖（先修好或删掉再装）`);
+  if (t.toml) return { p, raw, text: raw };
   let json;
   try { json = JSON.parse(raw); } catch (e) {
     fail(`${p} 不是合法 JSON（${e.message}）：先修好再装，避免把原有配置写坏`);
@@ -120,7 +217,9 @@ function saveSettings(p, raw, json) {
 // 命令里写的是绝对路径（node 与技能本体）。本体一迁移、node 一升级，hook 就静默失效——
 // 这和悬空 junction 是同一类故障，必须当场点名，而不是等「怎么没注入」再查。
 function inspectEntry(entry, cmdRe = KOM_CMD_RE) {
-  const cmd = findKomHook(entry, cmdRe);
+  const cmd = entry && typeof entry.command === 'string'
+    ? (cmdRe.test(entry.command) ? { command: entry.command } : null)
+    : findKomHook(entry, cmdRe);
   if (!cmd) return { state: 'none' };
   const quoted = [];
   const quotedRe = /"([^"]+)"/g;
@@ -144,8 +243,47 @@ function pickTargets(args = {}) {
   return hit;
 }
 
+// TOML 宿主的块判定与写盘：块级描述 { event, matcher, command } 直接喂给同一条命令正则，
+// 幂等特征与 JSON 宿主保持一致（不另外发明一套「这是不是 kom 装的」判据）。
+function tomlIsKomBlock(b) {
+  return (b.event === 'SessionStart' && !!b.command && KOM_CMD_RE.test(b.command))
+    || (b.event === 'SessionEnd' && !!b.command && CAPTURE_CMD_RE.test(b.command));
+}
+
+function installToml(t, text) {
+  const dropped = tomlDropBlocks(text, b => !tomlIsKomBlock(b));
+  const blocks = [tomlHookBlock({ event: 'SessionStart', matcher: 'startup', command: bootCommand(t), timeout: 15 })];
+  if (t.sessionEnd !== false) {
+    blocks.push(tomlHookBlock({ event: 'SessionEnd', command: captureCommand(t), timeout: 15 }));
+  }
+  writeText(settingsPath(t), tomlAppendBlocks(dropped.text, blocks));
+  return dropped;
+}
+
+function uninstallToml(t, text) {
+  const dropped = tomlDropBlocks(text, b => !tomlIsKomBlock(b));
+  if (dropped.removed) writeText(settingsPath(t), dropped.text);
+  return dropped.removed;
+}
+
+// 装完的提醒：TOML 宿主只有一处配置根，跟 JSON 宿主的分支条件不一样，单独说清楚
+function noteToml(t) {
+  info(`${t.name} 的 hook 写在 ${settingsPath(t)}，stdout 会追加进开场上下文（kom boot 输出即注入体）`);
+  info('生效条件：Kimi Code 在启动时读 config.toml，装完需重启该客户端；字段只认 event/matcher/command/timeout，别手加');
+}
+
 function installOne(t) {
-  const { p, raw, json } = loadSettings(t);
+  const loaded = loadSettings(t);
+  const { p, raw } = loaded;
+  if (t.toml) {
+    const dropped = installToml(t, loaded.text || '');
+    const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
+    ok(`${t.name}：已写入 SessionStart（matcher=startup，--format=${t.format}）${endText} → ${p}`);
+    noteToml(t);
+    if (dropped.removed) info(`同时替换了 ${dropped.removed} 条自家旧块（重复安装不堆叠；换 node 路径会被刷新）`);
+    return;
+  }
+  const json = loaded.json;
   if (t.hooksFile && json.version == null) json.version = 1;
   const hooks = (json.hooks && typeof json.hooks === 'object') ? json.hooks : {};
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
@@ -183,7 +321,15 @@ function installOne(t) {
 }
 
 function uninstallOne(t) {
-  const { p, raw, json } = loadSettings(t);
+  const loaded = loadSettings(t);
+  const { p, raw } = loaded;
+  if (t.toml) {
+    const removed = raw === null ? 0 : uninstallToml(t, loaded.text || '');
+    if (removed) ok(`${t.name}：已移除 ${removed} 条 kom hook（${p} 里其余配置原样保留）`);
+    else info(`${t.name}：没有 kom hook（未安装或已移除）`);
+    return;
+  }
+  const json = loaded.json;
   if (t.hooksFile && raw === null) {
     info(`${t.name}：没有 kom hook（无 ${p}）`);
     return;
@@ -214,9 +360,13 @@ function statusOne(t) {
     info(`— ${t.name}：未安装（无 ${p}）`);
     return { bad: false };
   }
-  const { json } = loadSettings(t);
-  const startEntry = (Array.isArray(json.hooks?.SessionStart) ? json.hooks.SessionStart : []).find(isKomEntry);
-  const endEntry = (Array.isArray(json.hooks?.SessionEnd) ? json.hooks.SessionEnd : []).find(isCaptureEntry);
+  const loaded = loadSettings(t);
+  const startEntry = t.toml
+    ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionStart')
+    : (Array.isArray(loaded.json.hooks?.SessionStart) ? loaded.json.hooks.SessionStart : []).find(isKomEntry);
+  const endEntry = t.toml
+    ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
+    : (Array.isArray(loaded.json.hooks?.SessionEnd) ? loaded.json.hooks.SessionEnd : []).find(isCaptureEntry);
   let bad = false;
   if (!startEntry) {
     info(`— ${t.name}：SessionStart 未装 → kom hook install --target=${t.id}`);
@@ -232,7 +382,7 @@ function statusOne(t) {
     }
   }
   if (t.sessionEnd === false) {
-    info(`— ${t.name}：SessionEnd 不适用（Trae 无此事件，散场取证不可用）`);
+    info(`— ${t.name}：SessionEnd 不适用（无此事件，散场取证不可用）`);
   } else if (!endEntry) {
     info(`— ${t.name}：SessionEnd（散场取证）未装 → 重跑 kom hook install --target=${t.id}`);
   } else {

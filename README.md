@@ -73,7 +73,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
 | `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |
 | `boot [--format=plain|json] [--cwd <目录>]` | hook 专用开场：与 recall 同一份清单、跳过瘦身、只落读侧指纹；宿主跑的就是它 |
-| `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain；Trae 无 SessionEnd）；命令路径失效在 status 里报红 |
+| `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块；Trae 无 SessionEnd）；命令路径失效在 status 里报红 |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
 | `status` / `memver` / `doctor` | 两层健康度 / 指纹轻量检查 / 部署与安装一致性体检；`doctor --team` 只看团队协作卫生（个人层误入库、本机状态文件、冲突标记、owners） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |

@@ -183,10 +183,12 @@ function usage() {
                              另给近 7 天日志摘要：每篇「完成」前 2 条）
   kom boot [--format=plain|json] [--cwd <目录>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
                               （跳过自动瘦身，只写读侧指纹 cmd=boot）；cwd 缺省取 stdin 事件里的项目根
-  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn]
+  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code]
                               装 SessionStart + SessionEnd 钩子：开场读记忆由宿主执行，散场落取证（capture --hook）
-                              WorkBuddy 两版 / Qoder 两版 / Trae 两版写 json 格式，CodeBuddy 写 plain；
-                              Trae 的全局配置是 hooks.json，且六类事件里没有 SessionEnd（只装开场）；装完需重启编辑器生效
+                              WorkBuddy 两版 / Qoder 两版 / Trae 两版 / Kimi Code 写 json 格式，CodeBuddy 写 plain；
+                              Trae 的全局配置是 hooks.json，且六类事件里没有 SessionEnd（只装开场）；
+                              Kimi Code 是唯一的 TOML 宿主：写 ~/.kimi-code/config.toml 的 [[hooks]] 块，
+                              字段只认 event/matcher/command/timeout；装完需重启编辑器生效
   kom status [--cross] [--wrapup-ok]  两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）

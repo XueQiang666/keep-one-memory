@@ -272,6 +272,33 @@ function G110() {
       ru.code === 0 && !j3.hooks && j3.enabledPlugins?.keep === true, JSON.stringify(j3));
   }
 
+  // B21 Kimi Code 是 TOML 宿主（config.toml 的 [[hooks]] 块）：块级增删，不是 JSON 读写。
+  // 三条必须同时成立——重复安装不堆叠、status 认得出、卸载后用户原有配置逐字节还原。
+  {
+    const s = sandbox();
+    fs.mkdirSync(path.join(s.tools, '.kimi-code'), { recursive: true });
+    const p = path.join(s.tools, '.kimi-code', 'config.toml');
+    const original = 'model = "kimi-k2"\n\n[ui]\ntheme = "dark"\n';
+    write(p, original);
+    const countBlocks = () => (fs.readFileSync(p, 'utf8').match(/^\[\[hooks\]\]/gm) || []).length;
+    const r = kom(['hook', 'install', '--target=kimi-code'], s);
+    const toml = fs.readFileSync(p, 'utf8');
+    assert('B21 --target=kimi-code 写 config.toml 的两个 [[hooks]] 块',
+      r.code === 0 && countBlocks() === 2, r.out + r.err + toml);
+    assert('B21 块里 event 分别是 SessionStart / SessionEnd',
+      /\[\[hooks\]\]\nevent = "SessionStart"\nmatcher = "startup"\n/.test(toml)
+      && /\[\[hooks\]\]\nevent = "SessionEnd"\n/.test(toml), toml);
+    assert('B21 保留用户在 config.toml 里的原有配置', toml.startsWith(original), toml);
+    kom(['hook', 'install', '--target=kimi-code'], s);
+    assert('B21 重复安装仍只有两块（TOML 也要幂等）', countBlocks() === 2, fs.readFileSync(p, 'utf8'));
+    const st = kom(['hook', 'status', '--target=kimi-code'], s);
+    assert('B21 status 两件事都点到',
+      /SessionStart 已装/.test(st.out) && /SessionEnd 已装/.test(st.out), st.out);
+    const ru = kom(['hook', 'uninstall', '--target=kimi-code'], s);
+    assert('B21 卸载后逐字节还原（只删自己的块，不重排用户格式）',
+      ru.code === 0 && fs.readFileSync(p, 'utf8') === original, JSON.stringify(fs.readFileSync(p, 'utf8')));
+  }
+
   // B20 散场取证的消费端：这一场没写日志要落成证据，并在下一场开场被点名；补写即自清
   {
     const s = projectSandbox();

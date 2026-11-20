@@ -68,4 +68,13 @@
 - 原因：MCP 只解决“没有指令文件机制 / 不愿读文件”的分发面，而本机 4 个 MCP 配置全是空表、无任何记忆类服务；分发面门槛 P2-1 已拍板暂不发布；成本一侧是常驻进程与分发维护，收益侧 CLI 已给（search 192 ms / recall 451 ms、1793 字符）。写路径经 MCP 外露还会把“谁能改记忆”的所有权边界交给对端。
 - 出处：2026-11-20 对话，`docs/plan/2026-11-20-mcp-integration-recheck.md`
 
+### 2026-11-20 · Kimi Code 接入：hook 走 TOML 块级增删，跨工具 ~/.agents/AGENTS.md 不建
+
+- 背景：Kimi Code 是本机已装编辑器里唯一没进 `HOOK_TARGETS` 的一家，且它的 hook 位置和格式都与既有 JSON 宿主不同——写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组里。用户下令“加上钩子和新增 AGENTS.md 并加指针”。
+- 选项：A 给 hook 加 kimi-code 目标（TOML 块级增删）＋ 在 `~/.kimi-code/AGENTS.md` 写指针 / B 只建跨工具的 `~/.agents/AGENTS.md`（Kimi 文档也认它）/ C 两者都做。
+- 决定：A（按“理论取舍自行拍板”约定落档，未回头确认）。`EDITOR_REGISTRY` 登记 `.kimi-code` → `~/.kimi-code/AGENTS.md`；`~/.agents/AGENTS.md` 刻意不建。
+- 原因：① Kimi 官方文档把 `$KIMI_CODE_HOME/AGENTS.md` 定为自己必然读的专属入口，`~/.agents/AGENTS.md` 只是“也可以放”的通用位置；② 本机实测 14 家里只有 Kimi 一家文档提到 `~/.agents`，其余只把它当 skills 目录的路径前缀，建了等于只为一家复制一份内容；③ hook 侧 Kimi 同时支持 SessionStart 与 SessionEnd，两件事都能装，比 Trae 那类“只有开场”的宿主完整，值得做成正式目标而不是靠指针兜底。
+- 原因（技术侧）：不引入 TOML 解析依赖——只为一个宿主的 hooks 数组破坏零依赖承诺不划算；`[[hooks]]` 是块结构，按块做文本增删即可，且卸载能逐字节还原用户原有配置（自测 B21 直接断言字符串相等）。
+- 出处：2026-11-20 对话；实现 `scripts/lib/hooks.mjs`（toml 分支）与 `base.mjs` 注册表条目；自测组 110 B21。
+
 ---

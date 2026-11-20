@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.56 — 2026-11-20
+
+### 新增：Kimi Code 接入（第二个 hook 宿主，且是唯一的 TOML 宿主）
+
+- **新增 `kom hook --target=kimi-code`**：Kimi Code 官方支持 `SessionStart`（matcher `startup|resume`）与 `SessionEnd`（matcher `exit|archive`），hook 写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组里，stdout 会追加进开场上下文——与 `kom boot --format=json` 同构，所以开场注入与散场取证两件事都能做，不需要像 Trae 那样退化成只装开场。
+- **TOML 宿主走块级文本增删，不引 TOML 库**：只为一个宿主加解析依赖会打破零依赖承诺，而 hooks 恰好是块结构。新增 `tomlBlockRanges` / `tomlField` / `tomlDropBlocks` / `tomlAppendBlocks` 四个小函数，按 `[[hooks]]` 切块、只认 `event` / `matcher` / `command` / `timeout` 四个字段（Kimi 多一个未知键会让整个配置加载失败），幂等判据复用 JSON 宿主同一条命令特征正则。卸载只删自家块，用户原有配置逐字节保留（自测 B21 直接断言字符串相等）。
+- **踩坑：TOML 字符串要反转义再匹配**。第一版直接拿 `"C:\\a\\kom.mjs"` 的字面值去匹配按单反斜杠写的命令特征，`KOM_CMD_RE` 永远不命中，表现为「装完 status 报未装、卸载删不掉」。`tomlField` 现在按 TOML 转义规则还原（`\\` / `\"` / `\n` / `\t`）后再返回。
+- **`EDITOR_REGISTRY` 补 Kimi Code 条目**（`.kimi-code` → `~/.kimi-code/AGENTS.md`，header `# AGENTS.md`，`skillSub: skills`）：`kom wire` / `init --global` 现在会把指针块写进 Kimi 的用户级指令文件。跨工具的 `~/.agents/AGENTS.md` 刻意不登记——本机仅 Kimi 一家官方文档确认读它，且 Kimi 已有专属入口，再开一条只增加维护面。
+- **文档同步**：`references/command-reference.md` 的 hook 行补目标清单与 TOML 差异说明；`README.md:76`、`SKILL.md`、`SKILL.en.md` 的宿主枚举补 Kimi Code；`suggestHookInstall` 的目录提示补 `.trae` / `.trae-cn` / `.kimi-code`（此前漏了 Trae 两家）。
+- **自测：组 110 增 6 条（B21）**：写两个块且 event 正确、保留用户原有配置、重复安装仍两块、status 两件事都点到、卸载后逐字节还原。全量 2839 通过 / 0 失败；check 82/82；质量账已追加 v0.0.56。
+
 ## 0.0.55 — 2026-11-18
 
 ### 修复：Qoder CN 纳入全局指针入口
