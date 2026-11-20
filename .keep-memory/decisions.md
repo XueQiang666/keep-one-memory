@@ -3,6 +3,16 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-11-20 · 引擎侧消费单独立账（engine.jsonl），与显式命中分列
+
+- 背景：0.0.59 把冷记忆的误报清到只剩两个真冷后，`glossary.md` 仍是代理失真——它每次 `kom search` 都被 `expandKeywords(kws, glossaryTerms(proj))` 读，扩展真生成备选词并据此重查时这个文件显然在用；但它永远不会出现在 `hit:` 账里（agent 引用的是决策与条目，不是术语表），于是被永久判冷。`decisions.md` 没有这类引擎消费路径，它的冷是合理信号。
+- 选项：A 把「展示过」（`presented.jsonl`）并进冷判定 / B 给 `glossary.md` 单独开白名单 / C 新增独立账本记「引擎自己用了这个文件」。
+- 决定：C。新增 `local/reflect/engine.jsonl`（`scripts/lib/engine.mjs`），当前一档 `glossary-expand`：`cmdSearch` 里 `usedAlts` 非空（扩展真生成备选词并重查过）时记一行，同日同文件同原因去重；`coldFiles()` 把引擎消费并入 `hitSet`；status 单列「引擎消费」一行。
+- 原因：A 与 CR-12 的决定直接冲突——「端上来过」不等于「用过」，把它并进冷判定会让冷记忆彻底失去信号；B 是按文件名开洞，下一个被引擎读的文件又要改一次代码；C 把「哪条记忆支撑了判断」（hits）与「哪个文件还在被引擎读」（engine）分成两本账，各自的数字都可解释，且判冷时两者都算「用过」。按天去重是因为扩展几乎每次 search 都可能触发，逐次记会把账本灌成调用日志，反而看不出「哪天开始不再被读」。
+- 验证：真实仓库跑一次触发扩展的 search 后，`kom status` 报「引擎消费（近 30 天）：1 次 / 1 个文件（.keep-memory/glossary.md·glossary-expand）」，冷记忆 2 → 1（只剩 `decisions.md`）；自测新增组 124（11 条断言，含「未扩展不记账」「同日不重复」「引擎用过的 glossary 不判冷」），全量 2861 通过 / 0 失败，check 83/83。
+- 出处：2026-11-20 对话；版本 0.0.60。
+  别名：引擎消费、engine.jsonl、glossary-expand、usedAlts、冷记忆代理失真
+
 ### 2026-11-20 · 冷记忆排除归档/声明类，别名存量回填（例外于「不回填历史条目」）
 
 - 背景：`kom status` 报「冷记忆 4 个」，其中 `owners.md`（可选声明，只在 `kom merge` 报告与 `doctor --team` 按需读）与 `open-loops-archive.md`（`kom tidy` 机械转存，原文永不删、不进开场加载）天生不会被 `hit:` 引用，判冷属设计性误报；更硬的证据是 `owners.md` 模板已 618B、`glossary.md` 模板 524B，都过了 `COLD_MIN_BYTES = 512`——新建项目一 `init` 就立刻报冷。另两个 `decisions.md` / `glossary.md` 是真冷，但根因是零别名、缺检索入口（`kom status` 同时报「别名覆盖为 0」）。

@@ -11,9 +11,10 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 冷记忆判据补「引擎消费」口径：glossary 被 search 同义扩展消费却无 hit 记账（decisions/glossary 两条冷是代理失真，非过期）；下一步可加 search 侧 usage 记账或显式 ack（2026-11-20）
+- [ ] 0.0.60 已提交未推送（连同 8925f8a / b3d1ff1 / 857ac4c 四笔）；下一步可处理 decisions.md 这个真冷信号（并条或补 INDEX 检索入口），或看 kom reflect 的 15 条缺词候选（2026-11-20）
 
 ## 下一步
+- （接自焦点 2026-11-20）冷记忆判据补「引擎消费」口径：glossary 被 search 同义扩展消费却无 hit 记账（decisions/glossary 两条冷是代理失真，非过期）；下一步可加 search 侧 usage 记账或显式 ack
 - （接自焦点 2026-11-20）决策库体积与冷记忆：`decisions.md` 16.3KB / 12 条已接近 20KB 软预算，`glossary.md` 与它被 status 判冷——决定是并条、轮转还是改判据
 - 宿主级 SessionEnd 触发核对：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台已装待实测——该场会话需先动过共享记忆（写过 log/focus 等）再真实退出应用，否则 `capture --hook` 不落证据（touched 门）；退出后看 `.keep-memory/local/pending/<日期>.json` 的 runs/lastAt 是否推进；API stop 不算会话结束
 - paraphrase 题集扩容：真实漏检账本攒到样本后按题只增不删并重跑基线——方案 A 立项前置，仍需用真实样本复核
