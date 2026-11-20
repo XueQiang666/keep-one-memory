@@ -3,6 +3,19 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.59 — 2026-11-20
+
+### 修复：冷记忆把归档与声明类文件误判成「冷」（CR-12）
+
+- **问题**：`kom status` 报「冷记忆 4 个」，其中 `owners.md` 与 `open-loops-archive.md` 是设计性误报——前者只在 `kom merge` 报告与 `doctor --team` 按需读，后者是 `kom tidy` / recall 瘦身的机械转存（原文永不删、不进开场加载），两者天生不会被 `hit:` 引用。更要紧的是 `owners.md` 模板已有 618B、`glossary.md` 模板 524B，都过了 `COLD_MIN_BYTES = 512` 门槛——**新建项目一 `init` 就会立刻报冷**，这是把设计当缺陷报。
+- **修法**：`hits.mjs` 的 `coldFiles()` 增加 `NON_KNOWLEDGE` 排除集，只排除归档与声明类，真冷的知识文件照报（组 123 里专门有一条断言防「一律不报」空转）。排除集的文件名不在 `hits.mjs` 里散写，而是从 `paths.mjs` 取——为此把 `OWNERS_FILE` 从 `team.mjs` 移到 `paths.mjs` 单点定义，`team.mjs` 改为 `import` + `export {}` 透传，旧调用点不受影响。
+- **配套：命中账与展示账对齐**。`decisions.md` 其实在 2026-11-20 14:01 被 `kom log` 的文件级自动匹配认领过一次（`metrics.jsonl` 里 `usedAuto=1`），但 `coldFiles()` 只认 `hits.jsonl` 的显式 hit，所以它仍被判冷。本次不把 `usedAuto` 并进冷判定——自动匹配是「摘要里提到过这个文件名」，语义弱于显式 `hit:`，混进来会让冷记忆指标失去意义；改为给真冷的文件补检索入口。
+- **记忆层回填**：`decisions.md` 11 条、`conventions.md` 6 条、`glossary.md` 5 条全部补「别名：」（决策与约定用 2 空格缩进续行、术语表写进「含义」单元格的 `〔别名：…〕`）。这违反 `capture-rules.md:157` 的「不回填历史条目」，属于刻意例外：`kom status` 的「别名覆盖为 0」警告本身就是要求把存量补齐，否则换说法永远搜不到。
+- **harvest 候选区**：`local/harvest/2026-11-15.md` 补处置行「已丢弃」——它只采集到 19 条 git 提交标题、来源文件 0 个，无新契约知识；`log/2026-11-15.md:39` 当时已判定无价值，只是漏写处置行，导致 `kom status` 一直提醒。
+- **自测：新增组 123（9 条断言）**：`owners.md` 模板确实过门槛（防断言空转）、新建项目不因 owners.md 报冷、归档两个都不判冷、真冷文件（glossary）同场照报、以及三条源码守卫（`hits` 从 `paths` 取常量、`OWNERS_FILE` 单点在 `paths.mjs`、`team.mjs` 不再自行定义）。G117 的读侧依赖白名单同步补 `paths`（`hits` 与 `team` 两处）。
+- **实测**：`kom status` 冷记忆从 4 个降到 2 个（`decisions.md` / `glossary.md`，均属「待确认信号」而非缺陷）；别名覆盖从 `0/11 · 0/6 · 0/5` 变为 `11/11 · 6/6 · 5/5`，警告消失；harvest 提醒消失。
+- **文档同步**：`references/memory-hygiene.md` 的冷记忆判据补「非归档与声明类」，并写明 `owners.md` 模板过门槛这条具体理由。
+
 ## 0.0.58 — 2026-11-20
 
 ### 补记：Kimi 桌面版的技能目录要手工链，且只认产品私有那一个根

@@ -3,6 +3,16 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-11-20 · 冷记忆排除归档/声明类，别名存量回填（例外于「不回填历史条目」）
+
+- 背景：`kom status` 报「冷记忆 4 个」，其中 `owners.md`（可选声明，只在 `kom merge` 报告与 `doctor --team` 按需读）与 `open-loops-archive.md`（`kom tidy` 机械转存，原文永不删、不进开场加载）天生不会被 `hit:` 引用，判冷属设计性误报；更硬的证据是 `owners.md` 模板已 618B、`glossary.md` 模板 524B，都过了 `COLD_MIN_BYTES = 512`——新建项目一 `init` 就立刻报冷。另两个 `decisions.md` / `glossary.md` 是真冷，但根因是零别名、缺检索入口（`kom status` 同时报「别名覆盖为 0」）。
+- 选项：A 把 `usedAuto`（`kom log` 的文件级自动匹配）也计入冷判定 / B 只改 `coldFiles()` 的排除集，真冷文件靠补别名解决 / C 直接删掉被判冷的归档与 owners.md。
+- 决定：B。`coldFiles()` 加 `NON_KNOWLEDGE` 排除集（`ARCHIVE_FILE` / `DECISIONS_ARCHIVE_FILE` / `OWNERS_FILE`，全部从 `paths.mjs` 取，`OWNERS_FILE` 因此从 `team.mjs` 移到 `paths.mjs` 单点定义）；同时给 `decisions.md` 11 条、`conventions.md` 6 条、`glossary.md` 5 条补「别名：」。
+- 原因：A 会让指标失真——自动匹配只说明「摘要里提到过这个文件名」，语义强度远低于显式 `hit:`，混进来后冷记忆就不再代表「没被真正用过」；C 是删记忆，违反「原文永不删」；B 把「设计性误报」和「真冷」两类问题分开治，前者改判据、后者补入口。别名回填刻意违反 `capture-rules.md:157` 的「不回填历史条目」：那条规则的本意是不让每次写入都变成存量返工，而 `kom status` 的「别名覆盖为 0」警告本身就是在要求补存量，两者不冲突——一次性补齐后，后续新条目仍按新写入规则走。
+- 验证：`kom status` 冷记忆 4 → 2（只剩 `decisions.md` / `glossary.md`，属「待确认信号」）；别名覆盖 `0/11 · 0/6 · 0/5` → `11/11 · 6/6 · 5/5`，警告消失；harvest 提醒消失。自测新增组 123（9 条断言，含「真冷文件同场照报」防一律不报空转），全量 2850 通过 / 0 失败，check 82/82。
+- 出处：2026-11-20 对话；版本 0.0.59。
+  别名：冷记忆误报、NON_KNOWLEDGE、别名回填、usedAuto 不进冷判定、CR-12
+
 ### 2026-11-20 · Kimi 桌面版技能目录手工 junction，不进注册表
 
 - 背景：0.0.57 补了通用指令入口后，AGENTS.md 通道已闭环（新会话 `agentsMdPaths` 含 `C:/Users/14520/.agents/AGENTS.md`），但 keep-one-memory 始终不出现在桌面版 `# Skills` 里。查内核发现两处：① 宿主一旦传 `skillDirs`，`UserFileSkillSource.load()` 直接 `return { skills: [] }`（kernel-bundle.mjs:167453），`~/.agents/skills` 与品牌 `skills/` 都不再扫；② 桌面版 `skillDirs` = `resolveSkillsRoot()` = `D:\KimiData\daimon-share\daimon\skills`（`extra_skill_dirs` 与它同源）。
@@ -11,6 +21,7 @@
 - 原因：A 会破坏注册表「`dir` 相对 `TOOLS_HOME`」的约定，`wire` / `doctor` / `install` 三处的相对化逻辑都要加分支，而收益只是一台机器的环境配置；C 会让宿主改读通用根，但 `KIMI_SKILLS_ROOT` 是产品级全局开关，影响同一台机器上所有 Daimon 实例、且与产品自己的技能管理（`skillManagement`）抢所有权，副作用大于收益。B 是一次性动作，且链接不会被打扫掉——`copyBuiltinSkillsIntoManagedRoot` 只删清单 `.daimon-managed-builtin-skills.json` 里记过且源里已消失的项。
 - 验证：16:12:03 建链接，16:31 新开会话后 `### User` 组从 16 项变 17 项、`keep-one-memory` 在列。**同一进程新开会话即生效，不必重启**——重扫发生在 `SessionLifecycleService.create` 的 `reloadSources(["user","explicit","extra","plugin"])`（kernel-bundle.mjs:173733），`ExplicitFileSkillSource` 无文件 watcher，已有会话不会自己刷新。
 - 出处：2026-11-20 对话；版本 0.0.58（仅文档与 CHANGELOG，无代码改动）。
+  别名：Daimon 技能根、mklink 技能目录、桌面版技能不加载、skillDirs 短路
 
 ### 2026-11-15 · 深度反思采用"候选制"双层架构
 
@@ -19,6 +30,7 @@
 - 决定：C。脚本只做确定性检测与机械操作（废弃标记 / 词条登记，幂等、不删除），语义判断（矛盾评估、定义撰写、该问用户的问用户）归 agent 层，产物先候选后应用。
 - 原因：A 越权且不可解释；B 不可持续；C 与排期第二阶段"上下文包不调用模型"的验收口径同构，反思质量可用固定查询集回归度量。
 - 出处：2026-11-15 选型复议对话，`docs/plan/2026-11-15-memory-vision-vs-infra-review.md`
+  别名：反思双层、候选制、reflect 候选、语义候选
 
 ### 2026-11-15 · MCP / 向量 / sqlite 维持不引入，重开条件成文
 
@@ -27,6 +39,7 @@
 - 决定：维持不引入；重开条件落档复议文档——向量 = 漏检账本攒出成批案例且 glossary 扩展救不动；sqlite = 条目过万且检索实测变慢（且只能当派生缓存）；MCP = 目标编辑器既无指令文件注入又不能跑 node。
 - 原因：三者都不解决真正难的三件事（召回质量可度量、反思不跑偏、沉淀置信度）；sqlite 当事实源会破坏 git diff / MEMVER / 编辑器中立这套最大资产。
 - 出处：2026-11-15 对话，`docs/plan/2026-11-15-memory-vision-vs-infra-review.md`
+  别名：三项基建、重开条件、不引入向量、不引入 sqlite
 
 ### 2026-11-15 · reflect 补词只登记不撰写
 
@@ -35,6 +48,7 @@
 - 决定：C（0.0.13 先 B 收敛范围，0.0.14 闭环为 C）。
 - 原因：登记行可追溯（出处列写明机械来源与出现文件数），撰写权留给 agent，幂等防重复登记。
 - 出处：收尾批次 reflect-words W1 卡
+  别名：待补定义、补词登记、reflect --words
 
 ### 2026-11-18 · P2-1 先做「不依赖发布」的部分，npm 发布暂缓
 
@@ -43,6 +57,7 @@
 - 决定：B（用户拍板）。`private: true` 与「无 LICENSE」保持不变；`kom install`、`SKILL.en.md`、composite action 已落地；发布改成条件项，启用前先定许可证与包字段。
 - 原因：P2-1 四条里三条不被发布卡住；先发布再补，等于让陌生人「装得上却读不懂」。包名 `keep-one-memory` 已查（2026-11-18 registry 返回 Not found）但不作承诺。
 - 出处：2026-11-18 对话，`docs/issue/2026-11-18-00-p2-1-distribution-backlog.md`
+  别名：npm publish、暂不发布、分发门槛、P2-1 发布
 
 ### 2026-11-18 · 不装每请求（Stop）钩子，先观察未收尾率再决定窄形态
 
@@ -52,6 +67,7 @@
 - 原因：A 会把 `runs` 从「场次」稀释成「轮次」，刚用它实锤 SessionEnd 的判据失效；高频提醒会催生填空式假日志；Stop 语义各宿主不一致（Trae 有、Qoder/CodeBuddy 是否暴露第三方配置未验证），六台宿主维护面翻倍。现有三层（五时机保温 / 散场证据 / 下场点名）已保证欠账可见可补。
 - 观察触发：约 2026-12-02 前统计 pending 的未收尾率（`unflushed=true` 场次 ÷ 有散场取证场次）；出现 ≥3 场未收尾且占比 ≥20% 时重开评估 C。
 - 出处：2026-11-18 对话；实测记录 `.keep-memory/local/pending/2026-11-18.json`
+  别名：每请求钩子、Stop hook、未收尾率、窄形态提醒
 
 ### 2026-11-18 · F-21 启用指纹归一化，接受一次性 lastver 失效
 
@@ -60,6 +76,7 @@
 - 决定：A（用户拍板）。
 - 原因：根因是读侧写侧用的不是同一把尺；B 是兼容垫片，会让两套指纹长期并存；当前登记项目少，一次性重置成本最低。升级后首次写前跑一次 `kom status` / `kom recall` 即恢复。
 - 出处：2026-11-18 对话；实现见 `scripts/lib/memory.mjs`（`normalizeForHash`）与组 28 断言。
+  别名：CRLF 指纹、归一化哈希、lastver 失效、autocrlf
 
 ### 2026-11-18 · F-25 已收录口径＝术语名＋别名，定义正文不算
 
@@ -68,6 +85,7 @@
 - 决定：A（按全局「理论取舍自行拍板并写进文档」约定落档，未回头问）。
 - 原因：B 会让只出现在别名里的旧叫法重复提名；C 是误抑制的根因。定义正文不是「已收录词条」，不应参与判重。
 - 出处：2026-11-18 对话；实现 `markdown.mjs:glossaryCollectedTerms` + 组 54 四条断言。
+  别名：术语判重、别名判重、缺词误抑制、glossary 子串
 
 ### 2026-11-20 · MCP 外接插件维持不引入，C1 条件项作废改为 M1 / M2
 
@@ -76,6 +94,7 @@
 - 决定：A。原 C1 撤销，替换为 M1（P2-1 真发布且有 ≥2 位外部用户反馈“客户端既不能写指令文件也不便跑 CLI”）与 M2（某宿主配置 MCP 后既读不了指令文件也执行不了 CLI 且用户有真实记忆需求）；任一成立才重开。
 - 原因：MCP 只解决“没有指令文件机制 / 不愿读文件”的分发面，而本机 4 个 MCP 配置全是空表、无任何记忆类服务；分发面门槛 P2-1 已拍板暂不发布；成本一侧是常驻进程与分发维护，收益侧 CLI 已给（search 192 ms / recall 451 ms、1793 字符）。写路径经 MCP 外露还会把“谁能改记忆”的所有权边界交给对端。
 - 出处：2026-11-20 对话，`docs/plan/2026-11-20-mcp-integration-recheck.md`
+  别名：MCP 复议、M1 M2、C1 作废、外接插件
 
 ### 2026-11-20 · Kimi Code 接入：hook 走 TOML 块级增删，跨工具 ~/.agents/AGENTS.md 不建 [hook 部分仍有效；“不建 ~/.agents”已废弃 → 见同日“补跨工具通用入口”]
 
@@ -85,6 +104,7 @@
 - 原因：① Kimi 官方文档把 `$KIMI_CODE_HOME/AGENTS.md` 定为自己必然读的专属入口，`~/.agents/AGENTS.md` 只是“也可以放”的通用位置；② 本机实测 14 家里只有 Kimi 一家文档提到 `~/.agents`，其余只把它当 skills 目录的路径前缀，建了等于只为一家复制一份内容；③ hook 侧 Kimi 同时支持 SessionStart 与 SessionEnd，两件事都能装，比 Trae 那类“只有开场”的宿主完整，值得做成正式目标而不是靠指针兜底。
 - 原因（技术侧）：不引入 TOML 解析依赖——只为一个宿主的 hooks 数组破坏零依赖承诺不划算；`[[hooks]]` 是块结构，按块做文本增删即可，且卸载能逐字节还原用户原有配置（自测 B21 直接断言字符串相等）。
 - 出处：2026-11-20 对话；实现 `scripts/lib/hooks.mjs`（toml 分支）与 `base.mjs` 注册表条目；自测组 110 B21。
+  别名：kimi-code hook、TOML 块级增删、config.toml hooks
 
 ### 2026-11-20 · 补跨工具通用入口 `~/.agents/AGENTS.md`（推翻同日“不建”的取舍）
 
@@ -97,3 +117,4 @@
 - 出处：2026-11-20 对话；实现 `scripts/lib/base.mjs`、`scripts/lib/wire.mjs:237`；自测组 1 新增 `~/.agents/AGENTS.md` 指针断言；版本 0.0.57。
 
 ---
+  别名：~/.agents、通用入口、跨工具指令、agents 回退

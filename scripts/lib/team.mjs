@@ -9,10 +9,11 @@ import path from 'node:path';
 
 import { info, ok, readText, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
+import { OWNERS_FILE } from './paths.mjs';
 import { requireProject } from './project.mjs';
 import { SIMILARITY_TIERS, grams, jaccard } from './text-sim.mjs';
 
-export const OWNERS_FILE = 'owners.md';
+export { OWNERS_FILE };
 
 // 冲突块判定分四类：可叠加（append / identical）与需裁决（其余）。
 // 「同键改写」用字面相似度而不是「行首相同」——两侧改成不同措辞时行首往往已经不一样。

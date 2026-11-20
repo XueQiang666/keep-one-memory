@@ -40,7 +40,7 @@
 
 - `kom search` 每条结果带 `id：<文件>:<条目内容指纹>`（行号照旧展示）；检索并实际采用某条记忆后，在 `kom log` 正文写 `hit: <文件>:<指纹>`，即记一次命中（`local/reflect/hits.jsonl`）。指纹只哈希条目正文：上方插行不影响，内容改了即失效；旧行号写法仍兼容。
 - hit 目标必须落在记忆层内且文件存在：拼错路径或已删文件不入统计（kom log 会回显跳过条数）——否则死记忆会被误判成活记忆。
-- `kom status` 统计近 30 天命中分布；对知识文件（非 INDEX/open-loops、≥512B）近 30 天零命中列「冷记忆」。
+- `kom status` 统计近 30 天命中分布；对知识文件（非 INDEX/open-loops、非归档与声明类、≥512B）近 30 天零命中列「冷记忆」。归档（`open-loops-archive.md` / `decisions-archive.md`）与 `owners.md` 不判冷：前者是机械转存的旧接力棒、后者只在 `kom merge` 报告与 `doctor --team` 按需读，两者天生不会被 `hit:` 引用——不排除的话，新建项目一 init 就会因为 owners.md 模板已过 512B 而立刻报冷。
 - **展示账（0.0.23 起）**：`kom search` 自动把「真正进了输出的条目」记进 `local/reflect/presented.jsonl`（文件 + 指纹 + 位次），`kom recall` 记一行会话标记与注入成本——不需要 agent 额外动作。`kom log` 时按摘要做文件级自动匹配（提到的文件必须出现在窗口内的检索结果里），与显式 `hit:` 分列统计；条目级语义匹配不做，避免用假阳性污染指标。
 - 只读模式（`KOM_READ_ONLY=1`）不写展示账与指标账；两个账本都在 `local/` 下，不入 git、不入 MEMVER。
 - 冷记忆不是错误，是**待确认信号**：可能是过期、可能是该并条、也可能是该补进 INDEX 的检索入口——判断归 agent，不要自动删除。

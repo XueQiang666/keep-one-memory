@@ -31,12 +31,12 @@ function G117() {
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
-    hits: ['base', 'markdown', 'project', 'search'],
+    hits: ['base', 'markdown', 'paths', 'project', 'search'],
     scale: ['base', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
     wrapup: ['base', 'git', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
     timeliness: ['base', 'config', 'markdown', 'prefs'],
-    team: ['base', 'git', 'project', 'text-sim'],
+    team: ['base', 'git', 'paths', 'project', 'text-sim'],
   };
   // 只用于报错时点名「这条边通向哪一侧」；放行判定只看白名单
   const WRITE_LAYER = new Set(['memory', 'lock', 'loops', 'registry', 'wire', 'batch', 'batch-state', 'config',
@@ -249,6 +249,62 @@ function G122() {
   }
 }
 
+// ---------- 组 123：冷记忆不把归档/声明类文件判冷（CR-12）----------
+// owners.md 与两个归档天生不会被 hit: 引用：前者只在 kom merge 报告与 doctor --team 按需读，
+// 后者是机械转存的旧接力棒（永不删、不进开场加载）。旧实现只排除 INDEX/open-loops，
+// 且 owners.md 模板 618B 已过 512B 门槛——新建项目一 init 就报冷，属设计性误报。
+function G123() {
+  group('冷记忆不把归档/声明类文件判冷（CR-12）');
+
+  const pad = (n) => `${'- 2026-11-01 · 条目：'.padEnd(20, 'x')}${'填充'.repeat(n)}\n`;
+  // 每条 pad(200) 约 1.2KB，确保撑过 COLD_MIN_BYTES（512B）——否则断言会因体积不达标而空转
+
+  // 新建项目：init 自带 owners.md 模板（618B，已过 512B 门槛），status 不得报它冷
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const ownersSz = fs.statSync(path.join(MEM(s), 'owners.md')).size;
+    assert('CR-12 前置：owners.md 模板已过冷记忆门槛', ownersSz >= 512, String(ownersSz));
+    // 制造一次命中，否则 status 走「近 30 天无记录」分支、冷记忆根本不打印
+    fs.appendFileSync(path.join(MEM(s), 'decisions.md'), `\n${pad(40)}`);
+    kom(['log', '按 hit: .keep-memory/decisions.md:3 执行', '--note'], s);
+    const st = kom(['status'], s);
+    const out = st.out + st.err;
+    const coldLine = out.split('\n').filter(l => l.includes('冷记忆')).join('\n');
+    assert('CR-12 新建项目不因 owners.md 报冷', !coldLine.includes('owners.md'), coldLine || out);
+    assert('CR-12 真冷知识文件仍照报', coldLine.includes('decisions.md') || coldLine.includes('glossary.md'), coldLine);
+  }
+
+  // 归档文件：超过门槛且零引用，也不判冷；真冷的知识文件必须同场出现（防「一律不报」空转）
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'open-loops-archive.md'), `# 接力棒归档\n\n${pad(200)}`);
+    write(path.join(MEM(s), 'decisions-archive.md'), `# 决策归档\n\n${pad(200)}`);
+    write(path.join(MEM(s), 'glossary.md'), `# 术语\n\n${pad(200)}`);
+    fs.appendFileSync(path.join(MEM(s), 'decisions.md'), `\n${pad(40)}`);
+    kom(['log', '按 hit: .keep-memory/decisions.md:3 执行', '--note'], s);
+    const st = kom(['status'], s);
+    const coldLine = (st.out + st.err).split('\n').filter(l => l.includes('冷记忆')).join('\n');
+    assert('CR-12 接力棒归档不判冷', !coldLine.includes('open-loops-archive.md'), coldLine);
+    assert('CR-12 决策归档不判冷', !coldLine.includes('decisions-archive.md'), coldLine);
+    assert('CR-12 同场仍报真冷文件', coldLine.includes('glossary.md'), coldLine);
+  }
+
+  // 源码守卫：排除集合由 paths.mjs 单点提供，不在 hits.mjs 里散写文件名字面量
+  {
+    const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'hits.mjs')) || '';
+    const pathsSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'paths.mjs')) || '';
+    assert('CR-12 hits 从 paths 引入归档/声明常量',
+      /from\s+['"]\.\/paths\.mjs['"]/.test(src) && /ARCHIVE_FILE/.test(src) && /OWNERS_FILE/.test(src), src.slice(0, 900));
+    assert('CR-12 owners.md 常量单点在 paths.mjs', /export const OWNERS_FILE = 'owners\.md'/.test(pathsSrc), pathsSrc);
+    assert('CR-12 team 复用 paths 的 OWNERS_FILE（不再自行定义）',
+      !/export const OWNERS_FILE = 'owners\.md'/.test(read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'team.mjs')) || ''));
+  }
+}
+
 export const groups = [
   { n: 117, fn: G117 },
   { n: 118, fn: G118 },
@@ -256,4 +312,5 @@ export const groups = [
   { n: 120, fn: G120 },
   { n: 121, fn: G121 },
   { n: 122, fn: G122 },
+  { n: 123, fn: G123 },
 ];

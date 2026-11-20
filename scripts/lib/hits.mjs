@@ -11,6 +11,7 @@ import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
+import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE } from './paths.mjs';
 import { relatedLayers, registryRows } from './search.mjs';
 import { memRelPrefix } from './project.mjs';
 
@@ -26,6 +27,10 @@ const HIT_RE_SP = /hit\s*[:：]\s*([^，。；、）)\n]+?\.md)(?:[:：]([0-9a-f
 export const COLD_MIN_BYTES = 512;
 // 必读集不参与冷记忆：它们每会话都读，没有「被引用」的需求
 const HOT_ALWAYS = new Set(['INDEX.md', 'open-loops.md']);
+// 非知识类文件：归档是机械转存的旧接力棒（永不删、不进开场加载），owners.md 是可选声明
+// （只在 kom merge 报告与 doctor --team 按需读）。三者天生不会被 hit 引用，判冷属设计性误报——
+// 新建项目一 init 就会因为 owners.md 模板 618B 超过门槛而立刻报冷。
+const NON_KNOWLEDGE = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE]);
 
 export function hitsPath(proj) {
   return path.join(proj.memDir, HITS_FILE);
@@ -125,7 +130,7 @@ export function hitStats(proj, days = 30) {
   return { total, byFile: [...map.values()].sort((a, b) => b.count - a.count) };
 }
 
-// 冷记忆：记忆层顶层知识文件里，近 N 天零命中、非必读集、体积过门槛
+// 冷记忆：记忆层顶层知识文件里，近 N 天零命中、非必读集、非归档/声明类、体积过门槛
 export function coldFiles(proj) {
   const stats = hitStats(proj);
   const hitSet = new Set(stats.byFile.map(x => x.file));
@@ -135,6 +140,7 @@ export function coldFiles(proj) {
   const cold = [];
   for (const f of files) {
     if (HOT_ALWAYS.has(f)) continue;
+    if (NON_KNOWLEDGE.has(f)) continue;
     const p = path.join(proj.memDir, f);
     let sz = 0;
     try { sz = fs.statSync(p).size; } catch { continue; }
