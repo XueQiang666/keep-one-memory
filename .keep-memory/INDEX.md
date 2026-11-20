@@ -69,4 +69,5 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [2026-11-18 召回质量设计](../docs/plan/2026-11-18-recall-quality-design.md) — 写入侧别名纪律 + 检索侧零命中降级；向量重开判据见 §二（卡：`docs/issue/2026-11-18-03-recall-quality-backlog.md`）
 - [2026-11-18 会话交接摘要设计](../docs/plan/2026-11-18-session-handoff-design.md) — 设计态，阶段 0 零代码
 - [2026-11-20 MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；原 C1 作废改 M1/M2
+- [2026-11-20 方案 A 立项前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — 全局放宽 AND 卡在哪：P0 增量证据为空，暂不立项
 - [深度审计（2026-11-15）](../docs/issue/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项

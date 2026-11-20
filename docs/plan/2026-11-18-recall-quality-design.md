@@ -215,7 +215,7 @@ stateRank → tier → cov → titleHits → exactTier → bm25 → order → st
 ## 五、明确不做
 
 - 不做向量 / 嵌入 / 语义索引（重开判据未触发，见 §二）。
-- 不做全局 AND 放宽（方案 A，待 paraphrase 题集就绪）。
+- 不做全局 AND 放宽（方案 A）：前置清单见 [2026-11-20-option-a-preconditions.md](2026-11-20-option-a-preconditions.md)。paraphrase 题集已建到 28 题，但 P0（A 相对已落地的 C 的增量证据）仍空。
 - 不做别名加权（别名与正文同权；`exactTier` 已能吃到完整短语命中的加分）。
 - 不做历史条目别名回填。
 - 不改 `snippet` 对别名行的展示（观察一轮后再定）。
