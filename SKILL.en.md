@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.56
+version: 0.0.57
 ---
 
 # Keep One Memory（kom）
@@ -55,6 +55,10 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
   on Windows Trae runs hooks through PowerShell, so the command needs a leading `& ` call operator. Kimi Code
   is the only TOML host: its hook lives in a `[[hooks]]` block of `~/.kimi-code/config.toml`, and only the
   `event` / `matcher` / `command` / `timeout` fields are accepted (one extra key breaks its whole config load).
+- **Hosts with no hook entry point rely on instruction files**: besides each editor's own entry, `kom wire`
+  also writes the cross-tool entry `~/.agents/AGENTS.md` (skill link goes to `~/.agents/skills`). Hosts such
+  as Kimi desktop keep their brand directory in a product-private path and rewrite their config on every
+  launch, so the generic entry is the only one they read.
 - **Offer the install proactively**: when `doctor` reports "the read side never recorded / has not run for N days",
   or on the user's first use of this skill in a project, offer once to install the SessionStart hook
   (`kom hook install`) — and state the cost: one SessionStart entry in the editor's `settings.json` plus a host

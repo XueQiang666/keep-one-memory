@@ -234,7 +234,16 @@ export function wireGlobal(args = {}) {
   if (wired === 0) {
     if (broken.length) warn(`本次未写入任何入口（${broken.length} 个残缺、${skipped.length} 个未安装）`);
     else warn('未发现任何已安装编辑器的指令文件，本次没有写入');
-    info('支持的入口：~/.claude/CLAUDE.md、~/.codex/AGENTS.md、~/.zcode/AGENTS.md、~/.gemini/GEMINI.md、~/.config/opencode/AGENTS.md、~/.qwenworkcn/QWEN.md、~/.codebuddy/rules/RULE.mdc、~/.dsh/AGENTS.md');
+    // 提示清单从注册表派生：写死字符串在加了新宿主（Qoder CN / Kimi Code / 通用 .agents）后
+    // 会漏报，wired===0 时把人指向一份过期的入口名单。
+    const known = EDITOR_ENTRIES.map((e) => {
+      const rel = path.relative(TOOLS_HOME, e.file);
+      const shown = rel.startsWith('..') || path.isAbsolute(rel)
+        ? e.file.split(path.sep).join('/')
+        : `~/${rel.split(path.sep).join('/')}`;
+      return shown;
+    });
+    info(`支持的入口：${known.join('、')}`);
     info('安装任意一个后重跑 kom wire');
   } else {
     info(`本次共写入 ${wired} 个入口${broken.length ? `；另有 ${broken.length} 个残缺入口未写入` : ''}`);

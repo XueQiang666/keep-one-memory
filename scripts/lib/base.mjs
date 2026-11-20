@@ -36,9 +36,14 @@ export const EDITOR_REGISTRY = [
   { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
   // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记）
   { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
-  // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）；
-  // 注意跨工具的 ~/.agents/AGENTS.md 是另一个文件，本表不登记（只 Kimi 一家文档确认读它）。
+  // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）。
   { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
+  // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
+  // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的
+  // brandHome 在 D:\KimiData 这类产品私有目录、每次启动被重写，通用入口才是跨版本稳的那条。
+  // 技能根同理：桌面版 userRoots 走 ~/.agents/skills，品牌目录 ~/.kimi-code/skills 它不读。
+  { name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
 ];
 // 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
 // 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。

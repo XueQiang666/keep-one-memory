@@ -27,7 +27,10 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
-`~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`）。目录存在即视为已安装。
+`~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`、`~/.codebuddy/rules/RULE.mdc`、
+`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
+最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
+只有 `~/.agents/` 这条读得到。
 
 一条命令接入（推荐）：`install` 会做 Node 版本预检、初始化全局层、写指针，`--link` 再为**已安装**的
 编辑器建技能目录链接（Windows 用 junction，不需要管理员），已存在的一律不覆盖：

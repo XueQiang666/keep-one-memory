@@ -114,6 +114,21 @@ function G2() {
   }
 
   {
+    // 跨工具通用入口 ~/.agents/AGENTS.md：注册表必须有这条，wire 要写得进去。
+    // 与 ~/.kimi-code/AGENTS.md 是两个文件，两条都要写（内核 brandDir 与 realHome/.agents 并列加载）
+    const s = sandbox();
+    fs.mkdirSync(path.join(s.tools, '.agents', 'skills'), { recursive: true });
+    kom(['init', '--global'], s);
+    kom(['wire'], s);
+    const md = read(path.join(s.tools, '.agents', 'AGENTS.md')) || '';
+    assert('wire 写入通用 .agents/AGENTS.md 指针', md.includes('keep-one-memory:start') && md.includes('收尾要写'), md.slice(0, 200));
+    // 注册表断言（从 A1 组搬来：groups-f.mjs 已到 60KB 预警线）
+    const baseSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'base.mjs')) || '';
+    assert('注册表同时登记通用 .agents 与 Kimi Code 入口',
+      baseSrc.includes("'.agents/AGENTS.md'") && baseSrc.includes("'.kimi-code/AGENTS.md'"), baseSrc.slice(0, 200));
+  }
+
+  {
     // 目录也不存在 → 不创建（不给未安装的编辑器留文件）
     const s = sandbox();
     editorFiles(s);

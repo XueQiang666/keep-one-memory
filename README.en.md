@@ -31,7 +31,10 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 Then `kom wire` writes the "read global memory first" pointer into installed editors'
 user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 `~/.zcode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md`,
-`~/.qwenworkcn/QWEN.md`). An existing directory counts as installed.
+`~/.qwenworkcn/QWEN.md`, `~/.codebuddy/rules/RULE.mdc`, `~/.qoder-cn/AGENTS.md`,
+`~/.kimi-code/AGENTS.md`, `~/.agents/AGENTS.md`). An existing directory counts as installed.
+The last one is the cross-tool entry: hosts that keep their brand directory in a product-private
+path and rewrite it on every launch (Kimi desktop) can only read `~/.agents/`.
 
 One-command setup (recommended): `install` checks the Node version, initializes the global layer and
 writes pointers; with `--link` it also links the skill directory into every **installed** editor
