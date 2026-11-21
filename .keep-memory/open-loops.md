@@ -11,13 +11,13 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] ③ P7 严格 AND 通道 ✅(0.0.65，功能 474e5bd，全部已提交待推) → 下一步 P5 方案（随 A 冻结）/漏检裁决日常 → 依据: docs/plan/2026-11-21-p7-strict-and-channel.md、decisions.md 2026-11-21 P7 通道（2026-11-21）
+- [ ] P5 扩展耦合方案 ✅(设计态成文，随 A 冻结，待提交) → 下一步 漏检裁决日常/向量样本累积 → 依据: docs/plan/2026-11-21-p5-glossary-expansion-coupling.md、前置清单 §四（2026-11-21）
 
 ## 下一步
-- P5 技术方案（A 重开时才需要，当前不立项）：glossary 扩展耦合处理——改 `LOW_HIT_MIN` 判定口径（按严格 AND 命中数触发）还是让扩展在部分命中时也跑一轮。A 已 P6 出局，P5 随 A 重开条件一起冻结；先写清两选项代价即可，不实现。
-- 漏检账本裁决（0.0.63 起自动起账）：真实零命中会自动落 `local/reflect/misses.jsonl`（无期望），status/reflect 提示待裁决——攒样本时逐条裁决“该不该找到”，该找到的补 `kom log` miss: 行；P1「≥20 例语义型漏检」靠它累积（口径见 decisions.md 2026-11-21）。
+- 漏检账本裁决（0.0.63 起自动起账）：真实零命中会自动落 `local/reflect/misses.jsonl`（无期望），status/reflect 提示待裁决——攒样本时逐条裁决“该不该找到”，该找到的补 `kom log` miss: 行；P1「≥20 例语义型漏检」靠它累积（口径见 decisions.md 2026-11-21）。当前账本 0 条待裁决，随真实使用自然累积。
 - 宿主级 SessionEnd 触发核对（需用户本人操作，API stop 不算）：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台待实测——会话需先动过共享记忆再真实退出应用（touched 门），之后看 `local/pending/<日期>.json` 的 runs/lastAt 是否推进。
-- paraphrase / 向量前置：题集 28 题（20 正 / 8 负，R@5 0/20 · negFp 0 · 控制跑 1.000）；清单见 `docs/plan/2026-11-20-option-a-preconditions.md`——方案 A 已 P6 出局（0.0.64），向量判据仍须三条同时满足，P1 样本靠自动起账累积。
+- paraphrase / 向量前置：题集 28 题（20 正 / 8 负，R@5 0/20 · negFp 0 · 控制跑 1.000）；清单见 `docs/plan/2026-11-20-option-a-preconditions.md`——方案 A 已 P6 出局（0.0.64）、P5/P7 已收口，向量判据仍须三条同时满足（语义漏检≥20 / paraphrase R@5<70% / glossary 补救率<30%），P1 样本靠自动起账累积。
+- A 重开条件（冻结中）：先候选面截断方案（放宽后候选≤BM25_MAX_DOCS 或分层打分）→ 再 P0 增量证据 → P5 选项一作为子任务落地（见 docs/plan/2026-11-21-p5-glossary-expansion-coupling.md）。未满足前不立项。
 
 ## 悬而未决
 
