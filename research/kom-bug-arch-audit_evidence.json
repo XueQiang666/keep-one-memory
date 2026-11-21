@@ -1,0 +1,170 @@
+{
+  "schema_version": 1,
+  "topic": "kom-bug-arch-audit",
+  "target_entities": [
+    { "entity": "tidy.mjs", "aliases": ["trimDailyLog", "trimLoopsBudget", "fenceStates", "itemBlocks", "tidyLoops"] },
+    { "entity": "lifecycle.mjs", "aliases": ["enumerateEntries", "searchUnits", "searchMemory", "unitFingerprint"] },
+    { "entity": "loops.mjs", "aliases": ["setFocus", "DONE_CHECKBOX_RE", "doneArc"] },
+    { "entity": "base.mjs", "aliases": ["fail", "process.exit", "komWrite"] },
+    { "entity": "search.mjs", "aliases": ["cmdSearch", "recordMiss", "appendMetric", "recordPresented", "hits.splice", "missEligible"] },
+    { "entity": "engine.mjs", "aliases": ["recordEngineUse", "readForRewrite", "writeText", "withBestEffortLock"] },
+    { "entity": "batch.mjs", "aliases": ["batchSubNew", "batchSubAdd", "markWriter", "touchActivity", "noteVer"] },
+    { "entity": "scale.mjs", "aliases": ["MAX_SIZE", "measureScale", "searchStrict", "buildScaleFixture"] },
+    { "entity": "improve.mjs", "aliases": ["ruleTuningUnmeasured", "ruleLearned", "lastTuning", "crossDismissCandidates", "IMP-TUNING-UNMEASURED"] },
+    { "entity": "timeliness.mjs", "aliases": ["danglingTarget", "allText", "dateM", "EXPIRED_RE"] },
+    { "entity": "doctor.mjs", "aliases": ["DELIVERABLE_FILE_RE", "isDeliverable", "dirManifest", "config.defaults.json"] },
+    { "entity": "hooks.mjs", "aliases": ["assertEditorWriteSafe", "wire.mjs", "installOne", "underTmp", "bootCommand"] }
+  ],
+  "evidence": [
+    {
+      "entity": "tidy.mjs",
+      "claim": "trimDailyLog 用 itemBlocks(lines, sec.start, sec.end) 枚举完成分区条目，函数内无 fenceStates 围栏守卫",
+      "source_url": "file:scripts/lib/tidy.mjs#L287-L298",
+      "source_type": "user_input",
+      "evidence_excerpt": "for (let guard = 0; guard < 200; guard++) {\n    if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;\n    const sec = sectionBounds(lines, /^##\\s*完成/);\n    if (!sec) break;\n    const blocks = itemBlocks(lines, sec.start, sec.end);\n    if (blocks.length <= LOG_DAILY_KEEP_MIN) break;\n    const first = blocks[0];\n    moved.push(first.text);",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "tidy.mjs",
+      "claim": "tidyLoops 用 fenceStates(lines) 守卫围栏，注释明言围栏内勾行不是可转存条目",
+      "source_url": "file:scripts/lib/tidy.mjs#L124-L134",
+      "source_type": "user_input",
+      "evidence_excerpt": "const lines = md.split(/\\r?\\n/);\n  const eol = eolOf(md);\n  const fenced = fenceStates(lines); // 围栏内的 ## / 勾行是代码原文：既不是分区边界，也不是可转存条目\n  const out = [];\n  const rotated = [];\n  let section = '';\n  let doneCount = 0, snapshotCount = 0, sceneCount = 0, stubbed = 0, degraded = 0;\n\n  for (let i = 0; i < lines.length; i++) {\n    const line = lines[i];\n    if (fenced[i]) { out.push(line); continue; }",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "lifecycle.mjs",
+      "claim": "enumerateEntries 对 LIFECYCLE_SCAN_FILES 调 searchUnits(md) 不传 adr 参数，unitFingerprint 与 search 展示账不同源",
+      "source_url": "file:scripts/lib/lifecycle.mjs#L56-L72",
+      "source_type": "user_input",
+      "evidence_excerpt": "export function enumerateEntries(proj, scan = null) {\n  const rows = [];\n  for (const f of LIFECYCLE_SCAN_FILES) {\n    const md = readText(path.join(proj.memDir, f));\n    if (md == null) continue;\n    if (scan) scan.files++;\n    for (const u of searchUnits(md)) {\n      if (scan) scan.entries++;\n      const dm = u.text.match(/\\d{4}-\\d{2}-\\d{2}/);\n      rows.push({\n        file: f,\n        line: u.start,\n        fp: unitFingerprint(u),",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "loops.mjs",
+      "claim": "setFocus 旧焦点归档用 DONE_CHECKBOX_RE.test(t) || t.includes('✅') 判完成态，doneArc 转入当日 log 完成",
+      "source_url": "file:scripts/lib/loops.mjs#L79-L86",
+      "source_type": "user_input",
+      "evidence_excerpt": "if (!opts.quiet && !isPlaceholderLine(t)) {\n      // 已完成态快照（- [x] 勾行 / batch done 水位行的 ✅）不进「下一步」——那里只放未竟项，\n      // 完成态的结论按模板进当日 log，否则每交付单元都在「下一步」堆一条死数据（反馈#9）\n      const done = DONE_CHECKBOX_RE.test(t) || t.includes('✅');\n      const stripped = itemBody(t);\n      if (stripped && stripped !== trimmed && !/^无在途批次/.test(stripped)) archived.push({ text: stripped, done });\n    }",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "base.mjs",
+      "claim": "export function fail(msg) { console.error(`✗ ${msg}`); process.exit(1); }",
+      "source_url": "file:scripts/lib/base.mjs#L64-L70",
+      "source_type": "user_input",
+      "evidence_excerpt": "export function fail(msg) {\n  console.error(`✗ ${msg}`);\n  process.exit(1);\n}\nexport function ok(msg) { console.log(`✓ ${msg}`); }\nexport function info(msg) { console.log(`  ${msg}`); }\nexport function warn(msg) { console.log(`! ${msg}`); }",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "search.mjs",
+      "claim": "cmdSearch 观测落盘 appendMetric / recordPresented / recordEngineUse / recordMiss 共用一个 try，catch 注释观测落盘是附赠信号不阻塞检索",
+      "source_url": "file:scripts/lib/search.mjs#L577-L603",
+      "source_type": "user_input",
+      "evidence_excerpt": "if (proj && !readOnlyMode()) {\n    try {\n      appendMetric(proj, {\n        cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,\n        hits: hits.length, shown,\n      });\n      recordPresented(proj, {\n        cmd: 'search', level: 'entry', q: kws.join(' '),\n        hits: hits.length, shown, items: shownItems,\n      });\n      if (usedAlts) recordEngineUse(proj, `${memRelPrefix(proj)}glossary.md`, 'glossary-expand');\n      if (missEligible) recordMiss(proj, kws.join(' '));\n    } catch { /* 观测落盘是附赠信号，不阻塞检索 */ }\n    noteVer(proj, 'read', 'search');\n  }",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "engine.mjs",
+      "claim": "recordEngineUse 直接 readForRewrite 读 prev 再 writeText 追加，函数内无 withBestEffortLock 或 holdsLock 守卫",
+      "source_url": "file:scripts/lib/engine.mjs#L21-L29",
+      "source_type": "user_input",
+      "evidence_excerpt": "export function recordEngineUse(proj, file, why) {\n  const p = enginePath(proj);\n  // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史消费）。\n  const prev = readForRewrite(p) || '';\n  const line = JSON.stringify({ date: todayStr(), file, why });\n  if (prev.split(/\\r?\\n/).some(l => l.trim() === line)) return false;\n  writeText(p, `${prev}${line}\\n`);\n  return true;\n}",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "batch.mjs",
+      "claim": "batchSubNew 写批次文件后只调 touchActivity(proj) 与 noteVer(proj, 'write', 'batch new')，不调 markWriter",
+      "source_url": "file:scripts/lib/batch.mjs#L262-L272",
+      "source_type": "user_input",
+      "evidence_excerpt": "function batchSubNew(proj, args) {\n  if (loadBatch(proj)) fail('已有进行中的批次（kom batch list 查看），先 close 再开新批次');\n  const name = args.positional[0];\n  if (!name || !name.trim()) fail('用法：kom batch new <名称> [--doc <权威文档>] [--force 覆盖同名已归档批次]');\n  const filename = batchCreate(proj, name, args.options.doc, args.flags.force);\n  ok(`批次已建立并设为当前：${filename}${freshVerNote(proj)}`);\n  if (args.options.doc) info(`权威文档：${args.options.doc}`);\n  info('kom batch add <卡号> <描述> 添加卡片；start → done 自动推进焦点水位');\n  touchActivity(proj);\n  noteVer(proj, 'write', 'batch new');\n}",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "scale.mjs",
+      "claim": "const SCALE_LOG_FILES = 30; const SCALE_LEDGER_RUNS = 50; const MAX_SIZE = 1000000; const MAX_ROUNDS = 20;",
+      "source_url": "file:scripts/lib/scale.mjs#L36-L39",
+      "source_type": "user_input",
+      "evidence_excerpt": "const SCALE_LOG_FILES = 30;\nconst SCALE_LEDGER_RUNS = 50; // 保留最近 50 次运行：按「整次运行」截断，切半会拿残档判定\nconst MAX_SIZE = 1000000;\nconst MAX_ROUNDS = 20;",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "search.mjs",
+      "claim": "if (tail.length) hits.splice(0, hits.length, ...ranked, ...tail);",
+      "source_url": "file:scripts/lib/search.mjs#L445-L450",
+      "source_type": "user_input",
+      "evidence_excerpt": "ranked.sort((a, b) => stateRank(a) - stateRank(b) ||\n    a.t.tier - b.t.tier ||\n    b.cov - a.cov ||\n    b.titleHits - a.titleHits || b.exactTier - a.exactTier || b.bm25 - a.bm25 ||\n    a.order - b.order || a.unit.start - b.unit.start);\n  if (tail.length) hits.splice(0, hits.length, ...ranked, ...tail);",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "improve.mjs",
+      "claim": "ruleTuningUnmeasured 取 ev.lastTuning 后只判 if (!last || last.unset) return [] 即出 IMP-TUNING-UNMEASURED 提案，不检查 metricsRows 是否已有 eval 行",
+      "source_url": "file:scripts/lib/improve.mjs#L137-L148",
+      "source_type": "user_input",
+      "evidence_excerpt": "const ruleTuningUnmeasured = (ev) => {\n  const last = ev.lastTuning;\n  if (!last || last.unset) return [];\n  return [{\n    id: 'IMP-TUNING-UNMEASURED',\n    title: `参数 ${last.key} 调过但没量化过效果`,\n    evidence: `tuning.jsonl date=${last.date} key=${last.key} ${JSON.stringify(last.from)}→${JSON.stringify(last.to)}（依据：${String(last.basis).slice(0, 40)}）——其后 metrics 无 eval 行`,\n    action: 'kom reflect --eval 跑一次同套题，把分数落进 metrics',",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "improve.mjs",
+      "claim": "evidence: `跨项目判噪回流 term=${r.term}（${r.count} 个项目判噪：${(r.projects || []).join('、')}）`,",
+      "source_url": "file:scripts/lib/improve.mjs#L107-L114",
+      "source_type": "user_input",
+      "evidence_excerpt": "const ruleLearned = (ev) => ev.crossRows.slice(0, 2).map(r => ({\n  id: 'IMP-LEARNED',\n  title: `跨项目判噪回流：确认学习停用词「${r.term}」`,\n  evidence: `跨项目判噪回流 term=${r.term}（${r.count} 个项目判噪：${(r.projects || []).join('、')}）`,\n  action: `kom reflect --learn ${r.term} --reason \"<为什么是噪声>\"——一次学习，所有项目不再提名`,",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "timeliness.mjs",
+      "claim": "const dateM = target.match(/\\d{4}-\\d{2}-\\d{2}/); if (dateM) return !allText.includes(dateM[0]);",
+      "source_url": "file:scripts/lib/timeliness.mjs#L39-L46",
+      "source_type": "user_input",
+      "evidence_excerpt": "function danglingTarget(target, allText) {\n  if (!target) return true;\n  const fileM = target.match(/([^\\s，。、；]+\\.md)/i);\n  if (fileM) return !exists(path.join(GLOBAL_HOME, fileM[1]));\n  const dateM = target.match(/\\d{4}-\\d{2}-\\d{2}/);\n  if (dateM) return !allText.includes(dateM[0]);\n  return false;\n}",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "doctor.mjs",
+      "claim": "doctor.mjs 的 DELIVERABLE_FILE_RE 只匹配 SKILL.md / scripts / references / templates，不含根目录 config.defaults.json",
+      "source_url": "file:scripts/lib/doctor.mjs#L124-L128",
+      "source_type": "user_input",
+      "evidence_excerpt": "const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);\nconst DELIVERABLE_FILE_RE = /^(?:SKILL\\.md|scripts\\/.+\\.mjs|references\\/.+\\.md|templates\\/.+)$/;\nexport function isDeliverable(rel) {\n  return DELIVERABLE_FILE_RE.test(rel);\n}",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    },
+    {
+      "entity": "hooks.mjs",
+      "claim": "wire.mjs 定义 assertEditorWriteSafe 临时目录护栏（KOM_HOME 在 tmpdir 而 TOOLS_HOME 真实时拒写），hooks.mjs 无等价护栏",
+      "source_url": "file:scripts/lib/wire.mjs#L32-L45",
+      "source_type": "user_input",
+      "evidence_excerpt": "function assertEditorWriteSafe(args, cmd) {\n  const underTmp = (p) => {\n    let real, tmp;\n    try { real = fs.realpathSync(p); } catch { real = path.resolve(p); }\n    try { tmp = fs.realpathSync(os.tmpdir()); } catch { tmp = path.resolve(os.tmpdir()); }\n    const rel = path.relative(tmp, real);\n    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);\n  };\n  if (underTmp(GLOBAL_HOME) && !underTmp(TOOLS_HOME) && !args.flags.force) {\n    fail(`拒写：KOM_HOME 指向系统临时目录（${GLOBAL_HOME}），而编辑器配置根（${TOOLS_HOME}）是真实目录——`",
+      "evidence_basis": "user_input",
+      "confidence": "high",
+      "status": "verified"
+    }
+  ]
+}
