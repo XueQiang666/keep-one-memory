@@ -11,10 +11,11 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 按排期卡批二开工：F2-a 错误分级表与抛错原语 → F2-b config 链迁移与 boot/recall 降级 → F2-c 其余模块迁移与入口收口（2026-11-21）
+- [ ] 按评审顺序开工批四（F3/B33/B32/B79）：度量与提案工具四修（2026-11-21）
 
 ## 下一步
-- （接自焦点 2026-11-21）按排期卡批一开工（F1/F4/B77/B45）；F1/F4 合入后 ARCH-1 ① 才能红转绿
+- （接自焦点 2026-11-21）批二 F2 三张子卡（错误分级原语 → config 链迁移与 boot/recall 降级 → 其余模块与入口收口）：排在批四、批五之后（评审建议顺序，最侵入故靠后）
+- （接自焦点 2026-11-21）按排期卡批一开工（F1/F4/B77/B45）✅ 已落地 0.0.66；F1/F4 已合入，ARCH-1 ① 的函数级 fenceStates 守卫可启用
 - （接自焦点 2026-11-21）第四轮审计已交付并口径修订（16 项确认/5 项证伪，报告+排期卡 6 批 20 卡）→ 下一步 按排期卡批一（F1/F4/B77/B45 数据完整性与判定同源）开工修复，或先落 ARCH-1 表驱动守卫防同族再漏 → 依据: docs/issue/2026-11-21-00-bug-arch-backlog.md、research/kom-bug-arch-audit_final.md（2026-11-21）
 - 第四轮审计修复（2026-11-21，16 项确认）：按排期卡批一 F1/F4/B77/B45（数据完整性与判定同源）开工，或先落 ARCH-1 表驱动守卫防同族再漏；B77 已在本场收尾真实触发（P5 旧焦点 ✅ 被误转 log 完成，未竟部分已捞回本区）· 依据: docs/issue/2026-11-21-00-bug-arch-backlog.md
 - 漏检账本裁决（0.0.63 起自动起账）：真实零命中会自动落 `local/reflect/misses.jsonl`（无期望），status/reflect 提示待裁决——攒样本时逐条裁决“该不该找到”，该找到的补 `kom log` miss: 行；P1「≥20 例语义型漏检」靠它累积（口径见 decisions.md 2026-11-21）。当前账本 0 条待裁决，随真实使用自然累积。
@@ -32,8 +33,8 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.65；自测并行 3005 通过 / 0 失败（130.2s，6 worker），`npm run check` 89 / 89；质量闸 task 3/3 · canary 1/1 · neg 1/1（history 末行 v0.0.65）
-- 现场：0.0.63 / 0.0.64 / 0.0.65 全部已提交（功能锚 c3a6d85 / e8d75d7 / 474e5bd），全部待推（远端仍在 `19647b3`）；push 前用 `git ls-remote origin refs/heads/master` 核对远端 HEAD，别只信本地 ahead 计数
+- 版本 0.0.67；自测并行 3043 通过 / 0 失败（156.0s，6 worker），`npm run check` 89 / 89；质量闸 task 3/3 · canary 1/1 · neg 1/1（history 末行 v0.0.67）
+- 现场：0.0.63–0.0.67 全部已提交并推送（远端 master = 2b2d6cf）；批一 d650d60 + 18f65d1，批三 2b2d6cf；push 前用 `git ls-remote origin refs/heads/master` 核对远端 HEAD，别只信本地 ahead 计数
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN 只有 SessionStart（宿主无 SessionEnd 事件）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 CLI：不读 `~/.kimi-code`、`config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写（`--target=kimi-code` 本机无法验证）；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），已实测生效
 审计遗留：第三轮 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53，见 `docs/issue/2026-11-15-00-deep-audit.md`）；第四轮（2026-11-21）16 项确认待修（P1×3 / P2×11 / P3×2；排期 6 批 20 卡），权威清单与逐条证据见 `docs/issue/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
