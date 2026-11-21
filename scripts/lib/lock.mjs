@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-import { fail, pidAlive, readText } from './base.mjs';
+import { envError, pidAlive, readText } from './base.mjs';
 
 // 保留超时阈值供诊断／回归使用；活进程不因年龄失去所有权（PID 复用时保守拒写）。
 export const LOCK_STALE_MS = 120 * 1000;
@@ -153,15 +153,15 @@ export function lockBusyText(holder) {
     + (holder.gate ? `\n  锁门闩忙：${holder.gate}；若持续存在，先确认本层无 kom 写进程，再人工移除此门闩目录（强杀残留不会按年龄自动清理）` : '');
 }
 
-// 写命令入口：抢不到锁直接拒写（fail 退出 1）；抢到后由退出钩子释放
+// 写命令入口：抢不到锁抛 env 级错误（入口收口后退出 1）；抢到后由退出钩子释放
 export function lockForCommand(keyPath, cmd) {
   const got = tryAcquireLock(keyPath, cmd);
   if (got.ok) return got.handle;
   if (got.error) {
-    fail(`并发锁创建失败（${got.error.code || got.error.message}）：${lockFileFor(keyPath)}\n`
+    throw envError(`并发锁创建失败（${got.error.code || got.error.message}）：${lockFileFor(keyPath)}\n`
       + '  锁目录不可写时不放行写入（避免并发覆盖；检查系统临时目录权限）');
   }
-  fail(lockBusyText(got.holder));
+  throw envError(lockBusyText(got.holder));
 }
 
 // 附赠信号（metrics/presented 等指标账追加）的尽力而为锁：调用方已持锁（同进程主命令内联

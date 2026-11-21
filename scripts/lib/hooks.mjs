@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, exists, fail, info, ok, readForRewrite, warn, writeText } from './base.mjs';
+import { SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, ok, readForRewrite, userError, warn, writeText } from './base.mjs';
 
 // dir 相对 TOOLS_HOME（与 EDITOR_REGISTRY 同规则，自测可用 KOM_TOOLS_HOME 隔离）
 export const HOOK_TARGETS = [
@@ -199,11 +199,11 @@ function loadSettings(t) {
   const p = settingsPath(t);
   const raw = readForRewrite(p);
   if (raw === null) return { p, raw: null, ...(t.toml ? { text: '' } : { json: {} }) };
-  if (!raw.trim()) fail(`${p} 是空文件：拒绝当作空配置覆盖（先修好或删掉再装）`);
+  if (!raw.trim()) throw envError(`${p} 是空文件：拒绝当作空配置覆盖（先修好或删掉再装）`);
   if (t.toml) return { p, raw, text: raw };
   let json;
   try { json = JSON.parse(raw); } catch (e) {
-    fail(`${p} 不是合法 JSON（${e.message}）：先修好再装，避免把原有配置写坏`);
+    throw envError(`${p} 不是合法 JSON（${e.message}）：先修好再装，避免把原有配置写坏`);
   }
   return { p, raw, json };
 }
@@ -238,7 +238,7 @@ function pickTargets(args = {}) {
   if (!want) return HOOK_TARGETS;
   const hit = HOOK_TARGETS.filter(t => t.id === want);
   if (!hit.length) {
-    fail(`未知目标 ${want}；可选：${HOOK_TARGETS.map(t => t.id).join(' / ')}`);
+    throw userError(`未知目标 ${want}；可选：${HOOK_TARGETS.map(t => t.id).join(' / ')}`);
   }
   return hit;
 }
@@ -433,5 +433,5 @@ export function cmdHook(args = {}) {
     if (bad) process.exitCode = 1;
     return;
   }
-  fail(`未知子命令 ${sub}；用法：kom hook install|status|uninstall [--target=id]`);
+  throw userError(`未知子命令 ${sub}；用法：kom hook install|status|uninstall [--target=id]`);
 }

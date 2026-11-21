@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { TEMPLATES, exists, fail, readText, todayStr, writeText } from './base.mjs';
+import { TEMPLATES, exists, envError, fail, readText, todayStr, writeText } from './base.mjs';
 import { appendMetric } from './metrics.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { rankOf } from './reflect-read.mjs';
@@ -25,7 +25,7 @@ const TOP_K = 5;
 // 语料校验：非法行一律报错带行号。静默跳过会让分母失真，分数就不可比了。
 function parseCorpus(file) {
   const raw = readText(file);
-  if (!raw) fail(`bench 语料读不到或为空：${file}`);
+  if (!raw) throw envError(`bench 语料读不到或为空：${file}`);
   const cases = [];
   const ids = new Set();
   let meta = {};
@@ -34,7 +34,7 @@ function parseCorpus(file) {
     const text = line.trim();
     if (!text) return;
     let o = null;
-    try { o = JSON.parse(text); } catch { fail(`bench 语料第 ${n} 行不是合法 JSON：${text.slice(0, 60)}`); }
+    try { o = JSON.parse(text); } catch { throw envError(`bench 语料第 ${n} 行不是合法 JSON：${text.slice(0, 60)}`); }
     if (!o || typeof o !== 'object' || Array.isArray(o)) fail(`bench 语料第 ${n} 行不是对象`);
     if (o._meta) { meta = { ...meta, ...o._meta }; return; }
     const q = String(o.q || '').trim();
@@ -79,9 +79,9 @@ export function cmdBench(args) {
   const from = String(args.options.from || '').trim();
   if (!from) fail('用法：kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]');
   const file = path.resolve(from);
-  if (!exists(file)) fail(`bench 语料不存在：${file}`);
+  if (!exists(file)) throw envError(`bench 语料不存在：${file}`);
   const withDir = args.options.with ? path.resolve(String(args.options.with)) : '';
-  if (withDir && !exists(withDir)) fail(`bench --with 目录不存在：${withDir}`);
+  if (withDir && !exists(withDir)) throw envError(`bench --with 目录不存在：${withDir}`);
   const json = !!args.flags.json;
   const verbose = !!args.flags.verbose;
   const say = json ? (m => console.error(m)) : (m => console.log(m));

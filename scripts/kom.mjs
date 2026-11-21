@@ -89,7 +89,7 @@
 //   doctor      部署体检
 //   team        团队最小面：冲突报告（merge）/ owners 声明 / 协作卫生（doctor --team）
 
-import { fail } from './lib/base.mjs';
+import { fail, isDegradable } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdBench } from './lib/bench.mjs';
@@ -391,5 +391,11 @@ try {
   recordWriter(cmd, args);
 } catch (e) {
   if (process.env.KOM_DEBUG && e && e.stack) console.error(e.stack);
-  fail(e && (e.komWrite || e.komRead) ? e.message : `执行失败：${(e && e.message) || e}`);
+  // F2-c 入口统一收口：可降级的环境错误主路径已完成，提示一行后按 0 退出；
+  // 带分级标记的错误按原中文文案退出 1；未标记的兜底成「执行失败」。
+  if (isDegradable(e)) {
+    console.error(`# 降级：${(e && e.message) || e}`);
+    process.exit(0);
+  }
+  fail(e && (e.komWrite || e.komRead || e.komUser || e.komEnv || e.komInvariant) ? e.message : `执行失败：${(e && e.message) || e}`);
 }

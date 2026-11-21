@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, fail, isPlaceholderLine, readText, todayStr } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, isPlaceholderLine, readText, todayStr, userError } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
@@ -480,18 +480,18 @@ export function searchStrict(opts) {
 
 export function cmdSearch(args) {
   const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length) fail('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
+  if (!kws.length) throw userError('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
   const contentScope = args.options?.scope ?? 'all';
-  if (!SCOPES.includes(contentScope)) fail(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
+  if (!SCOPES.includes(contentScope)) throw userError(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
   const since = String(args.options?.since || '').trim();
   const until = String(args.options?.until || '').trim();
   const asOf = String(args.options?.['as-of'] || '').trim();
   for (const [k, v] of [['since', since], ['until', until]]) {
-    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) fail(`--${k} 需要 YYYY-MM-DD 日期（收到：${v}）`);
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw userError(`--${k} 需要 YYYY-MM-DD 日期（收到：${v}）`);
   }
-  if (since && until && since > until) fail(`--since ${since} 晚于 --until ${until}：区间为空`);
+  if (since && until && since > until) throw userError(`--since ${since} 晚于 --until ${until}：区间为空`);
   // as-of 是「回到某一天」：形状合法但日历不存在（如 2026-02-30）会让结果静默变空，必须拒收
-  if (asOf && !validDay(asOf)) fail(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
+  if (asOf && !validDay(asOf)) throw userError(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
   const all = !!args.flags.all;
   const proj = findProject(CWD);
   const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, related } =

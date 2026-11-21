@@ -40,3 +40,4 @@
 {"version":"0.0.67","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.67 第四轮审计批三（E1/E2/G1/B10）：观测账本各自进尽力而为锁、批量写者登记、四账独立 try + KOM_DEBUG 留痕；组 71/117/124/126"}
 {"version":"0.0.68","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.68 第四轮审计批四（F3/B33/B32/B79）：压测 150000 档去 spread 实参、调参欠度量按 ts、判噪回流证据带项目名、悬空日期排除本行；组 80/101/130 覆盖"}
 {"version":"0.0.69","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.69 第四轮审计批五（B42/B21）：config.defaults.json 计入交付物、underTmp 与编辑器写入护栏上收 base 单点（wire/install/hooks 共用）；组 35/110/131 覆盖"}
+{"version":"0.0.70","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.70 第四轮审计批二（F2-a/b/c）：错误分级原语三类标记、config 读取链迁移与降级注入落首行、13 模块迁移与入口三路分流；组 132/133/134 覆盖"}

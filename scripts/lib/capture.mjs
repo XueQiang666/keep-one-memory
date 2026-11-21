@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { exists, fail, hookSessionId, info, ok, readHookInput, readText, todayStr, writeText } from './base.mjs';
+import { exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
@@ -129,8 +129,8 @@ export function cmdCapture(args) {
   const hookCwd = String(hookInput?.cwd || '');
   const proj = requireProject(hookCwd || undefined);
   const dayArg = (args.positional[0] || '').trim();
-  if (dayArg && !validDay(dayArg)) fail(`capture 需要 YYYY-MM-DD 日期（收到：${dayArg}）`);
-  if (dayArg && !args.flags.drop) fail('capture 只采集今天；指定日期只用于 --drop <日期>');
+  if (dayArg && !validDay(dayArg)) throw userError(`capture 需要 YYYY-MM-DD 日期（收到：${dayArg}）`);
+  if (dayArg && !args.flags.drop) throw userError('capture 只采集今天；指定日期只用于 --drop <日期>');
   const day = dayArg || todayStr();
   const target = pendingPath(proj, day);
   const relTarget = path.join(relOf(proj), PENDING_DIR, `${day}.json`).split(path.sep).join('/');

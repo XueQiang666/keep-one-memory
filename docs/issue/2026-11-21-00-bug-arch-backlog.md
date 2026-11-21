@@ -1,7 +1,7 @@
 # 代码 bug 与架构缺陷修复排期（2026-11-21 第四轮审计）
 
 - 来源：`research/kom-bug-arch-audit_final.md`（第四轮独立审计，HEAD a6b1c22 / 0.0.65）
-- 状态：批一（0.0.66）、批三（0.0.67）、批四（0.0.68）与批五（0.0.69）已落地（2026-11-21）；批二/六待排期（按评审建议顺序：F2 子卡 → 批六）
+- 状态：批一（0.0.66）、批三（0.0.67）、批四（0.0.68）、批五（0.0.69）与批二（0.0.70）已落地（2026-11-21）；批六待排期（评审建议顺序：批六）
 - 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡）
 - 编号沿用审计报告 F/B/E/G/R 前缀；每卡带验收标准与负向探针要求
 - 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿，批次一已合入）；ARCH-2 以 B45 卡为前置（批次一已落地）
@@ -10,6 +10,7 @@
 - 批三交付证据（0.0.67，2026-11-21）：定向组 71/117/124/126 共 87 断言全绿（新增 E1/E2 源码守卫与四进程并发夹具、G1 非 git 写者登记、B10 目录占位负向探针、依赖白名单登记 engine→lock / hits→lock）；全量 `npm test` 3043 通过 / 0 失败（基线 3027，新增 16 条）；`npm run check` 89/89；质量闸记 0.0.67（task 3/3 · canary 1/1 · neg 1/1）。G50 体积闸：G1 断言初放 groups-f.mjs 顶出 60KB（61.7KB），已迁为独立组 129（`scripts/selftests/groups-x.mjs`），groups-f.mjs 回落 59.9KB
 - 批四交付证据（0.0.68，2026-11-21）：定向组 50/56/80/101/130 共 137 断言全绿（首跑 2 红系断言设计问题——零提案交代清单里也含规则 id，判“是否出提案”改用提案块头正则 `^## 提案 \d+ · IMP-XXX：`）；全量 `npm test` 3063 通过 / 0 失败（基线 3043，新增 20 条）；`npm run check` 89/89；质量闸记 0.0.68（task 3/3 · canary 1/1 · neg 1/1）。F3 手工实证：150000 档 EXIT=0 / 1.2s（hits=150000）、1000000 档 EXIT=0 / 6.7s（判词“MEMVER 写 361ms > 300ms”），故保留 `MAX_SIZE=1000000`、150000 固化为回归档。B79 用例另起组 130（groups-f.mjs 59.9KB 已贴 G50 的 60KB 红线，不再加行）
 - 批五交付证据（0.0.69，2026-11-21）：定向组 35/110/131 共 99 断言全绿（新增组 131：B42 交付物判定 + 完整拷贝 doctor 干净 / 抽掉 config.defaults.json 即报差异；B21 underTmp 与护栏只在 base.mjs 定义的源码守卫、三入口引用、hook install 拒写且真实配置零改动、沙箱两边 tmp 不误拦）；全量 `npm test` 3078 通过 / 0 失败（基线 3063，新增 15 条）；`npm run check` 89/89；质量闸记 0.0.69（task 3/3 · canary 1/1 · neg 1/1）
+- 批二交付证据（0.0.70，2026-11-21）：定向组 132/133/134 共 26 断言全绿（组 132 F2-a 三类标记与处置口径；组 133 F2-b 坏 config 降级注入落首行、修好即消、未知参数/值非法不降级；组 134 F2-c 入口三路分流守卫 + 13 模块迁移守卫 + 坏 config 下 search 退出 0、用户输入/环境类退出 1 文案不变）；全量 `npm test` 3127 通过 / 0 失败（基线 3078，新增约 49 条）；`npm run check` 89/89；质量闸记 0.0.70（task 3/3 · canary 1/1 · neg 1/1）。`scripts/lib/*.mjs` 剩余 `fail(` 全为入口与用户输入类（args 5 / config 24 / scale 11 / bloat 6 / batch 31 / reflect 29 / bench 11 / loops 5 / prefs 6 / init 6 / harvest 1 / base 3），已登记豁免，未一刀切
 
 ## 批一：数据完整性与判定同源（P1/P2，建议优先）✅ 0.0.66 落地
 
@@ -35,23 +36,26 @@
   - 依赖：ARCH-2 的往返断言以本卡为前置
   - 落地（0.0.66）：`enumerateEntries`（lifecycle.mjs:64）改 `searchUnits(md, { adr: f === 'decisions.md' })`，ui.mjs fileHealth 走同一枚举自动同源。组 82 新增 ②-b：两条 ADR 夹具冷计数=2，`kom search` 取 `decisions.md:<fp>` 后 `kom reflect --cold` 退出 0 且含“不冷：展示账最近”不含“未命中”，`kom ui` 的 decisions 条目数=4（标题+引言+2 节，旧口径按行 7）。
 
-## 批二：错误处理架构（P1，拆 3 张子卡）
+## 批二：错误处理架构（P1，拆 3 张子卡）✅ 0.0.70 落地
 
-- [ ] F2-a 错误分级表与库层抛错原语
+- [x] F2-a 错误分级表与库层抛错原语
   - 改动：定义三类错误——用户输入（参数/配置值非法）、环境读失败（文件缺失/坏 JSON/权限）、内部不变量（状态机违约）；`scripts/lib/base.mjs` 复用 komRead/komWrite 标记模式（base.mjs:102-103/158-159），新增“可降级”标记（如 komDegradable）；`fail` 保留但仅限入口与用户输入类；分级表写进 `references/` 或模块头注
   - 验收：单测覆盖三类各一例（用户输入→入口 exit 1 中文；环境读失败→抛带标记错误、调用方可降级；不变量→抛错且不被静默吞）
   - 风险：本卡只立原语与表，不迁移调用点（迁移在 F2-b/F2-c）
   - 回归：错误收口契约组
-- [ ] F2-b config 读取链迁移与 boot/recall 降级
+  - 落地（0.0.70）：`scripts/lib/base.mjs` 新增 `ERR` 分级常量、`errorOf(cls, msg, opts)`、`userError` / `envError` / `invariantError` / `isDegradable` 导出，`fail` 注释改“只给入口与用户输入类用”；分级表写进 base.mjs 模块头注。自测组 132 三类各一例 + 未知命令 `kom nosuchcmd-xyz` 退出 1（入口口径未变）。
+- [x] F2-b config 读取链迁移与 boot/recall 降级
   - 改动：`scripts/lib/config.mjs:70-78/94-114`（config.defaults.json 与项目 config.json）坏 JSON/缺失改抛带标记错误，不再直接 fail；`scripts/lib/boot.mjs:64-72` 与 `autoTidyAtRecall` 接住并降级；降级提示写入注入文本的 `#` 注释行（recall）与 additionalContext 首行（boot），不依赖 stderr（stderr 是否可见不可控）
   - 验收：坏 config.json 下 `kom recall` 退出 0，输出 PROJECT 清单 + MEMVER + 一行降级提示；`kom boot --format=json` stdout 含 additionalContext 且首行为提示；`kom config set` 坏配置仍退出 1 给中文原因
   - 回归：错误收口契约组、boot 组
   - 依赖：F2-a
-- [ ] F2-c 其余模块迁移与入口收口
+  - 落地（0.0.70）：`config.mjs` 缺默认值/坏 JSON/缺 params 改 `throw envError`（不可降级，降级即静默用魔法值）；项目 config.json 坏 JSON/非对象改 `throw envError(..., { degradable: true })`，未知参数/跨项目参数改 `throw userError`；`cfgInt/cfgNum/cfgList` 及未声明参数改 `throw invariantError`；新增降级账本 `degradeLedger`（按 memDir 分槽、修好即清账）。`recall.mjs` 头部注释前先探降级并打 `# 降级提示` 首行；`boot.mjs` catch 按 `isDegradable` 分流降级/失败文案。自测组 133 覆盖降级注入、修好消失、未知参数/值非法不降级。
+- [x] F2-c 其余模块迁移与入口收口
   - 改动：`search`/`args`/`scale` 等按分级表逐模块迁移（全 lib/ 199 处 `fail(` 中除入口与用户输入类外改抛）；`scripts/kom.mjs` 入口统一 catch：komRead/komWrite→现有中文文案，可降级→降级，未知→exit 1
   - 验收：`kom search` 在坏 config 下仍可用；写命令坏配置退出 1；全量自测
   - 风险：逐模块核对调用方是否依赖 exit 语义；允许清单登记豁免，禁一刀切
   - 回归：全量自测（错误收口契约组重点）
+  - 落地（0.0.70）：库层非用户输入类 `fail(` 全部改抛——env 类（读失败/缺前置）迁移 memory/project/registry/ui/wire/lock/loops/reflect/bench/batch 读盘等，invariant 类（状态机/指纹对账）迁移 memory/batch/tidy/install，用户输入类（参数/用法）迁移 search/capture/hooks 并改 `throw userError`；`scripts/kom.mjs` 入口 catch 按 `isDegradable`→`# 降级：` 退出 0、带标记→原中文文案退出 1、未标记→`执行失败：` 兜底。保留的 `fail(` 全为入口与用户输入类（args/config/batch/reflect/scale/bloat/bench 参数与用法），登记豁免，未一刀切。自测组 134 含入口分流守卫 + 库层迁移守卫 + 坏 config 下 search 退出 0、用户输入/环境类退出 1 文案不变。
 
 ## 批三：并发与登记纪律（P2）✅ 0.0.67 落地
 

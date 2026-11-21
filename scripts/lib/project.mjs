@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, exists, fail, info, writeText } from './base.mjs';
+import { CWD, envError, exists, info, writeText } from './base.mjs';
 
 // 受支持的记忆层位置（唯一定义）：发现 / 孤儿检测 / init --dir / 姊妹工作区都从这里取。
 // 同一项目根只允许存在一层：两种位置都在自动发现范围内，同时存在时按 .keep-memory 优先——
@@ -137,8 +137,8 @@ export function requireProject(start) {
   if (proj) return proj;
   const orphan = findOrphanMemDir(base);
   if (orphan) {
-    fail(`发现记忆目录 ${orphan} 但缺 INDEX.md（锚文件可能被误删）：\n`
+    throw envError(`发现记忆目录 ${orphan} 但缺 INDEX.md（锚文件可能被误删）：\n`
       + '  跑 kom init 会在原位置补回 INDEX（已有文件不覆盖）；多层残留时 init 会先要求合并');
   }
-  fail('未找到项目记忆，请先在项目根执行 kom init');
+  throw envError('未找到项目记忆，请先在项目根执行 kom init');
 }

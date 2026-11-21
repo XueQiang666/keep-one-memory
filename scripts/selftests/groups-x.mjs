@@ -9,6 +9,7 @@ import os from 'node:os';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 import { isDeliverable } from '../lib/doctor.mjs';
+import { ERR, envError, invariantError, isDegradable, userError } from '../lib/base.mjs';
 
 const LIB = path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib');
 const libSrc = (f) => read(path.join(LIB, f)) || '';
@@ -265,9 +266,196 @@ function G131() {
   }
 }
 
+// 组 132（0.0.70）：F2-a 错误分级原语 —— 三类错误各有标记与处置口径
+// 判据：库层只抛不退出，调用方按标记分流；用户输入类归入口 fail，环境读失败可登记降级，
+// 内部不变量违约必须抛且带标记（禁静默吞）。本卡只立原语与分级表，不迁移调用点。
+function G132() {
+  group('错误分级原语：三类错误各有标记与处置口径（F2-a）');
+
+  // ---------- 分级表在位 ----------
+  assert('F2-a 分级表声明三类错误',
+    ERR.USER === 'user' && ERR.ENV === 'env' && ERR.INVARIANT === 'invariant', JSON.stringify(ERR));
+  assert('F2-a 分级表写进 base.mjs 模块头注',
+    /三类错误与处置口径/.test(libSrc('base.mjs')) && /禁止被宽 catch 静默吞掉/.test(libSrc('base.mjs')), '');
+  assert('F2-a fail 保留（仅供入口与用户输入类）',
+    /^export function fail\(/m.test(libSrc('base.mjs')) && /fail\(/.test(read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || ''), '');
+
+  // ---------- user：用户输入类，不降级 ----------
+  {
+    const e = userError('参数 --scale 越界');
+    assert('F2-a user 错误带 komUser 标记且 class=user',
+      e.komClass === 'user' && e.komUser === true, String(e.komClass));
+    assert('F2-a user 错误不带环境/不变量标记，也不可降级',
+      !e.komEnv && !e.komInvariant && isDegradable(e) === false, '');
+    assert('F2-a userError 默认实例可被原样抛出（不吞文案）',
+      e instanceof Error && e.message === '参数 --scale 越界', e.message);
+  }
+
+  // ---------- env：环境读失败，按调用方登记可降级 ----------
+  {
+    const soft = envError('config.defaults.json 坏 JSON', { degradable: true });
+    assert('F2-a env 错误带 komEnv 且沿用 komRead 契约',
+      soft.komClass === 'env' && soft.komEnv === true && soft.komRead === true, String(soft.komClass));
+    assert('F2-a env 降级登记后 isDegradable 为真', isDegradable(soft) === true, '');
+    const hard = envError('项目 config.json 坏 JSON');
+    assert('F2-a env 未登记降级时默认不可降级', isDegradable(hard) === false, '');
+    assert('F2-a env 可带 cause 保留原始错误', (() => {
+      const root = new Error('Unexpected token');
+      return envError('坏 JSON', { degradable: true, cause: root }).cause === root;
+    })(), '');
+  }
+
+  // ---------- invariant：内部不变量违约，不可降级也不得静默吞 ----------
+  {
+    let caught = null;
+    try { throw invariantError('批次状态机：Done 之后又回 InProgress'); } catch (e) { caught = e; }
+    assert('F2-a invariant 错误可被抛出且带 komInvariant 标记',
+      !!caught && caught.komInvariant === true && caught.komClass === 'invariant', caught ? String(caught.komClass) : 'null');
+    assert('F2-a invariant 错误不可降级', isDegradable(caught) === false, '');
+    // 宽 catch 若只认 komRead/komWrite 就会漏掉不变量违约——这里钉住它必须另有标记可分流
+    const wide = (() => { try { throw invariantError('x'); } catch (e) { return (e.komRead || e.komWrite) ? 'read-write' : (e.komInvariant ? 'invariant' : 'unknown'); } })();
+    assert('F2-a 宽 catch 能按标记把不变量违约分流出来', wide === 'invariant', wide);
+  }
+
+  // ---------- 入口侧：用户输入仍走 fail 退出 1（中文文案） ----------
+  {
+    const s = fresh();
+    const r = kom(['nosuchcmd-xyz'], s);
+    assert('F2-a 未知命令退出码 1（入口 fail 口径未变）', r.code === 1, `code=${r.code}`);
+    assert('F2-a 未知命令输出用法（非空）', (r.out + r.err).trim().length > 0, '');
+  }
+}
+
+// 组 133（0.0.70）：F2-b config 读取链迁移与 boot/recall 降级
+// 判据：项目 config.json 坏 JSON 是环境读失败、可降级——recall 退出 0（PROJECT 清单 + MEMVER
+// + 首行降级提示）、boot --format=json 的 additionalContext 首行即提示（不依赖 stderr）；
+// 用户输入类（未知参数 / 值非法）不降级，照常退出 1 给中文原因；配置修好后提示自动消失。
+function G133() {
+  group('配置降级链：坏 config.json 降级注入、用户输入不降级（F2-b）');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const cfgFile = path.join(MEM(s), 'config.json');
+
+    // ---------- 坏 JSON：recall 退出 0 + 首行降级提示 ----------
+    write(cfgFile, '{ 坏掉的 JSON\n');
+    const r = kom(['recall'], s);
+    assert('F2-b 坏 config.json 下 recall 退出码 0', r.code === 0, `code=${r.code} ${r.out}${r.err}`);
+    assertIncludes('F2-b recall 仍输出 PROJECT 清单', r.out, 'PROJECT');
+    assertIncludes('F2-b recall 仍输出 MEMVER', r.out, 'MEMVER');
+    const firstLine = r.out.split(/\r?\n/)[0];
+    assert('F2-b recall 首行即降级提示', firstLine.startsWith('# 降级提示') && firstLine.includes('config.json'), firstLine);
+    assertIncludes('F2-b 降级提示给出修法', r.out, '修好该文件后重跑即恢复');
+
+    // ---------- 坏 JSON：boot --format=json 的 additionalContext 首行为提示 ----------
+    const b = kom(['boot', '--format=json'], s);
+    assert('F2-b 坏 config.json 下 boot 退出码 0', b.code === 0, `code=${b.code} ${b.out}${b.err}`);
+    let bootDoc = null;
+    try { bootDoc = JSON.parse(b.out.replace(/^\uFEFF/, '')); } catch (e) { assert('F2-b boot stdout 可解析', false, String(e)); }
+    const bootCtx = bootDoc && bootDoc.hookSpecificOutput && bootDoc.hookSpecificOutput.additionalContext;
+    assert('F2-b boot additionalContext 存在', typeof bootCtx === 'string' && bootCtx.length > 0, String(bootCtx));
+    assert('F2-b boot 提示行是 additionalContext 首行',
+      typeof bootCtx === 'string' && bootCtx.split(/\r?\n/)[0].startsWith('# 降级提示'),
+      typeof bootCtx === 'string' ? bootCtx.split(/\r?\n/)[0] : '');
+
+    // ---------- 修好配置：降级提示自动消失，不残留 ----------
+    write(cfgFile, '{}\n');
+    const r2 = kom(['recall'], s);
+    assert('F2-b 配置修好后 recall 退出 0 且无降级提示',
+      r2.code === 0 && !/降级提示/.test(r2.out), `code=${r2.code} ${r2.out}`);
+
+    // ---------- 用户输入类：未知参数不降级，退出 1 给中文原因 ----------
+    write(cfgFile, '{"notAParam": 1}\n');
+    const r3 = kom(['recall'], s);
+    assert('F2-b 未知参数不降级（退出码 1）', r3.code === 1, `code=${r3.code}`);
+    assertIncludes('F2-b 未知参数给中文原因', r3.out + r3.err, '未知参数 notAParam');
+    assert('F2-b 未知参数不吞成降级', !/降级提示/.test(r3.out + r3.err), r3.out + r3.err);
+
+    // ---------- 用户输入类：kom config set 值非法仍退出 1 ----------
+    write(cfgFile, '{}\n');
+    const r4 = kom(['config', 'set', 'budget.logDailyCapKB', '大', '--basis', '测试依据指标'], s);
+    assert('F2-b config set 值非法退出码 1', r4.code === 1, `code=${r4.code} ${r4.out}${r4.err}`);
+    assertIncludes('F2-b config set 值非法给中文原因', r4.out + r4.err, '整数');
+
+    // ---------- 值合法仍可写（未误伤正常路径） ----------
+    const r5 = kom(['config', 'set', 'budget.logDailyCapKB', '20', '--basis', '测试依据指标'], s);
+    assert('F2-b config set 合法值退出码 0', r5.code === 0, `code=${r5.code} ${r5.out}${r5.err}`);
+    assert('F2-b config set 落盘可读回', /"budget\.logDailyCapKB": 20/.test(read(cfgFile) || ''), read(cfgFile) || '');
+  }
+}
+
+// 组 134（0.0.70）：F2-c 其余模块迁移与入口收口
+// 判据：库层非用户输入类错误一律抛带分级标记的错误（env / invariant），入口 kom.mjs 统一 catch：
+// 可降级 → 降级续跑、带标记 → 原中文文案退出 1、未标记 → 「执行失败」退出 1；
+// 用户输入类（参数 / 用法）仍归 fail 退出 1，文案口径不变。
+function G134() {
+  group('其余模块迁移与入口收口：库层抛分级错误、入口按类分流（F2-c）');
+
+  const komSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || '';
+
+  // ---------- 入口收口 ----------
+  assert('F2-c 入口 catch 分流可降级错误',
+    /isDegradable\(e\)/.test(komSrc) && /# 降级：/.test(komSrc), '');
+  assert('F2-c 入口 catch 对带标记错误给原中文文案',
+    /e\.komWrite \|\| e\.komRead \|\| e\.komUser \|\| e\.komEnv \|\| e\.komInvariant/.test(komSrc), '');
+  assert('F2-c 入口 catch 未标记错误兜底「执行失败」', /执行失败：/.test(komSrc), '');
+  assert('F2-c 入口导入 isDegradable',
+    /import \{ fail, isDegradable \} from '\.\/lib\/base\.mjs'/.test(komSrc), '');
+
+  // ---------- 库层迁移：env / invariant 改抛 ----------
+  assert('F2-c memory.mjs 指纹 / 对账改抛分级错误',
+    /throw invariantError\(/.test(libSrc('memory.mjs')) && /throw envError\(/.test(libSrc('memory.mjs')), '');
+  assert('F2-c project.mjs 缺记忆层改抛 env', /throw envError\(/.test(libSrc('project.mjs')), '');
+  assert('F2-c lock.mjs 抢锁失败改抛 env', /throw envError\(/.test(libSrc('lock.mjs')), '');
+  assert('F2-c batch.mjs 读失败 / 状态机改抛 env / invariant',
+    /throw envError\(/.test(libSrc('batch.mjs')) && /throw invariantError\(/.test(libSrc('batch.mjs')), '');
+  assert('F2-c loops.mjs 接力棒缺失改抛 env', /throw envError\(/.test(libSrc('loops.mjs')), '');
+  assert('F2-c reflect.mjs 查询集坏改抛 env', /throw envError\(/.test(libSrc('reflect.mjs')), '');
+  assert('F2-c search.mjs 参数类改抛 userError（库层不再裸 fail）',
+    /throw userError\(/.test(libSrc('search.mjs')) && !/[^e]fail\(/.test(libSrc('search.mjs')), '');
+
+  // ---------- 行为 A：坏 config 下 search 仍可用（降级不连坐主路径） ----------
+  {
+    const s = fresh();
+    write(path.join(MEM(s), 'config.json'), '{ 坏掉的 JSON\n');
+    const r = kom(['search', '任何词'], s);
+    assert('F2-c 坏 config 下 search 退出码 0（主路径不连坐）',
+      r.code === 0, `code=${r.code} ${r.out}${r.err}`);
+  }
+
+  // ---------- 行为 B：用户输入类仍退出 1 给中文原因 ----------
+  {
+    const s = fresh();
+    const r = kom(['search'], s);
+    assert('F2-c 用户输入类（缺关键词）退出码 1', r.code === 1, `code=${r.code} ${r.out}${r.err}`);
+    assertIncludes('F2-c 用户输入类给原用法文案', r.out + r.err, '用法：kom search');
+  }
+
+  // ---------- 行为 C：环境读失败类退出 1 给中文原因 ----------
+  {
+    const s = sandbox({ git: true }); // 不 init：没有记忆层
+    const r = kom(['memver'], s);
+    assert('F2-c 环境类（无记忆层）退出码 1', r.code === 1, `code=${r.code} ${r.out}${r.err}`);
+    assertIncludes('F2-c 环境类给原中文原因', r.out + r.err, '未找到项目记忆');
+  }
+
+  // ---------- 行为 D：取值越界属用户输入类，仍退出 1 ----------
+  {
+    const s = fresh();
+    const r = kom(['bench', '--scale', '999999999', '--rounds', '1'], s);
+    assert('F2-c 取值越界（用户输入类）退出码 1', r.code === 1, `code=${r.code} ${r.out}${r.err}`);
+    assertIncludes('F2-c 取值越界给原中文原因', r.out + r.err, '超出范围');
+  }
+}
+
 export const groups = [
   { n: 128, fn: G128 },
   { n: 129, fn: G129 },
   { n: 130, fn: G130 },
   { n: 131, fn: G131 },
+  { n: 132, fn: G132 },
+  { n: 133, fn: G133 },
+  { n: 134, fn: G134 },
 ];

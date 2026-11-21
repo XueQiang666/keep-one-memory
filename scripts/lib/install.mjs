@@ -7,7 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, exists, fail, info, ok, warn } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 
 const MIN_NODE_MAJOR = 18;
@@ -87,11 +87,11 @@ export function cmdInstall(args) {
   // 1) 预检：版本 / 本体完整性 / 路径回显。失败直接退出 1，不半途写一半。
   const major = nodeMajor();
   if (major < MIN_NODE_MAJOR) {
-    fail(`Node 版本过低：当前 ${process.versions.node}，要求 ≥${MIN_NODE_MAJOR}（kom 用到 fs.rmSync / structuredClone 等 18+ 能力）`);
+    throw invariantError(`Node 版本过低：当前 ${process.versions.node}，要求 ≥${MIN_NODE_MAJOR}（kom 用到 fs.rmSync / structuredClone 等 18+ 能力）`);
   }
   ok(`Node ${process.versions.node}（要求 ≥${MIN_NODE_MAJOR}）`);
   if (!exists(path.join(SKILL_DIR, 'scripts', 'kom.mjs'))) {
-    fail(`技能本体不完整：${path.join(SKILL_DIR, 'scripts', 'kom.mjs')} 不存在——重新解压/克隆后再装`);
+    throw invariantError(`技能本体不完整：${path.join(SKILL_DIR, 'scripts', 'kom.mjs')} 不存在——重新解压/克隆后再装`);
   }
   ok(`技能目录：${SKILL_DIR}`);
   // 「目录在」不等于「已初始化」：空目录也会 exists，按目录判会把「将初始化」说成「已存在」。

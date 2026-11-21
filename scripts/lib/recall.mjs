@@ -9,7 +9,7 @@ import { readOnlyMode } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
-import { cfgInt } from './config.mjs';
+import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
 import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
@@ -177,6 +177,15 @@ function batchHalfState(proj) {
 export function cmdRecall(opts = {}) {
   const proj = findProject(opts.cwd || CWD);
   const ro = readOnlyMode();
+  // F2-b：项目配置损坏（坏 JSON / 结构非法）是环境读失败，按默认参数继续——降级提示放输出最前，
+  // 宿主拿到的 additionalContext 首行就是它，不依赖 stderr（stderr 是否可见不可控）。
+  // 默认值文件本身坏了不在此处降级（那是不可降级的环境错误，照常退出 1）。
+  let cfgNote = null;
+  if (proj) {
+    readOverrides(proj);
+    cfgNote = configDegradeNote(proj);
+  }
+  if (cfgNote) console.log(cfgNote);
   console.log(opts.boot
     ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
     : '# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');

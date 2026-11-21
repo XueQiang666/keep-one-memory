@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, GLOBAL_HOME, WRITE_EPOCH, exists, fail, pidAlive, readText, todayStr, warn, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, WRITE_EPOCH, envError, exists, invariantError, pidAlive, readText, todayStr, warn, writeTextQuiet } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { gitBranch, gitRun } from './git.mjs';
 import { tryAcquireLock } from './lock.mjs';
@@ -373,18 +373,18 @@ export function assertVersion(proj, expected) {
   const cur = memVersion(proj);
   // 有文件读不到时指纹本身不完整，「没变」不能作为放行依据（Q1-02）
   if (cur.unreadable && cur.unreadable.length) {
-    fail(`无法校验 MEMVER：记忆层有 ${cur.unreadable.length} 个文件读取失败（${cur.unreadable.slice(0, 4).join('、')}${cur.unreadable.length > 4 ? ' …' : ''}）——`
+    throw envError(`无法校验 MEMVER：记忆层有 ${cur.unreadable.length} 个文件读取失败（${cur.unreadable.slice(0, 4).join('、')}${cur.unreadable.length > 4 ? ' …' : ''}）——`
       + `先修复权限/占用后 kom recall 重读，再执行写入`);
   }
   if (cur.ver !== want) {
     const lastBranch = readLastBranch(proj);
     const curBranch = proj ? gitBranch(proj.root) : null;
     if (lastBranch && curBranch && lastBranch !== curBranch) {
-      fail(`MEMVER 已从 ${want} 变为 ${cur.ver}——分支从 ${lastBranch} 切到了 ${curBranch}，`
+      throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——分支从 ${lastBranch} 切到了 ${curBranch}，`
         + `差异来自 git 检出而非并行写入：直接 kom recall 重读即可（缺省指纹随之刷新），无需回放提交；`
         + `确认要在 ${curBranch} 上按当前内容强写，带指纹：--if-ver ${cur.ver}`);
     }
-    fail(`MEMVER 已从 ${want} 变为 ${cur.ver}——记忆层在你读取后被改过`
+    throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——记忆层在你读取后被改过`
       + `（并行会话、另一台机器同步落地、或对记忆文件的直接编辑）：`
       + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
       + `确认无冲突要强写，带当前指纹：--if-ver ${cur.ver}`);
@@ -400,7 +400,7 @@ export function assertVersionForWrite(proj, explicitVer) {
   if (!want) {
     const info = readLastVerInfo(proj);
     if (info && info.host && info.host !== os.hostname()) {
-      fail(`缺省对账拒绝写入：last-read 指纹由另一台机器（${info.host}）落盘——`
+      throw invariantError(`缺省对账拒绝写入：last-read 指纹由另一台机器（${info.host}）落盘——`
         + `云盘同步回灌后他机的写后自续会把指纹喂平，指纹比对拦不住这类改动：`
         + `先 kom recall 重读本机记忆（缺省指纹随之刷新为本机落盘，自愈），`
         + `或确认无冲突时带显式 --if-ver <指纹> 强写`);
@@ -412,9 +412,9 @@ export function assertVersionForWrite(proj, explicitVer) {
 
 export function cmdMemver() {
   const proj = findProject(CWD);
-  if (!proj) fail('未找到项目记忆，请先在项目根执行 kom init');
+  if (!proj) throw envError('未找到项目记忆，请先在项目根执行 kom init');
   const mv = memVersion(proj);
-  if (mv.ver === '-') fail('记忆层为空，无指纹');
+  if (mv.ver === '-') throw invariantError('记忆层为空，无指纹');
   console.log(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
   if (mv.unreadable && mv.unreadable.length) {
     warn(`读取失败：${mv.unreadable.length} 个文件无法读取（${mv.unreadable.slice(0, 4).join('、')}${mv.unreadable.length > 4 ? ' …' : ''}），指纹不完整`);

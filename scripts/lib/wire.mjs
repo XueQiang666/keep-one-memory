@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, escapeRe, exists, fail, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
@@ -365,7 +365,7 @@ export function cmdUnwire(args) {
   lockForCommand(GLOBAL_HOME, 'unwire');
   if (args.flags.project) {
     const proj = findProject(CWD);
-    if (!proj) fail('未找到项目记忆，没有可卸载的项目指针');
+    if (!proj) throw envError('未找到项目记忆，没有可卸载的项目指针');
     const file = path.join(proj.root, 'AGENTS.md');
     const st = removeBlock(file);
     if (st === 'deleted') ok(`已删除仅含指针的 ${path.basename(file)}（init 自动创建的）`);

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, GLOBAL_HOME, collapseBlank, eolOf, exists, fail, info, nowTime, ok, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { DAY_MS, GLOBAL_HOME, collapseBlank, eolOf, exists, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, archiveMarker, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
@@ -648,7 +648,7 @@ export function cmdTidy(args) {
   if (args.options.days !== undefined) {
     days = Number(args.options.days);
     if (!Number.isInteger(days) || days < 0) {
-      fail(`--days 需要 ≥0 的整数（0 = 全量转存），收到：${args.options.days}`);
+      throw userError(`--days 需要 ≥0 的整数（0 = 全量转存），收到：${args.options.days}`);
     }
   }
   if (readOnlyMode() && dry) console.log('# 只读模式：tidy 按 --dry-run 执行');
@@ -666,7 +666,7 @@ export function cmdTidy(args) {
   if (!dry) {
     const par = parallelSessionSuspected(proj);
     if (par && par.strong) {
-      fail('疑有另一 kom 进程正在写记忆层（写者 10 分钟窗口内仍活跃）：确认分工后再 tidy，避免对撞');
+      throw invariantError('疑有另一 kom 进程正在写记忆层（写者 10 分钟窗口内仍活跃）：确认分工后再 tidy，避免对撞');
     } else if (par) {
       warn(`接力棒刚被刷新且焦点是在途形态（${par.text}），但本地写者登记能解释这次刷新——按本会话自己的在途工作处理，继续 tidy`);
     }

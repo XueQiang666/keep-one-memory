@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, PROJECT_FILES, exists, fail, nowStamp, oneline, readText, todayStr, writeText } from './base.mjs';
+import { CWD, PROJECT_FILES, envError, exists, nowStamp, oneline, readText, todayStr, userError, writeText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { findProject } from './project.mjs';
 import { memVersion } from './memory.mjs';
@@ -365,7 +365,7 @@ function openFile(p) {
 
 export function cmdUi(args) {
   const proj = findProject(CWD);
-  if (!proj) fail('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
+  if (!proj) throw envError('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
   const outArg = String(args.options?.out ?? '').trim();
   const readonly = readOnlyMode();
   const defaultOut = path.join(proj.memDir, 'local', 'reports', `kom-ui-${todayStr()}.html`);
@@ -374,7 +374,7 @@ export function cmdUi(args) {
   if (readonly && target !== '-') {
     const inside = target === path.resolve(proj.memDir) || target.startsWith(`${path.resolve(proj.memDir)}${path.sep}`);
     if (inside) {
-      fail('KOM_READ_ONLY=1：ui 默认产物在记忆层内，只读模式请用 --out 指到项目外（或 --out - 打 stdout）');
+      throw userError('KOM_READ_ONLY=1：ui 默认产物在记忆层内，只读模式请用 --out 指到项目外（或 --out - 打 stdout）');
     }
   }
 

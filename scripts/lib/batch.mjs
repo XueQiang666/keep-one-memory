@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
-import { eolOf, escapeRe, exists, fail, faultPoint, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, escapeRe, envError, exists, fail, faultPoint, invariantError, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
@@ -87,7 +87,7 @@ export function adoptInFlightBatch(proj) {
     info(`跨机器接力：.current 缺失，已自动认领进行中批次 ${inFlight[0]}（如非预期：kom batch list 核对）`);
     return inFlight[0];
   }
-  fail(`发现 ${inFlight.length} 个批次文件都自称「进行中」：${inFlight.join('、')}\n`
+  throw invariantError(`发现 ${inFlight.length} 个批次文件都自称「进行中」：${inFlight.join('、')}\n`
     + `  .current 指针缺失（clone/换机后常见），无法判定哪份是在途真相。确认唯一在途后：\n`
     + `  kom batch adopt <文件名> 认领；其余文件把头部「状态：进行中」改成「已关闭」`);
 }
@@ -111,10 +111,10 @@ export function loadBatch(proj, opts = {}) {
   let state = null;
   if (file && exists(file)) {
     let text;
-    try { text = readTextOrThrow(file); } catch (e) { fail(e.message); }
+    try { text = readTextOrThrow(file); } catch (e) { throw envError(e.message); }
     state = parseBatchState(text.split(/\r?\n/)).state;
   }
-  if (state === 'invalid') fail('批次头部状态缺失、重复或异常，拒绝操作（保留 .current）');
+  if (state === 'invalid') throw invariantError('批次头部状态缺失、重复或异常，拒绝操作（保留 .current）');
   if (state === 'closed') {
     // 旧版/中断的 close 可能在改完状态行后没来得及删指针：指向已关闭批次时自愈，
     // 否则 batch new / release 会被一个已归档批次永久挡在门外
@@ -141,7 +141,7 @@ export function loadBatch(proj, opts = {}) {
     }
   }
   let content;
-  try { content = readTextOrThrow(file); } catch (e) { fail(e.message); }
+  try { content = readTextOrThrow(file); } catch (e) { throw envError(e.message); }
   const lines = content.split(/\r?\n/);
   const nameLine = lines.find(l => l.startsWith('# 批次：'));
   const name = (nameLine ? nameLine.replace(/^# 批次：/, '') : path.basename(file, '.md')).trim();
@@ -231,7 +231,7 @@ function batchTransition(proj, b, sub, action) {
     path.join(proj.memDir, '.kom-writer.json'), path.join(proj.memDir, '.kom-lastver.json')];
   let snapshots;
   try { snapshots = files.map(file => readTextOrThrow(file)); }
-  catch (e) { fail(`batch ${sub} 读取失败，未写入任何文件：${e.message}`); }
+  catch (e) { throw envError(`batch ${sub} 读取失败，未写入任何文件：${e.message}`); }
   try {
     action();
   } catch (e) {
@@ -242,7 +242,7 @@ function batchTransition(proj, b, sub, action) {
         else writeText(file, snapshots[i]);
       } catch { failed.push(file); }
     });
-    fail(`batch ${sub} 写入失败${failed.length ? `，回滚未完全成功，请手工核对：${failed.join('、')}` : '，已回滚批次、接力棒、日志与机械状态'}：${e.message}`);
+    throw envError(`batch ${sub} 写入失败${failed.length ? `，回滚未完全成功，请手工核对：${failed.join('、')}` : '，已回滚批次、接力棒、日志与机械状态'}：${e.message}`);
   }
 }
 

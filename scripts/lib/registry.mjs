@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, eolOf, fail, info, isPlaceholderLine, ok, readForRewrite, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, eolOf, envError, info, isPlaceholderLine, ok, readForRewrite, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
 import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
@@ -166,13 +166,13 @@ export function cmdForget(args) {
     // 否则在任意同名目录误跑 forget 会退掉真实项目的登记行（B-03）。
     const found = findProject(CWD);
     if (!found) {
-      fail('当前目录不是项目（未找到记忆层）；按名退册请用 kom forget --dir <项目根或记忆层目录>');
+      throw envError('当前目录不是项目（未找到记忆层）；按名退册请用 kom forget --dir <项目根或记忆层目录>');
     }
     root = found.root;
   }
   const name = path.basename(root);
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
-  if (!readForRewrite(registerPath)) fail(`全局登记册不存在：${registerPath}（先 kom init --global）`);
+  if (!readForRewrite(registerPath)) throw envError(`全局登记册不存在：${registerPath}（先 kom init --global）`);
   // 退册是读-过滤-写：全局层共享文件，必须持锁（fail 的退出钩子会兜底释放）
   lockForCommand(GLOBAL_HOME, 'forget');
   const md = readForRewrite(registerPath) || '';

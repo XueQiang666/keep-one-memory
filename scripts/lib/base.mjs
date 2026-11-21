@@ -61,6 +61,8 @@ export const KOM_END = '<!-- keep-one-memory:end -->';
 
 // ---------- 基础工具 ----------
 
+// fail 只给「入口与用户输入类」用：库层一律抛带分级标记的错误，由入口统一决定退出码与文案
+// （F2-a，2026-11-21 第四轮审计批二）。分级表见下方「错误分级」一节。
 export function fail(msg) {
   console.error(`✗ ${msg}`);
   process.exit(1);
@@ -68,6 +70,36 @@ export function fail(msg) {
 export function ok(msg) { console.log(`✓ ${msg}`); }
 export function info(msg) { console.log(`  ${msg}`); }
 export function warn(msg) { console.log(`! ${msg}`); }
+
+// ---------- 错误分级（F2-a 原语：库层只抛不退出，退出收敛到入口） ----------
+//
+// 三类错误与处置口径（调用方按标记分流，不解析文案）：
+//   user      用户输入 / 配置值非法（参数缺失、取值越界、开关冲突）
+//             —— 入口 fail() 退出 1 给中文原因；库层用 userError() 抛，绝不静默降级
+//   env       环境读失败（文件缺失、坏 JSON、权限/占用、目录占位）
+//             —— 抛带 komEnv / komRead 标记的错误；数据源可跳过的加 { degradable: true }，
+//                调用方按 isDegradable(e) 决定降级（降级不得让用户损失主路径能力）
+//   invariant 内部不变量违约（状态机越界、账本自相矛盾、必需前置未建立）
+//             —— 抛带 komInvariant 标记的错误，禁止被宽 catch 静默吞掉
+//
+// 标记模式复用 komRead（base.mjs readForRewrite）与 komWrite（writeText）既有契约：
+// komRead 语义不变（不可读的读改写必须抛出，避免把不可读文件当空文件覆盖）。
+export const ERR = { USER: 'user', ENV: 'env', INVARIANT: 'invariant' };
+
+export function errorOf(cls, msg, opts = {}) {
+  const err = new Error(msg);
+  err.komClass = cls;
+  if (cls === ERR.USER) err.komUser = true;
+  if (cls === ERR.ENV) { err.komEnv = true; err.komRead = true; }
+  if (cls === ERR.INVARIANT) err.komInvariant = true;
+  if (opts.degradable) err.komDegradable = true;
+  if (opts.cause) err.cause = opts.cause;
+  return err;
+}
+export const userError = (msg, opts) => errorOf(ERR.USER, msg, opts);
+export const envError = (msg, opts) => errorOf(ERR.ENV, msg, opts);
+export const invariantError = (msg, opts) => errorOf(ERR.INVARIANT, msg, opts);
+export function isDegradable(e) { return !!(e && e.komDegradable === true); }
 
 // ---------- 临时目录与全局写入护栏（单点：wire / unwire / install / hooks 共用） ----------
 

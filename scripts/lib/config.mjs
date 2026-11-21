@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, exists, fail, info, nowStamp, ok, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { SKILL_DIR, envError, exists, fail, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
@@ -67,15 +67,17 @@ export function loadDefaults() {
   if (defaults) return defaults;
   const raw = readText(CONFIG_DEFAULTS_FILE);
   if (!raw) {
-    fail(`缺少参数默认值 ${CONFIG_DEFAULTS_FILE}\n`
+    // 默认值文件是随技能发布的唯一单点，缺了任何命令都无从取值：环境读失败，但不可降级
+    // （降级即静默使用一组未声明的魔法值，比报错更糟）。
+    throw envError(`缺少参数默认值 ${CONFIG_DEFAULTS_FILE}\n`
       + '  技能安装不完整：config.defaults.json 必须与 scripts/ 同目录（不隨项目走）');
   }
   let doc;
   try { doc = JSON.parse(raw); } catch (e) {
-    fail(`config.defaults.json 不是合法 JSON：${e.message}\n  这是随技能发布的文件，修好或重装技能`);
+    throw envError(`config.defaults.json 不是合法 JSON：${e.message}\n  这是随技能发布的文件，修好或重装技能`, { cause: e });
   }
   if (!doc || typeof doc !== 'object' || !doc.params || typeof doc.params !== 'object') {
-    fail('config.defaults.json 缺 params 对象');
+    throw envError('config.defaults.json 缺 params 对象');
   }
   for (const [k, meta] of Object.entries(doc.params)) assertMeta(k, meta);
   assertRelations(k => doc.params[k].value);
@@ -91,16 +93,31 @@ export function projectConfigPath(proj) {
 
 const overrideCache = new Map(); // memDir -> { mtimeMs, size, data }
 
+// ---------- 降级账本（F2-b） ----------
+// 项目配置损坏（坏 JSON / 结构非法）是环境读失败、可降级：读取链内部回退默认值并把原因留存，
+// 由 recall / boot 在输出首行点名——降级不静默，用户改好文件重跑即恢复。
+// 未知键 / 跨项目参数是用户输入错误，不在此处降级（照常抛出，入口 exit 1）。
+// 账本按 memDir 分槽：一次进程里只对当前项目给提示，不串项目。
+const degradeLedger = new Map();
+export function configDegradeNote(proj) {
+  const reason = degradeLedger.get(proj ? proj.memDir : '');
+  return reason
+    ? `# 降级提示：项目配置读取失败（${reason}）；本次按默认参数输出，修好该文件后重跑即恢复`
+    : null;
+}
+const oneLine = (e) => String((e && e.message) || e).replace(/\s+/g, ' ').trim();
+
 function parseProjectConfig(file, proj) {
   const raw = readText(file);
   if (raw == null) return {};
   if (!raw.trim()) return {};
   let doc;
   try { doc = JSON.parse(raw); } catch (e) {
-    fail(`${file} 不是合法 JSON：${e.message}\n  手改坏了就修好；删除该文件即恢复全部默认值`);
+    // 手改坏的 JSON 是环境读失败：项目配置缺了就按默认值走，降级提示由 recall/boot 首行点名
+    throw envError(`${file} 不是合法 JSON：${e.message}\n  手改坏了就修好；删除该文件即恢复全部默认值`, { cause: e, degradable: true });
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
-    fail(`${file} 必须是 { "参数名": 值 } 对象`);
+    throw envError(`${file} 必须是 { "参数名": 值 } 对象`, { degradable: true });
   }
   const def = loadDefaults();
   const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
@@ -108,10 +125,11 @@ function parseProjectConfig(file, proj) {
   for (const [key, value] of Object.entries(doc)) {
     const meta = def.params[key];
     if (!meta) {
-      fail(`${file} 含未知参数 ${key}\n  可用参数：${legal.join('、')}`);
+      // 未知键是用户输入错误：不降级（按默认值继续会把「配置写错了」悄悄藏起来）
+      throw userError(`${file} 含未知参数 ${key}\n  可用参数：${legal.join('、')}`);
     }
     if (meta.scope !== 'project') {
-      fail(`${file} 含跨项目参数 ${key}（scope=global），项目配置不能覆盖它\n`
+      throw userError(`${file} 含跨项目参数 ${key}（scope=global），项目配置不能覆盖它\n`
         + '  跨项目阈值只认 config.defaults.json 单点：按项目改会让 A/B 两个项目的结果不可比');
     }
     checkValue(key, meta, value, file);
@@ -128,7 +146,16 @@ export function readOverrides(proj) {
   try { st = fs.statSync(file); } catch { return {}; }
   const hit = overrideCache.get(proj.memDir);
   if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.data;
-  const data = parseProjectConfig(file, proj);
+  let data;
+  try {
+    data = parseProjectConfig(file, proj);
+    degradeLedger.delete(proj.memDir); // 配置恢复健康即清账，不把上次的提示留到下次
+  } catch (e) {
+    if (!isDegradable(e)) throw e;
+    // 环境读失败且可降级：按默认值继续，原因留存由入口点名
+    degradeLedger.set(proj.memDir, `${file}：${oneLine(e)}`);
+    data = {};
+  }
   overrideCache.set(proj.memDir, { mtimeMs: st.mtimeMs, size: st.size, data });
   return data;
 }
@@ -144,7 +171,7 @@ function clearOverrideCache(proj) {
 export function cfg(proj, key) {
   const def = loadDefaults();
   const meta = def.params[key];
-  if (!meta) fail(`内部错误：未声明的参数 ${key}（config.defaults.json 缺声明）`);
+  if (!meta) throw invariantError(`内部错误：未声明的参数 ${key}（config.defaults.json 缺声明）`);
   if (meta.scope === 'project' && proj) {
     const ov = readOverrides(proj);
     if (Object.prototype.hasOwnProperty.call(ov, key)) return ov[key];
@@ -155,26 +182,27 @@ export function cfg(proj, key) {
 // 便捷读取：语义清晰，避免调用方各自 Number()/Boolean() 出分歧
 export function cfgInt(proj, key) {
   const v = cfg(proj, key);
-  if (!Number.isInteger(v)) fail(`内部错误：参数 ${key} 不是整数（${v}）`);
+  if (!Number.isInteger(v)) throw invariantError(`内部错误：参数 ${key} 不是整数（${v}）`);
   return v;
 }
 
 export function cfgNum(proj, key) {
   const v = cfg(proj, key);
-  if (typeof v !== 'number' || !Number.isFinite(v)) fail(`内部错误：参数 ${key} 不是数字（${v}）`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw invariantError(`内部错误：参数 ${key} 不是数字（${v}）`);
   return v;
 }
 
 export function cfgList(proj, key) {
   const v = cfg(proj, key);
-  if (!Array.isArray(v)) fail(`内部错误：参数 ${key} 不是列表`);
+  if (!Array.isArray(v)) throw invariantError(`内部错误：参数 ${key} 不是列表`);
   return v;
 }
 
 // ---------- 类型 / 范围校验 ----------
 
 function checkValue(key, meta, value, where) {
-  const bad = (msg) => fail(`${where} 的参数 ${key}（${meta.label}）${msg}`);
+  // 用户输入类错误：库层抛，不在此 exit（F2-a 分级表——退出码统一由入口定）
+  const bad = (msg) => { throw userError(`${where} 的参数 ${key}（${meta.label}）${msg}`); };
   switch (meta.type) {
     case 'int':
       if (!Number.isInteger(value)) bad(`必须是整数，收到 ${JSON.stringify(value)}`);

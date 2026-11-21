@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.70 — 2026-11-21
+
+### 修复：第四轮审计批二（F2 错误分级）——库层只抛不退出，退出收敛到入口
+
+- **F2-a 错误分级原语**：`scripts/lib/base.mjs` 新增三类错误分级——`user`（用户输入/配置值非法，入口 `fail()` 退出 1 给中文原因，库层 `userError()` 抛，绝不静默降级）、`env`（环境读失败，坏 JSON/缺失/权限/目录占位，抛带 `komEnv`/`komRead` 标记，可跳过的数据源加 `{ degradable: true }`，调用方按 `isDegradable(e)` 决定降级）、`invariant`（内部不变量违约，状态机越界/账本自相矛盾/必需前置未建立，抛带 `komInvariant` 标记，禁止宽 catch 静默吞）。标记模式复用 `komRead`/`komWrite` 既有契约；`fail` 的注释改为只给入口与用户输入类用。新增组 132 守住三类标记与处置口径。
+- **F2-b config 读取链迁移与降级**：`scripts/lib/config.mjs` 的默认值单点（`loadDefaults`）与项目配置读取（`parseProjectConfig`）改抛带标记错误——默认值文件不可降级，坏项目 `config.json` 可降级；新增按 memDir 分槽的降级账本，解析失败记原因、成功后清账。`readOverrides` 解析失败且可降级时回退默认值并记录；`checkValue` 的用户输入类改 `throw userError`；`cfgInt`/`cfgNum`/`cfgList`/未知参数的不变量类改 `throw invariantError`。`recall` 与 `boot` 的降级提示落在注入文本首行（`# 降级提示：…`），用户输入类错误照常退出 1。新增组 133 守坏配置降级注入与用户输入不降级。
+- **F2-c 其余模块迁移与入口收口**：`lock`/`memory`/`project`/`registry`/`ui`/`wire`/`install`/`tidy`/`hooks`/`batch`/`loops`/`reflect`/`bench` 等 13 个模块按分级表逐处迁移（环境读失败 → `envError`，不变量违约 → `invariantError`，参数校验 → `userError`），`search.mjs` 库层不再有裸 `fail(`；`scripts/kom.mjs` 入口统一 catch，按标记三路分流（可降级 → 输出 `# 降级：…` 并退出 0，带标记错误给原文案，未标记兜底 `执行失败：…`）。保留的 `fail(` 全为入口与用户输入类（已登记豁免，禁一刀切）。新增组 134 守住入口分流与各模块迁移。
+- **行为变化**：坏项目 `config.json` 时 `kom recall` / `kom boot` 不再崩溃，改为降级注入并在首行提示，修好即恢复；`kom search` 无关键词等用户输入错误仍退出 1 给用法。
+- **自测**：新增组 132（分级原语）、组 133（配置降级链）、组 134（模块迁移与入口收口），共 26 条断言；全量 gate 3127 通过 / 0 失败，`npm run check` 89/89。
+
 ## 0.0.69 — 2026-11-21
 
 ### 修复：第四轮审计批五（B42 / B21）——默认配置计入交付物、编辑器写入护栏单点

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { CWD, eolOf, envError, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { GLOBAL_HOME } from './base.mjs';
 import { globalDismissPath, isGlobalScopeKey, projectDismissPath, readDismissedAt, writeDismissedAt } from './candidates.mjs';
 import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, syncDismissExport, writeLearnedTable, readLearned } from './learned.mjs';
@@ -481,9 +481,9 @@ function readEvalSet(p) {
   const raw = readText(p);
   if (!raw) return null;
   let o;
-  try { o = JSON.parse(raw); } catch (e) { fail(`查询集不是合法 JSON：${p}（${e.message}）`); }
+  try { o = JSON.parse(raw); } catch (e) { throw envError(`查询集不是合法 JSON：${p}（${e.message}）`); }
   const cases = Array.isArray(o) ? o : (o && Array.isArray(o.cases) ? o.cases : null);
-  if (!cases || !cases.length) fail(`查询集需为非空数组：${p}`);
+  if (!cases || !cases.length) throw envError(`查询集需为非空数组：${p}`);
   return {
     cases,
     meta: Array.isArray(o) ? { schema: 1, frozenAt: '', set: evalSetId(cases) } : {
@@ -760,7 +760,7 @@ function cmdDismiss(args, proj, opts = {}) {
   if (dismiss && (args.flags.apply || args.flags.words)) fail('--dismiss 是判噪登记，不与 --apply/--words 同用');
   const globalScope = opts.globalScope || isGlobalScopeKey(term);
   if (globalScope) {
-    if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME}）：先跑 kom init --global 再记录全局候选判噪`);
+    if (!exists(GLOBAL_HOME)) throw envError(`全局记忆未初始化（${GLOBAL_HOME}）：先跑 kom init --global 再记录全局候选判噪`);
     lockForCommand(GLOBAL_HOME, 'reflect --dismiss');
   } else {
     if (!proj) fail('缺词判噪需要项目记忆：请在项目内执行；全局候选（cross:/dup: 开头）可在任意目录判噪');
@@ -800,7 +800,7 @@ function cmdDismiss(args, proj, opts = {}) {
 function cmdLearned(args) {
   const learn = (args.options.learn || '').trim();
   const unlearn = (args.options.unlearn || '').trim();
-  if (!globalMemoryReady()) fail(`全局记忆未初始化（${GLOBAL_HOME} 缺 profile.md）：先跑 kom init --global`);
+  if (!globalMemoryReady()) throw envError(`全局记忆未初始化（${GLOBAL_HOME} 缺 profile.md）：先跑 kom init --global`);
   if (args.flags['list-learned']) {
     if (learn || unlearn) fail('--list-learned 不与 --learn/--unlearn 同用');
     const doc = readLearned();
@@ -880,7 +880,7 @@ function crossDismissLines(cross) {
 }
 
 export function cmdReflectGlobal() {
-  if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+  if (!exists(GLOBAL_HOME)) throw envError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
   const files = GLOBAL_CONTENT_FILES;
   const scan = { dup: newScanBucket(), stale: newScanBucket(), global: newScanBucket() };
   const dups = findDuplicateGroupsIn(GLOBAL_HOME, files, scan.dup);

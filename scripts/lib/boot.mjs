@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fail, hookSessionId, readHookInput } from './base.mjs';
+import { fail, hookSessionId, isDegradable, readHookInput } from './base.mjs';
 import { cmdRecall } from './recall.mjs';
 
 export const BOOT_FORMATS = ['plain', 'json'];
@@ -67,8 +67,11 @@ export function cmdBoot(args = {}) {
   } catch (e) {
     // fail-open：hook 失败不该阻断会话，也不该在编辑器里弹红。
     // 但也不能静默——留一行原因，否则「hook 没生效」会退化成无从排查的玄学。
+    // 可降级的环境错误（项目配置坏了等）走降级口径：首行写降级提示，不写「失败」。
     const why = (e && e.message) || String(e);
-    text = `# kom boot 失败：${why}\n# 本次会话未注入记忆清单；手动跑 kom recall 可恢复。\n`;
+    text = e && isDegradable(e)
+      ? `# kom boot 降级：${why}\n# 已按降级口径继续注入；手动跑 kom recall 可看到完整清单。\n`
+      : `# kom boot 失败：${why}\n# 本次会话未注入记忆清单；手动跑 kom recall 可恢复。\n`;
   }
 
   if (format === 'json') {

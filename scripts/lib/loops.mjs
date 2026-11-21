@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { eolOf, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, envError, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -161,7 +161,7 @@ export function cmdFocus(text, args) {
   // 空指纹（--if-ver=）视为未提供：走写侧入口（非本机 lastver 先过 host 闸，F-03）
   assertVersionForWrite(proj, args?.options?.['if-ver']);
   if (!setFocus(proj, text)) {
-    fail('焦点未写入：open-loops.md 缺失或缺少「## 当前焦点」分区；先恢复接力棒（或重跑 kom init）再试');
+    throw envError('焦点未写入：open-loops.md 缺失或缺少「## 当前焦点」分区；先恢复接力棒（或重跑 kom init）再试');
   }
   touchActivity(proj);
   noteVer(proj, 'write', 'focus');
@@ -243,7 +243,7 @@ export function cmdLog(text, args) {
   // --focus 需要接力棒：先验存在与分区，避免日志已写、焦点却没刷新（B-04）
   if (args.options.focus !== undefined) {
     const notReady = setFocusReady(proj);
-    if (notReady) fail(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
+    if (notReady) throw envError(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
   }
   assertVersionForWrite(proj, args.options['if-ver']);
   const heading = args.flags.note ? '## 结论 / 踩坑'
