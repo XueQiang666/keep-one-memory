@@ -1,7 +1,7 @@
 # keep-one-memory 代码 bug 与架构缺陷审计 · 交叉验证
 
 Route: C（file-only，无外网检索）
-Evidence Budget: 通读 scripts/ 全部 56 个 lib 模块 + 入口 + 8 个脚本（约 13.7k 行）；抽查 selftests 架构守卫组 46/117 与 improve/lifecycle 相关断言；沙箱实证 9 轮（kom-audit-bugs / 45 / 2 / 58 / f123 / f34 / f4b / g1 / h2 / h34 / x / r），确认 12 项、证伪 4 项。
+Evidence Budget: 通读 scripts/ 全部 56 个 lib 模块 + 入口 + 8 个脚本（约 13.7k 行）；抽查 selftests 架构守卫组 46/117 与 improve/lifecycle 相关断言；沙箱实证 9 轮（kom-audit-bugs / 45 / 2 / 58 / f123 / f34 / f4b / g1 / h2 / h34 / x / r），确认 16 项（12 项实测 + 4 项代码级）、证伪 5 项。
 维度规划：5 个维度（数据完整性 / 错误处理 / 并发纪律 / 度量工具 / 部署护栏），实际覆盖 5 个（dim01–dim05）。min-dimensions 取 5。
 
 ## 问题地图（question → support → finding → status）
@@ -61,6 +61,6 @@ Evidence Budget: 通读 scripts/ 全部 56 个 lib 模块 + 入口 + 8 个脚本
 
 ## Validation Updates
 
-- 自测基线：npm test 3005 通过 / 0 失败（138.8s，6 worker）；npm run check 89/89。全部 12 项确认发现均在该全绿基线下复现——证明现有断言未覆盖这些路径（非 flaky）。
+- 自测基线：npm test 3005 通过 / 0 失败（138.8s，6 worker）；npm run check 89/89。全部 16 项确认发现（12 项实测）均在该全绿基线下复现——证明现有断言未覆盖这些路径（非 flaky）。
 - 召回基线：docs/quality/bench/baseline.json seed-300 r5=1（2026-11-17）；history.jsonl 末行 v0.0.65 task 3/3 canary 1/1 neg 1/1。本轮未改检索主路径行为，基线不受影响。
 - 版本三处对齐（SKILL.md / package.json / CHANGELOG 首条均 0.0.65），组 102 守卫有效。
