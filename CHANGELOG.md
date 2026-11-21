@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.65 — 2026-11-21
+
+### 新增：P7 严格 AND 度量通道（searchStrict 单点）——修掉扩展轮漂移漏洞
+
+- **问题**：度量路径只传 `degrade:false`（关第三轮降级），**第二轮 glossary 扩展仍会跑**——词条增删让 bench / --eval / --replay 分数漂移（跨版本不可比，污染 IMP-EVAL-DROP 相邻对比判据）；replay 把「扩展捞回」记成「已修复」污染修复率。A 虽已被 P6 出局，此漏洞与 A 无关、现在就存在。
+- **修法**：`searchMemory` 新增 `strict` 参数（默认 false），经 **`searchStrict(opts)` 单点**注入三闸（`degrade:false + minCovOverride:null + strict:true`）：主路径 minCov=组数、跳过扩展轮、跳过降级轮。五个度量入口全换用：`bench --from` / `reflect --eval` / `reflect --replay`（两处）/ `bench --scale` / `bench --bloat` AND 基线；bloat 的 A 模式保留 `minCovOverride` 评测口（语义自带无兜底轮）。排序键与用户侧同一套，严格通道排位 = 用户侧主路径命中排位。
+- **不做什么**：用户侧不加 `--strict` 开关（兜底是产品语义，度量是显式身份，两者不混）；`kom search` 行为逐字节不变。
+- **自测**：新增组 128（25 断言：漂移免疫行为探针——glossary 词条在场 eval 仍 0/1、删词条分数逐字不变；bench --with 带/不带词条 --json 逐字节一致；用户侧扩展/降级照旧、--strict 拒收；四模块源码守卫禁散写 degrade:false；全组命中同口径）。
+- **文档**：设计档 `docs/plan/2026-11-21-p7-strict-and-channel.md`（形态拍板表 + 与 B10/设计档 §4.7 八的关系）；前置清单 P7 回写 ✅、§四.3 完成；decisions 新条目（带别名）；command-reference 度量路径口径同步。
+- **未改**：用户侧检索语义、C 降级路径、P6 出局裁决、A 重开条件（串联两关不变）。
+
 ## 0.0.64 — 2026-11-21
 
 ### 新增：P6 候选膨胀压测（bench --bloat）——方案 A 实测出局

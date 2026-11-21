@@ -206,6 +206,8 @@ stateRank → tier → cov → titleHits → exactTier → bm25 → order → st
 
 故加 `degrade` 开关（默认 `true`，用户侧 `kom search` 恒开），`bench` / `--eval` / `--replay` 三处传 `false`。B10 用同一个三词查询从两个口子跑：用户侧必须标 `部分匹配 2/3`，eval 必须仍记 `任务类 0/1`（P5 探针：把 eval 的 `degrade` 改回 `true`，B10 立刻红）。
 
+> **0.0.65 升级（P7）**：`degrade:false` 只关第三轮，第二轮 glossary 扩展仍会跑——词条增删让度量分数漂移。现统一经 `searchStrict` 单点（`strict:true + degrade:false + minCovOverride:null`），五个度量入口全换用，扩展轮也关。详见 `docs/plan/2026-11-21-p7-strict-and-channel.md`；B10 原断言不破（夹具 glossary 为空）。
+
 **九、组先按表述去重。** `kom search 燃料 燃料 谐振腔` 会让「至少留一个词不匹配」的不变式失效：两个同组同时命中同一个词，`cov=2` 就到了 n=3 的阈值，等于一个词加一个重复词就能放宽。构造 `kwGroups` / `altGroups` 时先按组内容去重（`dedupeGroups`），重复词不计组。主路径不受影响——`groups.every` 对重复组本就是幂等的。B5b 锁着这条（P6 探针红）。
 
 **十、两处相邻修正（都不是本卡要求的，但都在改动路径上）。**

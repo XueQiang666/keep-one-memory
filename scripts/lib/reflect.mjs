@@ -17,7 +17,7 @@ import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { findProject, requireProject } from './project.mjs';
-import { searchMemory } from './search.mjs';
+import { searchMemory, searchStrict } from './search.mjs';
 import { touchActivity } from './registry.mjs';
 import { appendLog } from './loops.mjs';
 import { appendMetric, readMetrics } from './metrics.mjs';
@@ -584,7 +584,7 @@ export function cmdEval(proj, args) {
     if (!q) { lines.push(`  ${i + 1}. ✗ 用例缺 q：${JSON.stringify(c)}`); return; }
     const split = evalSplitOf(q);
     const k = Number.isFinite(c.top) && c.top > 0 ? c.top : EVAL_TOP_K;
-    const { hits } = searchMemory({ proj, kws: q.split(/\s+/).filter(Boolean), scope: c.scope || 'all', all: !!c.all, degrade: false });
+    const { hits } = searchStrict({ proj, kws: q.split(/\s+/).filter(Boolean), scope: c.scope || 'all', all: !!c.all });
     const isCanary = !c.neg && (c.canary || String(c.src) === 'loops' || String(c.src) === 'glossary');
     const bucket = c.neg ? agg.neg : (isCanary ? agg.canary : agg.task);
     const srcKey = String(c.src || (c.neg ? 'neg' : 'manual'));
@@ -658,7 +658,7 @@ export function cmdReplay(proj, args) {
         lines.push(`  - 「${g.q}」→ ${g.expect}：无法重放（期望要落 .md 文件名或记忆正文短串）· ${when}`);
         continue;
       }
-      const { hits } = searchMemory({ proj, kws: g.q.split(/\s+/).filter(Boolean), scope: 'all', degrade: false });
+      const { hits } = searchStrict({ proj, kws: g.q.split(/\s+/).filter(Boolean), scope: 'all' });
       const rank = hits.slice(0, topK).findIndex(h => evalHitOf(h, { expect: g.expect }));
       if (rank >= 0) {
         agg.fixed++;
@@ -711,7 +711,7 @@ export function cmdReplay(proj, args) {
     task.forEach((c) => {
       const q = String(c.q).trim();
       const k = Number.isFinite(c.top) && c.top > 0 ? c.top : topK;
-      const { hits } = searchMemory({ proj, kws: q.split(/\s+/).filter(Boolean), scope: c.scope || 'all', all: !!c.all, degrade: false });
+      const { hits } = searchStrict({ proj, kws: q.split(/\s+/).filter(Boolean), scope: c.scope || 'all', all: !!c.all });
       const rank = hits.slice(0, k).findIndex(h => evalHitOf(h, c));
       if (rank >= 0) return;
       missNow++; agg.still++;

@@ -24,7 +24,7 @@ import { withBestEffortLock } from './lock.mjs';
 import { memVersion } from './memory.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { pairwiseClusters, pairwisePairs } from './pairwise.mjs';
-import { searchMemory } from './search.mjs';
+import { searchStrict } from './search.mjs';
 import { SIMILARITY_TIERS, grams } from './text-sim.mjs';
 
 // 判定单点：bench 输出、status 画像、文档口径都读这里，禁止各写一份
@@ -146,7 +146,7 @@ export function measureScale(size, rounds = 3) {
     let files = 0, bytes = 0, hits = 0;
     for (let i = 0; i < rounds; i++) {
       const t0 = performance.now();
-      const r = searchMemory({ proj, kws: [SCALE_KEYWORD], scope: 'all', all: false, globalHome: home });
+      const r = searchStrict({ proj, kws: [SCALE_KEYWORD], scope: 'all', all: false, globalHome: home });
       times.push(Math.round(performance.now() - t0));
       if (i === 0) { files = r.parsedFiles; bytes = r.parsedBytes; }
       hits = r.hits.length;

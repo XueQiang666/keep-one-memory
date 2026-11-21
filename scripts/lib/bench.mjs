@@ -17,7 +17,7 @@ import { TEMPLATES, exists, fail, readText, todayStr, writeText } from './base.m
 import { appendMetric } from './metrics.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { rankOf } from './reflect-read.mjs';
-import { searchMemory } from './search.mjs';
+import { searchStrict } from './search.mjs';
 
 const NEG_MIN_SHARE = 0.2;
 const TOP_K = 5;
@@ -127,7 +127,7 @@ export function cmdBench(args) {
     const benchProj = { root: projRoot, memDir };
     const rows = cases.map(c => {
       const kws = c.q.split(/\s+/).filter(Boolean);
-      const { hits } = searchMemory({ proj: benchProj, kws, scope: c.scope || 'all', all: false, globalHome: home, degrade: false });
+      const { hits } = searchStrict({ proj: benchProj, kws, scope: c.scope || 'all', all: false, globalHome: home });
       if (c.neg) return { id: c.id, q: c.q, rank: 0, ok: hits.length === 0, neg: true, hits: hits.length };
       const rank = rankOf(hits, c, TOP_K);
       return { id: c.id, q: c.q, rank, ok: rank > 0, neg: false };

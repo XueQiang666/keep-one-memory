@@ -22,7 +22,7 @@ import { performance } from 'node:perf_hooks';
 import { DAY_MS, TEMPLATES, fail, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
 import { requireProject, scaffold } from './project.mjs';
-import { BM25_MAX_DOCS, DEGRADE_MIN_GROUPS, searchMemory } from './search.mjs';
+import { BM25_MAX_DOCS, DEGRADE_MIN_GROUPS, searchMemory, searchStrict } from './search.mjs';
 
 export const BLOAT_FILE = 'local/reflect/bloat.jsonl';
 export const BLOAT_KEYWORD = '燃料';
@@ -102,16 +102,17 @@ function withSandbox(docs, fn) {
 // AND 先跑会把页缓存焐热，A 的「冷读」是热缓存下界，输出注明口径（与 scale.mjs 同一诚实原则）。
 function measureQuery(proj, home, kws, rounds) {
   const modes = [
-    { mode: 'and', opts: {} },
-    { mode: 'a', opts: { minCovOverride: Math.ceil(kws.length / 2) } },
+    // AND 基线走 P7 严格通道（不吃扩展/降级）；A 模式是评测专用放宽，语义自带「无兜底轮」
+    { mode: 'and', opts: {}, fn: searchStrict },
+    { mode: 'a', opts: { minCovOverride: Math.ceil(kws.length / 2) }, fn: searchMemory },
   ];
   const out = [];
-  for (const { mode, opts } of modes) {
+  for (const { mode, opts, fn } of modes) {
     const times = [];
     let hits = 0, tail = 0, files = 0, bytes = 0;
     for (let i = 0; i < rounds; i++) {
       const t0 = performance.now();
-      const r = searchMemory({ proj, kws, scope: 'all', all: false, globalHome: home, degrade: false, ...opts });
+      const r = fn({ proj, kws, scope: 'all', all: false, globalHome: home, degrade: false, ...opts });
       times.push(Math.round(performance.now() - t0));
       hits = r.hits.length; tail = r.bm25Tail;
       if (i === 0) { files = r.parsedFiles; bytes = r.parsedBytes; }

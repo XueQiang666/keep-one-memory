@@ -32,14 +32,14 @@
 | P4 | 排位断言基线重定 | ❌ 未开始 | 设计档 §4.1 已点名组 14 / 43 / 79 会大面积红；重定前要先证明新排位是对的，不能直接改断言让它绿 |
 | P5 | glossary 扩展耦合处理 | ❌ 未设计 | `LOW_HIT_MIN = 3` 判的是命中条数；A 下部分命中会顶掉扩展触发。要么改触发口径，要么证明扩展失效无影响 |
 | P6 | 候选膨胀与性能评估 | ✅ 已评估（0.0.64），**出局判据成立** | 实测见 `docs/plan/2026-11-21-p6-candidate-bloat-report.md`：A 从 201 个含高频词文档起触发 `BM25_MAX_DOCS = 200` 尾部降级（@1000 档 80% 候选不打分）；耗时与 AND 持平（成本在读盘不在打分），真正代价是排序质量截断。工具 `kom bench --bloat` |
-| P7 | 度量路径语义定义 | ❌ 未定义 | `bench` / `reflect --eval` / `--replay` 现传 `degrade: false`；A 之后主路径就是放宽的，必须保留一个「严格 AND」口子，否则再也测不到字面基线 |
+| P7 | 度量路径语义定义 | ✅ 已定义并落地（0.0.65） | `searchStrict` 单点（strict:true + degrade:false + minCovOverride:null）：全部度量入口不吃扩展/降级/放宽，glossary 词条漂移不影响分数；设计见 `docs/plan/2026-11-21-p7-strict-and-channel.md`，组 128 锁住 |
 | P8 | 验收线 | ❌ 未定义 | R@5 目标、`negFp = 0`、排位断言全绿、可回滚开关 |
 
 ## 四、不依赖样本、现在就能推进的三件事
 
 1. **P5 技术方案**：是改 `LOW_HIT_MIN` 的判定口径（例如按「严格 AND 命中数」而非总命中数触发），还是让扩展在部分命中时也跑一轮？两个选项都能先写清代价。
 2. **P6 压测**：✅ 已完成（0.0.64，`kom bench --bloat`）——出局判据成立，报告见 `docs/plan/2026-11-21-p6-candidate-bloat-report.md`。
-3. **P7 设计**：明确「严格 AND」通道的形态（参数名、默认值、谁用它），保证 A 之后评测仍可复现。
+3. **P7 设计**：✅ 已完成（0.0.65，`searchStrict` 单点）——设计见 `docs/plan/2026-11-21-p7-strict-and-channel.md`；顺带修掉现存漏洞（degrade:false 拦不住 glossary 扩展轮，度量分数随词条漂移）。
 
 ## 五、建议
 

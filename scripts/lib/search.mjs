@@ -279,7 +279,9 @@ function dedupeGroups(groups) {
 // 模拟方案 A（全局放宽 AND，minCov=ceil(n/2)）的候选集；用户侧命令不暴露此参数，
 // 默认 null 时行为与原来逐字节一致。传值时跳过扩展与降级轮（A 的语义就是主路径直接放宽，
 // 三轮兜底不存在），保证量到的就是 A 单独的候选面。
-export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true, minCovOverride = null }) {
+// strict：**仅度量用**（P7 严格 AND 通道，经 searchStrict 单点注入）——跳过扩展轮，
+// 与 degrade:false 合起来保证度量只量字面严格 AND（glossary 词条漂移不影响分数）。
+export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true, minCovOverride = null, strict = false }) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(globalHome, f) });
@@ -332,13 +334,14 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     if (minCovOverride != null && attempt > 0) break;
     if (attempt === 1) {
       // 低命中扩展（D-14）：首轮命中够多就不扫第二遍；没生成备选也不产噪
-      if (!expanded || hits.length >= LOW_HIT_MIN) continue;
+      // P7 严格通道：度量不吃 glossary 扩展——词条增删不该让跨版本分数漂移
+      if (strict || !expanded || hits.length >= LOW_HIT_MIN) continue;
       usedAlts = expanded.alts;
       // 低命中扩展是「合并」而不是重扫替换：首轮已命中的条目不重复入列
       seen = new Set(hits.map(h => `${h.t.p}|${h.unit.start}|${h.unit.type}`));
       groups = altGroups;
     } else if (attempt === 2) {
-      // 度量路径不吃降级（bench / reflect --eval / --replay 传 degrade:false）
+      // 度量路径不吃降级（P7 起统一经 searchStrict 单点：degrade:false + strict + 无 minCov 放宽）
       if (!degrade) break;
       // 前两轮只要有结果就不降级：主路径与扩展的精确性优先于召回。
       // 这一轮已是最后一轮，跳过即终止——用 break 而不是 continue，免得「跳过本轮」和「没有下一轮」靠位置去猜。
@@ -445,6 +448,20 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   // bm25Tail：尾部降级真的生效时留在返回值里（候选总数 - 打分数），压测据此算触发率；
   // 未触发恒为 0，既有调用方解构不受影响。
   return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
+}
+
+// ---------- P7 严格 AND 度量通道（0.0.65）----------
+// 度量路径（bench / reflect --eval / --replay / bench --scale / --bloat 的 AND 基线）
+// 必须量「字面严格 AND」的引擎：不吃 glossary 扩展、不吃零命中降级、不吃 minCov 放宽。
+// 现状只有 degrade:false 一道闸（设计档 §4.7 八），扩展轮仍会跑——glossary 有互含词条时
+// 度量结果随词条漂移，跨版本分数不可比；未来若重开 A（主路径放宽），degrade:false 也拦不住。
+// 单点在这里：所有度量调用一律走 searchStrict，禁止散写 searchMemory({degrade:false})
+//（组 128 源码守卫 + 行为探针锁着）。用户侧 kom search 不受影响（仍走 searchMemory 全兜底）。
+// 语义三条：① 主路径 minCov=组数（全组命中才入列）；② 无扩展轮（glossary 不参与）；
+// ③ 无降级轮。排序键与用户侧同一套（tier→cov→titleHits→exactTier→bm25→order→start），
+// 保证「严格通道量到的排位」与「用户侧主路径命中时的排位」同口径。
+export function searchStrict(opts) {
+  return searchMemory({ ...opts, degrade: false, minCovOverride: null, strict: true });
 }
 
 export function cmdSearch(args) {
