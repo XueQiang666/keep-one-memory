@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.67 — 2026-11-21
+
+### 修复：第四轮审计批三（E1 / E2 / G1 / B10）——观测账本各自加锁、批次写者登记、坏账本不连坐
+
+- **E1 引擎消费账加锁**：`recordEngineUse`（`scripts/lib/engine.mjs`）的读-改-写进 `withBestEffortLock(proj.memDir, 'engine')`。search 是读命令、不持项目写锁，两个进程同时触发 glossary 扩展时旧实现会“读到同一份旧账、各自写回”互相覆盖丢行；现在与 `appendMetric` 同一契约——主命令已持锁直接执行，抢不到按“本轮不记”跳过（附赠信号不阻塞检索）。
+- **E2 命中账加锁**：`recordHits`（`scripts/lib/hits.mjs`）的写盘段同样进 `withBestEffortLock(proj.memDir, 'hits')`。唯一调用方 `kom log` 已持项目写锁，`holdsLock` 可重入直接执行、cmdLog 路径行为不变；抢不到时返回 `recorded: 0` 而不是假报已记。
+- **G1 批次子命令补写者登记**：`batch new` / `batch add` / `batch residue`（两分支）写记忆层却不登记写者，非 git 项目里“今天有记忆写入却没写日志”就没有任何机械证据，收尾断链提醒永不响。现在三个子命令各补 `markWriter(proj, 'batch', 'memory')`。
+- **B10 观测落盘四账各自独立 try**：`cmdSearch` 末尾原先把 metrics / presented / engine / misses 四本账共用一个 `try{}catch{}`——metrics 一坏，后面的漏检起账被一起吃掉（零命中时该起账却没起）。现在四本账各自独立 try（`observe(label, fn)`），失败默认静默，仅 `KOM_DEBUG=1` 时写一行 stderr 留痕。
+- **自测**：组 124 新增 E1/E2 源码守卫与四进程并发夹具（账本每行合法 JSON、同日同因仍去重）；组 129 新增非 git 场景 G1（batch new/add/residue 各自重建写者登记、status 报断链；初放 groups-f.mjs 顶出 60KB 上限，故独立成组）；组 126 新增 B10 负向探针（metrics.jsonl 目录占位时漏检账照落、默认静默、DEBUG 轮留痕）；组 117 依赖白名单登记 `hits → lock` 与新增的 `engine → lock` 边。全量自测 3043 通过 / 0 失败，`npm run check` 89/89。
+- **文档**：`docs/issue/2026-11-21-00-bug-arch-backlog.md` 批三四卡勾核。
+
 ## 0.0.66 — 2026-11-21
 
 ### 修复：第四轮审计批一（F1 / F4 / B77 / B45）——围栏原文不拆、完成态单点、决策解析同源

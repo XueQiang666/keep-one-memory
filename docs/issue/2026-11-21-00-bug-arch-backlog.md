@@ -1,12 +1,13 @@
 # 代码 bug 与架构缺陷修复排期（2026-11-21 第四轮审计）
 
 - 来源：`research/kom-bug-arch-audit_final.md`（第四轮独立审计，HEAD a6b1c22 / 0.0.65）
-- 状态：批一已落地（0.0.66，2026-11-21）；其余待排期（2026-11-21 评审后口径修订）
+- 状态：批一（0.0.66）与批三（0.0.67）已落地（2026-11-21）；批四/五/二/六待排期（按评审建议顺序：批四 → 批五 → F2 子卡 → 批六）
 - 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡）
 - 编号沿用审计报告 F/B/E/G/R 前缀；每卡带验收标准与负向探针要求
-- 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿）；ARCH-2 以 B45 卡为前置
-- 修复纪律：按项目约定自动升 patch、三处版本同改同一次提交；多笔批量修复整批修完统一跑一次全量 gate；每笔针对性验证（目标单测红→绿）
+- 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿，批次一已合入）；ARCH-2 以 B45 卡为前置（批次一已落地）
+- 修复纪律：按项目约定自动升 patch、五处版本同改同一次提交（package.json / SKILL.md / SKILL.en.md / CHANGELOG 首节 / docs/quality/history.jsonl）；多笔批量修复整批修完统一跑一次全量 gate；每笔针对性验证（目标单测红→绿）
 - 批一交付证据（0.0.66，2026-11-21）：`npm test` 3027 通过 / 0 失败（基线 3005，新增 22 条断言，集中在组 32 与组 82）；`npm run check` 89/89；质量闸 `docs/quality/history.jsonl` 记 0.0.66（task 3/3 · canary 1/1 · neg 1/1，检索主路径未动故分数与 0.0.65 一致）
+- 批三交付证据（0.0.67，2026-11-21）：定向组 71/117/124/126 共 87 断言全绿（新增 E1/E2 源码守卫与四进程并发夹具、G1 非 git 写者登记、B10 目录占位负向探针、依赖白名单登记 engine→lock / hits→lock）；全量 `npm test` 3043 通过 / 0 失败（基线 3027，新增 16 条）；`npm run check` 89/89；质量闸记 0.0.67（task 3/3 · canary 1/1 · neg 1/1）。G50 体积闸：G1 断言初放 groups-f.mjs 顶出 60KB（61.7KB），已迁为独立组 129（`scripts/selftests/groups-x.mjs`），groups-f.mjs 回落 59.9KB
 
 ## 批一：数据完整性与判定同源（P1/P2，建议优先）✅ 0.0.66 落地
 
@@ -50,21 +51,25 @@
   - 风险：逐模块核对调用方是否依赖 exit 语义；允许清单登记豁免，禁一刀切
   - 回归：全量自测（错误收口契约组重点）
 
-## 批三：并发与登记纪律（P2）
+## 批三：并发与登记纪律（P2）✅ 0.0.67 落地
 
-- [ ] E1 recordEngineUse 套 withBestEffortLock
-  - 改动：`scripts/lib/engine.mjs:21-28` 套 withBestEffortLock（与 metrics.mjs:22 同款）
-  - 验收：源码守卫断言 recordEngineUse 含 withBestEffortLock；并发 search 触发扩展不丢行（双进程夹具）
-- [ ] E2 recordHits 套 withBestEffortLock 或补契约
-  - 改动：`scripts/lib/hits.mjs:102-108` 套 withBestEffortLock（holdsLock 可重入，cmdLog 已持锁时直接执行）
-  - 验收：源码守卫；cmdLog 路径行为不变
-- [ ] G1 batch new/add/residue 补 markWriter
-  - 改动：`scripts/lib/batch.mjs` batchSubNew/Add/Residue 补 markWriter(proj, 'batch', 'memory')
+- [x] E1 recordEngineUse 套 withBestEffortLock
+  - 改动：`scripts/lib/engine.mjs` recordEngineUse 的读-改-写整体进 `withBestEffortLock(proj.memDir, 'engine')`（与 metrics.mjs:22 同款）；抢不到返回 false（本轮不记，不覆盖丢行）
+  - 验收：组 124 源码守卫断言锁包住 readForRewrite→writeText；四进程并发 search 夹具断言账本每行合法 JSON、同日同因仍去重 1 行
+  - 落地（0.0.67）：锁 + 返回值改 `=== true`（抢锁失败 → false，与“没写”同一语义）
+- [x] E2 recordHits 套 withBestEffortLock 或补契约
+  - 改动：`scripts/lib/hits.mjs` 写盘段进 `withBestEffortLock(proj.memDir, 'hits')`（holdsLock 可重入，cmdLog 已持锁直接执行）；跳写时返回 `recorded: 0` 而非假报
+  - 验收：组 124 源码守卫；cmdLog 路径行为不变（既有命中记账组全绿）
+  - 落地（0.0.67）：解析仍无锁（纯计算），只有读-改-写进锁
+- [x] G1 batch new/add/residue 补 markWriter
+  - 改动：`scripts/lib/batch.mjs` batchSubNew / batchSubAdd / batchSubResidue（--clear 与记残留两分支）各补 `markWriter(proj, 'batch', 'memory')`
   - 验收：非 git 项目 batch new 后 status 出收尾提醒；写者登记 kind=memory
-  - 回归：batch 流转组、wrapup 组不红
-- [ ] B10 cmdSearch 观测落盘拆分 try
-  - 改动：`scripts/lib/search.mjs:577-602` 四个账本各自独立 try/catch（或 recordMiss 提到 appendMetric 之前）；catch 内仅在 `KOM_DEBUG=1` 或项目开启诊断时写一行 stderr，默认静默（保持“附赠信号不阻塞检索”哲学）
+  - 落地（0.0.67）：组 71 新增非 git 夹具——new 后 `.kom-writer.json` kind=memory/cmd=batch、status 报断链；删掉登记再跑 add / residue 必须各自重建
+  - 回归：batch 流转组、wrapup 组不红（全量自测）
+- [x] B10 cmdSearch 观测落盘拆分 try
+  - 改动：`scripts/lib/search.mjs` cmdSearch 末尾改 `observe(label, fn)` 四本账各自独立 try（metrics / presented / engine / misses）；catch 内仅 `KOM_DEBUG=1` 写一行 stderr（`debugObsFail`），默认静默（保持“附赠信号不阻塞检索”哲学）
   - 验收：metrics.jsonl 不可读时零命中 search 仍落 misses.jsonl；负向探针：目录占位 metrics 夹具
+  - 落地（0.0.67）：组 126 ①-b 负向探针——`local/reflect/metrics.jsonl` 目录占位时零命中仍起账、默认 stderr 静默、KOM_DEBUG=1 才留痕（旧实现被同一个 try 吃掉，不起账）
   - 回归：P1 起账组（组 126）不红
 
 ## 批四：度量与提案工具（P2）

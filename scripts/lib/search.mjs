@@ -31,6 +31,13 @@ export const LOW_HIT_MIN = 3;
 // 但没有一条同时含两词），放宽即假阳性、组 81 当场红。不是保守取舍，是实测结论：
 // docs/plan/2026-11-18-recall-quality-design.md §4.7 一。
 export const DEGRADE_MIN_GROUPS = 3;
+
+// 观测账本落盘失败默认静默：附赠信号不阻塞检索（既有哲学）；KOM_DEBUG=1 时留一行 stderr，
+// 好让「账本坏了」这件事在需要定位时看得见（B10：坏一本账不许连累其余账）。
+function debugObsFail(label, e) {
+  if (!process.env.KOM_DEBUG) return;
+  console.error(`# 观测落盘跳过（${label}）：${(e && e.message) || e}`);
+}
 export const SEARCH_SNIPPET_LIMIT = 800;
 export const SEARCH_STDOUT_LIMIT = 12000;
 // BM25 打分的候选上限：超过时只重排原排序前 N 条（卡 O3-02 的性能兜底）
@@ -575,31 +582,37 @@ export function cmdSearch(args) {
   // 观测落盘（M1/M2）：聚合进 metrics、明细进 presented；两者都是附赠信号，不阻塞检索。
   // 只读模式不写（与既有契约一致）；eval 走 searchMemory 不经过这里，因此不会污染展示账。
   if (proj && !readOnlyMode()) {
-    try {
-      appendMetric(proj, {
-        cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,
-        hits: hits.length, shown,
-        // 降级轮的口径（RQ-2）：degraded 与最高覆盖度是日后裁决「要不要做全局放宽」的唯一数据来源。
-        // 只记「命中几条」等于什么都没记——零命中降级后仍为 0 条的那种也要留下痕迹。
-        // 逐条覆盖度不进这里（metrics 存聚合、presented 存明细，分工见 metrics.mjs 头注）。
-        ...(degradation
-          ? {
-            degraded: true, minCov: degradation.minCov,
-            covMax: hits.length ? Math.max(...hits.map(h => h.cov)) : 0,
-          }
-          : {}),
-      });
-      recordPresented(proj, {
-        cmd: 'search', level: 'entry', q: kws.join(' '),
-        hits: hits.length, shown, items: shownItems,
-      });
-      // 引擎侧消费（L2 补充）：glossary 扩展真的生成了备选词并据此重查过，说明 glossary.md
-      // 被引擎读过且改变了结果集——它不会出现在 hit: 账里（agent 没引用它），但显然不是死文件。
-      // 只在 usedAlts 非空时记：读了一遍却没生成备选词（无词条可扩）不算「用了」。
+    // 观测落盘（M1/M2）：四本账各自独立 try（B10）——任何一本账读坏（komRead）或抢锁失败，
+    // 都不许连累其余账与主命令；旧实现共用一个 try，metrics 一坏 presented/engine/misses 全被跳过
+    // （零命中时就等于漏检账本该起账却没起）。默认静默，KOM_DEBUG=1 才留痕。
+    const observe = (label, fn) => { try { fn(); } catch (e) { debugObsFail(label, e); } };
+    observe('metrics', () => appendMetric(proj, {
+      cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,
+      hits: hits.length, shown,
+      // 降级轮的口径（RQ-2）：degraded 与最高覆盖度是日后裁决「要不要做全局放宽」的唯一数据来源。
+      // 只记「命中几条」等于什么都没记——零命中降级后仍为 0 条的那种也要留下痕迹。
+      // 逐条覆盖度不进这里（metrics 存聚合、presented 存明细，分工见 metrics.mjs 头注）。
+      ...(degradation
+        ? {
+          degraded: true, minCov: degradation.minCov,
+          covMax: hits.length ? Math.max(...hits.map(h => h.cov)) : 0,
+        }
+        : {}),
+    }));
+    observe('presented', () => recordPresented(proj, {
+      cmd: 'search', level: 'entry', q: kws.join(' '),
+      hits: hits.length, shown, items: shownItems,
+    }));
+    // 引擎侧消费（L2 补充）：glossary 扩展真的生成了备选词并据此重查过，说明 glossary.md
+    // 被引擎读过且改变了结果集——它不会出现在 hit: 账里（agent 没引用它），但显然不是死文件。
+    // 只在 usedAlts 非空时记：读了一遍却没生成备选词（无词条可扩）不算「用了」。
+    observe('engine', () => {
       if (usedAlts) recordEngineUse(proj, `${memRelPrefix(proj)}glossary.md`, 'glossary-expand');
-      // 漏检账本（P1）：全类别真零命中自动起账，资格判定在 missEligible（scope=all、无读取失败、无时间过滤）
+    });
+    // 漏检账本（P1）：全类别真零命中自动起账，资格判定在 missEligible（scope=all、无读取失败、无时间过滤）
+    observe('misses', () => {
       if (missEligible) recordMiss(proj, kws.join(' '));
-    } catch { /* 观测落盘是附赠信号，不阻塞检索 */ }
+    });
     noteVer(proj, 'read', 'search');
   }
 }

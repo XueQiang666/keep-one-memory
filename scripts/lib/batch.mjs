@@ -11,7 +11,7 @@ import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
 import { QUOTE_LINE_RE, SECTION_BOUNDARY_RE, sectionBounds } from './markdown.mjs';
-import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 
@@ -269,6 +269,9 @@ function batchSubNew(proj, args) {
   info('kom batch add <卡号> <描述> 添加卡片；start → done 自动推进焦点水位');
   touchActivity(proj);
   noteVer(proj, 'write', 'batch new');
+  // 写者登记（G1）：new 也写了记忆层（批次文件 + .current），但既没推焦点也没登记写者——
+  // 非 git 项目里「今天有记忆写入却没写日志」就没有任何机械证据，收尾断链提醒不会响。
+  markWriter(proj, 'batch', 'memory');
 }
 
 function batchSubAdopt(proj, args) {
@@ -297,6 +300,7 @@ function batchSubAdd(proj, b, args) {
   batchAddCard(proj, id, desc);
   ok(`已加卡：${id}${desc ? ` ${desc}` : ''}${freshVerNote(proj)}`);
   noteVer(proj, 'write', 'batch add');
+  markWriter(proj, 'batch', 'memory'); // 写者登记同 new（G1）
 }
 
 function batchSubStart(proj, b, args) {
@@ -369,6 +373,7 @@ function batchSubResidue(proj, b, args) {
     // 否则紧随其后的 batch add/done 会因指纹未续而被自己拒写
     touchActivity(proj);
     noteVer(proj, 'write', 'batch residue');
+    markWriter(proj, 'batch', 'memory'); // 写者登记同 new（G1）
     ok(`已清除 ${id} 的残留${freshVerNote(proj)}`);
     return;
   }
@@ -378,6 +383,7 @@ function batchSubResidue(proj, b, args) {
   ok(`已记残留：${id} → ${text}${freshVerNote(proj)}`);
   touchActivity(proj);
   noteVer(proj, 'write', 'batch residue');
+  markWriter(proj, 'batch', 'memory'); // 写者登记同 new（G1）
 }
 
 function batchSubList(b) {

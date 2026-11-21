@@ -4,6 +4,7 @@
 // 这里钉住：glossary 词条漂移不影响度量分数（行为探针）、用户侧扩展/降级不受影响、
 // 五个度量入口全走单点（源码守卫）、strict 参数不泄漏到用户侧。
 import path from 'node:path';
+import fs from 'node:fs';
 
 import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 
@@ -119,6 +120,47 @@ function G128() {
   }
 }
 
+// 组 129（0.0.67）：批三 G1 —— batch new/add/residue 也写记忆层，必须自己登记写者。
+// 判据：非 git 项目里“今天有记忆写入却没写日志”只能靠 .kom-writer.json 的今天登记证明；
+// 旧实现 batch 三个子命令只 touchActivity + noteVer，收尾断链提醒永不响（只剩 git 提交那一支兜底）。
+// 这里钉住：new/add/residue 各自登记 kind=memory / cmd=batch，且 status 报断链提醒。
+function G129() {
+  group('批次写者登记：batch new/add/residue 各自登记写者（G1）');
+
+  // ---------- ① 非 git 项目 batch new 必须登记写者并触发收尾提醒 ----------
+  {
+    const s = sandbox({ git: false });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const bn = kom(['batch', 'new', '无 git 批次'], s);
+    assert('G1 非 git 项目 batch new 成功', bn.code === 0, bn.out + bn.err);
+    const wf = (() => { try { return JSON.parse(read(path.join(MEM(s), '.kom-writer.json')) || '{}'); } catch { return {}; } })();
+    assert('G1 batch new 登记写者 kind=memory / cmd=batch',
+      wf.kind === 'memory' && wf.cmd === 'batch', JSON.stringify(wf));
+    assertIncludes('G1 非 git 项目 status 报断链', kom(['status'], s).out, '收尾提醒');
+  }
+
+  // ---------- ② add/residue 同契约：删掉登记再跑，文件必须被重新写出来 ----------
+  {
+    const s = sandbox({ git: false });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    kom(['batch', 'new', '无 git 批次'], s);
+    const writerFile = path.join(MEM(s), '.kom-writer.json');
+    fs.rmSync(writerFile, { force: true });
+    kom(['batch', 'add', 'N1', '卡一'], s);
+    const wfAdd = (() => { try { return JSON.parse(read(writerFile) || '{}'); } catch { return {}; } })();
+    assert('G1 batch add 自己登记写者 kind=memory',
+      wfAdd.kind === 'memory' && wfAdd.cmd === 'batch', JSON.stringify(wfAdd));
+    fs.rmSync(writerFile, { force: true });
+    kom(['batch', 'residue', 'N1', '残留说明'], s);
+    const wfRes = (() => { try { return JSON.parse(read(writerFile) || '{}'); } catch { return {}; } })();
+    assert('G1 batch residue 自己登记写者 kind=memory',
+      wfRes.kind === 'memory' && wfRes.cmd === 'batch', JSON.stringify(wfRes));
+  }
+}
+
 export const groups = [
   { n: 128, fn: G128 },
+  { n: 129, fn: G129 },
 ];

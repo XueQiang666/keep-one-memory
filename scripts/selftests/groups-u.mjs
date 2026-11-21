@@ -32,7 +32,9 @@ function G117() {
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
-    hits: ['base', 'engine', 'markdown', 'paths', 'project', 'search'],
+    hits: ['base', 'engine', 'lock', 'markdown', 'paths', 'project', 'search'],
+    // 观测账本落盘（engine/hits）要进尽力而为锁（E1/E2）——写侧依赖显式登记，不再靠「表外不问」
+    engine: ['base', 'lock'],
     scale: ['base', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
     wrapup: ['base', 'git', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
@@ -370,6 +372,47 @@ function G124() {
     assert('E5 engine 账本与命中账分开存',
       /export const ENGINE_FILE = 'local\/reflect\/engine\.jsonl'/.test(engineSrc)
       && /const HITS_FILE = 'local\/reflect\/hits\.jsonl'/.test(hitsSrc));
+  }
+
+  // E1/E2（批三）：读命令不持项目写锁，观测账本的读-改-写必须进尽力而为锁（F-12 同契约）。
+  // 源码守卫钉住「锁包住了读改写」；并发夹具只保证账本行始终可解析、同日同因仍去重。
+  {
+    const hitsSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'hits.mjs')) || '';
+    const engineSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'engine.mjs')) || '';
+    assert('E1 engine 读改写进尽力而为锁',
+      /withBestEffortLock\(proj\.memDir,\s*'engine'/.test(engineSrc)
+      && /withBestEffortLock\(proj\.memDir,\s*'engine'[\s\S]{0,400}readForRewrite\(p\)[\s\S]{0,300}writeText\(p,/.test(engineSrc),
+      engineSrc.slice(0, 400));
+    assert('E2 hits 读改写进尽力而为锁',
+      /withBestEffortLock\(proj\.memDir,\s*'hits'/.test(hitsSrc)
+      && /withBestEffortLock\(proj\.memDir,\s*'hits'[\s\S]{0,400}readForRewrite\(p\)[\s\S]{0,400}writeText\(p,/.test(hitsSrc),
+      hitsSrc.slice(-900));
+
+    // 双进程夹具：4 个真进程同时 search（都触发 glossary 扩展），账本必须每行合法 JSON 且去重后 1 行
+    const s = setup();
+    const probe = path.join(s.proj, 'probe-concurrent.mjs');
+    write(probe, 'import { spawn } from \'node:child_process\';\n'
+      + 'const [komPath, cwd, q] = process.argv.slice(2);\n'
+      + 'const run = () => new Promise(res => {\n'
+      + '  const c = spawn(process.execPath, [komPath, \'search\', q], { cwd, stdio: \'ignore\' });\n'
+      + '  c.on(\'exit\', code => res(code === 0 ? 0 : 1));\n'
+      + '  c.on(\'error\', () => res(-1));\n'
+      + '});\n'
+      + 'const codes = await Promise.all([run(), run(), run(), run()]);\n'
+      + 'process.stdout.write(JSON.stringify(codes));\n');
+    const pr = spawnSync(process.execPath, [probe, KOM, s.proj, '燃料账户余额'], {
+      encoding: 'utf8',
+      env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+    });
+    let codes = null;
+    try { codes = JSON.parse(pr.stdout || 'null'); } catch { /* 下面断言报 */ }
+    assert('E1 双进程并发 search 均退出 0',
+      Array.isArray(codes) && codes.length === 4 && codes.every(c => c === 0),
+      `${pr.status} ${pr.stdout} ${(pr.stderr || '').slice(0, 200)}`);
+    const lines = engineLines(s);
+    const bad = lines.filter(l => { try { JSON.parse(l); return false; } catch { return true; } });
+    assert('E1 并发后账本每行仍是合法 JSON', lines.length >= 1 && bad.length === 0, lines.join(' | '));
+    assert('E1 并发后同日同因仍只 1 行', lines.length === 1, lines.join(' | '));
   }
 }
 

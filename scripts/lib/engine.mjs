@@ -8,6 +8,7 @@
 import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { withBestEffortLock } from './lock.mjs';
 
 export const ENGINE_FILE = 'local/reflect/engine.jsonl';
 
@@ -18,14 +19,18 @@ export function enginePath(proj) {
 // 记一次引擎消费；返回是否真的落盘（同日同文件同原因去重）。
 // why 是消费原因（当前只有 'glossary-expand'）：扩展在每次 search 都可能触发，
 // 逐次记账会把账本灌成调用日志，反而看不出「哪天开始不再被读」——按天去重才留下趋势。
+// 与 metrics 同一契约（F-12/E1）：读命令不持项目写锁，读-改-写必须进尽力而为锁；
+// 主命令已持锁直接执行，抢不到按「本轮不记」跳过（附赠信号不值得阻塞检索）。
 export function recordEngineUse(proj, file, why) {
-  const p = enginePath(proj);
-  // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史消费）。
-  const prev = readForRewrite(p) || '';
-  const line = JSON.stringify({ date: todayStr(), file, why });
-  if (prev.split(/\r?\n/).some(l => l.trim() === line)) return false;
-  writeText(p, `${prev}${line}\n`);
-  return true;
+  return withBestEffortLock(proj.memDir, 'engine', () => {
+    const p = enginePath(proj);
+    // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史消费）。
+    const prev = readForRewrite(p) || '';
+    const line = JSON.stringify({ date: todayStr(), file, why });
+    if (prev.split(/\r?\n/).some(l => l.trim() === line)) return false;
+    writeText(p, `${prev}${line}\n`);
+    return true;
+  }) === true;
 }
 
 // 近 N 天引擎消费统计：{ total, byFile: [{ file, count, last, why }] }

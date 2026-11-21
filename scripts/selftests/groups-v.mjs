@@ -3,6 +3,7 @@
 // 永远不满足，方案 A 与向量都被卡住（docs/plan/2026-11-20-option-a-preconditions.md §三 P1）。
 // 验收（open-loops 下一步 ①）：JSONL 落行、重复不重记、reflect 显示条数、新增自测组。
 // 边界一并钉住：时间过滤/读取失败/只读/eval 不记；已裁决让位不双计；待裁决行无期望不进重放。
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
@@ -47,6 +48,23 @@ function G126() {
     write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n### 2026-11-15 · 燃料账户\n\n- 燃料账户按卷分配\n');
     kom(['search', '燃料账户'], s);
     assert('P1 有命中不记账', missRows(s).length === 2, JSON.stringify(missRows(s).map(x => x.q)));
+  }
+
+  // ---------- ①-b B10：一本观测账坏掉不许连累其余账（尤其漏检起账）----------
+  {
+    const s = fresh();
+    const metrics = path.join(MEM(s), 'local', 'reflect', 'metrics.jsonl');
+    fs.mkdirSync(metrics, { recursive: true }); // 目录占位：metrics 的读-改-写必抛
+    const r = kom(['search', '坏账本零命中甲'], s);
+    assert('B10 metrics 坏掉 search 仍退出 0', r.code === 0, r.out + r.err);
+    assertIncludes('B10 起账提示照旧输出', r.out, '零命中自动起账');
+    const rows = missRows(s);
+    assert('B10 metrics 坏掉仍落漏检账（旧实现被同一个 try 吃掉）',
+      rows.length === 1 && rows[0].q === '坏账本零命中甲', JSON.stringify(rows));
+    assert('B10 默认静默（不打 stderr 噪音）', !/观测落盘跳过/.test(r.err), r.err);
+    const dbg = kom(['search', '坏账本零命中乙'], s, { env: { KOM_DEBUG: '1' } });
+    assert('B10 KOM_DEBUG=1 时才留痕', /观测落盘跳过（metrics）/.test(dbg.err), dbg.err || dbg.out);
+    assert('B10 留痕轮漏检账照落', missRows(s).length === 2, JSON.stringify(missRows(s).map(x => x.q)));
   }
 
   // ---------- ② 记账资格边界：scope 收窄 / 时间过滤 / as-of / 只读 / 无项目层 ----------
