@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { MEM, assert, assertIncludes, benchJson, kom, presentedLines, read, sandbox, snapShared } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, benchJson, kom, presentedLines, read, sandbox, snapShared } from '../selftest-harness.mjs';
 import { memVersion } from '../lib/memory.mjs';
 import { SCALE_FILE } from '../lib/scale.mjs';
 
@@ -169,6 +169,30 @@ function G101() {
 
   // ⑦ help 可见
   assertIncludes('O6 help 有 --scale', kom(['--help'], s).out, '--scale');
+
+  // ⑧ F3（批四）：150000 档曾越过 V8 spread 实参上限爆栈（Maximum call stack size exceeded）。
+  //    源码守卫钉住重排不再用 spread 实参；行为探针钉住这条档位真的能跑通、命中数=条目数。
+  //    150000 是实证爆栈档，不要求跑满 MAX_SIZE=1000000（本轮实测 1M 亦可跑通，但不进自测——太贵）。
+  {
+    const SEARCH_SRC = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'search.mjs')) || '';
+    assert('F3 重排不再用 spread 实参（splice …ranked …tail）',
+      !/hits\.splice\(\s*0\s*,\s*hits\.length\s*,\s*\.\.\./.test(SEARCH_SRC), '');
+    assert('F3 覆盖度上限不再用 Math.max(...hits.map',
+      !/Math\.max\(\s*\.\.\.hits\.map/.test(SEARCH_SRC), '');
+    assert('F3 重排改为原地清空 + 逐个 push', /hits\.length = 0;/.test(SEARCH_SRC), '');
+
+    const sF3 = sandbox({ git: true });
+    kom(['init', '--global'], sF3);
+    kom(['init'], sF3);
+    const rF3 = kom(['bench', '--scale', '150000', '--rounds', '1', '--json'], sF3);
+    assert('F3 150000 档压测退出 0（spread 上限已去）', rF3.code === 0, `exit=${rF3.code} ${(rF3.err || '').slice(0, 300)}`);
+    const jF3 = benchJson(rF3);
+    assert('F3 150000 档 JSON 可解析', !!jF3, (rF3.out || '').slice(0, 160));
+    if (jF3) {
+      const row = (jF3.sizes || [])[0] || {};
+      assert('F3 150000 档命中数等于条目数', row.n === 150000 && row.hits === 150000, JSON.stringify(row));
+    }
+  }
 }
 
 export const groups = [

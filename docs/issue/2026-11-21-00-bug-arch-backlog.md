@@ -1,13 +1,14 @@
 # 代码 bug 与架构缺陷修复排期（2026-11-21 第四轮审计）
 
 - 来源：`research/kom-bug-arch-audit_final.md`（第四轮独立审计，HEAD a6b1c22 / 0.0.65）
-- 状态：批一（0.0.66）与批三（0.0.67）已落地（2026-11-21）；批四/五/二/六待排期（按评审建议顺序：批四 → 批五 → F2 子卡 → 批六）
+- 状态：批一（0.0.66）、批三（0.0.67）与批四（0.0.68）已落地（2026-11-21）；批五/二/六待排期（按评审建议顺序：批五 → F2 子卡 → 批六）
 - 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡）
 - 编号沿用审计报告 F/B/E/G/R 前缀；每卡带验收标准与负向探针要求
 - 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿，批次一已合入）；ARCH-2 以 B45 卡为前置（批次一已落地）
 - 修复纪律：按项目约定自动升 patch、五处版本同改同一次提交（package.json / SKILL.md / SKILL.en.md / CHANGELOG 首节 / docs/quality/history.jsonl）；多笔批量修复整批修完统一跑一次全量 gate；每笔针对性验证（目标单测红→绿）
 - 批一交付证据（0.0.66，2026-11-21）：`npm test` 3027 通过 / 0 失败（基线 3005，新增 22 条断言，集中在组 32 与组 82）；`npm run check` 89/89；质量闸 `docs/quality/history.jsonl` 记 0.0.66（task 3/3 · canary 1/1 · neg 1/1，检索主路径未动故分数与 0.0.65 一致）
 - 批三交付证据（0.0.67，2026-11-21）：定向组 71/117/124/126 共 87 断言全绿（新增 E1/E2 源码守卫与四进程并发夹具、G1 非 git 写者登记、B10 目录占位负向探针、依赖白名单登记 engine→lock / hits→lock）；全量 `npm test` 3043 通过 / 0 失败（基线 3027，新增 16 条）；`npm run check` 89/89；质量闸记 0.0.67（task 3/3 · canary 1/1 · neg 1/1）。G50 体积闸：G1 断言初放 groups-f.mjs 顶出 60KB（61.7KB），已迁为独立组 129（`scripts/selftests/groups-x.mjs`），groups-f.mjs 回落 59.9KB
+- 批四交付证据（0.0.68，2026-11-21）：定向组 50/56/80/101/130 共 137 断言全绿（首跑 2 红系断言设计问题——零提案交代清单里也含规则 id，判“是否出提案”改用提案块头正则 `^## 提案 \d+ · IMP-XXX：`）；全量 `npm test` 3063 通过 / 0 失败（基线 3043，新增 20 条）；`npm run check` 89/89；质量闸记 0.0.68（task 3/3 · canary 1/1 · neg 1/1）。F3 手工实证：150000 档 EXIT=0 / 1.2s（hits=150000）、1000000 档 EXIT=0 / 6.7s（判词“MEMVER 写 361ms > 300ms”），故保留 `MAX_SIZE=1000000`、150000 固化为回归档。B79 用例另起组 130（groups-f.mjs 59.9KB 已贴 G50 的 60KB 红线，不再加行）
 
 ## 批一：数据完整性与判定同源（P1/P2，建议优先）✅ 0.0.66 落地
 
@@ -72,23 +73,27 @@
   - 落地（0.0.67）：组 126 ①-b 负向探针——`local/reflect/metrics.jsonl` 目录占位时零命中仍起账、默认 stderr 静默、KOM_DEBUG=1 才留痕（旧实现被同一个 try 吃掉，不起账）
   - 回归：P1 起账组（组 126）不红
 
-## 批四：度量与提案工具（P2）
+## 批四：度量与提案工具（P2）✅ 0.0.68 落地
 
-- [ ] F3 重排实现去 spread + 压测档位跑通
+- [x] F3 重排实现去 spread + 压测档位跑通
   - 改动：`scripts/lib/search.mjs:447` hits.splice 改循环 push（或 `hits.length = 0` 后 push）；`search.mjs:501/588` `Math.max(...hits.map)` 改 reduce；`scripts/lib/scale.mjs:38` MAX_SIZE 与实测栈上限对齐，或保留 1000000 但把 150000 固化为回归档
   - 验收：`kom bench --scale 150000 --rounds 1 --json` 退出 0 输出合法 JSON；命中数=条目数。档位语义：150000 是实证爆栈档（越过 V8 spread 实参上限），不要求跑满 MAX_SIZE=1000000
   - 证据：`research/kom-bug-arch-audit_evidence.json` 第 9/10 条
+  - 落地（0.0.68）：重排改 `hits.length = 0` + 两轮 `for…push`，两处 `Math.max(...hits.map)` 改 `reduce`；实测 150000 档 EXIT=0 / 1.2s（hits=150000）、1000000 档 EXIT=0 / 6.7s（判词“MEMVER 写 361ms > 300ms”），故保留 `MAX_SIZE=1000000`，150000 固化为回归档（组 101 三条源码守卫 + 独立沙箱探针）
   - 回归：检索排序组（组 14/43/79）不红（重排结果逐字一致）
-- [ ] B33 ruleTuningUnmeasured 增 eval 时序检查
+- [x] B33 ruleTuningUnmeasured 增 eval 时序检查
   - 改动：`scripts/lib/improve.mjs:137-148` 与 `improve.mjs:229` 两处统一 `metricsRows.some(r => r.cmd==='eval' && r.ts > last.ts)`（tuning 行与 metrics 行均带 ts，`base.mjs:200-202` nowStamp 字典序可比）；证据串改可复核
   - 验收：config set → eval → improve 不再出 IMP-TUNING-UNMEASURED；仅有早于调参的 eval 行时仍出提案；零提案分支措辞与主路径一致
-- [ ] B32 ruleLearned 改用 sources 字段
+  - 落地（0.0.68）：规则改 `if (last.ts && ev.metricsRows.some(r => r.cmd === 'eval' && r.ts > last.ts)) return [];`，证据/验收串带 `ts >`；零提案段同口径输出“其后已有/无 eval 行”。组 80 补正向（仅有调参前 eval 行仍出提案）、负向（补调参后 eval 行后不再出块）、零提案分支措辞三断言
+- [x] B32 ruleLearned 改用 sources 字段
   - 改动：`scripts/lib/improve.mjs:110` `(r.projects||[])` 改 `r.sources.map(s=>s.name)`
   - 验收：两项目判噪后 improve 证据行含两个项目名；字段名一致性断言
-- [ ] B79 danglingTarget 排除自身行
+  - 落地（0.0.68）：证据串改 `${(r.sources || []).map(s => s.name).join('、')}`；组 80 ⑦ 写 `local/reflect/dismiss-export.json` 双项目同词夹具，断言证据行同含 proj-alpha/proj-beta 且无 undefined
+- [x] B79 danglingTarget 排除自身行
   - 改动：`scripts/lib/timeliness.mjs:39-46` 日期型判定排除当前行（或查“除本行外是否还有该日期”）
   - 验收：指向不存在日期的 `[已过期]` 条目被报悬空；指向真实存在日期的不报
   - 回归：全局时效组不红
+  - 落地（0.0.68）：`danglingTarget(target, allText, selfLine = '')`，日期分支 `count(allText) - count(selfLine) <= 0`；新增组 130（不存在日期报、只在本行出现报、他行真实存在不误报、悬空计数 3 条），组 56 原夹具不动
 
 ## 批五：部署护栏（P2）
 

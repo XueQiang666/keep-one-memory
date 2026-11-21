@@ -451,7 +451,14 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     b.cov - a.cov ||
     b.titleHits - a.titleHits || b.exactTier - a.exactTier || b.bm25 - a.bm25 ||
     a.order - b.order || a.unit.start - b.unit.start);
-  if (tail.length) hits.splice(0, hits.length, ...ranked, ...tail);
+  if (tail.length) {
+    // F3：不用 `hits.splice(0, n, ...ranked, ...tail)`——spread 实参有上限（约 12 万，
+    // 越界抛「Maximum call stack size exceeded」），压测到 150000 档位时整个 search 崩在这里。
+    // 原地清空再逐个 push，语义与 splice 等价（同一个数组对象、同样的元素顺序）。
+    hits.length = 0;
+    for (const h of ranked) hits.push(h);
+    for (const h of tail) hits.push(h);
+  }
   // bm25Tail：尾部降级真的生效时留在返回值里（候选总数 - 打分数），压测据此算触发率；
   // 未触发恒为 0，既有调用方解构不受影响。
   return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
@@ -505,7 +512,7 @@ export function cmdSearch(args) {
   if (usedAlts) output += `! glossary 扩展：${clipped(expanded.note.join('；'), 400)}（备选词 OR、原关键词 AND；词条来源 项目层 glossary.md）\n`;
   // 降级必须显式标注（RQ-2）：静默放宽会让用户把部分匹配当成全部命中，比漏检更难发现
   if (degradation) {
-    const top = hits.length ? Math.max(...hits.map(h => h.cov)) : 0;
+    const top = hits.length ? hits.reduce((m, h) => (h.cov > m ? h.cov : m), 0) : 0;
     output += hits.length
       ? `! 原查询零命中，已放宽为部分匹配（命中 ${top}/${degradation.total} 组）；入列阈值 ${degradation.minCov}/${degradation.total} 组，各条标注自己的覆盖度\n`
       : `! 原查询零命中，已放宽为部分匹配（入列阈值 ${degradation.minCov}/${degradation.total} 组）仍无命中——比严格 AND 更强的「记忆里没有」证据，可减词或换成 glossary 里已有的说法\n`;
@@ -595,7 +602,7 @@ export function cmdSearch(args) {
       ...(degradation
         ? {
           degraded: true, minCov: degradation.minCov,
-          covMax: hits.length ? Math.max(...hits.map(h => h.cov)) : 0,
+          covMax: hits.length ? hits.reduce((m, h) => (h.cov > m ? h.cov : m), 0) : 0,
         }
         : {}),
     }));

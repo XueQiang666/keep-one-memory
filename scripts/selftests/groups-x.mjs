@@ -6,7 +6,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 
 const LIB = path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib');
 const libSrc = (f) => read(path.join(LIB, f)) || '';
@@ -160,7 +160,36 @@ function G129() {
   }
 }
 
+// 组 130（0.0.68）：B79 —— 「已过期 → 见 <日期>」的悬空判定必须排除本行自身。
+// 判据：目标日期常常就写在「已过期 → 见 …」这一行里；旧实现拿含本行的全文 includes 判定，
+// 任何日期都能自我证明存在，悬空提醒永不响（宁漏不误报的哲学被反过来用成了「永不报」）。
+// 这里钉住：只在本行出现的日期必须报；他行真实存在的日期不许误报。
+function G130() {
+  group('全局时效：悬空日期指针排除本行（B79）');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  const g = s.home;
+  write(path.join(g, 'toolchain.md'),
+    '# 工具链\n\n'
+    + `- ${DAYS_AGO(30)} · 已过期 → 见 ghost.md\n`
+    + `- ${DAYS_AGO(20)} · 已过期 → 见 ${DAYS_AGO(40)} 条\n`
+    + `- ${DAYS_AGO(40)} · 旧结论待复核 [待验证]\n`
+    + `- ${DAYS_AGO(10)} · 已过期 → 见 2099-12-31 条\n`
+    + `- ${DAYS_AGO(7)} · 已过期 → 见 ${DAYS_AGO(7)} 条（自指日期）\n`);
+  const r = kom(['status'], s);
+  assert('B79 status 退出码 0', r.code === 0, r.out + r.err);
+  const lines = r.out.split(/\r?\n/).filter(l => l.trimStart().startsWith('toolchain.md:') && l.includes('→ 见'));
+  assert('B79 指向不存在日期的悬空指针被报', lines.some(l => l.includes('2099-12-31')), lines.join(' | '));
+  assert('B79 目标日期只在本行出现时被报（不自证存在）',
+    lines.some(l => l.includes(DAYS_AGO(7))), lines.join(' | '));
+  assert('B79 他行真实存在的日期不误报', !lines.some(l => l.includes(DAYS_AGO(40))), lines.join(' | '));
+  assert('B79 悬空指针计数 = 3 条', /悬空指针 3 条/.test(r.out), r.out.slice(0, 400));
+}
+
 export const groups = [
   { n: 128, fn: G128 },
   { n: 129, fn: G129 },
+  { n: 130, fn: G130 },
 ];

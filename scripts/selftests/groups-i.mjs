@@ -27,6 +27,20 @@ function hasFourSections(blockRange) {
     && blockRange.includes('- 验收：') && blockRange.includes('- 回滚：');
 }
 
+// nowStamp 同格式（本地时间 YYYY-MM-DDTHH:MM:SS，字典序可比）：构造「调参之后」的 metrics ts。
+// 调参行 ts 由 config set 写入当下时刻，所以后测行必须严格晚于它——用秒级偏移而不是天数。
+function stampAfter(secs) {
+  const d = new Date(Date.now() + secs * 1000);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+}
+
+// 提案块头是「## 提案 N · IMP-XXX：标题」；零提案交代清单里也会出现同名 id（「  - IMP-XXX：…」），
+// 所以判「是否出了提案」必须用块头正则，不能 includes(id)。
+function propBlock(out, id) {
+  return new RegExp(`^## 提案 \\d+ · ${id}[：:]`, 'm').test(out);
+}
+
 function G80() {
   group('M7 kom improve 只读提案');
 
@@ -98,6 +112,38 @@ function G80() {
     const r2 = kom(['improve'], s);
     assert('M7 eval 退化触发 IMP-EVAL-DROP', r2.out.includes('IMP-EVAL-DROP') && r2.out.includes('set=fakegate') && r2.out.includes('4/4') && r2.out.includes('3/4'), r2.out.slice(0, 500));
     assert('M7 退化验收段指回同 set 分数', /同 set 任务类分数回到 4\/4/.test(r2.out), '');
+    // B33：上面两行 fake eval 的 ts 都早于 config set 那一刻——只判「存在 eval 行」的旧实现会
+    // 误把它们当后测证据，新实现按 ts 比较必须仍出提案（负向探针）。
+    assert('B33 仅有早于调参的 eval 行时仍出调参提案',
+      propBlock(r2.out, 'IMP-TUNING-UNMEASURED'), r2.out.slice(0, 400));
+    assert('B33 调参提案证据带 ts 口径', r1.out.includes('其后 metrics 无 ts >'), r1.out.slice(0, 400));
+    // 再补一行「调参之后」的 eval：规则不再出提案（提案列表里不应出现该块）
+    fs.appendFileSync(path.join(mdir, 'metrics.jsonl'),
+      `${JSON.stringify({ ts: stampAfter(2), cmd: 'eval', date: DAYS_AGO(0), source: 'q.json', set: 'fakegate', total: 4, taskP: 4, taskT: 4, canaryP: 1, canaryT: 1, negP: 1, negT: 1, holdP: 2, holdT: 2 })}\n`);
+    const r3 = kom(['improve'], s);
+    assert('B33 调参之后有 eval 行则不再提 IMP-TUNING-UNMEASURED',
+      !propBlock(r3.out, 'IMP-TUNING-UNMEASURED'), r3.out.slice(0, 500));
+  }
+
+  // ---------- ④-b B33 零提案分支与主路径同口径（ts 比较，不是「存在任意 eval 行」） ----------
+  {
+    const s = sandbox({ git: true });
+    kom(['init'], s);
+    const st = kom(['config', 'set', 'reflect.staleDays', '10', '--basis', '试跑收窄'], s);
+    assert('B33 零提案分支前置：set 成功', st.code === 0, st.err.slice(0, 120));
+    const mdir = path.join(MEM(s), 'local', 'reflect');
+    fs.mkdirSync(mdir, { recursive: true });
+    const row = (ts) => JSON.stringify({ ts, cmd: 'eval', date: DAYS_AGO(1), source: 'q.json', set: 'solo', total: 4, taskP: 4, taskT: 4, canaryP: 1, canaryT: 1, negP: 1, negT: 1 });
+    // 先只放一行「调参之前」的 eval：仍欠度量，提案照出（规则会命中，零提案分支不该出现）
+    fs.appendFileSync(path.join(mdir, 'metrics.jsonl'), `${row(`${DAYS_AGO(2)}T10:00:00`)}\n`);
+    const rEarly = kom(['improve'], s);
+    assert('B33 零提案分支：只有调参前的 eval 行时仍出提案',
+      propBlock(rEarly.out, 'IMP-TUNING-UNMEASURED'), rEarly.out.slice(0, 400));
+    // 再补一行「调参之后」的 eval：规则不再命中，零提案交代段必须说「其后已有 eval 行」
+    fs.appendFileSync(path.join(mdir, 'metrics.jsonl'), `${row(stampAfter(2))}\n`);
+    const rLate = kom(['improve'], s);
+    assert('B33 零提案分支措辞与主路径同口径（其后已有 eval 行）',
+      !propBlock(rLate.out, 'IMP-TUNING-UNMEASURED') && rLate.out.includes('其后已有 eval 行'), rLate.out.slice(0, 600));
   }
 
   // ---------- ⑤ 只读性：memver 与正文逐字节不变 ----------
@@ -123,6 +169,29 @@ function G80() {
     const s = sandbox({ git: false });
     const r = kom(['improve'], s);
     assert('M7 非项目目录报错', r.code === 1 && (r.err.includes('keep-memory') || r.err.includes('init')), `exit=${r.code} ${r.err.slice(0, 120)}`);
+  }
+
+  // ---------- ⑦ B32 判噪回流证据行必须用 sources 里的项目名 ----------
+  // 回流行结构是 { term, sources: [{ name, date }], count }，旧实现读不存在的 r.projects，
+  // 证据行永远渲染成空列表（「2 个项目判噪：」后面什么都没有），人没法复核是哪两个项目。
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(s.home, 'local', 'reflect', 'dismiss-export.json'), JSON.stringify({
+      schema: 1,
+      updated: DAYS_AGO(1),
+      projects: {
+        aaaa111111: { name: 'proj-alpha', terms: { noisewordx: { date: DAYS_AGO(2) } } },
+        bbbb222222: { name: 'proj-beta', terms: { noisewordx: { date: DAYS_AGO(1) } } },
+      },
+    }));
+    const r = kom(['improve'], s);
+    assert('B32 两项目判噪触发 IMP-LEARNED', propBlock(r.out, 'IMP-LEARNED'), r.out.slice(0, 400));
+    const ev = r.out.split(/\r?\n/).find(l => l.startsWith('- 证据：跨项目判噪回流')) || '';
+    assert('B32 证据行列出两个项目名',
+      ev.includes('proj-alpha') && ev.includes('proj-beta'), ev || '(无证据行)');
+    assert('B32 证据行不出现 undefined / 空项目列表', ev && !/：\s*）/.test(ev) && !ev.includes('undefined'), ev);
   }
 }
 

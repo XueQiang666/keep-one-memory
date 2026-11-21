@@ -36,12 +36,17 @@ const EXPIRED_RE = /\[?已过期\s*(?:→|->)\s*见\s*([^\]\n]*)/;
 
 // 「已过期 → 见 X」的悬空判定：X 像文件就查文件存在；像日期就查全局层出现过该日期；
 // 纯文字描述无法机械判定，一律不报（宁漏不误报——误报会让提醒变狼来了）
-function danglingTarget(target, allText) {
+function danglingTarget(target, allText, selfLine = '') {
   if (!target) return true;
   const fileM = target.match(/([^\s，。、；]+\.md)/i);
   if (fileM) return !exists(path.join(GLOBAL_HOME, fileM[1]));
   const dateM = target.match(/\d{4}-\d{2}-\d{2}/);
-  if (dateM) return !allText.includes(dateM[0]);
+  if (dateM) {
+    // B79：必须排除本行自身——目标日期常常就写在「已过期 → 见 …」这一行里，
+    // 把本行计进 allText 时任何日期都能自我证明存在，悬空提醒永不响。
+    const count = (s) => s.split(dateM[0]).length - 1;
+    return count(allText) - (selfLine ? count(selfLine) : 0) <= 0;
+  }
   return false;
 }
 
@@ -79,7 +84,7 @@ export function scanGlobalTimeliness(scan = null) {
         }
       }
       const e = trimmed.match(EXPIRED_RE);
-      if (e && danglingTarget(e[1].trim(), allText)) {
+      if (e && danglingTarget(e[1].trim(), allText, trimmed)) {
         out.expired.push({ file: f, line: i + 1, target: e[1].trim(), text: oneline(trimmed).slice(0, 90) });
       }
     });

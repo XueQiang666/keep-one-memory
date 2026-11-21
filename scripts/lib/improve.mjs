@@ -107,7 +107,7 @@ const ruleReplayStill = (ev) => {
 const ruleLearned = (ev) => ev.crossRows.slice(0, 2).map(r => ({
   id: 'IMP-LEARNED',
   title: `跨项目判噪回流：确认学习停用词「${r.term}」`,
-  evidence: `跨项目判噪回流 term=${r.term}（${r.count} 个项目判噪：${(r.projects || []).join('、')}）`,
+  evidence: `跨项目判噪回流 term=${r.term}（${r.count} 个项目判噪：${(r.sources || []).map(s => s.name).join('、')}）`,
   action: `kom reflect --learn ${r.term} --reason "<为什么是噪声>"——一次学习，所有项目不再提名`,
   accept: `下次 kom reflect --global 不再列出 term=${r.term}`,
   rollback: `kom reflect --unlearn ${r.term}（账本留痕，可撤销）`,
@@ -137,12 +137,16 @@ const ruleStale = (ev) => {
 const ruleTuningUnmeasured = (ev) => {
   const last = ev.lastTuning;
   if (!last || last.unset) return [];
+  // B33：只有「ts 严格晚于这次调参」的 eval 行才算量化过效果。只判存在性（`some(r => r.cmd==='eval')`）
+  // 会把调参之前的旧 eval 行当成后测证据——调完没复测也不再提醒，等于账实不符。
+  // tuning 行与 metrics 行都带 ts（nowStamp，字典序可比），缺失 ts 时保守出提案。
+  if (last.ts && ev.metricsRows.some(r => r.cmd === 'eval' && r.ts > last.ts)) return [];
   return [{
     id: 'IMP-TUNING-UNMEASURED',
     title: `参数 ${last.key} 调过但没量化过效果`,
-    evidence: `tuning.jsonl date=${last.date} key=${last.key} ${JSON.stringify(last.from)}→${JSON.stringify(last.to)}（依据：${String(last.basis).slice(0, 40)}）——其后 metrics 无 eval 行`,
+    evidence: `tuning.jsonl date=${last.date} key=${last.key} ${JSON.stringify(last.from)}→${JSON.stringify(last.to)}（依据：${String(last.basis).slice(0, 40)}）——其后 metrics 无 ts > ${last.ts || last.date} 的 eval 行`,
     action: 'kom reflect --eval 跑一次同套题，把分数落进 metrics',
-    accept: `metrics 出现 date ≥ ${last.date} 的 cmd=eval 行；下次提案能对比调参前后`,
+    accept: `metrics 出现 ts > ${last.ts || last.date} 的 cmd=eval 行；下次提案能对比调参前后`,
     rollback: '度量本身无回滚；若复测退化，用 IMP-EVAL-DROP 的路径回滚参数',
   }];
 };
@@ -226,7 +230,11 @@ export function cmdImprove() {
     lines.push(`  - IMP-LEARNED：跨项目判噪回流 ${crossRows.length} 个（需 ≥2 项目判噪）`);
     lines.push(`  - IMP-DUP：重复结论 ${dups.length} 组（≥1 组即提案）`);
     lines.push(`  - IMP-STALE：[待确认] ${stale.length} 条，门槛 ${staleMin} 条`);
-    lines.push('  - IMP-TUNING-UNMEASURED：调参账本' + (evidence.lastTuning ? `最新一笔 ${evidence.lastTuning.date} ${evidence.lastTuning.key}——其后${metricsRows.some(r => r.cmd === 'eval') ? '已有' : '无'} eval 行` : '为空（没调过参就不欠度量）'));
+    // B33：零提案分支与主路径同口径——「其后有 eval 行」指 ts 严格晚于这次调参，
+    // 不是「metrics 里存在任意 eval 行」（那会把调参前的旧后测算进来）。
+    lines.push('  - IMP-TUNING-UNMEASURED：调参账本' + (evidence.lastTuning
+      ? `最新一笔 ${evidence.lastTuning.ts || evidence.lastTuning.date} ${evidence.lastTuning.key}——其后${evidence.lastTuning.ts && metricsRows.some(r => r.cmd === 'eval' && r.ts > evidence.lastTuning.ts) ? '已有' : '无'} eval 行`
+      : '为空（没调过参就不欠度量）'));
     lines.push(`  - IMP-DEPLOY：安装漂移 ${deploy.length} 处`);
     console.log(lines.join('\n'));
     appendImproveMetric(proj, RULES.length, 0, {});

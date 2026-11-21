@@ -38,3 +38,4 @@
 {"version":"0.0.65","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.65 P7 严格 AND 度量通道（searchStrict 单点三闸）：修掉 glossary 扩展轮漂移漏洞；组128"}
 {"version":"0.0.66","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.66 第四轮审计批一（F1/F4/B77/B45）：围栏原文不拆（sectionBounds/itemBlocks 加 fenced）、完成态 doneState 单点、decisions 解析同源（adr）；组 32/82 覆盖"}
 {"version":"0.0.67","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.67 第四轮审计批三（E1/E2/G1/B10）：观测账本各自进尽力而为锁、批量写者登记、四账独立 try + KOM_DEBUG 留痕；组 71/117/124/126"}
+{"version":"0.0.68","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.68 第四轮审计批四（F3/B33/B32/B79）：压测 150000 档去 spread 实参、调参欠度量按 ts、判噪回流证据带项目名、悬空日期排除本行；组 80/101/130 覆盖"}
