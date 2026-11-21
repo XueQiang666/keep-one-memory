@@ -52,14 +52,16 @@ export function presentedEntryMap(proj, rows = null) {
 }
 
 // 枚举数据文件的检索单元：与 searchMemory 同源（searchUnits + unitFingerprint），
-// 否则指纹对不上展示账。created 取单元正文第一个日期（生命周期是粗粒度信号，够用）。
+// 否则指纹对不上展示账。decisions.md 必须与 search 同一解析口径传 adr：决策是按
+// `### 日期 · 标题` 的整节条目，不用 ADR 会把一条决策拆成标题+每行正文，条数虚高、
+// 指纹与 search 展示账、search id 全对不上（B45）。created 取单元正文第一个日期。
 export function enumerateEntries(proj, scan = null) {
   const rows = [];
   for (const f of LIFECYCLE_SCAN_FILES) {
     const md = readText(path.join(proj.memDir, f));
     if (md == null) continue;
     if (scan) scan.files++;
-    for (const u of searchUnits(md)) {
+    for (const u of searchUnits(md, { adr: f === 'decisions.md' })) {
       if (scan) scan.entries++;
       const dm = u.text.match(/\d{4}-\d{2}-\d{2}/);
       rows.push({

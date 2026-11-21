@@ -40,6 +40,13 @@ function itemBody(text) {
     .trim();
 }
 
+// 完成态判定单点（B77）：只认复选框契约——模板规定「完成的事项勾掉或删除」，
+// 正文里出现 ✅ 只说明某个交付单元做完了（batch 水位行、交付报告都是这种形态），
+// 不代表整条焦点事项已完结。`… W1 ✅ → 下一步 W2 …` 由 setFocus 写成 `- [ ]`，天然判未竟。
+export function doneState(line) {
+  return DONE_CHECKBOX_RE.test(String(line).trim());
+}
+
 export function setFocus(proj, text, opts = {}) {
   const trimmed = oneline(text);
   if (!trimmed) fail('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
@@ -77,14 +84,14 @@ export function setFocus(proj, text, opts = {}) {
     if (!t) continue;
     if (QUOTE_LINE_RE.test(t)) { guides.push(lines[i]); continue; } // 引导注释整行保留，不是焦点
     if (!opts.quiet && !isPlaceholderLine(t)) {
-      // 已完成态快照（- [x] 勾行 / batch done 水位行的 ✅）不进「下一步」——那里只放未竟项，
-      // 完成态的结论按模板进当日 log，否则每交付单元都在「下一步」堆一条死数据（反馈#9）
-      const done = DONE_CHECKBOX_RE.test(t) || t.includes('✅');
+      // 已完成态快照（- [x] 勾行）不进「下一步」——那里只放未竟项，完成态的结论按模板
+      // 进当日 log（反馈#9）。本行是否完成只由 doneState 判（B77），正文 ✅ 不作数
+      const done = doneState(t);
       const stripped = itemBody(t);
       if (stripped && stripped !== trimmed && !/^无在途批次/.test(stripped)) archived.push({ text: stripped, done });
     }
   }
-  const entry = `- [ ] ${trimmed}（${todayStr()}）`;
+  const entry = `- [${opts.done ? 'x' : ' '}] ${trimmed}（${todayStr()}）`;
   const rebuilt = [...guides, entry];
   if (nextIdx < lines.length) rebuilt.push('');
   lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);
@@ -98,8 +105,8 @@ export function setFocus(proj, text, opts = {}) {
     const nextBodies = new Set();
     if (nextHead !== -1) {
       for (let i = nextHead + 1; i < lines.length && !SECTION_BOUNDARY_RE.test(lines[i]); i++) {
-        // 完成态条目不算「同条仍未竟」：它不能替代待归档的旧焦点。
-        if (DONE_CHECKBOX_RE.test(lines[i].trim()) || lines[i].includes('✅')) continue;
+        // 完成态条目不算「同条仍未竟」：它不能替代待归档的旧焦点（doneState 单点，B77）
+        if (doneState(lines[i])) continue;
         const body = itemBody(lines[i]);
         if (body) nextBodies.add(body);
       }

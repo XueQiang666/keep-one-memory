@@ -607,7 +607,8 @@ function G31() {
   }
 
   {
-    // 反馈#9：已完成态旧焦点（batch done 水位行的 ✅）归档改道当日 log，不污染「下一步」
+    // 反馈#9 + B77：完成态只看复选框契约——正文含 ✅ 的 `- [ ]` 快照仍是未竟，
+    // 换防照旧进「下一步」；只有 `- [x]` 才改道当日 log「完成」。连续两次换防不重复同一快照。
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
@@ -617,13 +618,19 @@ function G31() {
     assert('含 ✅ 快照的换焦点成功', r.code === 0, r.err);
     const nextBody = read(path.join(MEM(s), 'open-loops.md'))
       .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
-    assert('✅ 快照不进「下一步」', !nextBody.includes('W9 ✅'), nextBody);
-    const daily = read(path.join(MEM(s), 'log', `${TODAY}.md`));
-    assertIncludes('✅ 快照改道当日 log「完成」', daily, 'W9 ✅');
-    assertIncludes('改道条目注明来源', daily, '接自焦点');
-    assert('改道不丢快照内容', daily.includes('批次RX'));
+    assert('B77 正文含 ✅ 但未勾的焦点进「下一步」', nextBody.includes('W9 ✅'), nextBody);
+    const daily = read(path.join(MEM(s), 'log', `${TODAY}.md`)) || '';
+    assert('B77 未勾焦点不写 log「完成」', !daily.includes('（接自焦点·已完成）'), daily);
+    assert('B77 快照内容整体保留', nextBody.includes('W10 卡十'));
 
-    // 混合场景：未竟项照旧进「下一步」，完成态进 log
+    // 连续换防：第二次换防不把已在「下一步」的快照再搬一份
+    const r2 = kom(['focus', '再换一次焦点'], s);
+    assert('B77 第二次换防成功', r2.code === 0, r2.err);
+    const r2next = read(path.join(MEM(s), 'open-loops.md'))
+      .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
+    assert('B77 连续换防不重复同一快照', (r2next.match(/W9 ✅/g) || []).length === 1, r2next);
+
+    // 混合场景：未竟项照旧进「下一步」，完成态（勾行）进 log
     const s2 = sandbox({ git: true });
     kom(['init', '--global'], s2);
     kom(['init'], s2);
@@ -837,6 +844,61 @@ function G32() {
     assert('F-28 围栏内标题不改分区（旧日期行不转）', loops.includes('围栏内旧日期行'));
     assert('F-28 围栏内容未进归档', !arc.includes('围栏里的示例勾行') && !arc.includes('围栏内旧日期行'));
     assert('F-28 围栏标记仍成对', (loops.match(/^```/gm) || []).length === 2, String((loops.match(/^```/gm) || []).length));
+  }
+
+  {
+    // F1：日志「完成」分区里的围栏示例是代码原文——不是可转存条目，围栏内的 ## 也不是分区边界。
+    // 夹具刻意把围栏放在分区开头：修复前 sectionBounds 在围栏内的 `## 结论` 处截断分区，
+    // 只剩围栏里那条 `- [x]` 可搬，搬走一次后分区再无条目、文件却仍超 16KB（瘦身停摆）。
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const entry = n => `- 09:0${n} 真完成${n}：${'x'.repeat(3000)}`;
+    const log = [
+      '# 工作日志', '', '## 完成', '', '示例格式：', '', '```',
+      '- [x] 完成事项示例', '## 结论', '```', '',
+      entry(1), '', entry(2), '', entry(3), '', entry(4), '', entry(5), '', entry(6), '', entry(7), '',
+      '## 结论', '', '结论正文：今天把日志围栏的转存口径修好了。', '',
+    ].join('\n');
+    const logPath = path.join(MEM(s), 'log', `${TODAY}.md`);
+    write(logPath, log);
+    const r = kom(['tidy'], s);
+    assert('F1 日志围栏夹具 tidy 退出 0', r.code === 0, r.out + r.err);
+    const after = read(logPath) || '';
+    const arc = read(path.join(MEM(s), 'log', 'archive', `${TODAY}.md`)) || '';
+    // 修复前只搬 1 条（围栏里那条），搬完分区空了、文件仍 21KB；修复后两条真条目转出，文件回到预算内
+    assert('F1 转出两条真条目（围栏行不计入）', (r.out.match(/「完成」分区早期 (\d+) 条/) || [])[1] === '2', r.out);
+    assert('F1 围栏示例行留在主日志', after.includes('- [x] 完成事项示例'), after.slice(0, 200));
+    assert('F1 主日志围栏仍成对', (after.match(/^```/gm) || []).length === 2, String((after.match(/^```/gm) || []).length));
+    assert('F1 围栏内容未进归档', !arc.includes('完成事项示例'), arc.slice(0, 200));
+    assert('F1 真条目进了归档', arc.includes('真完成1') && arc.includes('真完成2'), arc.slice(0, 200));
+    assert('F1 瘦身后文件回到 16KB 预算内', Buffer.byteLength(after, 'utf8') <= 16 * 1024, String(Buffer.byteLength(after, 'utf8')));
+    assert('F1 结论分区原样保留', after.includes('结论正文：今天把日志围栏的转存口径修好了。'));
+  }
+
+  {
+    // F4：「下一步」转存区里的围栏示例也是代码原文——整块跳过，归档里不能出现半截围栏。
+    const s = tidySandbox([
+      '# 未竟事项', '',
+      '## 当前焦点', '', '- [ ] 当前事项', '',
+      '## 下一步', '',
+      `- [ ] 最新条目甲：${'x'.repeat(3000)}`,
+      `- [ ] 最新条目乙：${'x'.repeat(3000)}`,
+      '示例格式：', '', '```', '- [x] 围栏里的示例勾行', '```', '',
+      `- [ ] 旧条目丙：${'x'.repeat(3000)}`,
+      `- [ ] 旧条目丁：${'x'.repeat(3000)}`, '',
+      '## 备注 / 现场状态', '', `- ${TODAY} 现场正常`, '',
+    ].join('\n'));
+    const r = kom(['tidy'], s);
+    assert('F4 下一步围栏夹具 tidy 退出 0', r.code === 0, r.out + r.err);
+    const loops = read(path.join(MEM(s), 'open-loops.md')) || '';
+    const arc = read(path.join(MEM(s), 'open-loops-archive.md')) || '';
+    // 修复前 blocks 含围栏行：keep 2 后搬 3 条（示例 + 丙 + 丁）；修复后围栏行不出现在 blocks，搬 2 条
+    assert('F4 只搬两条围栏外条目', (r.out.match(/「下一步」(\d+) 条/) || [])[1] === '2', r.out);
+    assert('F4 围栏示例行留在棒上', loops.includes('围栏里的示例勾行'), loops);
+    assert('F4 棒上围栏仍成对', (loops.match(/^```/gm) || []).length === 2, String((loops.match(/^```/gm) || []).length));
+    assert('F4 围栏内容未进归档', !arc.includes('围栏里的示例勾行'), arc.slice(0, 200));
+    assert('F4 旧条目丙丁进了归档', arc.includes('旧条目丙') && arc.includes('旧条目丁'), arc.slice(0, 200));
   }
 
   // ---------- 决策轮转：[已废弃] 整节 → decisions-archive ----------

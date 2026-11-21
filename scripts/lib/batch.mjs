@@ -198,8 +198,8 @@ export function addResidueLine(b, id, text) {
 
 // 批次流转内的焦点刷新：setFocus 缺失接力棒时只返回 false，事务里必须当成写失败回滚，
 // 否则会出现「卡片已流转、焦点水位没变」的假成功。
-function focusWatermark(proj, text) {
-  if (!setFocus(proj, text, { quiet: true })) {
+function focusWatermark(proj, text, opts = {}) {
+  if (!setFocus(proj, text, { quiet: true, ...opts })) {
     throw new Error('接力棒刷新失败（open-loops.md 缺失或缺少当前焦点分区）');
   }
 }
@@ -349,7 +349,8 @@ function batchSubDone(proj, b, args) {
     const residues = residueLines(b);
     focusWatermark(proj, next
       ? `${b.name}：${seg} → 下一步 ${next.id} ${next.desc}`.trim()
-      : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`);
+      : `${b.name}：全部 ${b.cards.length} 卡完成 ✅${residues.length ? `（残留 ${residues.length} 条待清，见批次文件）` : ''}`,
+      next ? {} : { done: true }); // 全完成水位行勾成 [x]：换防时按完成态进 log（B77）
   });
   if (args.options.residue) info(`已记残留：${id} → ${args.options.residue}`);
   info(next ? `下一卡：${next.id} ${next.desc}`.trim() : '批次卡片已全部完成，可 kom batch close');

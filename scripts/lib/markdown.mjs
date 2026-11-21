@@ -25,21 +25,25 @@ export function sectionTitle(line) {
   return m ? m[1].trim() : null;
 }
 
-// 分区边界（## 标题定位）：head = 标题行，start = 正文首行，end = 下一个 ## 或文末
-export function sectionBounds(lines, re) {
-  const head = lines.findIndex(l => re.test(l.trim()));
+// 分区边界（## 标题定位）：head = 标题行，start = 正文首行，end = 下一个 ## 或文末。
+// 第三参 fenced（fenceStates 结果）可选：传入后围栏内的 `##` 不算边界——代码原文里的
+// 伪标题不能截短分区，否则围栏后的真实条目整体落在扫描区间外（F1/F4）。
+export function sectionBounds(lines, re, fenced = null) {
+  const head = lines.findIndex((l, i) => !(fenced && fenced[i]) && re.test(l.trim()));
   if (head === -1) return null;
   let end = lines.length;
   for (let i = head + 1; i < lines.length; i++) {
-    if (SECTION_BOUNDARY_RE.test(lines[i])) { end = i; break; }
+    if (SECTION_BOUNDARY_RE.test(lines[i]) && !(fenced && fenced[i])) { end = i; break; }
   }
   return { head, start: head + 1, end };
 }
 
-// 顶层列表条目 → 行下标组（缩进子行随父）；兼容有序（N. ）与无序（- ）
-export function itemBlocks(lines, start, end) {
+// 顶层列表条目 → 行下标组（缩进子行随父）；兼容有序（N. ）与无序（- ）。
+// 第三参 fenced 可选：围栏内的 `- [x]` 是示例原文，不是条目起点，不能当块搬走（否则拆散围栏）。
+export function itemBlocks(lines, start, end, fenced = null) {
   const out = [];
   for (let i = start; i < end; i++) {
+    if (fenced && fenced[i]) continue;
     if (!ITEM_LINE_RE.test(lines[i])) continue;
     const idx = [i];
     let j = i + 1;

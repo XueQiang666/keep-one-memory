@@ -1,31 +1,36 @@
 # 代码 bug 与架构缺陷修复排期（2026-11-21 第四轮审计）
 
 - 来源：`research/kom-bug-arch-audit_final.md`（第四轮独立审计，HEAD a6b1c22 / 0.0.65）
-- 状态：待排期（本轮只审不改；2026-11-21 评审后口径修订）
+- 状态：批一已落地（0.0.66，2026-11-21）；其余待排期（2026-11-21 评审后口径修订）
 - 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡）
 - 编号沿用审计报告 F/B/E/G/R 前缀；每卡带验收标准与负向探针要求
 - 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿）；ARCH-2 以 B45 卡为前置
 - 修复纪律：按项目约定自动升 patch、三处版本同改同一次提交；多笔批量修复整批修完统一跑一次全量 gate；每笔针对性验证（目标单测红→绿）
+- 批一交付证据（0.0.66，2026-11-21）：`npm test` 3027 通过 / 0 失败（基线 3005，新增 22 条断言，集中在组 32 与组 82）；`npm run check` 89/89；质量闸 `docs/quality/history.jsonl` 记 0.0.66（task 3/3 · canary 1/1 · neg 1/1，检索主路径未动故分数与 0.0.65 一致）
 
-## 批一：数据完整性与判定同源（P1/P2，建议优先）
+## 批一：数据完整性与判定同源（P1/P2，建议优先）✅ 0.0.66 落地
 
-- [ ] F1 trimDailyLog 补围栏守卫
+- [x] F1 trimDailyLog 补围栏守卫
   - 改动：`scripts/lib/tidy.mjs` trimDailyLog（L279-321）引入 fenceStates，围栏内行不参与 itemBlocks 枚举（与 tidyLoops L126 同款）
   - 验收：>16KB 日志含围栏夹具，tidy 后围栏内示例行不被转存、主文件围栏完整；负向探针：同夹具修复前转出 N 条、修复后转出 N-1 条（围栏行不再计入）
   - 回归：自测新增组（日志裁剪围栏感知），既有 tidy 组不红
-- [ ] F4 trimLoopsBudget 补围栏守卫
+  - 落地（0.0.66）：`sectionBounds`/`itemBlocks`（`scripts/lib/markdown.mjs:28-49`）增可选 `fenced` 参数——围栏内伪 `##` 不再截短分区、伪条目不再起点；`trimDailyLog` 每轮重算 `fenceStates` 后传入，`blockMovesWhole`（tidy.mjs:275-281）挡住跨块围栏。组 32 夹具改为 7 条 ×3000B 真完成（总 ~21.4KB）+ 围栏示例（含伪 `## 结论`）：修复前“完成”分区只转出 1 条且围栏内 `##` 截短分区后停摆，修复后转出 2 条；断言示例行留棒、``` 成对=2、归档含真完成 1/2 不含示例、瘦身后 ≤16KB、结论分区保留。
+- [x] F4 trimLoopsBudget 补围栏守卫
   - 改动：`scripts/lib/tidy.mjs` trimLoopsBudget（L454-546）内每个 itemBlocks 调用点（L490 主循环、L509 scene 分区）都须有 fenceStates（函数级，不是单点补丁）
   - 验收：“下一步”超 8KB 且围栏在转存区夹具，围栏内行不被拆走、归档含完整围栏；负向探针同 F1
   - 回归：既有棒硬预算组不红
-- [ ] B77 setFocus 完成态只认 checkbox
+  - 落地（0.0.66）：`trimLoopsBudget` 函数级取 `const fenced = fenceStates(lines)`（tidy.mjs:470），传 nextSec/sceneSec、`### 调试现场` 子分区扫描加 `!fenced[i]`、next 与 scene 两处 `itemBlocks` 均传 fenced，移动循环与 scene 过滤都过 `blockMovesWhole`。组 32 夹具：4 条 ×3000B“下一步”条目（甲/乙/丙/丁），围栏示例块夹在乙与丙之间——修复前按块边界转走 3 条并拆散围栏，修复后转 2 条、围栏示例整块留棒、归档含丙丁且无示例、主文件 ``` 成对=2。
+- [x] B77 setFocus 完成态只认 checkbox
   - 改动：`scripts/lib/loops.mjs:82` 与 `scripts/lib/loops.mjs:102` 的完成态判定统一走 doneState(t) 单点：只认 DONE_CHECKBOX_RE（`scripts/lib/markdown.mjs:18` `/^(?:-|\d+\.)\s*\[x\]/`），去掉 `t.includes('✅')`；如要保留 batch 水位行语义，则识别“→ 下一步”结构判未竟，不认正文任意 ✅
   - 验收：焦点 `- [ ] 批次甲：W1 ✅(0.1.0) → 下一步 W2 尚未开工` 换防后“W2 尚未开工”进“下一步”而非 log“完成”；纯完成态勾行（`- [x]`）仍转 log；连续换防两次不产生重复条目
   - 回归：batch done 水位接力组、反馈#9 完成态归档组、换防重复组不红
-- [ ] B45 lifecycle/ui 对 decisions 用 ADR 解析
+  - 落地（0.0.66）：新增 `doneState(line)` 单点（loops.mjs:43-48）只认 `- [x]`；setFocus 归档判定与 nextBodies 判重两处同用；`setFocus` 支持 `opts.done` 写 `- [x]`，`batchSubDone` 全完成水位行经 `focusWatermark(proj, text, { done: true })`（batch.mjs:201/349-353）勾成完成态，换防时按模板进当日 log。组 32 反馈#9 断言翻转：`- [ ]` 含 ✅ 的水位行进“下一步”、不写 log“完成”，第二次换防后 `/W9 ✅/g` 计数=1（不重复）；纯 `- [x]` 仍进 log。
+- [x] B45 lifecycle/ui 对 decisions 用 ADR 解析
   - 改动：`scripts/lib/lifecycle.mjs:62` 的 `searchUnits(md)` 对 decisions.md 传 `{ adr: true }`（或按 `scripts/lib/search.mjs:376` 双解析：先 ADR 再条目）；`scripts/lib/ui.mjs:83` fileHealth 的条目计数改用同一解析口径，避免一条决策被计成多行
   - 验收：`kom search` 输出的 decisions id 能被 `kom reflect --cold` 读回，不报“未命中”；`kom ui` fileHealth 的 decisions 条目数不虚高（单条决策计 1）；search 与 --cold 两侧 fp 有交集
   - 回归：lifecycle 冷判定组、ui 体检组不红
   - 依赖：ARCH-2 的往返断言以本卡为前置
+  - 落地（0.0.66）：`enumerateEntries`（lifecycle.mjs:64）改 `searchUnits(md, { adr: f === 'decisions.md' })`，ui.mjs fileHealth 走同一枚举自动同源。组 82 新增 ②-b：两条 ADR 夹具冷计数=2，`kom search` 取 `decisions.md:<fp>` 后 `kom reflect --cold` 退出 0 且含“不冷：展示账最近”不含“未命中”，`kom ui` 的 decisions 条目数=4（标题+引言+2 节，旧口径按行 7）。
 
 ## 批二：错误处理架构（P1，拆 3 张子卡）
 

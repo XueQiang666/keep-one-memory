@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.66 — 2026-11-21
+
+### 修复：第四轮审计批一（F1 / F4 / B77 / B45）——围栏原文不拆、完成态单点、决策解析同源
+
+- **F1 日志转存拆围栏**：`trimDailyLog` 不再把“完成”分区围栏里的 `- [x]` 示例当条目搬走，`## 结论` 也在围栏内时不被误判为分区边界。修法是给 `sectionBounds` / `itemBlocks`（`scripts/lib/markdown.mjs`）加可选 `fenced` 参数，`scripts/lib/tidy.mjs` 每轮重算 `fenceStates` 后传入；再用 `blockMovesWhole(b, fenced)` 保证跨块边界的围栏整块留棒。修复前围栏内的伪 `##` 会截短分区、搬走一条示例后瘦身停摆（文件仍超 16KB）。
+- **F4 接力棒转存拆围栏**：`trimLoopsBudget` 的 `## 下一步` / `## 备注` 两处 `itemBlocks` 同样传 `fenced`，备注区的 `### 调试现场` 子分区扫描跳过围栏行；转存区里的围栏示例整块不搬，归档不出现半截代码块。
+- **B77 完成态判定单点**：新增 `doneState(line)`（`scripts/lib/loops.mjs`）只认 `- [x]` 复选框契约，正文含 ✅ 不再等于整条焦点完成。`setFocus` 归档判定与 `nextBodies` 判重两处同用该单点；`batchSubDone` 全完成水位行改为写 `- [x]`（`scripts/lib/batch.mjs`），换防时进当日 log。修复前 `… W1 ✅ → 下一步 W2` 被误当完成态，W2 随快照沉进 log、“下一步”丢失未竟项。
+- **B45 决策解析同源**：`enumerateEntries`（`scripts/lib/lifecycle.mjs`）对 `decisions.md` 传 `{ adr: true }`，与 `searchMemory` 的 ADR 解析同一口径。修复前一条决策被拆成标题＋每行正文，`kom reflect --cold` 的指纹与 `search` 展示账对不上（展示过仍判冷、search id 读回报未命中），`kom ui` 决策条目数按行虚高。
+- **自测**：组 32 新增 F1/F4 围栏夹具（负向探针：修复前分别只搬 1 / 搬 3 条，修复后 2 / 2 条，断言围栏成对、示例未进归档）；组 82 新增 B45 同源组（ADR 冷计数、search id 读回、ui 计数）；既有反馈#9 断言按 B77 翻转（`- [ ]` 含 ✅ 进“下一步”，`- [x]` 仍转 log）并补连续换防不重复。
+- **文档**：`docs/issue/2026-11-21-00-bug-arch-backlog.md` 批一四卡勾核，改动与验收证据写在各自卡下；`research/kom-bug-arch-audit_final.md` 无口径变化。
+
 ## 0.0.65 — 2026-11-21
 
 ### 新增：P7 严格 AND 度量通道（searchStrict 单点）——修掉扩展轮漂移漏洞

@@ -87,6 +87,41 @@ function G82() {
     assertIncludes('M9 未命中指回 search', bad.err, 'kom search');
   }
 
+  // ---------- ②-b B45：decisions.md 必须与 search 同一 ADR 解析口径 ----------
+  // 修复前 lifecycle 用非 ADR 解析：一条决策拆成标题 + 每行正文，条数虚高、指纹与
+  // search 展示账对不上——search 展示过的 ADR 在冷判定里仍算「从未展示」。
+  {
+    const s = sandbox({ git: true });
+    kom(['init'], s);
+    write(path.join(MEM(s), 'decisions.md'), [
+      '# 决策记录（decisions）', '',
+      '> 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。', '',
+      `### ${DAYS_AGO(100)} · 独特词锚：ADR 决策甲`,
+      '- 决定：采用甲口径',
+      '- 缘由：检索性能',
+      '',
+      `### ${DAYS_AGO(100)} · 独特词帆：ADR 决策乙`,
+      '- 决定：采用乙口径',
+      '',
+    ].join('\n'));
+    const before = kom(['reflect', '--cold'], s);
+    assertIncludes('B45 冷判定按 ADR 节计数（2 条）', before.out, '冷条目 2 条');
+    const sid = searchIdOf(s, '独特词锚');
+    const idm = String(sid).match(/decisions\.md:([a-f0-9]{10})$/);
+    assert('B45 search 取到 ADR 的 id', !!idm, String(sid));
+    const q = kom(['reflect', '--cold', `decisions.md:${idm ? idm[1] : ''}`], s);
+    assert('B45 search 的 fp 能被冷判定读回（退出 0）', q.code === 0, `exit=${q.code} ${q.err.slice(0, 120)}`);
+    assertIncludes('B45 展示过的 ADR 不冷', q.out, '不冷：展示账最近');
+    assert('B45 不报未命中', !q.out.includes('未命中'), q.out.slice(0, 300));
+    // 体检面板同一解析口径：ADR 单元（标题 + 引言 + 2 节）4 条；旧口径按行拆成 7 条
+    const ui = path.join(s.dir, 'ui.html');
+    const u = kom(['ui', '--out', ui], s);
+    assert('B45 ui 退出 0', u.code === 0, u.out + u.err);
+    const html = read(ui) || '';
+    const row = html.match(/<td>decisions\.md<\/td><td class="num">(\d+)<\/td>/);
+    assert('B45 体检按 ADR 单元计数（4 条）', row && row[1] === '4', String(row && row[1]));
+  }
+
   // ---------- ③ 废弃排除 + 无日期交代 + cap / coldDays 参数真生效 ----------
   {
     const s = sandbox({ git: true });

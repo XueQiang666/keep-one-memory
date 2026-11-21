@@ -272,6 +272,14 @@ const logTotalBytes = (proj) => cfgInt(proj, 'budget.logTotalKB') * 1024;
 const logMergeDays = (proj) => cfgInt(proj, 'budget.logMergeDays');
 const logMergeMinAgeDays = (proj) => cfgInt(proj, 'budget.logMergeMinAgeDays');
 
+// 转存块的围栏完整性（F1/F4）：块内可以包含围栏（代码示例常挂在条目下），但围栏必须
+// 整段落在块内——块尾之后仍是围栏行，说明块边界把围栏截断了，宁可整块不搬也不拆散原文。
+// 起始行本身在围栏内的情况由 itemBlocks(…, fenced) 直接跳过，不会进到这里。
+function blockMovesWhole(b, fenced) {
+  const last = b.idx[b.idx.length - 1];
+  return !(last + 1 < fenced.length && fenced[last + 1]);
+}
+
 // 单日日志超预算：只搬「完成」分区最早的条目（结论/未竟/现场不动）。
 // 日志按时间追加，最早条目在最上面；保留最近的（结论多在文末分区，近期流水才有现场价值）。
 // 一直搬到文件 ≤ logDailyCapBytes(proj) 或只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
@@ -286,9 +294,10 @@ function trimDailyLog(dir, name, opts, capBytes) {
   const moved = [];
   for (let guard = 0; guard < 200; guard++) {
     if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;
-    const sec = sectionBounds(lines, /^##\s*完成/);
+    const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移
+    const sec = sectionBounds(lines, /^##\s*完成/, fenced);
     if (!sec) break;
-    const blocks = itemBlocks(lines, sec.start, sec.end);
+    const blocks = itemBlocks(lines, sec.start, sec.end, fenced).filter(b => blockMovesWhole(b, fenced));
     if (blocks.length <= LOG_DAILY_KEEP_MIN) break;
     const first = blocks[0];
     moved.push(first.text);
@@ -458,14 +467,15 @@ export function trimLoopsBudget(proj, opts = {}) {
   const total = Buffer.byteLength(md, 'utf8');
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
-  const nextSec = sectionBounds(lines, /^##\s*下一步/);
-  const sceneSec = sectionBounds(lines, /^##\s*备注/);
+  const fenced = fenceStates(lines); // 围栏内的伪标题/伪条目都不是可搬对象（F4）
+  const nextSec = sectionBounds(lines, /^##\s*下一步/, fenced);
+  const sceneSec = sectionBounds(lines, /^##\s*备注/, fenced);
   // 「备注」体积只算可转存部分（### 调试现场子分区在排查期永不动）：
   // 判断是否超限与能转什么必须同一口径，否则备注本体未超限也会因调试现场而误触发转存
   let sceneEnd = sceneSec ? sceneSec.end : 0;
   if (sceneSec) {
     for (let i = sceneSec.start; i < sceneEnd; i++) {
-      if (SUBSECTION_LINE_RE.test(lines[i])) { sceneEnd = i; break; }
+      if (!fenced[i] && SUBSECTION_LINE_RE.test(lines[i])) { sceneEnd = i; break; }
     }
   }
   const secBytes = (s) => (s ? Buffer.byteLength(lines.slice(s.start, s.end).join('\n'), 'utf8') : 0);
@@ -487,7 +497,7 @@ export function trimLoopsBudget(proj, opts = {}) {
     const budget = over > 0
       ? Math.max(1024, loopsNextHardBytes(proj) - over) // 整棒超限：先按溢出量压低下一步预算
       : loopsNextHardBytes(proj);
-    const blocks = itemBlocks(lines, nextSec.start, nextSec.end);
+    const blocks = itemBlocks(lines, nextSec.start, nextSec.end, fenced);
     let acc = 0;
     let keep = 0;
     for (const b of blocks) {
@@ -497,6 +507,7 @@ export function trimLoopsBudget(proj, opts = {}) {
       keep++;
     }
     for (const b of blocks.slice(keep)) {
+      if (!blockMovesWhole(b, fenced)) continue; // 围栏跨块边界：整块留棒，不拆散代码原文
       nextMoved++;
       for (const i of b.idx) moveIdx.add(i);
       movedText.push(b.text);
@@ -506,7 +517,8 @@ export function trimLoopsBudget(proj, opts = {}) {
   // ② 「备注」：超 2KB 只留最新一天的带日期行（同一天多条都保留）；无日期行不搬。
   // 「### 调试现场」子分区在排查期永不动。
   if (sceneSec && sceneBytes > loopsSceneHardBytes(proj)) {
-    const dated = itemBlocks(lines, sceneSec.start, sceneEnd)
+    const dated = itemBlocks(lines, sceneSec.start, sceneEnd, fenced)
+      .filter(b => blockMovesWhole(b, fenced))
       .map(b => ({ b, d: (b.text.match(/\d{4}-\d{2}-\d{2}/) || [])[0] }))
       .filter(x => x.d);
     const newest = dated.reduce((m, x) => (m && m >= x.d ? m : x.d), null);
