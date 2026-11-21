@@ -11,14 +11,13 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] ① 自动起账 ✅(0.0.63，功能 c3a6d85，全部已提交待推) → 下一步 ② P6 候选膨胀压测 → 依据: docs/plan/2026-11-20-option-a-preconditions.md §四、decisions.md 2026-11-21（2026-11-21）
+- [ ] ② P6 候选膨胀压测 ✅(0.0.64，功能 e8d75d7，A 实测出局，全部已提交待推) → 下一步 ③ P7 严格 AND 通道 → 依据: docs/plan/2026-11-21-p6-candidate-bloat-report.md、decisions.md 2026-11-21 P6 出局（2026-11-21）
 
 ## 下一步
-- ② P6 候选膨胀压测：造「一词出现在 200+ 文档」的数据集，量 A 的 p95 与 `BM25_MAX_DOCS=200` 尾部降级触发率——一放宽就撞降级则 A 直接出局。
-- ③ P7 严格 AND 通道：给 bench 留一条不吃 A 的度量路径，否则 A 上线后历史基线全部作废。
+- ③ P7 严格 AND 通道：给 bench 留一条不吃 A 的度量路径，否则 A 上线后历史基线全部作废。（0.0.64 注：A 已被 P6 实测出局，P7 紧迫性下降；但 minCovOverride 评测参数已存在，P7 可顺势把「严格 AND 度量口径」成文锁住，防未来重开 A 时基线漂移。）
 - 漏检账本裁决（0.0.63 起自动起账）：真实零命中会自动落 `local/reflect/misses.jsonl`（无期望），status/reflect 提示待裁决——攒样本时逐条裁决“该不该找到”，该找到的补 `kom log` miss: 行；P1「≥20 例语义型漏检」靠它累积（口径见 decisions.md 2026-11-21）。
 - 宿主级 SessionEnd 触发核对（需用户本人操作，API stop 不算）：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台待实测——会话需先动过共享记忆再真实退出应用（touched 门），之后看 `local/pending/<日期>.json` 的 runs/lastAt 是否推进。
-- paraphrase / 方案 A 前置：题集 28 题（20 正 / 8 负，R@5 0/20 · negFp 0 · 控制跑 1.000）；清单见 `docs/plan/2026-11-20-option-a-preconditions.md`——P0（A 相对 C 的增量证据）为空，暂不立项。
+- paraphrase / 向量前置：题集 28 题（20 正 / 8 负，R@5 0/20 · negFp 0 · 控制跑 1.000）；清单见 `docs/plan/2026-11-20-option-a-preconditions.md`——方案 A 已 P6 出局（0.0.64），向量判据仍须三条同时满足，P1 样本靠自动起账累积。
 
 ## 悬而未决
 
@@ -30,8 +29,8 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.63；自测并行 2919 通过 / 0 失败（150.7s，6 worker），`npm run check` 86 / 86；质量闸 task 3/3 · canary 1/1 · neg 1/1（history 末行 v0.0.63）
-- 现场：0.0.63 代码 + 记忆层已全部落盘待提交；上一笔接力提交 `6489a49` 与本次改动一起待推（远端仍在 `19647b3`）；push 前用 `git ls-remote origin refs/heads/master` 核对远端 HEAD，别只信本地 ahead 计数
+- 版本 0.0.64；自测并行 2980 通过 / 0 失败（131.7s，6 worker），`npm run check` 88 / 88；质量闸 task 3/3 · canary 1/1 · neg 1/1（history 末行 v0.0.64）
+- 现场：0.0.63 + 0.0.64 全部已提交（功能锚 c3a6d85 / e8d75d7），全部待推（远端仍在 `19647b3`）；push 前用 `git ls-remote origin refs/heads/master` 核对远端 HEAD，别只信本地 ahead 计数
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN 只有 SessionStart（宿主无 SessionEnd 事件）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 CLI：不读 `~/.kimi-code`、`config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写（`--target=kimi-code` 本机无法验证）；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），已实测生效
 审计遗留 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53），权威清单与逐条证据见 `docs/issue/2026-11-15-00-deep-audit.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
