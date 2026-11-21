@@ -95,6 +95,7 @@ import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdBench } from './lib/bench.mjs';
 import { cmdBoot } from './lib/boot.mjs';
 import { cmdBenchPairwise, cmdBenchScale } from './lib/scale.mjs';
+import { cmdBenchBloat } from './lib/bloat.mjs';
 import { cmdCapture } from './lib/capture.mjs';
 import { cmdConfig, loadDefaults } from './lib/config.mjs';
 import { cmdImprove } from './lib/improve.mjs';
@@ -302,6 +303,11 @@ function usage() {
                              纯内存夹具，不建沙箱、不碰真实记忆层；输出首末档斜率判定
                              条目超限（cross.pairwiseMaxEntries）时的降级计数在
                              status --cross / tidy --global 输出里，不在这里
+  kom bench --bloat <docs[,docs…]> [--rounds 1..20] [--json]
+                             候选膨胀压测（P6，方案 A 前置）：一日志一文档、每文档 1 条含高频词，
+                             n=3/n=4 查询对照 严格AND vs A(minCov=ceil(n/2)) 的候选数、膨胀倍数、
+                             BM25_MAX_DOCS=200 尾部降级触发与冷/热读耗时；A 任一档撞降级即出局判据
+                             夹具在临时沙箱；账本落 local/reflect/bloat.jsonl
   kom ui [--out <路径|->] [--open]
                              只读单页健康面板：条目/冷条目/废弃/待确认、文件健康表、冷条目榜、
                              未收口（焦点/下一步/断链/capture 快照）、近 30 天活跃度
@@ -371,9 +377,10 @@ try {
     case 'harvest': cmdHarvest(args); break;
     case 'capture': cmdCapture(args); break;
     case 'bench':
-      // 三种口径互斥：--from 跑真实语料（质量），--scale 跑单项目规模，--pairwise 跑两两内核（O(n²)）
+      // 四种口径互斥：--from 真实语料（质量），--scale 单项目规模，--pairwise 两两内核（O(n²)），--bloat 候选膨胀（P6）
       if (String(args.options?.scale || '').trim()) cmdBenchScale(args);
       else if (String(args.options?.pairwise || '').trim()) cmdBenchPairwise(args);
+      else if (String(args.options?.bloat || '').trim()) cmdBenchBloat(args);
       else cmdBench(args);
       break;
     case 'ui': cmdUi(args); break;

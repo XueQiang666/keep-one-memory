@@ -28,6 +28,7 @@ function G117() {
     search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'tokenize'],
     improve: ['base', 'config', 'doctor', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
+    bloat: ['base', 'lock', 'project', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],

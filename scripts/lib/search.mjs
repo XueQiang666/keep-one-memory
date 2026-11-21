@@ -275,7 +275,11 @@ function dedupeGroups(groups) {
 // degrade：零命中降级开关。用户侧 `kom search` 恒开；度量路径（bench / reflect --eval / --replay）
 // 传 false——它们量的是严格 AND 的引擎，放宽属于用户侧兜底，混进度量会让漏检账本
 // 把「放宽后捞到」记成「已修复」，也会让跨版本分数不可比（组 108 的 B10 锁着这条）。
-export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true }) {
+// minCovOverride：**仅评测用**（P6 候选膨胀压测）——把主路径入列阈值压到指定组数，
+// 模拟方案 A（全局放宽 AND，minCov=ceil(n/2)）的候选集；用户侧命令不暴露此参数，
+// 默认 null 时行为与原来逐字节一致。传值时跳过扩展与降级轮（A 的语义就是主路径直接放宽，
+// 三轮兜底不存在），保证量到的就是 A 单独的候选面。
+export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true, minCovOverride = null }) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(globalHome, f) });
@@ -324,6 +328,8 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   for (let attempt = 0; attempt < 3; attempt++) {
     let seen = null;
     let groups;
+    // 评测专用放宽（P6）：只跑主路径一轮，扩展/降级轮都不存在——量的是 A 单独的候选面
+    if (minCovOverride != null && attempt > 0) break;
     if (attempt === 1) {
       // 低命中扩展（D-14）：首轮命中够多就不扫第二遍；没生成备选也不产噪
       if (!expanded || hits.length >= LOW_HIT_MIN) continue;
@@ -347,7 +353,10 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     }
     // 每词一组备选：组内任一命中即算（OR），组数达标才入列。
     // 主路径的 minCov = 组数，等价于原来的 groups.every(...) —— 旧排序与旧断言不受影响。
-    const minCov = degradation ? degradation.minCov : groups.length;
+    // minCovOverride（评测专用）夹在 1..组数：越界值静默夹取，不给「传 0 变全量」留暗门。
+    const minCov = minCovOverride != null
+      ? Math.min(groups.length, Math.max(1, Math.floor(minCovOverride)))
+      : degradation ? degradation.minCov : groups.length;
     for (let order = 0; order < unique.length; order++) {
       const t = unique[order];
       if (scope !== 'all' && !(scope === 'archive' ? t.archive : t.category === scope)) continue;
@@ -433,7 +442,9 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     b.titleHits - a.titleHits || b.exactTier - a.exactTier || b.bm25 - a.bm25 ||
     a.order - b.order || a.unit.start - b.unit.start);
   if (tail.length) hits.splice(0, hits.length, ...ranked, ...tail);
-  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related };
+  // bm25Tail：尾部降级真的生效时留在返回值里（候选总数 - 打分数），压测据此算触发率；
+  // 未触发恒为 0，既有调用方解构不受影响。
+  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
 }
 
 export function cmdSearch(args) {

@@ -34,3 +34,4 @@
 {"version":"0.0.61","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"SKILL.md 标准化：frontmatter 补 metadata(emoji/requires) + 新增何时使用与输出标准 + 三个时刻改名执行清单 + en 镜像同序（0.0.61）"}
 {"version":"0.0.62","date":"2026-11-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.62 过程进开场：recall 摘要带每日 LESSON、收尾要求留路径与依据指针"}
 {"version":"0.0.63","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.63 漏检账本自动起账（P1）：search 真零命中机械落账，期望留给裁决；组126"}
+{"version":"0.0.64","date":"2026-11-21","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.0.64 P6 候选膨胀压测（bench --bloat）：方案 A 实测出局（201 文档起撞 BM25 尾部降级）；组127"}

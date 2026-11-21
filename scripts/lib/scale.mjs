@@ -221,6 +221,9 @@ export function cmdBenchPairwise(args) {
   if (args.options?.from || args.options?.with || String(args.options?.scale || '').trim()) {
     fail('--pairwise 不能与 --from/--with/--scale 同用：口径互斥（语料质量 / 单项目规模 / 两两内核）');
   }
+  if (String(args.options?.bloat || '').trim()) {
+    fail('--pairwise 不能与 --bloat 同用：口径互斥（两两内核 / 候选膨胀）');
+  }
   const sizes = parseScaleSizes(raw, undefined).sizes;
   const tooBig = sizes.filter(n => n > PAIRWISE_MAX_SIZE);
   if (tooBig.length) fail(`--pairwise 档位上限 ${PAIRWISE_MAX_SIZE}（O(n²) 会更慢，压测本身成了负担）：${tooBig.join(',')}`);
@@ -388,6 +391,9 @@ export function cmdBenchScale(args) {
   }
   if (String(args.options?.pairwise || '').trim()) {
     fail('--scale 不能与 --pairwise 同用：一个量单项目规模，一个量两两内核（两种口径不能混）');
+  }
+  if (String(args.options?.bloat || '').trim()) {
+    fail('--scale 不能与 --bloat 同用：一个量单项目规模，一个量候选膨胀（两种口径不能混）');
   }
   if (args.flags?.verbose) fail('--verbose 只用于 --from 语料模式：--scale 规模压测的输出已经逐档给全字段');
   const { sizes, rounds } = parseScaleSizes(rawScale, args.options?.rounds);

@@ -72,8 +72,10 @@ function sortKeys(o) {
 }
 
 export function cmdBench(args) {
-  // 开关适用性：--rounds 只属规模压测，静默接受再忽略等于无声失效（与 args.mjs 的原则一致）
-  if (String(args.options?.rounds || '').trim()) fail('--rounds 只用于 --scale 规模压测：语料模式按题数跑，没有轮次概念');
+  // 开关适用性：--rounds 只属规模/膨胀压测，静默接受再忽略等于无声失效（与 args.mjs 的原则一致）
+  if (String(args.options?.rounds || '').trim()) fail('--rounds 只用于 --scale/--bloat 压测：语料模式按题数跑，没有轮次概念');
+  // 四口径互斥的兜底（分发顺序保证 scale/pairwise/bloat 先被认领；这里防未来分发顺序改动漏拦）
+  if (String(args.options?.bloat || '').trim()) fail('--from 不能与 --bloat 同用：语料质量与候选膨胀两种口径不能混');
   const from = String(args.options.from || '').trim();
   if (!from) fail('用法：kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]');
   const file = path.resolve(from);

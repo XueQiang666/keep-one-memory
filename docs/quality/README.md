@@ -63,6 +63,7 @@ node scripts/kom.mjs bench --from docs/quality/bench/seed-300.jsonl --json
 node scripts/bench-gate.mjs        # CI 跑的就是这个：断言 r5 >= baseline - 0.02
 node scripts/bench-gate.mjs --from docs/quality/bench/norm-12.jsonl --baseline docs/quality/bench/norm-12.baseline.json
 node scripts/kom.mjs bench --from docs/quality/bench/paraphrase-28.jsonl   # 当前 paraphrase 集：只读数，无门
+node scripts/kom.mjs bench --bloat 100,200,300,500,1000 --rounds 7 --json  # P6 候选膨胀：A 撞 BM25 尾部降级即出局（0.0.64 实测已出局）
 ```
 
 - **只在相对基线上判定**：题目难易变化不该被读成质量变化；要调阈值先改 `baseline.json` 并在 PR 里说明原因。
@@ -71,4 +72,4 @@ node scripts/kom.mjs bench --from docs/quality/bench/paraphrase-28.jsonl   # 当
 - `bench` 不写真实记忆层，只往项目 `local/reflect/metrics.jsonl` 追加一行 `cmd:"bench"`；`KOM_BENCH_KEEP=1` 可保留沙箱排查。
 - **paraphrase-28 是种子集，不是自证集**：漏检账本自 0.0.63 起由 search 真零命中自动起账（`misses.jsonl`，无期望待裁决），但已裁决样本仍不足以从真实 miss 长出题集；本集是从 16 题扩到 28 题做量杯（2026-11-20 扩容：+8 正 +4 负，只增不删）；后续真实 miss 按题只增不删。当前 R@5 = 0 是「字面 AND + 空 glossary」的预期读数，表示语义缺口有多大，**不单独构成向量立项依据**（设计档三条判据须同时满足）。控制跑（正例 `q` 换成 `anchor`，set=`paraphrase-28-control`）应得 R@5 = 1.000 / MRR@5 0.975，用来证明接线没错；不跟 seed-300、也不跟 paraphrase-16 互比。
 - **两条真实零命中查询没入集**：2026-11-18「复审 final_review 文档复审」与 2026-11-20「孤儿层」是真实发生的零命中，但「该不该找到」尚未裁决——把未裁决的期望写进评测，等于替引擎定错标准。裁决后按同样格式补题。
-- **n-03/n-04 是近似负例，口径待重做**：它们的查询词在语料里能找到，但没在同一 unit 内共现，所以当前字面引擎仍零命中；这只说明没被误伤，不说明定义正确。方案 A（放宽 AND）立项时必须重做负例定义——放宽后这类题会开始假阳性，正是精度探针要测的东西。
+- **n-03/n-04 是近似负例，口径待重做**：它们的查询词在语料里能找到，但没在同一 unit 内共现，所以当前字面引擎仍零命中；这只说明没被误伤，不说明定义正确。方案 A 已于 0.0.64 被 P6 实测出局（`docs/plan/2026-11-21-p6-candidate-bloat-report.md`）；若未来候选面问题解决后重开 A，仍须先重做负例定义——放宽后这类题会开始假阳性，正是精度探针要测的东西。
