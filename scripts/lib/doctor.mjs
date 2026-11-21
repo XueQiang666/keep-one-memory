@@ -121,8 +121,10 @@ export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
 // 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）。
 // 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
 // 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
+// config.defaults.json 例外收进来（B42）：它是运行时读的默认配置（grep 不到就等于装了旧版默认值），
+// 拷贝安装点缺了或改了它，doctor 必须报差异，否则默认值漂移无声无息。
 const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
-const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
+const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
 export function isDeliverable(rel) {
   return DELIVERABLE_FILE_RE.test(rel);
 }

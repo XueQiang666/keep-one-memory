@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.69 — 2026-11-21
+
+### 修复：第四轮审计批五（B42 / B21）——默认配置计入交付物、编辑器写入护栏单点
+
+- **B42 交付物清单漏 config.defaults.json**：`scripts/lib/doctor.mjs` 的 `DELIVERABLE_FILE_RE` 增 `config\.defaults\.json`。它不在 `DELIVERABLE_DIRS` 的三个目录里，旧清单只按 `SKILL.md` / `scripts/**/*.mjs` / `references/**/*.md` / `templates/**` 收——拷贝安装点缺了这个文件或默认值被改过，doctor 一律判“一致”，默认值漂移无声无息。
+- **B21 编辑器写入护栏只覆盖 wire**：`underTmp` 与写入护栏上收到 `scripts/lib/base.mjs` 单点（`underTmp` / `assertEditorWriteSafe`），wire / unwire、install（技能链接）、hooks（`hook install` / `hook uninstall`）四处共用；删除 wire.mjs 与 install.mjs 各自内联的那一份。修复前 `kom hook install` 在 KOM_HOME 指向临时目录、编辑器配置根是真实目录时照样写盘——装出来的 hook 指向随时被清理的路径。
+- **行为变化**：`kom hook install` / `kom hook uninstall` 在“源目录在临时目录、配置根真实”时退出 1 并给 `unset KOM_HOME` 与 `--force` 两条出路（与 wire 同文案口径）；沙箱自测两边都在临时目录时不受影响。
+- **自测**：新增组 131——B42 交付物判定与“完整拷贝 doctor 干净 / 抽掉 config.defaults.json 即报差异”行为探针；B21 的 underTmp 与护栏“只在 base.mjs 定义”源码守卫、三个入口引用断言、hook install 拒写（真实配置零改动）与沙箱不误拦、正常安装仍落盘。
+- **回归**：组 35（wire 临时目录拒写）与组 110（hook 安装）原断言未改，仍全绿。
+
 ## 0.0.68 — 2026-11-21
 
 ### 修复：第四轮审计批四（F3 / B33 / B32 / B79）——压测不再爆栈、调参度量按时间戳、回流证据带项目名、悬空日期不自证

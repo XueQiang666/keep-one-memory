@@ -5,8 +5,10 @@
 // 五个度量入口全走单点（源码守卫）、strict 参数不泄漏到用户侧。
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { isDeliverable } from '../lib/doctor.mjs';
 
 const LIB = path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib');
 const libSrc = (f) => read(path.join(LIB, f)) || '';
@@ -188,8 +190,84 @@ function G130() {
   assert('B79 悬空指针计数 = 3 条', /悬空指针 3 条/.test(r.out), r.out.slice(0, 400));
 }
 
+// 组 131（0.0.69）：B42 交付物清单收 config.defaults.json；B21 编辑器写入护栏单点
+// 判据：默认配置是运行时读的交付物，拷贝安装点缺了/改了它必须报差异；写真实编辑器配置的
+// 入口（wire / install / hooks）统一过 base.mjs 的 assertEditorWriteSafe，underTmp 只此一份。
+function G131() {
+  group('部署护栏：交付物清单与编辑器写入护栏单点（B42/B21）');
+
+  // ---------- B42：config.defaults.json 计入交付物 ----------
+  assert('B42 config.defaults.json 计入交付物', isDeliverable('config.defaults.json') === true, '');
+  assert('B42 非交付物仍被排除',
+    isDeliverable('docs/issue/x.md') === false && isDeliverable('README.md') === false
+    && isDeliverable('CHANGELOG.md') === false, '');
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const copyDir = path.join(s.tools, '.workbuddy', 'skills', 'keep-one-memory');
+    fs.cpSync(KOM_DIR_FOR_TEST, copyDir, { recursive: true });
+    assert('B42 完整拷贝 doctor 干净', kom(['doctor'], s).code === 0);
+    fs.rmSync(path.join(copyDir, 'config.defaults.json'), { force: true });
+    const r = kom(['doctor'], s);
+    assert('B42 拷贝缺 config.defaults.json → doctor 报差异',
+      r.code === 1 && (r.out + r.err).includes('config.defaults.json'), r.out + r.err);
+  }
+
+  // ---------- B21：护栏与临时目录判定单点 ----------
+  const libFiles = fs.readdirSync(LIB).filter(f => f.endsWith('.mjs'));
+  const defsOf = (re) => libFiles.filter(f => re.test(libSrc(f)));
+  assert('B21 underTmp 只在 base.mjs 定义',
+    JSON.stringify(defsOf(/^export function underTmp|^function underTmp/m)) === JSON.stringify(['base.mjs']),
+    defsOf(/^export function underTmp|^function underTmp/m).join(','));
+  assert('B21 assertEditorWriteSafe 只在 base.mjs 定义',
+    JSON.stringify(defsOf(/^export function assertEditorWriteSafe|^function assertEditorWriteSafe/m)) === JSON.stringify(['base.mjs']),
+    defsOf(/^export function assertEditorWriteSafe|^function assertEditorWriteSafe/m).join(','));
+  for (const f of ['wire.mjs', 'install.mjs', 'hooks.mjs']) {
+    assert(`B21 ${f} 引用共享护栏而非自带一份`, /assertEditorWriteSafe\(/.test(libSrc(f)), f);
+  }
+
+  // ---------- B21 行为：hook install 写真实编辑器配置，护栏必须拦在写盘之前 ----------
+  {
+    let homedirUnderTmp = false;
+    try {
+      const rel = path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(os.homedir()));
+      homedirUnderTmp = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    } catch { /* 保守按不在临时目录处理 */ }
+    const probe = path.join(os.homedir(), '.workbuddy', 'settings.json');
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    if (!homedirUnderTmp) {
+      const before = read(probe);
+      const r = kom(['hook', 'install', '--target=workbuddy'], s, { home: s.home, tools: os.homedir() });
+      assert('B21 hook install 临时目录 home 拒写退出码 1',
+        r.code === 1 && (r.out + r.err).includes('拒写'), r.out + r.err);
+      assertIncludes('B21 hook 拒写点名测试环境变量出路', r.out + r.err, 'unset KOM_HOME');
+      assertIncludes('B21 hook 拒写给 --force 出路', r.out + r.err, '--force');
+      assert('B21 拒写发生在写盘之前（真实配置零改动）', read(probe) === before, probe);
+    } else {
+      assert('B21 homedir 在临时目录 → 护栏形态不适用（跳过）', true, '');
+    }
+  }
+
+  // ---------- B21 行为：沙箱两边都在临时目录时不得误拦，hook 照常安装 ----------
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const conf = path.join(s.tools, '.workbuddy', 'settings.json');
+    write(conf, '{}\n');
+    const r = kom(['hook', 'install', '--target=workbuddy'], s);
+    assert('B21 沙箱两边临时目录 → hook install 不误拦',
+      r.code === 0 && !/拒写/.test(r.out + r.err), r.out + r.err);
+    assert('B21 hook 正常安装仍落进配置', /kom\.mjs/.test(read(conf) || ''), read(conf) || '');
+  }
+}
+
 export const groups = [
   { n: 128, fn: G128 },
   { n: 129, fn: G129 },
   { n: 130, fn: G130 },
+  { n: 131, fn: G131 },
 ];

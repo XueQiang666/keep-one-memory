@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, escapeRe, exists, fail, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, escapeRe, exists, fail, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
@@ -26,23 +26,8 @@ function blockState(content) {
 // 用户自己写的同名标题文件不会被误删（Q3-04）。
 const AUTO_CREATED_MARK = '<!-- kom:auto-created -->';
 
-// 全局写入护栏（wire / unwire 共用）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时，
-// 多半是把测试环境变量带进了真实 shell——写入/删除都会把真实编辑器指针弄坏、必达通道静默断链。
-// 沙箱自测两边都在临时目录下不受影响；确要越线加 --force。
-function assertEditorWriteSafe(args, cmd) {
-  const underTmp = (p) => {
-    let real, tmp;
-    try { real = fs.realpathSync(p); } catch { real = path.resolve(p); }
-    try { tmp = fs.realpathSync(os.tmpdir()); } catch { tmp = path.resolve(os.tmpdir()); }
-    const rel = path.relative(tmp, real);
-    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-  };
-  if (underTmp(GLOBAL_HOME) && !underTmp(TOOLS_HOME) && !args.flags.force) {
-    fail(`拒写：KOM_HOME 指向系统临时目录（${GLOBAL_HOME}），而编辑器配置根（${TOOLS_HOME}）是真实目录——`
-      + `写入会把真实编辑器指针指向临时目录，全局偏好必达通道会静默断链。`
-      + `若为误带的测试环境变量：unset KOM_HOME 后重跑；确认要写：kom ${cmd} --force`);
-  }
-}
+// 全局写入护栏（wire / unwire）：实现在 base.mjs 单点，wire / install / hooks 共用同一口径——
+// KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写（B21）。
 
 // 向 markdown 文件 upsert 带标记的指针块；文件不存在时可用 newFileHeader 建新文件
 export function upsertBlock(file, blockLines, newFileHeader) {

@@ -69,6 +69,30 @@ export function ok(msg) { console.log(`✓ ${msg}`); }
 export function info(msg) { console.log(`  ${msg}`); }
 export function warn(msg) { console.log(`! ${msg}`); }
 
+// ---------- 临时目录与全局写入护栏（单点：wire / unwire / install / hooks 共用） ----------
+
+// 路径是否落在系统临时目录内。realpath 解析后再比，符号链接绕不过去。
+export function underTmp(p) {
+  const real = (x) => { try { return fs.realpathSync(x); } catch { return path.resolve(x); } };
+  const rel = path.relative(real(os.tmpdir()), real(p));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+// 写真实编辑器配置的入口统一先过这里（B21 单点）：源目录落在系统临时目录、而编辑器配置根
+// 是真实目录时，多半是把测试环境变量（KOM_HOME / KOM_TOOLS_HOME）带进了真实 shell——
+// 写入 / 删除 / 建链接都会把真实编辑器指针指向随时被清理的路径，全局偏好必达通道静默断链。
+// 沙箱自测两边都在临时目录下不受影响；确要越线加 --force。
+// opts：subject 源目录（默认 GLOBAL_HOME）、head 起头描述、why 危害、out 出路、verb 动词前缀。
+export function assertEditorWriteSafe(args, cmd, opts = {}) {
+  const subject = opts.subject || GLOBAL_HOME;
+  const head = opts.head || 'KOM_HOME 指向系统临时目录';
+  const why = opts.why || '写入会把真实编辑器指针指向临时目录，全局偏好必达通道会静默断链';
+  const out = opts.out || `若为误带的测试环境变量：unset KOM_HOME 后重跑；确认要写：kom ${cmd} --force`;
+  if (underTmp(subject) && !underTmp(TOOLS_HOME) && !(args && args.flags && args.flags.force)) {
+    fail(`${opts.verb || '拒写'}：${head}（${subject}），而编辑器配置根（${TOOLS_HOME}）是真实目录——${why}。${out}`);
+  }
+}
+
 // hook 事件 JSON 走 stdin（含 cwd）。TTY 下没有管道，直接跳过——
 // 手动跑 `kom boot` / `kom capture --hook` 时若去读 fd 0 会等键盘。
 // 放基础层：boot（开场）与 capture（散场）两个 hook 入口共用，不互相 import。

@@ -7,9 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, exists, fail, info, ok, warn } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, exists, fail, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 
 const MIN_NODE_MAJOR = 18;
@@ -28,12 +26,6 @@ function samePath(a, b) {
   return norm(a) === norm(b);
 }
 
-function underTmp(p) {
-  const real = (x) => { try { return fs.realpathSync(x); } catch { return path.resolve(x); } };
-  const rel = path.relative(real(os.tmpdir()), real(p));
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-}
-
 // 技能目录链接：只处理注册表里「有 skillSub + 配置目录已存在」的编辑器。
 // 不做的事（写清楚，避免下一个人以为是漏实现）：
 // - 不覆盖已存在路径（可能是用户自己放的拷贝或另一个版本的 junction）；
@@ -42,10 +34,13 @@ function underTmp(p) {
 function linkSkillDirs(args) {
   const dry = !!args.flags['dry-run'];
   const rows = [];
-  if (underTmp(SKILL_DIR) && !underTmp(TOOLS_HOME) && !args.flags.force) {
-    fail(`拒建链接：技能本体在临时目录（${SKILL_DIR}），而编辑器配置根（${TOOLS_HOME}）是真实目录——`
-      + '临时目录被清理后链接会变成死链。确认要建：kom install --link --force');
-  }
+  assertEditorWriteSafe(args, 'install --link', {
+    subject: SKILL_DIR,
+    head: '技能本体在临时目录',
+    why: '临时目录被清理后链接会变成死链',
+    out: '确认要建：kom install --link --force',
+    verb: '拒建链接',
+  });
   const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
   for (const e of EDITOR_REGISTRY.filter(x => x.skillSub)) {
     const editorDir = path.join(TOOLS_HOME, e.dir);

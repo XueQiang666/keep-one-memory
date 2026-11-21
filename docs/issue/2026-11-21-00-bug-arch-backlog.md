@@ -1,7 +1,7 @@
 # 代码 bug 与架构缺陷修复排期（2026-11-21 第四轮审计）
 
 - 来源：`research/kom-bug-arch-audit_final.md`（第四轮独立审计，HEAD a6b1c22 / 0.0.65）
-- 状态：批一（0.0.66）、批三（0.0.67）与批四（0.0.68）已落地（2026-11-21）；批五/二/六待排期（按评审建议顺序：批五 → F2 子卡 → 批六）
+- 状态：批一（0.0.66）、批三（0.0.67）、批四（0.0.68）与批五（0.0.69）已落地（2026-11-21）；批二/六待排期（按评审建议顺序：F2 子卡 → 批六）
 - 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡）
 - 编号沿用审计报告 F/B/E/G/R 前缀；每卡带验收标准与负向探针要求
 - 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿，批次一已合入）；ARCH-2 以 B45 卡为前置（批次一已落地）
@@ -9,6 +9,7 @@
 - 批一交付证据（0.0.66，2026-11-21）：`npm test` 3027 通过 / 0 失败（基线 3005，新增 22 条断言，集中在组 32 与组 82）；`npm run check` 89/89；质量闸 `docs/quality/history.jsonl` 记 0.0.66（task 3/3 · canary 1/1 · neg 1/1，检索主路径未动故分数与 0.0.65 一致）
 - 批三交付证据（0.0.67，2026-11-21）：定向组 71/117/124/126 共 87 断言全绿（新增 E1/E2 源码守卫与四进程并发夹具、G1 非 git 写者登记、B10 目录占位负向探针、依赖白名单登记 engine→lock / hits→lock）；全量 `npm test` 3043 通过 / 0 失败（基线 3027，新增 16 条）；`npm run check` 89/89；质量闸记 0.0.67（task 3/3 · canary 1/1 · neg 1/1）。G50 体积闸：G1 断言初放 groups-f.mjs 顶出 60KB（61.7KB），已迁为独立组 129（`scripts/selftests/groups-x.mjs`），groups-f.mjs 回落 59.9KB
 - 批四交付证据（0.0.68，2026-11-21）：定向组 50/56/80/101/130 共 137 断言全绿（首跑 2 红系断言设计问题——零提案交代清单里也含规则 id，判“是否出提案”改用提案块头正则 `^## 提案 \d+ · IMP-XXX：`）；全量 `npm test` 3063 通过 / 0 失败（基线 3043，新增 20 条）；`npm run check` 89/89；质量闸记 0.0.68（task 3/3 · canary 1/1 · neg 1/1）。F3 手工实证：150000 档 EXIT=0 / 1.2s（hits=150000）、1000000 档 EXIT=0 / 6.7s（判词“MEMVER 写 361ms > 300ms”），故保留 `MAX_SIZE=1000000`、150000 固化为回归档。B79 用例另起组 130（groups-f.mjs 59.9KB 已贴 G50 的 60KB 红线，不再加行）
+- 批五交付证据（0.0.69，2026-11-21）：定向组 35/110/131 共 99 断言全绿（新增组 131：B42 交付物判定 + 完整拷贝 doctor 干净 / 抽掉 config.defaults.json 即报差异；B21 underTmp 与护栏只在 base.mjs 定义的源码守卫、三入口引用、hook install 拒写且真实配置零改动、沙箱两边 tmp 不误拦）；全量 `npm test` 3078 通过 / 0 失败（基线 3063，新增 15 条）；`npm run check` 89/89；质量闸记 0.0.69（task 3/3 · canary 1/1 · neg 1/1）
 
 ## 批一：数据完整性与判定同源（P1/P2，建议优先）✅ 0.0.66 落地
 
@@ -95,16 +96,18 @@
   - 回归：全局时效组不红
   - 落地（0.0.68）：`danglingTarget(target, allText, selfLine = '')`，日期分支 `count(allText) - count(selfLine) <= 0`；新增组 130（不存在日期报、只在本行出现报、他行真实存在不误报、悬空计数 3 条），组 56 原夹具不动
 
-## 批五：部署护栏（P2）
+## 批五：部署护栏（P2）✅ 0.0.69 落地
 
-- [ ] B42 doctor 清单增 config.defaults.json
+- [x] B42 doctor 清单增 config.defaults.json
   - 改动：`scripts/lib/doctor.mjs:125` DELIVERABLE_FILE_RE 增 `config\.defaults\.json`
   - 验收：拷贝安装点缺/改 config.defaults.json 时 doctor 报差异；isDeliverable('config.defaults.json')===true
   - 回归：doctor manifest 组不红
-- [ ] B21 hooks 加临时目录护栏
+  - 落地（0.0.69）：`DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/`，注释记明“运行时默认配置，拷贝点缺/改必须报差异”。组 131：`isDeliverable('config.defaults.json')===true` 且 docs/README/CHANGELOG 仍 false；沙箱 `fs.cpSync(KOM_DIR_FOR_TEST, copyDir)` 后 doctor 退出 0，抽掉拷贝里的 config.defaults.json → doctor 退出 1 且点名该文件。既有组 545-577（完整拷贝干净、删 docs/README 仍 0）不受影响。
+- [x] B21 hooks 加临时目录护栏
   - 改动：`scripts/lib/hooks.mjs` cmdHook install/uninstall 入口加 assertEditorWriteSafe；underTmp 抽到 `scripts/lib/base.mjs` 单点，wire/install/hooks 共用（消除 wire.mjs:32-45 与 install.mjs:31-48 两份内联）
   - 验收：KOM_HOME 在 tmpdir 而 TOOLS_HOME 真实时 hook install 拒写（--force 越线）；沙箱自测两边都 tmpdir 不受影响；`grep underTmp` 只在 base.mjs 定义、其余为引用
   - 回归：hook 安装组（组 110 等）不红
+  - 落地（0.0.69）：`scripts/lib/base.mjs` 新增单点 `underTmp(p)`（realpath 归一再 `path.relative(os.tmpdir(), p)`，边界目录算不在 tmp）与 `assertEditorWriteSafe(args, cmd, opts = {})`（opts 支持 subject/head/why/out/verb，默认 KOM_HOME 口径；`--force` 越线；fail 文案给 `unset KOM_HOME` 与 `kom <cmd> --force` 两条出路）。wire.mjs 删本地护栏、install.mjs 删本地 underTmp 并改传 `{ subject: SKILL_DIR, head: '技能本体在临时目录', why: '临时目录被清理后链接会变成死链', out: '确认要建：kom install --link --force', verb: '拒建链接' }`、hooks.mjs install/uninstall 分支首句各加一次。组 131 守卫三条（两函数定义只 base.mjs、wire/install/hooks 均引用）+ 行为两条（真实 homedir 时 `kom hook install --target=workbuddy` 退出 1、含拒写/unset KOM_HOME/--force、`~/.workbuddy/settings.json` 零改动；沙箱两边 tmp 时不误拦且配置内落 `kom.mjs`）。
 
 ## 批六：P3 与架构守卫（建议随批落地）
 

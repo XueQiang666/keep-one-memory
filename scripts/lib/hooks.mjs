@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, TOOLS_HOME, exists, fail, info, ok, readForRewrite, warn, writeText } from './base.mjs';
+import { SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, exists, fail, info, ok, readForRewrite, warn, writeText } from './base.mjs';
 
 // dir 相对 TOOLS_HOME（与 EDITOR_REGISTRY 同规则，自测可用 KOM_TOOLS_HOME 隔离）
 export const HOOK_TARGETS = [
@@ -405,6 +405,8 @@ export function cmdHook(args = {}) {
   // install/uninstall 只处理「配置目录已存在」的目标：没装这个编辑器就不该凭空造一个配置根
   const present = targets.filter(t => presentTargets().some(x => x.id === t.id));
   if (sub === 'install') {
+    // B21：hook 写的是真实编辑器配置（settings.json / hooks.json / config.toml），护栏与 wire 同源
+    assertEditorWriteSafe(args, 'hook install');
     const skipped = targets.filter(t => !present.includes(t));
     if (!present.length) {
       warn(`未发现任何目标编辑器的配置目录（TOOLS_HOME=${TOOLS_HOME}）：${targets.map(t => t.dir).join(' / ')}`);
@@ -415,6 +417,8 @@ export function cmdHook(args = {}) {
     return;
   }
   if (sub === 'uninstall') {
+    // 卸载同样会改真实编辑器配置：护栏与 install 同口径（KOM_HOME 在临时目录而配置根真实时拒写）
+    assertEditorWriteSafe(args, 'hook uninstall');
     for (const t of present) uninstallOne(t);
     for (const t of targets.filter(x => !present.includes(x))) info(`— ${t.name}：跳过（无 ${path.join(TOOLS_HOME, t.dir)}）`);
     return;
