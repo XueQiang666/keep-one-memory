@@ -15,21 +15,16 @@
 
 ## 模块地图
 
-| 路径 | 职责 | 备注 |
-|---|---|---|
-| `scripts/kom.mjs` | 全部命令入口（init / recall / search / log / focus / batch / doctor …） | 子命令拆在 lib/ |
-| `scripts/lib/` | 各命令与机制实现（memory / search / lock / git / batch / wire / install / doctor …） | 每文件一职责 |
-| `scripts/lib/reflect-read.mjs`、`reflect-read-extra.mjs` | reflect 只读面（提醒 / 漏检 / 评测） | 不写文件、不取锁（组 117 守护） |
-| `scripts/lib/reflect.mjs` | 确定性反思写侧：`--apply` / `--dismiss` / `--eval` / `--global` | 不调用模型 |
-| `scripts/lib/pairwise.mjs` | 两两相似度内核（跨项目聚类 / 全局并条候选） | `bench --pairwise` 压测这两处 O(n²) |
-| `scripts/lib/timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 全局层时效标记 / 跨项目 2-gram 提名 / 全局瘦身 | 只读或只搬不删 |
-| `scripts/lib/hits.mjs` | 命中反馈：`hit:` 记账、命中统计、冷记忆 | local/ 不入库 |
-| `scripts/lib/team.mjs` | 团队最小面：冲突块解析、owners 声明、协作卫生 | 只读，不自动合并 |
-| `scripts/selftest.mjs` 等 | 自测体系（groups-a~u 分组 + harness） | `npm test`，多 worker 并行 |
-| `SKILL.md` / `SKILL.en.md` | 技能指令与版本规则（frontmatter version 为唯一版本源） | 中英同版本、同结构 |
-| `CHANGELOG.md` | 逐版本变更（最新在上） | 只有它记历史 |
-| `action.yml`、`templates/` | composite action（只读命令白名单）/ init 复制到目标的记忆模板 | 模板在 `templates/github/`、`templates/project/` |
-| `references/` | 按需加载的规则文档（capture / recall / hygiene / architecture …） | SKILL.md 底部有加载时机表 |
+| 路径 | 职责 |
+|---|---|
+| `scripts/kom.mjs` + `scripts/lib/` | 命令入口 + 各机制实现（每文件一职责） |
+| `lib/reflect-read.mjs`、`reflect-read-extra.mjs` / `reflect.mjs` | 反思只读面（组 117 守护）/ 写侧（--apply/--dismiss/--eval/--global，不调模型） |
+| `lib/pairwise.mjs` / `timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 两两相似度内核（bench --pairwise）/ 全局时效·跨项目提名·全局瘦身 |
+| `lib/hits.mjs`、`misses.mjs`、`engine.mjs` | 三本观测账：显式命中 / 漏检自动起账 / 引擎消费（local/ 不入库，判冷并入） |
+| `lib/team.mjs` | 团队最小面：冲突块 / owners / 协作卫生（只读不自动合并） |
+| `scripts/selftest.mjs` 等 | 自测体系（groups-a~x + harness + 注册表），npm test 多 worker |
+| `SKILL.md` / `SKILL.en.md` / `CHANGELOG.md` | 技能指令（frontmatter version 唯一版本源，中英同构）/ 逐版本历史 |
+| `action.yml`、`templates/`、`references/` | composite action / init 记忆模板 / 按需加载规则文档 |
 
 ## 常用命令
 
@@ -55,19 +50,18 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 
 ### 按问题找决策
 
-[decisions.md](decisions.md) 13 条，按主题搜比通读快：`kom search 冷记忆 CR-12`（判冷口径）· `kom search MCP 重开条件`（为何不接）· `kom search 指令文件 入口`（各编辑器入口）· `kom search 钩子 TOML`（hook 宿主）。
+[decisions.md](decisions.md) 17 条，按主题搜比通读快：`kom search 冷记忆 CR-12`（判冷口径）· `kom search MCP 重开条件`（为何不接）· `kom search P6 出局`（A 为何不做）· `kom search searchStrict`（度量口径）· `kom search 自动起账`（漏检账本）。
 
 ## 排期与选型文档
 
 历史细节与「已落地到哪一版」看 [CHANGELOG.md](../CHANGELOG.md)；这里只留导航与结论。
 
-- [2026-11-12 检索与任务上下文排期](../docs/plan/2026-11-12-memory-retrieval-roadmap.md) — P0 已完成，P1 未启动
-- [2026-11-15 选型复议：MCP/向量/sqlite](../docs/plan/2026-11-15-memory-vision-vs-infra-review.md) — 维持不引入 + 重开条件
-- [2026-11-15 全局记忆与自我反思进化](../docs/plan/2026-11-15-global-memory-self-improvement.md) — 9 项缺口与落地
-- [2026-11-15 设计层缺陷分析](../docs/plan/2026-11-15-design-gap-analysis.md) — 19 条 + 5 批升级方向
-- [2026-11-15 自我反省能力评审](../docs/plan/2026-11-15-self-reflection-capability-review.md) — 判定 L1~L2 之间；六断点 + B1 暴露量门槛；M0–M10 改进（§13 为拍板记录）
-- [2026-11-18 召回质量设计](../docs/plan/2026-11-18-recall-quality-design.md) — 写入侧别名纪律 + 检索侧零命中降级；向量重开判据见 §二（卡：`docs/issue/2026-11-18-03-recall-quality-backlog.md`）
-- [2026-11-18 会话交接摘要设计](../docs/plan/2026-11-18-session-handoff-design.md) — 设计态，阶段 0 零代码
-- [2026-11-20 MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；原 C1 作废改 M1/M2
-- [2026-11-20 方案 A 立项前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — 全局放宽 AND 卡在哪：P0 增量证据为空，暂不立项
-- [深度审计（2026-11-15）](../docs/issue/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
+- [检索与任务上下文排期](../docs/plan/2026-11-12-memory-retrieval-roadmap.md) — P0 完成，P1 未启动
+- [选型复议：MCP/向量/sqlite](../docs/plan/2026-11-15-memory-vision-vs-infra-review.md) — 维持不引入 + 重开条件
+- [全局记忆与自我反思进化](../docs/plan/2026-11-15-global-memory-self-improvement.md) / [设计层缺陷分析](../docs/plan/2026-11-15-design-gap-analysis.md) / [自我反省能力评审](../docs/plan/2026-11-15-self-reflection-capability-review.md) — 缺口、升级方向、M0–M10（§13 拍板）
+- [召回质量设计](../docs/plan/2026-11-18-recall-quality-design.md) — 别名纪律 + 零命中降级；向量重开判据 §二
+- [会话交接摘要设计](../docs/plan/2026-11-18-session-handoff-design.md) — 设计态，阶段 0 零代码
+- [MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；C1 作废改 M1/M2
+- [方案 A 前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — A 已 P6 出局；P5/P7 收口、P1 起账已通，重开冻结
+- [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案
+- [深度审计](../docs/issue/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
