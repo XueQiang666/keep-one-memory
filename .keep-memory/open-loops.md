@@ -11,9 +11,10 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 按评审顺序开工批五（B42/B21）：doctor 交付物清单增 config.defaults.json → hooks/wire/install 共用 underTmp 单点并让 hooks 过 assertEditorWriteSafe（2026-11-21）
+- [ ] 按评审顺序开工批二 F2 三张子卡：F2-a 错误分级表与库层抛错原语 → F2-b config 链迁移与 boot/recall 降级落点 → F2-c 其余模块迁移与入口收口（2026-11-21）
 
 ## 下一步
+- （接自焦点 2026-11-21）按评审顺序开工批五（B42/B21）：doctor 交付物清单增 config.defaults.json → hooks/wire/install 共用 underTmp 单点并让 hooks 过 assertEditorWriteSafe
 - （接自焦点 2026-11-21）按评审顺序开工批四（F3/B33/B32/B79）：度量与提案工具四修
 - （接自焦点 2026-11-21）批二 F2 三张子卡（错误分级原语 → config 链迁移与 boot/recall 降级 → 其余模块与入口收口）：排在批四、批五之后（评审建议顺序，最侵入故靠后）
 - （接自焦点 2026-11-21）按排期卡批一开工（F1/F4/B77/B45）✅ 已落地 0.0.66；F1/F4 已合入，ARCH-1 ① 的函数级 fenceStates 守卫可启用
