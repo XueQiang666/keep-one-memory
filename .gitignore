@@ -45,3 +45,4 @@ Desktop.ini
 .keep-memory/.kom-lastver.json
 .keep-memory/batches/.current
 .*.tmp-*
+.box-agent-scratch/
