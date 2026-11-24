@@ -87,6 +87,7 @@
 //   batch       批次 / 发布 / 漂移
 //   harvest     现成知识采集
 //   doctor      部署体检
+//   console     本地部署控制台（回环服务 / 状态投影 / 预演 / 备份与复核）
 //   team        团队最小面：冲突报告（merge）/ owners 声明 / 协作卫生（doctor --team）
 
 import { fail, isDegradable } from './lib/base.mjs';
@@ -115,6 +116,7 @@ import { cmdForget } from './lib/registry.mjs';
 import { SEARCH_MAX_SHOWN, SEARCH_PER_FILE_SHOWN, SEARCH_SNIPPET_LIMIT, SEARCH_STDOUT_LIMIT, cmdSearch } from './lib/search.mjs';
 import { cmdTidy } from './lib/tidy.mjs';
 import { cmdUi } from './lib/ui.mjs';
+import { cmdConsole } from './lib/console.mjs';
 import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
 
 // 派发层写者登记（补口）：reflect / release / config 在模块内不登记，由这里在命令成功后补记。
@@ -314,6 +316,11 @@ function usage() {
                              生成静态单文件 HTML（内联 CSS+SVG，零外链零脚本），不写记忆层、不入 MEMVER
                              --out 缺省 <记忆层>/local/reports/kom-ui-<日期>.html；- 打 stdout
                              --open 用系统默认程序打开；KOM_READ_ONLY=1 下必须显式 --out 到记忆层外
+  kom console [--port <0..65535>] [--no-open] [--force]
+                             本地部署控制台：统一查看 keep-one-memory 技能链接、指令指针与会话钩子；
+                             只监听 127.0.0.1，页面/API 带本机令牌、Host/Origin 校验与 CSP；
+                             修复与卸载先出差异计划，确认后加锁、备份、原子写入并复核；
+                             不支持任意第三方 SKILL 或用户自定义 hook 编辑；KOM_READ_ONLY=1 拒收
   kom doctor [--team]
                              部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行
                              --team 只看团队协作卫生：local/ 是否被误入库、本机状态文件是否进库、
@@ -384,6 +391,7 @@ try {
       else cmdBench(args);
       break;
     case 'ui': cmdUi(args); break;
+    case 'console': cmdConsole(args); break;
     case 'doctor': cmdDoctor(args); break;
     case 'merge': cmdMerge(args); break;
     default: usage(); process.exit(cmd ? 1 : 0);

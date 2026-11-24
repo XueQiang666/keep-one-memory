@@ -29,32 +29,39 @@ const AUTO_CREATED_MARK = '<!-- kom:auto-created -->';
 // 全局写入护栏（wire / unwire）：实现在 base.mjs 单点，wire / install / hooks 共用同一口径——
 // KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写（B21）。
 
+function blockFor(blockLines, eol) {
+  return [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
+    ...blockLines, KOM_END].join(eol);
+}
+
+function upsertBlockText(content, blockLines, newFileHeader) {
+  if (content == null) {
+    return {
+      state: 'created',
+      text: (newFileHeader ? `${newFileHeader}\n\n` : '') + `${AUTO_CREATED_MARK}\n\n${blockFor(blockLines, '\n')}\n`,
+    };
+  }
+  if (blockState(content) === 'broken') return { state: 'broken', text: content };
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const block = blockFor(blockLines, eol);
+  if (content.includes(KOM_START)) {
+    const re = new RegExp(`${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
+    return { state: 'updated', text: content.replace(re, () => block) };
+  }
+  const sep = content.trim() ? (content.endsWith('\n') ? eol : eol + eol) : '';
+  return { state: 'appended', text: content + sep + block + eol };
+}
+
 // 向 markdown 文件 upsert 带标记的指针块；文件不存在时可用 newFileHeader 建新文件
 export function upsertBlock(file, blockLines, newFileHeader) {
-  const blockFor = (eol) => [KOM_START, '<!-- 由 kom wire / kom init 自动维护，请勿在此块内手写内容 -->',
-    ...blockLines, KOM_END].join(eol);
   const content = readForRewrite(file);
-  if (content == null) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeText(file, (newFileHeader ? `${newFileHeader}\n\n` : '') + `${AUTO_CREATED_MARK}\n\n${blockFor('\n')}\n`);
-    return 'created';
-  }
-  if (blockState(content) === 'broken') {
+  const next = upsertBlockText(content, blockLines, newFileHeader);
+  if (next.state === 'broken') {
     warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
     return 'broken';
   }
-  // 跟随目标文件行尾：Windows 的 CLAUDE.md / AGENTS.md 多为 CRLF，
-  // 固定插 LF 会让同一文件出现混合行尾（B-07）
-  const eol = content.includes('\r\n') ? '\r\n' : '\n';
-  const block = blockFor(eol);
-  if (content.includes(KOM_START)) {
-    const re = new RegExp(`${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
-    writeText(file, content.replace(re, () => block));
-    return 'updated';
-  }
-  const sep = content.trim() ? (content.endsWith('\n') ? eol : eol + eol) : '';
-  writeText(file, content + sep + block + eol);
-  return 'appended';
+  if (next.state !== 'updated' || next.text !== content) writeText(file, next.text);
+  return next.state;
 }
 
 export function loadEditorEntries() {
@@ -155,6 +162,35 @@ export function inlinePrefProblems() {
   return problems;
 }
 
+export function pointerBlockLines() {
+  const home = GLOBAL_HOME.split(path.sep).join('/');
+  const komCli = path.join(SKILL_DIR, 'scripts', 'kom.mjs').split(path.sep).join('/');
+  // 单引号避免 PowerShell/POSIX 对路径中的 $ 等字符求值；按本机 shell 转义单引号。
+  const quotedCli = "'" + komCli.replace(/'/g, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
+  const inline = profileInlinePrefs();
+  return [
+    `- 每次会话开始，先读全局记忆（存在才读）：\`${home}/profile.md\` 与 \`${home}/coding-style.md\`，遵循其中的用户偏好与编码习惯。`,
+    ...(inline.length
+      ? [
+        '- 以下偏好内联自全局 profile「沟通与协作」与 [必达] 条目（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：',
+        `  <!-- kom-inline-ver:${inlinePrefsVer(inline)} -->`,
+        ...inline,
+      ]
+      : []),
+    `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
+    // 检索引导必须进常驻块：只写在 recall 输出里，没装钩子/没跑 recall 的会话看不到这个能力。
+    `- 查具体条目（历史决策 / 术语 / 日志细节）先跑 \`node ${quotedCli} search <关键词…>\`：条目级检索、带 id，比盲读文件快；不确定记忆里有没有时也用。`,
+    // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
+    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`，知识类用 \`--note\`。`,
+  ];
+}
+
+export function pointerWritePlan(entry) {
+  const before = readForRewrite(entry.file);
+  const next = upsertBlockText(before, pointerBlockLines(), entry.header || `# ${path.basename(entry.file)}`);
+  return { file: entry.file, before, after: next.text, state: next.state, changed: next.state !== 'broken' && before !== next.text };
+}
+
 export function wireGlobal(args = {}) {
   // 护栏（P0 事故回归）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时——多半是把
   // 测试环境变量带进了真实 shell——写入会把真实编辑器指针指向临时目录，指针文件随后被清理
@@ -170,26 +206,7 @@ export function wireGlobal(args = {}) {
   if (!exists(GLOBAL_HOME)) {
     warn(`全局记忆尚未初始化（${GLOBAL_HOME}），先跑 kom init --global；指针仍会写入`);
   }
-  const home = GLOBAL_HOME.split(path.sep).join('/');
-  const komCli = path.join(SKILL_DIR, 'scripts', 'kom.mjs').split(path.sep).join('/');
-  // 单引号避免 PowerShell/POSIX 对路径中的 $ 等字符求值；按本机 shell 转义单引号。
-  const quotedCli = "'" + komCli.replace(/'/g, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
-  const inline = profileInlinePrefs();
-  const lines = [
-    `- 每次会话开始，先读全局记忆（存在才读）：\`${home}/profile.md\` 与 \`${home}/coding-style.md\`，遵循其中的用户偏好与编码习惯。`,
-    ...(inline.length
-      ? [
-        '- 以下偏好内联自全局 profile「沟通与协作」与 [必达] 条目（指针失效时仍然必达；全文以指针目标为准，kom wire 重跑刷新）：',
-        `  <!-- kom-inline-ver:${inlinePrefsVer(inline)} -->`,
-        ...inline,
-      ]
-      : []),
-    `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
-    // 检索引导必须进常驻块：只写在 recall 输出里，没装钩子/没跑 recall 的会话看不到这个能力。
-    `- 查具体条目（历史决策 / 术语 / 日志细节）先跑 \`node ${quotedCli} search <关键词…>\`：条目级检索、带 id，比盲读文件快；不确定记忆里有没有时也用它。`,
-    // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
-    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`，知识类用 \`--note\`。`,
-  ];
+  const lines = pointerBlockLines();
   let wired = 0;
   const skipped = [];
   const broken = [];
@@ -238,23 +255,58 @@ export function wireGlobal(args = {}) {
 // 指针块内容体检（doctor 与 recall 共用）：剥掉 recall 命令 span 后，剩余反引号 span 一律当
 // 记忆文件路径验存活。P0 事故形态（KOM_HOME 带进临时目录把编辑器指针全部写死链）当时 doctor
 // 只验脚本路径照常绿灯，memory 路径死链探测不到——两个必经点都要查
-export function pointerPathProblems() {
+function pointerMemoryPathProblems(entry) {
   const problems = [];
-  for (const e of loadEditorEntries()) {
-    if (!exists(e.file)) continue;
-    const content = readText(e.file) || '';
-    const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
-    if (!m) continue;
-    // 剥掉所有 kom 命令行 span（recall / log / focus），剩余反引号 span 才当记忆文件路径验存活。
-    // 只剥 recall 会把新增的收尾命令误当路径，doctor 健康基线全红（0.0.10 回归）。
-    const rest = m[1].replace(/`node [^`\n]*kom\.mjs[^`\n]*`/g, '');
-    for (const mm of rest.matchAll(/`([^`\n]+)`/g)) {
-      const p = mm[1].trim();
-      // CLI 开关（如 `--note`）不是路径；收尾说明里会带，跳过以免 doctor 误报
-      if (p && !p.startsWith('-') && !exists(p)) problems.push({ editor: e.name, path: p });
-    }
+  if (!exists(entry.file)) return problems;
+  const content = readText(entry.file) || '';
+  const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
+  if (!m) return problems;
+  const rest = m[1].replace(/`node [^`\n]*kom\.mjs[^`\n]*`/g, '');
+  for (const mm of rest.matchAll(/`([^`\n]+)`/g)) {
+    const p = mm[1].trim();
+    if (p && !p.startsWith('-') && !exists(p)) problems.push({ editor: entry.name, path: p });
   }
   return problems;
+}
+
+export function pointerPathProblems(entries = loadEditorEntries()) {
+  return entries.flatMap(pointerMemoryPathProblems);
+}
+
+export function inspectPointerEntry(entry, installed = true) {
+  const pathLabel = entry.file;
+  if (!installed) return { tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: pathLabel };
+  if (!entry.file) return { tone: 'info', label: '按需加载', detail: '没有已知全局指令入口', path: '无' };
+  if (!exists(entry.file)) return { tone: 'warn', label: '待写入', detail: '宿主已安装，但指令文件尚未创建', path: pathLabel };
+  const content = readText(entry.file);
+  if (content == null) return { tone: 'bad', label: '不可读', detail: '指令文件读取失败', path: pathLabel };
+  const state = blockState(content);
+  if (state === 'broken') return { tone: 'bad', label: '标记损坏', detail: 'keep-one-memory 标记块不完整，需手工修复', path: pathLabel };
+  if (state === 'none') return { tone: 'warn', label: '待写入', detail: '指令文件中没有 kom 指针块', path: pathLabel };
+  const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
+  const block = m ? m[1] : '';
+  if (!block.includes('recall')) return { tone: 'warn', label: '版本过期', detail: '指针块缺 recall 入口', path: pathLabel };
+  const pm = block.match(/`node (.+?) recall`/);
+  if (!pm) return { tone: 'bad', label: '命令不可识别', detail: 'recall 命令行格式无法识别', path: pathLabel };
+  let scriptPath = pm[1];
+  if (scriptPath.startsWith("'") && scriptPath.endsWith("'")) {
+    scriptPath = scriptPath.slice(1, -1).split(process.platform === 'win32' ? "''" : "'\"'\"'").join("'");
+  } else if (scriptPath.startsWith('"') && scriptPath.endsWith('"')) {
+    scriptPath = scriptPath.slice(1, -1);
+  }
+  let actual = null;
+  try { actual = fs.realpathSync(scriptPath); } catch { /* 失效 */ }
+  if (!actual) return { tone: 'bad', label: '路径失效', detail: `recall 脚本不存在：${scriptPath}`, path: pathLabel };
+  const expected = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
+  const same = process.platform === 'win32'
+    ? actual.toLowerCase() === expected.toLowerCase()
+    : actual === expected;
+  if (!same) return { tone: 'bad', label: '指向旧副本', detail: `recall 脚本指向 ${actual}`, path: pathLabel };
+  const memProblems = pointerMemoryPathProblems(entry);
+  if (memProblems.length) return { tone: 'bad', label: '记忆路径失效', detail: memProblems.map(p => p.path).join('、'), path: pathLabel };
+  const inline = inlinePrefProblems().find(p => p.file === entry.file);
+  if (inline) return { tone: 'warn', label: '内联偏好过期', detail: '重新写入指针以刷新 profile 派生值', path: pathLabel };
+  return { tone: 'ok', label: '有效', detail: 'recall / search / log 三条入口齐全', path: pathLabel };
 }
 
 export function wireProjectAgents(root, memDir) {
@@ -335,27 +387,40 @@ export function ensureMemoryGitAttributes(root, memDir) {
 
 // 从 markdown 文件移除 kom 标记块（unwire 的核心）。若移除后只剩标题行/空白
 // （说明整个文件是 wire 自动创建的），直接删文件，恢复 wire 前状态
-export function removeBlock(file) {
-  const content = readText(file);
-  if (content == null) return 'absent';
-  if (blockState(content) === 'none') return 'none';
-  if (blockState(content) === 'broken') {
-    warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
-    return 'broken';
-  }
+export function removeBlockText(file, content) {
+  if (content == null) return { state: 'absent', text: null };
+  if (blockState(content) === 'none') return { state: 'none', text: content };
+  if (blockState(content) === 'broken') return { state: 'broken', text: content };
   const eol = content.includes('\r\n') ? '\r\n' : '\n';
   const re = new RegExp(`(?:\\r?\\n)?${escapeRe(KOM_START)}[\\s\\S]*?${escapeRe(KOM_END)}`);
   const autoCreated = content.includes(AUTO_CREATED_MARK);
   const rest = content.replace(re, '').replace(AUTO_CREATED_MARK, '')
     .replace(/(?:\r?\n){3,}/g, eol + eol).trim();
-  // 只有空壳（wire/init 自动创建的：无正文，或恰好只剩默认标题「# 文件名」）才删文件；
-  // 用户自己的内容哪怕只有一行标题也保留。autoCreated 标记避免把用户同名标题文件误删。
   if (!rest || (autoCreated && rest === `# ${path.basename(file)}`)) {
+    return { state: 'deleted', text: null };
+  }
+  return { state: 'removed', text: `${rest}${eol}` };
+}
+
+export function pointerRemovalPlan(entry) {
+  const before = readForRewrite(entry.file);
+  const next = removeBlockText(entry.file, before);
+  return { file: entry.file, before, after: next.text, state: next.state, changed: before !== next.text };
+}
+
+export function removeBlock(file) {
+  const content = readText(file);
+  const next = removeBlockText(file, content);
+  if (next.state === 'broken') {
+    warn(`${file} 存在残缺的 keep-one-memory 标记块，请手工处理后重试`);
+    return 'broken';
+  }
+  if (next.state === 'deleted') {
     fs.rmSync(file, { force: true });
     return 'deleted';
   }
-  writeText(file, `${rest}${eol}`);
-  return 'removed';
+  if (next.state === 'removed') writeText(file, next.text);
+  return next.state;
 }
 
 // kom unwire：卸载指针块（wire 的逆操作）。默认全局层；--project 卸项目层。

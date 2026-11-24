@@ -50,3 +50,14 @@
 
 <!-- kom-tidy:52fc78784d -->
 - [x] （接自焦点 2026-11-18）0.0.46–0.0.47 已推送（7a6b1c1）；F-25 已修（0.0.48）；三台 SessionEnd 已并入新焦点
+
+## 2026-11-24 09:42 recall（转出 7 条：完成态 0 · 焦点快照 7 · 现场 0）
+
+<!-- kom-tidy:27014ff39f -->
+- （接自焦点 2026-11-21）按评审顺序开工批六（R1/ARCH-1/ARCH-2）：recall.mjs 复用 sizeOf 省一次 stat；ARCH-1 ① 函数级 fenceStates 守卫（F1/F4 已合入，先红后绿条件满足，覆盖 trimDailyLog:291 与 trimLoopsBudget:490/509，③ underTmp 单点复查）；ARCH-2 依赖 B45（批一已落地，往返断言可启用）
+- （接自焦点 2026-11-21）按评审顺序开工批二 F2 三张子卡：F2-a 错误分级表与库层抛错原语 → F2-b config 链迁移与 boot/recall 降级落点 → F2-c 其余模块迁移与入口收口
+- （接自焦点 2026-11-21）按评审顺序开工批五（B42/B21）：doctor 交付物清单增 config.defaults.json → hooks/wire/install 共用 underTmp 单点并让 hooks 过 assertEditorWriteSafe
+- （接自焦点 2026-11-21）按评审顺序开工批四（F3/B33/B32/B79）：度量与提案工具四修
+- （接自焦点 2026-11-21）批二 F2 三张子卡（错误分级原语 → config 链迁移与 boot/recall 降级 → 其余模块与入口收口）：排在批四、批五之后（评审建议顺序，最侵入故靠后）
+- （接自焦点 2026-11-21）按排期卡批一开工（F1/F4/B77/B45）✅ 已落地 0.0.66；F1/F4 已合入，ARCH-1 ① 的函数级 fenceStates 守卫可启用
+- （接自焦点 2026-11-21）第四轮审计已交付并口径修订（16 项确认/5 项证伪，报告+排期卡 6 批 20 卡）→ 下一步 按排期卡批一（F1/F4/B77/B45 数据完整性与判定同源）开工修复，或先落 ARCH-1 表驱动守卫防同族再漏 → 依据: docs/issue/2026-11-21-00-bug-arch-backlog.md、research/kom-bug-arch-audit_final.md（2026-11-21）

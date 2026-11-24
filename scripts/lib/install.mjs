@@ -7,8 +7,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, exists, invariantError, info, ok, warn } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorWriteSafeProblem, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
+import { dirManifest } from './doctor.mjs';
 
 const MIN_NODE_MAJOR = 18;
 
@@ -26,6 +27,95 @@ function samePath(a, b) {
   return norm(a) === norm(b);
 }
 
+function editorDirOf(e) {
+  return path.isAbsolute(e.dir) ? e.dir : path.join(TOOLS_HOME, e.dir);
+}
+
+export function skillTarget(e) {
+  return path.join(editorDirOf(e), e.skillSub, 'keep-one-memory');
+}
+
+function inspectSkillPath(e, target, installed) {
+  if (!installed) return { tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: target };
+  let lst = null;
+  try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
+  if (!lst) return { tone: 'warn', label: '待链接', detail: '技能目录尚未接入', path: target };
+  let real = null;
+  try { real = fs.realpathSync(target); } catch { /* 悬空 */ }
+  if (!real) return { tone: 'bad', label: '链接失效', detail: '技能链接目标不存在', path: target };
+  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
+  if (samePath(real, self)) return { tone: 'ok', label: '已链接', detail: 'junction / symlink 指向当前仓库', path: target };
+  if (!lst.isSymbolicLink()) {
+    const a = dirManifest(SKILL_DIR);
+    const b = dirManifest(target);
+    const same = a.unreadable.length === 0 && b.unreadable.length === 0
+      && a.man.size === b.man.size && [...a.man].every(([k, v]) => b.man.get(k) === v);
+    return same
+      ? { tone: 'ok', label: '拷贝一致', detail: '普通拷贝与当前仓库交付物一致', path: target }
+      : { tone: 'warn', label: '拷贝过期', detail: '普通拷贝与当前仓库存在差异', path: target };
+  }
+  return { tone: 'warn', label: '指向其他目录', detail: `链接指向 ${real}`, path: target };
+}
+
+export function inspectSkillInstall(e, installed = true) {
+  const target = skillTarget(e);
+  if (!e.skillSub) return { tone: 'info', label: '不适用', detail: '该宿主没有已知技能目录', path: '无' };
+  if (!installed) return inspectSkillPath(e, target, false);
+  const candidates = Array.isArray(e.skillRoots) && e.skillRoots.length
+    ? e.skillRoots.map(root => path.join(path.isAbsolute(root) ? root : path.join(TOOLS_HOME, root), 'keep-one-memory'))
+    : [target];
+  const states = candidates.map(candidate => inspectSkillPath(e, candidate, true));
+  return states.find(state => state.tone === 'ok') || states[0];
+}
+
+export function skillLinkPlan(e, args = { flags: {} }) {
+  const target = skillTarget(e);
+  const state = inspectSkillInstall(e, exists(editorDirOf(e)));
+  const safetyProblem = editorWriteSafeProblem(args, 'console apply', {
+    subject: SKILL_DIR,
+    head: '技能本体在临时目录',
+    why: '临时目录被清理后链接会变成死链',
+    out: '确认要建：kom console --force',
+    verb: '拒建链接',
+  });
+  return {
+    file: target,
+    before: state.label,
+    after: '已链接',
+    state: state.label,
+    changed: state.label === '待链接',
+    safetyProblem,
+  };
+}
+
+export function applySkillLink(e) {
+  const target = skillTarget(e);
+  if (exists(target)) throw invariantError(`技能路径已存在，拒绝覆盖：${target}`);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.symlinkSync(SKILL_DIR, target, process.platform === 'win32' ? 'junction' : 'dir');
+  return target;
+}
+
+export function skillUnlinkPlan(e) {
+  const target = skillTarget(e);
+  let lst = null;
+  try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
+  if (!lst || !lst.isSymbolicLink()) return { file: target, before: '非自有链接', after: '非自有链接', changed: false };
+  let real = null;
+  try { real = fs.realpathSync(target); } catch { /* 悬空链接也允许移除 */ }
+  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
+  const own = !real || samePath(real, self);
+  return { file: target, before: own ? '自有链接' : '其他链接', after: '缺失', changed: own };
+}
+
+export function applySkillUnlink(e) {
+  const target = skillTarget(e);
+  const plan = skillUnlinkPlan(e);
+  if (!plan.changed) throw invariantError(`只移除指向当前仓库的技能链接，拒绝删除：${target}`);
+  fs.rmSync(target, { force: true });
+  return target;
+}
+
 // 技能目录链接：只处理注册表里「有 skillSub + 配置目录已存在」的编辑器。
 // 不做的事（写清楚，避免下一个人以为是漏实现）：
 // - 不覆盖已存在路径（可能是用户自己放的拷贝或另一个版本的 junction）；
@@ -41,25 +131,20 @@ function linkSkillDirs(args) {
     out: '确认要建：kom install --link --force',
     verb: '拒建链接',
   });
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
   for (const e of EDITOR_REGISTRY.filter(x => x.skillSub)) {
     const editorDir = path.join(TOOLS_HOME, e.dir);
-    if (!exists(editorDir)) continue; // 没装这个编辑器，不建目录
-    const target = path.join(editorDir, e.skillSub, 'keep-one-memory');
-    if (exists(target)) {
-      let real = null;
-      try { real = fs.realpathSync(target); } catch { /* 读不到按「不指向本体」处理 */ }
-      if (real && samePath(real, self)) rows.push({ name: e.name, state: 'linked', target });
-      else rows.push({ name: e.name, state: 'occupied', target });
+    if (!exists(editorDir)) continue;
+    const plan = skillLinkPlan(e, args);
+    if (!plan.changed) {
+      rows.push({ name: e.name, state: plan.before === '已链接' ? 'linked' : 'occupied', target: plan.file });
       continue;
     }
-    if (dry) { rows.push({ name: e.name, state: 'would-link', target }); continue; }
+    if (dry) { rows.push({ name: e.name, state: 'would-link', target: plan.file }); continue; }
     try {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.symlinkSync(SKILL_DIR, target, process.platform === 'win32' ? 'junction' : 'dir');
-      rows.push({ name: e.name, state: 'linked-now', target });
+      applySkillLink(e);
+      rows.push({ name: e.name, state: 'linked-now', target: plan.file });
     } catch (err) {
-      rows.push({ name: e.name, state: 'failed', target, reason: err && (err.code || err.message) });
+      rows.push({ name: e.name, state: 'failed', target: plan.file, reason: err && (err.code || err.message) });
     }
   }
   return rows;

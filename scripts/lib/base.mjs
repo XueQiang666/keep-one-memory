@@ -34,10 +34,17 @@ export const EDITOR_REGISTRY = [
   { name: 'CodeBuddy', dir: '.codebuddy', file: '.codebuddy/rules/RULE.mdc', header: '# RULE.mdc', skillSub: 'skills' },
   // 只有技能目录、没有已知全局指令文件的编辑器：doctor 检查安装形态并标「按需加载」
   { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
-  // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记）
+  { name: 'WorkBuddy AI', dir: '.workbuddy-ai', file: null, skillSub: 'skills' },
+  // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记指针）
   { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  { name: 'Qoder', dir: '.qoder', file: null, skillSub: 'skills' },
+  // Trae 两版只有技能目录与独立 hooks.json，没有已知全局指令文件。
+  { name: 'Trae', dir: '.trae', file: null, skillSub: 'skills' },
+  { name: 'Trae CN', dir: '.trae-cn', file: null, skillSub: 'skills' },
   // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）。
   { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  // DSH：用户级技能根 ~/.dsh/skills；公共 ~/.agents/skills 由下一条通用入口单独管理。
+  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'] },
   // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
   // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
   // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的
@@ -115,14 +122,20 @@ export function underTmp(p) {
 // 写入 / 删除 / 建链接都会把真实编辑器指针指向随时被清理的路径，全局偏好必达通道静默断链。
 // 沙箱自测两边都在临时目录下不受影响；确要越线加 --force。
 // opts：subject 源目录（默认 GLOBAL_HOME）、head 起头描述、why 危害、out 出路、verb 动词前缀。
-export function assertEditorWriteSafe(args, cmd, opts = {}) {
+export function editorWriteSafeProblem(args, cmd, opts = {}) {
   const subject = opts.subject || GLOBAL_HOME;
   const head = opts.head || 'KOM_HOME 指向系统临时目录';
   const why = opts.why || '写入会把真实编辑器指针指向临时目录，全局偏好必达通道会静默断链';
   const out = opts.out || `若为误带的测试环境变量：unset KOM_HOME 后重跑；确认要写：kom ${cmd} --force`;
   if (underTmp(subject) && !underTmp(TOOLS_HOME) && !(args && args.flags && args.flags.force)) {
-    fail(`${opts.verb || '拒写'}：${head}（${subject}），而编辑器配置根（${TOOLS_HOME}）是真实目录——${why}。${out}`);
+    return `${opts.verb || '拒写'}：${head}（${subject}），而编辑器配置根（${TOOLS_HOME}）是真实目录——${why}。${out}`;
   }
+  return null;
+}
+
+export function assertEditorWriteSafe(args, cmd, opts = {}) {
+  const problem = editorWriteSafeProblem(args, cmd, opts);
+  if (problem) fail(problem);
 }
 
 // hook 事件 JSON 走 stdin（含 cwd）。TTY 下没有管道，直接跳过——

@@ -6,6 +6,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 import { isDeliverable } from '../lib/doctor.mjs';
@@ -450,6 +451,88 @@ function G134() {
   }
 }
 
+// 组 135（0.0.71 起，0.0.72 补导航竞态，0.0.73 补计划角标，0.0.74 补应用后视图保留）：本地部署控制台 —— 回环安全、dry-run、计划哈希、备份应用与卸载保留用户配置
+function G135() {
+  group('本地部署控制台：状态投影、预演、安全应用与卸载');
+
+  const src = libSrc('console.mjs');
+  assert('C1 服务只绑定 127.0.0.1', /listen\(port, '127\.0\.0\.1'/.test(src), '');
+  assert('C1 API 令牌与 Host/Origin 校验齐全',
+    /randomBytes\(24\)/.test(src) && /validHost\(/.test(src) && /validOrigin\(/.test(src), '');
+  assert('C1 页面 CSP 含 nonce 且禁止外链', /script-src 'nonce-/.test(src) && /default-src 'none'/.test(src), '');
+  assert('C1 请求不直接接受任意路径或命令',
+    !/body\.(target|command|path)/.test(src) && !/execSync|spawnSync/.test(src), '');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  fs.mkdirSync(path.join(s.tools, '.qoder-cn'), { recursive: true });
+  const probe = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftests', 'fixtures', 'console-probe.mjs');
+  const r = spawnSync(process.execPath, [probe], {
+    encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+  let data = null;
+  try { data = JSON.parse(r.stdout); } catch { /* 下方报具体现场 */ }
+  assert('C2 端到端探针退出 0', r.status === 0, `${r.status} ${r.stdout}\n${r.stderr}`);
+  assert('C2 探针返回结构化结果', !!data && typeof data.checks === 'object', r.stdout.slice(0, 500));
+  if (data) {
+    for (const [name, ok] of Object.entries(data.checks)) assert(`C2 ${name}`, ok === true, String(ok));
+    assert('C2 备份落全局 local 且带 manifest', String(data.paths.backup).includes(`${path.sep}local${path.sep}console-backup${path.sep}`), data.paths.backup);
+  }
+
+  const navProbe = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftests', 'fixtures', 'console-navigation-probe.mjs');
+  const navResult = spawnSync(process.execPath, [navProbe], { encoding: 'utf8' });
+  assert('C2 首次扫描保留用户视图且计划角标同步', navResult.status === 0, `${navResult.status} ${navResult.stdout}\n${navResult.stderr}`);
+
+  const ro = kom(['console', '--port=0', '--no-open'], s, { env: { KOM_READ_ONLY: '1' } });
+  assert('C3 KOM_READ_ONLY=1 拒收控制台', ro.code === 1 && /只读模式/.test(ro.out + ro.err), ro.out + ro.err);
+  const badPort = kom(['console', '--port=99999', '--no-open'], s);
+  assert('C3 非法端口拒收', badPort.code === 1 && /--port/.test(badPort.out + badPort.err), badPort.out + badPort.err);
+}
+
+// 组 136：DSH 技能目录与 Claude Code 钩子桥接插件门禁
+function G136() {
+  group('DSH 技能目录与钩子桥接插件门禁');
+
+  const s = sandbox({ git: true });
+  const profile = path.join(s.tools, '.dsh', 'profiles', 'desktop');
+  const config = path.join(profile, 'kom-hooks.json');
+  fs.mkdirSync(profile, { recursive: true });
+  write(path.join(profile, 'package.json'), '{}\n');
+  write(path.join(profile, 'cordis.patch.yml'), '');
+
+  const missing = kom(['hook', 'install', '--target=dsh'], s);
+  assert('D4 未安装桥接插件时拒写并提示先安装',
+    missing.code === 1 && /请先安装/.test(missing.out + missing.err) && !fs.existsSync(config), missing.out + missing.err);
+  const status = kom(['hook', 'status', '--target=dsh'], s);
+  assert('D4 status 点名桥接插件缺失',
+    status.code === 1 && /请先安装/.test(status.out + status.err), status.out + status.err);
+
+  fs.mkdirSync(path.join(s.tools, '.qoder'), { recursive: true });
+  const batch = kom(['hook', 'install'], s);
+  assert('D4 批量安装跳过缺插件的 DSH 但不拖垮其他宿主',
+    batch.code === 0 && /请先安装/.test(batch.out + batch.err)
+    && fs.existsSync(path.join(s.tools, '.qoder', 'settings.json')) && !fs.existsSync(config), batch.out + batch.err);
+
+  const linked = kom(['install', '--link'], s);
+  const skill = path.join(s.tools, '.dsh', 'skills', 'keep-one-memory');
+  assert('D4 install --link 认识 DSH 技能目录',
+    linked.code === 0 && fs.existsSync(skill) && fs.lstatSync(skill).isSymbolicLink(), linked.out + linked.err);
+
+  const probe = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftests', 'fixtures', 'dsh-hook-probe.mjs');
+  const r = spawnSync(process.execPath, [probe], {
+    encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+  let data = null;
+  try { data = JSON.parse(r.stdout); } catch { /* 下方报具体现场 */ }
+  assert('D4 DSH 探针退出 0', r.status === 0, `${r.status} ${r.stdout}\n${r.stderr}`);
+  assert('D4 DSH 探针返回结构化结果', !!data && typeof data.checks === 'object', r.stdout.slice(0, 500));
+  if (data) {
+    for (const [name, ok] of Object.entries(data.checks)) assert(`D4 ${name}`, ok === true, String(ok));
+  }
+}
+
 export const groups = [
   { n: 128, fn: G128 },
   { n: 129, fn: G129 },
@@ -458,4 +541,6 @@ export const groups = [
   { n: 132, fn: G132 },
   { n: 133, fn: G133 },
   { n: 134, fn: G134 },
+  { n: 135, fn: G135 },
+  { n: 136, fn: G136 },
 ];

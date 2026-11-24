@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.70
+version: 0.0.75
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -50,6 +50,9 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
   on Windows Trae runs hooks through PowerShell, so the command needs a leading `& ` call operator. Kimi Code
   is the only TOML host: its hook lives in a `[[hooks]]` block of `~/.kimi-code/config.toml`, and only the
   `event` / `matcher` / `command` / `timeout` fields are accepted (one extra key breaks its whole config load).
+  DSH writes the active profile's `kom-hooks.json`, installs SessionStart only, and runs it with
+  `KOM_READ_ONLY=1`; `@deepseek-ai/dsh-hooks-claude-code` must already be installed and mounted in
+  `cordis.patch.yml`, otherwise installation is blocked with an install/mount prompt and no config write.
 - **Hosts with no hook entry point rely on instruction files**: besides each editor's own entry, `kom wire`
   also writes the cross-tool entry `~/.agents/AGENTS.md` (skill link goes to `~/.agents/skills`). Hosts such
   as Kimi desktop keep their brand directory in a product-private path and rewrite their config on every
@@ -143,6 +146,7 @@ node <skill-dir>/scripts/kom.mjs wire            # (re)write global pointers: ne
 node <skill-dir>/scripts/kom.mjs recall          # startup list + git scene + MEMVER + pointer self-check (tidy on load)
 node <skill-dir>/scripts/kom.mjs status          # health and freshness of both layers (incl. injection meter)
 node <skill-dir>/scripts/kom.mjs ui [--out <path|->] [--open]  # single-file read-only panel (no scripts, no external links): overview / file health / cold entries / open loops / activity; never writes memory
+node <skill-dir>/scripts/kom.mjs console [--port <port>] [--no-open] [--force]  # local deployment console: SKILL/pointer/hook status, dry-run plans, backup/apply/uninstall; loopback only, keep-one-memory scope
 node <skill-dir>/scripts/kom.mjs search <terms…> [--all] [--scope <kind>]  # heading chain + intra-entry AND, ranked with source/line; on zero lexical hits do one glossary synonym re-query, then (≥3 terms) one coverage-based relaxation labelled "partial x/y"; a true zero-hit across all kinds is auto-recorded in the miss ledger (no expectation yet, pending adjudication; surfaced by status/reflect); kinds all|decisions|open-loops|logs|batches|archive
 node <skill-dir>/scripts/kom.mjs reflect [--apply] [--words]  # deterministic reflection: duplicate conclusions / stale [unconfirmed] / missing terms (--apply deprecates older duplicates, --words registers "needs definition"; --dismiss/--undismiss, --learn/--unlearn/--list-learned cross-project stopwords; thresholds via kom config)
 node <skill-dir>/scripts/kom.mjs config [list|<param>]  # current values and source (default / project override / cross-project locked)

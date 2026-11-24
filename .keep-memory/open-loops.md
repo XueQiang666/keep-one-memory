@@ -5,24 +5,19 @@
 > 换焦点时把未完成的旧焦点挪到「下一步」。
 > 完成的事项勾掉（结论留在当日 log）；完成态勾行、过期「接自焦点」快照与过期现场条目
 > 由 `kom tidy` 自动转存 open-loops-archive.md（recall 加载时自动跑，--days 默认 3；只搬不删，仅指本归档文件）。
-> 最后更新：2026-11-22
+> 最后更新：2026-11-24
 
 ## 当前焦点
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 若接入发布流水线：优先 draft 存草稿再人工/程序分批提交，评估 @x1ah/fanqie-cli 或 fanqie-writer-mcp 的 dry_run+draft 模式（2026-11-22）
+- [ ] 控制台 0.0.75 DSH 技能双根与钩子插件门禁已实现并验收（3196/0，check 93/93）；待用户审阅，未提交未推送（2026-11-24）
 
 ## 下一步
+- （接自焦点 2026-11-24）确认新会话 SessionStart 注入是否生效；如需改读 ~/.claude/settings.json 再调整 configPath。
+- （接自焦点 2026-11-24）若接入发布流水线：优先 draft 存草稿再人工/程序分批提交，评估 @x1ah/fanqie-cli 或 fanqie-writer-mcp 的 dry_run+draft 模式（2026-11-22）
 - （接自焦点 2026-11-22）2026-11-22 小浣熊桌面端会话加载机制取证：AGENTS.md 自动注入 + 记忆块注入已确认，无 hook 通道（待拍板是否更正 conventions 11-18 条目）
 - （接自焦点 2026-11-22）按评审顺序开工批六（R1/ARCH-1/ARCH-2）：recall 复用 sizeOf 省 stat；ARCH-1 函数级 fenceStates 守卫启用；ARCH-2 前置 B45 已落地
-- （接自焦点 2026-11-21）按评审顺序开工批六（R1/ARCH-1/ARCH-2）：recall.mjs 复用 sizeOf 省一次 stat；ARCH-1 ① 函数级 fenceStates 守卫（F1/F4 已合入，先红后绿条件满足，覆盖 trimDailyLog:291 与 trimLoopsBudget:490/509，③ underTmp 单点复查）；ARCH-2 依赖 B45（批一已落地，往返断言可启用）
-- （接自焦点 2026-11-21）按评审顺序开工批二 F2 三张子卡：F2-a 错误分级表与库层抛错原语 → F2-b config 链迁移与 boot/recall 降级落点 → F2-c 其余模块迁移与入口收口
-- （接自焦点 2026-11-21）按评审顺序开工批五（B42/B21）：doctor 交付物清单增 config.defaults.json → hooks/wire/install 共用 underTmp 单点并让 hooks 过 assertEditorWriteSafe
-- （接自焦点 2026-11-21）按评审顺序开工批四（F3/B33/B32/B79）：度量与提案工具四修
-- （接自焦点 2026-11-21）批二 F2 三张子卡（错误分级原语 → config 链迁移与 boot/recall 降级 → 其余模块与入口收口）：排在批四、批五之后（评审建议顺序，最侵入故靠后）
-- （接自焦点 2026-11-21）按排期卡批一开工（F1/F4/B77/B45）✅ 已落地 0.0.66；F1/F4 已合入，ARCH-1 ① 的函数级 fenceStates 守卫可启用
-- （接自焦点 2026-11-21）第四轮审计已交付并口径修订（16 项确认/5 项证伪，报告+排期卡 6 批 20 卡）→ 下一步 按排期卡批一（F1/F4/B77/B45 数据完整性与判定同源）开工修复，或先落 ARCH-1 表驱动守卫防同族再漏 → 依据: docs/issue/2026-11-21-00-bug-arch-backlog.md、research/kom-bug-arch-audit_final.md（2026-11-21）
 - 第四轮审计修复（2026-11-21，16 项确认）：按排期卡批一 F1/F4/B77/B45（数据完整性与判定同源）开工，或先落 ARCH-1 表驱动守卫防同族再漏；B77 已在本场收尾真实触发（P5 旧焦点 ✅ 被误转 log 完成，未竟部分已捞回本区）· 依据: docs/issue/2026-11-21-00-bug-arch-backlog.md
 - 漏检账本裁决（0.0.63 起自动起账）：真实零命中会自动落 `local/reflect/misses.jsonl`（无期望），status/reflect 提示待裁决——攒样本时逐条裁决“该不该找到”，该找到的补 `kom log` miss: 行；P1「≥20 例语义型漏检」靠它累积（口径见 decisions.md 2026-11-21）。当前账本 0 条待裁决，随真实使用自然累积。
 - 宿主级 SessionEnd 触发核对（需用户本人操作，API stop 不算）：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台待实测——会话需先动过共享记忆再真实退出应用（touched 门），之后看 `local/pending/<日期>.json` 的 runs/lastAt 是否推进。

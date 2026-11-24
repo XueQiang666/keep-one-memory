@@ -16,6 +16,7 @@
 ~/.claude/skills/keep-one-memory      # Claude Code
 ~/.zcode/skills/keep-one-memory       # ZCode
 ~/.codex/skills/keep-one-memory       # Codex CLI
+~/.dsh/skills/keep-one-memory         # DSH（也可使用公共 ~/.agents/skills）
 ```
 
 Windows 建议用 junction 指向仓库本体，而不是复制拷贝——`kom doctor` 会比对安装拷贝与仓库的交付物；
@@ -28,9 +29,10 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
 `~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`、`~/.codebuddy/rules/RULE.mdc`、
-`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
+`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
 最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
-只有 `~/.agents/` 这条读得到。
+只有 `~/.agents/` 这条读得到。DSH 同时扫描 `~/.dsh/skills` 与 `~/.agents/skills`；公共 Agent 已有有效技能链接时，
+控制台不会重复提示建立 DSH 用户级链接。
 
 **例外：技能目录在用户主目录之外的宿主。** `install --link` 只链注册表里的
 `<配置目录>/skills/keep-one-memory` 这个形状。Kimi 桌面版把技能根放在产品私有路径
@@ -49,6 +51,17 @@ cmd /c mklink /J "D:\KimiData\daimon-share\daimon\skills\keep-one-memory" "D:\pa
 ```bash
 node <skill目录>/scripts/kom.mjs install --link    # 幂等；--dry-run 只报告不写
 ```
+
+本地部署控制台：统一查看已安装智能体的 keep-one-memory 技能、指令指针和会话钩子；修复或卸载前先出差异计划，确认后才加锁、备份、写入并复核。服务只监听 `127.0.0.1`，不支持任意第三方 SKILL 管理。
+
+```bash
+node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--port=0 自动选端口
+```
+
+DSH 钩子通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件读取当前 profile 的 `kom-hooks.json`。
+安装或修复前会先检查插件是否已安装并在 `cordis.patch.yml` 挂载，且 `configPath` 必须为绝对路径；缺插件时提示先安装，未挂载时提示先挂载，
+两种前置条件不满足都不会写配置。DSH 仅支持 SessionStart，命令以 `KOM_READ_ONLY=1` 运行；profile 默认 `desktop`，
+可用 `KOM_DSH_PROFILE` 显式指定。
 
 ## 三步启用
 
@@ -87,7 +100,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
 | `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |
 | `boot [--format=plain|json] [--cwd <目录>]` | hook 专用开场：与 recall 同一份清单、跳过瘦身、只落读侧指纹；宿主跑的就是它 |
-| `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块；Trae 无 SessionEnd）；命令路径失效在 status 里报红 |
+| `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
 | `status` / `memver` / `doctor` | 两层健康度 / 指纹轻量检查 / 部署与安装一致性体检；`doctor --team` 只看团队协作卫生（个人层误入库、本机状态文件、冲突标记、owners） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |
@@ -104,6 +117,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `bench --from <语料.jsonl> [--with <目录>] [--json]` | 召回评测：语料装载到临时沙箱（不碰真实记忆层），算 R@5 / MRR@5 / negFp，一次运行落一行 metrics；负例占比 <20% 直接失败 |
 | `bench --scale <n[,n…]> [--rounds 1..20] [--json]` | 规模压测：合成 N 条目（列表 30% / ADR 节 30% / 日志 40%），测冷读、热读 p50/p95、解析字节与 MEMVER 全量遍历成本；判定只对 @20000 生效（热读 500ms / 写 300ms），未覆盖就明说不判定 |
 | `ui [--out <路径\|->] [--open]` | 只读单页健康面板：条目 / 冷条目 / 废弃 / 待确认、文件健康表、未收口与断链、近 30 天活跃度；生成静态单文件 HTML（内联 CSS+SVG，零外链零脚本），不写记忆层 |
+| `console [--port <端口>] [--no-open] [--force]` | 本地部署控制台：keep-one-memory 技能 / 指针 / hook 状态、差异预演、备份应用与卸载；仅监听 127.0.0.1，带令牌与 Host / Origin 校验 |
 | `tidy [--days <N>] [--dry-run]` | 接力棒 / 决策 / 日志的机械瘦身 |
 
 完整参数、边界行为与恢复路径见 [references/command-reference.md](references/command-reference.md)。

@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.70
+version: 0.0.75
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -38,7 +38,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 
 - **开场可由宿主保证**（`kom hook install`）：把 SessionStart 钩子写进编辑器配置，新会话由宿主跑
   `kom boot`（与 recall 同一份清单、跳过瘦身、只落读侧指纹），不再依赖模型记得调 recall。
-  WorkBuddy / WorkBuddy AI / Qoder / Qoder CN / Trae / Trae CN / Kimi Code 写 `--format=json`，CodeBuddy 写 `--format=plain`；多数宿主装完需重启（配置在启动时快照），Qoder CN 实测新开会话即生效。Trae 的全局配置是独立的 `hooks.json`，且官方六类事件里没有 SessionEnd——只能装开场，散场取证装不了；Windows 下 Trae 用 PowerShell 执行 hook，命令前带 `& ` 调用符。Kimi Code 是唯一的 TOML 宿主：hook 写 `~/.kimi-code/config.toml` 的 `[[hooks]]` 块，字段只认 `event` / `matcher` / `command` / `timeout`（多一个键会让它整个配置加载失败）。
+  WorkBuddy / WorkBuddy AI / Qoder / Qoder CN / Trae / Trae CN / Kimi Code 写 `--format=json`，CodeBuddy 写 `--format=plain`；多数宿主装完需重启（配置在启动时快照），Qoder CN 实测新开会话即生效。Trae 的全局配置是独立的 `hooks.json`，且官方六类事件里没有 SessionEnd——只能装开场，散场取证装不了；Windows 下 Trae 用 PowerShell 执行 hook，命令前带 `& ` 调用符。Kimi Code 是唯一的 TOML 宿主：hook 写 `~/.kimi-code/config.toml` 的 `[[hooks]]` 块，字段只认 `event` / `matcher` / `command` / `timeout`（多一个键会让它整个配置加载失败）。DSH 写当前 profile 的 `kom-hooks.json`，只装 SessionStart 并以 `KOM_READ_ONLY=1` 运行；安装前必须已有 `@deepseek-ai/dsh-hooks-claude-code` 插件并在 `cordis.patch.yml` 挂载，否则提示先安装 / 挂载且不写配置。
 - **没有 hook 写入口的宿主靠指令文件**：`kom wire` 除各编辑器自有入口外，还会写跨工具通用入口 `~/.agents/AGENTS.md`（技能链接落 `~/.agents/skills`）。Kimi 桌面版这类宿主把品牌目录放在产品私有路径、每次启动重写配置，只有通用入口读得到。
 - **技能目录在用户主目录之外的宿主，`install --link` 够不着**：它只链注册表里的 `<配置目录>/skills/keep-one-memory`。Kimi 桌面版的技能根是产品私有路径（本机 `D:\KimiData\daimon-share\daimon\skills`），且**宿主一旦传了 `skillDirs`，内核就不再读 `~/.agents/skills`**——只认那一个根，需手工 `mklink /J` 一次，且新开会话才重扫（无文件 watcher）。
 - **会话中查具体条目用 `kom search <关键词…>`**：条目级检索、结果带 id，比整文件翻读快；没装钩子、模型没跑 recall 的会话里，常驻指针块也会给同一条提示。
@@ -176,6 +176,7 @@ node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量仪表）
 node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度；不写记忆层
+node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地部署控制台：SKILL/指针/hook 状态、差异预演、备份应用与卸载；仅监听 127.0.0.1，本期只管理 keep-one-memory
 node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；词面零命中时用项目 glossary 词条一次性同义扩展重查；仍零命中且 ≥3 词时降级为覆盖度查询（标「部分匹配 x/y」）；全类别真零命中自动记入漏检账本（无期望待裁决，status/reflect 提示）；类别 all|decisions|open-loops|logs|batches|archive
 node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选（--apply 机械废弃重复旧条目，--words 缺词登记「待补定义」行；--dismiss/--undismiss 判噪，--learn/--unlearn/--list-learned 跨项目学习停用词；老化/缺词阈值见 kom config）
 node <skill目录>/scripts/kom.mjs config [list|<参数名>]  # 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）

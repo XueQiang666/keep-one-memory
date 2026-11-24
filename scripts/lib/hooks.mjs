@@ -30,13 +30,17 @@ export const HOOK_TARGETS = [
   // hooksFile：Trae 的全局配置是独立的 hooks.json（不是 settings.json），顶层带 version；
   // sessionEnd:false：官方六类事件（SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop/Notification）没有 SessionEnd。
   // ps：Trae 在 Windows 下用 PowerShell 执行 hook；命令以引号路径开头必须加调用符 &（实测 2026-11-18）。
-  { id: 'trae', name: 'Trae', dir: '.trae', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true },
-  { id: 'trae-cn', name: 'Trae CN', dir: '.trae-cn', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true },
+  { id: 'trae', name: 'Trae', dir: '.trae', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true, version: true },
+  { id: 'trae-cn', name: 'Trae CN', dir: '.trae-cn', format: 'json', hooksFile: 'hooks.json', sessionEnd: false, ps: true, version: true },
   // Kimi Code 的 hook 写在 config.toml 的 [[hooks]] 数组里（TOML，不是 JSON）：走块级文本增删分支。
   // 它同时支持 SessionStart（matcher=startup|resume）与 SessionEnd（matcher=exit|archive），
   // 且 stdout 会追加进开场上下文——与 kom boot --format=json 同构，所以 format 仍是 json。
   { id: 'kimi-code', name: 'Kimi Code', dir: '.kimi-code', format: 'json', hooksFile: 'config.toml', toml: true },
+  // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
+  { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
 ];
+
+const DSH_HOOK_PLUGIN = '@deepseek-ai/dsh-hooks-claude-code';
 
 const KOM_CMD_RE = /kom\.mjs"?\s+boot\b[^\n]*--format=(?:json|plain)\s*$/;
 // 散场取证：SessionEnd 调 capture --hook（读 stdin 的 cwd，记「这一场没写日志」）。
@@ -54,7 +58,8 @@ function bootCommand(t) {
   // 引号必须成对：两个路径都可能带空格（Program Files / 用户名）。
   // PowerShell 宿主（Trae）里引号路径不能裸放行首，前面必须有调用符 &。
   const prefix = t.ps ? '& ' : '';
-  return `${prefix}"${process.execPath}" "${script}" boot --format=${t.format}`;
+  const readOnly = t.readOnly ? (process.platform === 'win32' ? "$env:KOM_READ_ONLY='1'; " : 'KOM_READ_ONLY=1 ') : '';
+  return `${readOnly}${prefix}"${process.execPath}" "${script}" boot --format=${t.format}`;
 }
 
 // 入口名进命令：散场证据要能回答「哪个编辑器那一场」（--entry 放在 --hook 前，
@@ -94,7 +99,7 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .dsh）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
   info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
@@ -102,8 +107,98 @@ export function suggestHookInstall() {
   info('  不想装就忽略本提示；kom init --no-hook 可静默');
 }
 
+function dshProfileDir() {
+  const root = path.join(TOOLS_HOME, '.dsh', 'profiles');
+  const explicit = String(process.env.KOM_DSH_PROFILE || '').trim();
+  return path.join(root, explicit || 'desktop');
+}
+
+function yamlScalar(raw) {
+  return String(raw || '').trim().replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2');
+}
+
+function dshMountConfig(raw) {
+  const mounts = [];
+  let current = null;
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    const item = line.match(/^(\s*)-\s+(id|name):\s*(.*)$/);
+    if (item) {
+      if (current) mounts.push(current);
+      current = { indent: item[1].length, id: '', name: '', configPath: '', disabled: false };
+      current[item[2]] = yamlScalar(item[3]);
+      continue;
+    }
+    if (!current) continue;
+    if (line.match(/^\s*/)[0].length <= current.indent) {
+      mounts.push(current);
+      current = null;
+      continue;
+    }
+    const prop = line.match(/^\s*(id|name|configPath|disabled):\s*(.*)$/);
+    if (!prop) continue;
+    const value = yamlScalar(prop[2]);
+    if (prop[1] === 'disabled') current.disabled = value === 'true';
+    else current[prop[1]] = value;
+  }
+  if (current) mounts.push(current);
+  const matches = mounts.filter(mount => mount.name === DSH_HOOK_PLUGIN);
+  if (!matches.length) return { mounted: false, configPath: '' };
+  const enabled = matches.filter(mount => !mount.disabled);
+  if (!enabled.length) return { mounted: true, disabled: true, configPath: '' };
+  if (new Set(enabled.map(mount => mount.configPath)).size > 1) {
+    return { mounted: true, ambiguous: true, configPath: '' };
+  }
+  return { mounted: true, disabled: false, configPath: enabled[0].configPath };
+}
+
+function dshPluginState() {
+  const profile = dshProfileDir();
+  const packagePath = path.join(profile, 'package.json');
+  const rawPackage = readForRewrite(packagePath);
+  let pkg = {};
+  if (rawPackage !== null) {
+    try { pkg = JSON.parse(rawPackage); }
+    catch (e) { throw envError(`${packagePath} 不是合法 JSON（${e.message}）：先修好再安装 DSH 钩子`); }
+  }
+  const declared = !!(pkg.dependencies?.[DSH_HOOK_PLUGIN] || pkg.devDependencies?.[DSH_HOOK_PLUGIN]);
+  const physical = exists(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code', 'package.json'));
+  if (!declared || !physical) {
+    return { state: 'missing', profile, problem: `请先安装 ${DSH_HOOK_PLUGIN} 插件，再为 DSH 安装会话钩子` };
+  }
+  const mount = dshMountConfig(readForRewrite(path.join(profile, 'cordis.patch.yml')));
+  if (mount.disabled) {
+    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 已挂载但已禁用；请先在 DSH 中启用插件，再安装会话钩子` };
+  }
+  if (mount.ambiguous) {
+    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 有多个启用项且 configPath 不一致；请先整理 DSH 挂载配置` };
+  }
+  if (!mount.mounted || !mount.configPath) {
+    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 已安装但未挂载或未配置 configPath；请先在 DSH 中挂载插件，再安装会话钩子` };
+  }
+  if (!path.isAbsolute(mount.configPath)) {
+    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 必须是绝对路径；请先在 DSH 中修正，再安装会话钩子` };
+  }
+  return { state: 'ready', profile, configPath: path.normalize(mount.configPath), problem: '' };
+}
+
+function hookInstallProblem(t) {
+  return t?.dsh ? dshPluginState().problem : '';
+}
+
+export function hookConfigPath(t) {
+  if (!t) return '无';
+  if (!t.dsh) return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
+  try {
+    const plugin = dshPluginState();
+    return plugin.configPath || path.join(plugin.profile, t.hooksFile || 'kom-hooks.json');
+  } catch {
+    return path.join(dshProfileDir(), t.hooksFile || 'kom-hooks.json');
+  }
+}
+
 function settingsPath(t) {
-  return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
+  return hookConfigPath(t);
 }
 
 // ---------- TOML 宿主（Kimi Code）：整块增删，不做通用 TOML 解析 ----------
@@ -208,10 +303,14 @@ function loadSettings(t) {
   return { p, raw, json };
 }
 
-function saveSettings(p, raw, json) {
+function settingsText(p, raw, json) {
   const indent = raw ? detectIndent(raw) : '  ';
   const tail = !raw || raw.endsWith('\n') ? '\n' : '';
-  writeText(p, JSON.stringify(json, null, indent) + tail);
+  return JSON.stringify(json, null, indent) + tail;
+}
+
+function saveSettings(p, raw, json) {
+  writeText(p, settingsText(p, raw, json));
 }
 
 // 命令里写的是绝对路径（node 与技能本体）。本体一迁移、node 一升级，hook 就静默失效——
@@ -250,20 +349,30 @@ function tomlIsKomBlock(b) {
     || (b.event === 'SessionEnd' && !!b.command && CAPTURE_CMD_RE.test(b.command));
 }
 
-function installToml(t, text) {
+function tomlInstallText(t, text) {
   const dropped = tomlDropBlocks(text, b => !tomlIsKomBlock(b));
   const blocks = [tomlHookBlock({ event: 'SessionStart', matcher: 'startup', command: bootCommand(t), timeout: 15 })];
   if (t.sessionEnd !== false) {
     blocks.push(tomlHookBlock({ event: 'SessionEnd', command: captureCommand(t), timeout: 15 }));
   }
-  writeText(settingsPath(t), tomlAppendBlocks(dropped.text, blocks));
-  return dropped;
+  return { text: tomlAppendBlocks(dropped.text, blocks), removed: dropped.removed };
+}
+
+function installToml(t, text) {
+  const next = tomlInstallText(t, text);
+  writeText(settingsPath(t), next.text);
+  return next;
+}
+
+function tomlUninstallText(t, text) {
+  const dropped = tomlDropBlocks(text, b => !tomlIsKomBlock(b));
+  return { text: dropped.removed ? dropped.text : text, removed: dropped.removed };
 }
 
 function uninstallToml(t, text) {
-  const dropped = tomlDropBlocks(text, b => !tomlIsKomBlock(b));
-  if (dropped.removed) writeText(settingsPath(t), dropped.text);
-  return dropped.removed;
+  const next = tomlUninstallText(t, text);
+  if (next.removed) writeText(settingsPath(t), next.text);
+  return next.removed;
 }
 
 // 装完的提醒：TOML 宿主只有一处配置根，跟 JSON 宿主的分支条件不一样，单独说清楚
@@ -272,28 +381,14 @@ function noteToml(t) {
   info('生效条件：Kimi Code 在启动时读 config.toml，装完需重启该客户端；字段只认 event/matcher/command/timeout，别手加');
 }
 
-function installOne(t) {
-  const loaded = loadSettings(t);
-  const { p, raw } = loaded;
-  if (t.toml) {
-    const dropped = installToml(t, loaded.text || '');
-    const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
-    ok(`${t.name}：已写入 SessionStart（matcher=startup，--format=${t.format}）${endText} → ${p}`);
-    noteToml(t);
-    if (dropped.removed) info(`同时替换了 ${dropped.removed} 条自家旧块（重复安装不堆叠；换 node 路径会被刷新）`);
-    return;
-  }
+function jsonInstallText(t, loaded) {
   const json = loaded.json;
-  if (t.hooksFile && json.version == null) json.version = 1;
+  if (t.version && json.version == null) json.version = 1;
   const hooks = (json.hooks && typeof json.hooks === 'object') ? json.hooks : {};
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
-  // 先清掉旧的自家条目再插：重复跑不会堆叠，换 node 路径也能被刷新
   const kept = list.filter(e => !isKomEntry(e));
-  // Trae 的 matcher 只对 PreToolUse / PostToolUse / Notification 有效，SessionStart 组里不写
   const startHooks = [{ type: 'command', command: bootCommand(t), timeout: 15 }];
   kept.push(t.hooksFile ? { hooks: startHooks } : { matcher: 'startup', hooks: startHooks });
-  // 散场：不写 matcher（各宿主对 SessionEnd 的匹配对象不一：Qoder 匹配退出原因、
-  // CodeBuddy 无匹配语义），缺省即「所有结束都记一笔」，兼容面最大。
   const endList = Array.isArray(hooks.SessionEnd) ? hooks.SessionEnd : [];
   const endKept = endList.filter(e => !isCaptureEntry(e));
   if (t.sessionEnd !== false) {
@@ -303,10 +398,112 @@ function installOne(t) {
   if (endKept.length || t.sessionEnd !== false) next.SessionEnd = endKept;
   else delete next.SessionEnd;
   json.hooks = next;
-  saveSettings(p, raw, json);
+  return settingsText(loaded.p, loaded.raw, json);
+}
+
+export function planHookInstall(t) {
+  const loaded = loadSettings(t);
+  const tomlNext = t.toml ? tomlInstallText(t, loaded.text || '') : null;
+  const after = t.toml ? tomlNext.text : jsonInstallText(t, loaded);
+  return {
+    file: loaded.p,
+    before: loaded.raw,
+    after,
+    changed: loaded.raw !== after,
+    removed: tomlNext ? tomlNext.removed : 0,
+    format: t.toml ? 'toml' : 'json',
+    blocked: hookInstallProblem(t),
+  };
+}
+
+export function planHookUninstall(t) {
+  const loaded = loadSettings(t);
+  if (t.toml) {
+    if (loaded.raw === null) return { file: loaded.p, before: null, after: null, changed: false, removed: 0 };
+    const next = tomlUninstallText(t, loaded.text || '');
+    return { file: loaded.p, before: loaded.raw, after: next.text, changed: loaded.raw !== next.text, removed: next.removed };
+  }
+  const json = loaded.json;
+  const hooks = json.hooks;
+  const list = Array.isArray(hooks?.SessionStart) ? hooks.SessionStart : [];
+  const kept = list.filter(e => !isKomEntry(e));
+  const endList = Array.isArray(hooks?.SessionEnd) ? hooks.SessionEnd : [];
+  const endKept = endList.filter(e => !isCaptureEntry(e));
+  const removed = (list.length - kept.length) + (endList.length - endKept.length);
+  if (!removed) return { file: loaded.p, before: loaded.raw, after: loaded.raw, changed: false, removed: 0 };
+  if (kept.length) hooks.SessionStart = kept;
+  else delete hooks.SessionStart;
+  if (endKept.length) hooks.SessionEnd = endKept;
+  else delete hooks.SessionEnd;
+  if (hooks && !Object.keys(hooks).length && !t.hooksFile) delete json.hooks;
+  const after = settingsText(loaded.p, loaded.raw, json);
+  return { file: loaded.p, before: loaded.raw, after, changed: loaded.raw !== after, removed };
+}
+
+export function inspectHookTarget(t, installed = true) {
+  const file = hookConfigPath(t);
+  if (!t) return { applicable: false, tone: 'info', label: '不适用', detail: '该宿主没有已知钩子协议', path: '无', start: null, end: null };
+  if (!installed) return { applicable: true, tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: file, start: null, end: null };
+  if (t.dsh) {
+    let plugin;
+    try { plugin = dshPluginState(); }
+    catch (e) {
+      return {
+        applicable: true, tone: 'bad', label: '插件状态不可读', detail: e.message,
+        path: file, start: null, end: { state: 'na' }, schema: 'JSON',
+      };
+    }
+    if (plugin.problem) {
+      return {
+        applicable: true,
+        tone: 'bad',
+        label: plugin.state === 'missing' ? '需安装插件' : '需挂载插件',
+        detail: plugin.problem,
+        path: file,
+        start: null,
+        end: { state: 'na' },
+        schema: 'JSON',
+        dsh: { state: plugin.state, profile: plugin.profile },
+      };
+    }
+  }
+  let loaded;
+  try { loaded = loadSettings(t); }
+  catch (e) { return { applicable: true, tone: 'bad', label: '配置不可读', detail: e.message, path: file, start: null, end: null }; }
+  const startEntry = t.toml
+    ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionStart')
+    : (Array.isArray(loaded.json.hooks?.SessionStart) ? loaded.json.hooks.SessionStart : []).find(isKomEntry);
+  const endEntry = t.toml
+    ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
+    : (Array.isArray(loaded.json.hooks?.SessionEnd) ? loaded.json.hooks.SessionEnd : []).find(isCaptureEntry);
+  const start = startEntry ? inspectEntry(startEntry) : { state: 'none' };
+  const end = t.sessionEnd === false ? { state: 'na' } : (endEntry ? inspectEntry(endEntry, CAPTURE_CMD_RE) : { state: 'none' });
+  const tone = start.state === 'ok' && (end.state === 'ok' || end.state === 'na') ? 'ok' : (start.state === 'none' && end.state === 'none' ? 'warn' : 'bad');
+  const label = tone === 'ok' ? '已装' : (start.state === 'stale' || end.state === 'stale' ? '路径失效' : '待修复');
+  return {
+    applicable: true,
+    tone,
+    label,
+    detail: t.sessionEnd === false ? '该宿主没有 SessionEnd 事件' : 'SessionStart / SessionEnd',
+    path: file,
+    start,
+    end,
+    schema: t.toml ? 'TOML' : 'JSON',
+  };
+}
+
+function installOne(t) {
+  const plan = planHookInstall(t);
+  if (plan.changed) writeText(plan.file, plan.after);
   const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
   const startDesc = t.hooksFile ? '无 matcher' : 'startup';
-  ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${p}`);
+  ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${plan.file}`);
+  if (t.toml) noteToml(t);
+  if (t.id === 'dsh') {
+    info(`DSH hook 写在 ${plan.file}，仅安装 SessionStart；命令以 KOM_READ_ONLY=1 运行 kom boot`);
+    info('生效条件：桥接插件须已安装并在 cordis.patch.yml 挂载；配置在 DSH 启动时只读一次，需重启 DSH');
+  }
+  if (plan.removed) info(`同时替换了 ${plan.removed} 条自家旧块（重复安装不堆叠；换 node 路径会被刷新）`);
   if (t.sessionEnd === false) {
     info(`${t.name} 没有 SessionEnd 事件：散场取证装不了；收尾请手动 kom capture，下一场开场会点名未收尾`);
   }
@@ -321,40 +518,20 @@ function installOne(t) {
 }
 
 function uninstallOne(t) {
-  const loaded = loadSettings(t);
-  const { p, raw } = loaded;
-  if (t.toml) {
-    const removed = raw === null ? 0 : uninstallToml(t, loaded.text || '');
-    if (removed) ok(`${t.name}：已移除 ${removed} 条 kom hook（${p} 里其余配置原样保留）`);
-    else info(`${t.name}：没有 kom hook（未安装或已移除）`);
-    return;
-  }
-  const json = loaded.json;
-  if (t.hooksFile && raw === null) {
-    info(`${t.name}：没有 kom hook（无 ${p}）`);
-    return;
-  }
-  const hooks = json.hooks;
-  const list = Array.isArray(hooks?.SessionStart) ? hooks.SessionStart : [];
-  const kept = list.filter(e => !isKomEntry(e));
-  const endList = Array.isArray(hooks?.SessionEnd) ? hooks.SessionEnd : [];
-  const endKept = endList.filter(e => !isCaptureEntry(e));
-  const removed = (list.length - kept.length) + (endList.length - endKept.length);
-  if (removed) {
-    if (kept.length) hooks.SessionStart = kept;
-    else delete hooks.SessionStart;
-    if (endKept.length) hooks.SessionEnd = endKept;
-    else delete hooks.SessionEnd;
-    // hooks.json 的 hooks 键是必填；settings.json 则允许整体消失
-    if (hooks && !Object.keys(hooks).length && !t.hooksFile) delete json.hooks;
-    saveSettings(p, raw, json);
-    ok(`${t.name}：已移除 ${removed} 条 kom hook`);
-  } else {
-    info(`${t.name}：没有 kom hook（未安装或已移除）`);
-  }
+  const plan = planHookUninstall(t);
+  if (plan.changed) writeText(plan.file, plan.after);
+  if (plan.removed) ok(`${t.name}：已移除 ${plan.removed} 条 kom hook（${plan.file} 里其余配置原样保留）`);
+  else info(`${t.name}：没有 kom hook（未安装或已移除）`);
 }
 
 function statusOne(t) {
+  if (t.dsh) {
+    const problem = hookInstallProblem(t);
+    if (problem) {
+      warn(`— ${t.name}：${problem}`);
+      return { bad: true };
+    }
+  }
   const p = settingsPath(t);
   if (!exists(p)) {
     info(`— ${t.name}：未安装（无 ${p}）`);
@@ -412,7 +589,17 @@ export function cmdHook(args = {}) {
       warn(`未发现任何目标编辑器的配置目录（TOOLS_HOME=${TOOLS_HOME}）：${targets.map(t => t.dir).join(' / ')}`);
       return;
     }
-    for (const t of present) installOne(t);
+    const blocked = present.map(t => {
+      let problem = '';
+      try { problem = hookInstallProblem(t); } catch (e) { problem = e.message; }
+      return problem ? { target: t, problem } : null;
+    }).filter(Boolean);
+    if (targets.length === 1 && targets[0].id === 'dsh' && blocked.length) {
+      throw userError(`钩子前置检查未通过：\n${blocked.map(x => x.problem).join('\n')}`);
+    }
+    for (const item of blocked) warn(`— ${item.target.name}：${item.problem}（跳过）`);
+    const blockedIds = new Set(blocked.map(item => item.target.id));
+    for (const t of present.filter(t => !blockedIds.has(t.id))) installOne(t);
     for (const t of skipped) info(`— ${t.name}：跳过（无 ${path.join(TOOLS_HOME, t.dir)}）`);
     return;
   }
