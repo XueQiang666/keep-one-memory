@@ -19,6 +19,15 @@ export const DONE_CHECKBOX_RE = /^(?:-|\d+\.)\s*\[x\]/;
 export const QUOTE_LINE_RE = /^>/;
 export const LAST_UPDATE_RE = /^>\s*最后更新[：:]/;
 
+// 完成态判定单点（B77）：只认复选框契约——模板规定「完成的事项勾掉或删除」，
+// 正文里出现 ✅ 只说明某个交付单元做完了（batch 水位行、交付报告都是这种形态），
+// 不代表整条焦点事项已完结。`… W1 ✅ → 下一步 W2 …` 由 setFocus 写成 `- [ ]`，天然判未竟。
+// 定义在结构契约层（而不是 loops 写侧）：接力棒漂移检查（drift）等只读消费方要复用它，
+// 读侧依赖写侧会把分层方向锁打穿；判定规则与 DONE_CHECKBOX_RE 同处，改一处即全改。
+export function doneState(line) {
+  return DONE_CHECKBOX_RE.test(String(line).trim());
+}
+
 // 分区标题文本（`## 下一步` → `下一步`）；非分区行返回 null
 export function sectionTitle(line) {
   const m = String(line).match(SECTION_TITLE_RE);

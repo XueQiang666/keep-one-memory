@@ -22,14 +22,16 @@ function G117() {
 
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
-    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'git', 'hits', 'learned', 'limits', 'logs',
-      'markdown', 'memory', 'metrics', 'paths', 'prefs', 'presented', 'project', 'reflect-read', 'scale', 'search',
-      'stale', 'tidy', 'timeliness', 'wire', 'wrapup'],
+    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'learned', 'limits', 'logs',
+      'markdown', 'memory', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'scale',
+      'search', 'stale', 'tidy', 'timeliness', 'wire', 'wrapup'],
     search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'tokenize'],
     improve: ['base', 'config', 'doctor', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     bloat: ['base', 'lock', 'project', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
+    // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
+    drift: ['base', 'batch-state', 'config', 'markdown', 'reflect-read'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
     hits: ['base', 'engine', 'lock', 'markdown', 'paths', 'project', 'search'],

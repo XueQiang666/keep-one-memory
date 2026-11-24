@@ -27,6 +27,22 @@ function seedDoneItem(s) {
   return p;
 }
 
+// RT-2 起：散场证据按会话一文件（local/pending/sessions/<date>/<slug>.json）。
+// 按 session 字段反查，避免在测试里复制 slug 的清洗与 hash 规则。
+function sessionRecord(s, sessionId, day = TODAY) {
+  const dir = path.join(MEM(s), 'local', 'pending', 'sessions', day);
+  let names = [];
+  try { names = fs.readdirSync(dir).filter(f => f.endsWith('.json')); } catch { return null; }
+  for (const n of names) {
+    const p = path.join(dir, n);
+    try {
+      const o = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (String(o.session || '') === String(sessionId)) return p;
+    } catch { /* 坏文件跳过 */ }
+  }
+  return null;
+}
+
 function G110() {
   group('hook 通道：boot 与 SessionStart 安装器');
 
@@ -313,9 +329,12 @@ function G110() {
       cwd: s.home,
       input: JSON.stringify({ session_id: 't', cwd: s.proj, hook_event_name: 'SessionEnd', reason: 'exit' }),
     });
-    const pp = path.join(MEM(s), 'local', 'pending', `${TODAY}.json`);
-    assert('B20 capture --hook 用 stdin cwd 找到项目并落盘', r.code === 0 && fs.existsSync(pp), r.out + r.err);
-    const p = JSON.parse(fs.readFileSync(pp, 'utf8'));
+    // RT-2 起：带 session_id 的散场落「一场一文件」，不再覆盖同日单槽
+    const pp = sessionRecord(s, 't');
+    assert('B20 capture --hook 用 stdin cwd 找到项目并落盘', r.code === 0 && !!pp, r.out + r.err);
+    assert('B20 不再写按日单槽',
+      !fs.existsSync(path.join(MEM(s), 'local', 'pending', `${TODAY}.json`)), r.out);
+    const p = pp ? JSON.parse(fs.readFileSync(pp, 'utf8')) : {};
     assert('B20 记录本场开场读时间（可能未知）',
       Object.prototype.hasOwnProperty.call(p, 'sessionStart'), JSON.stringify(p));
     assert('B20 无当日日志时判未收尾', p.unflushed === true, JSON.stringify(p));

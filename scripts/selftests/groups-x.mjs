@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 import { isDeliverable } from '../lib/doctor.mjs';
 import { ERR, envError, invariantError, isDegradable, userError } from '../lib/base.mjs';
 
@@ -533,6 +533,266 @@ function G136() {
   }
 }
 
+// 组 137（0.0.76）：RT-2 散场证据按会话归属 —— 同日多场互不覆盖、缺开场判未知、归属不明判无法归属
+// 判据（排期卡 RT-2）：每场会话一条独立记录；缺本场开场不再回退别的会话或别的日期，标 unknown；
+// 同日多场并存、日志 mtime 落在多条场次窗口内时标 ambiguous，不把任何一场判成已收尾；
+// 未收尾率的分母只含可判定场次，unknown / ambiguous 单列。
+function G137() {
+  group('RT-2 散场证据按会话归属：多场不覆盖、未知与无法归属单列');
+
+  const sessionsDir = (s) => path.join(MEM(s), 'local', 'pending', 'sessions');
+  const legacyPath = (s) => path.join(MEM(s), 'local', 'pending', `${TODAY}.json`);
+  const records = (s) => {
+    const dir = path.join(sessionsDir(s), TODAY);
+    let names = [];
+    try { names = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort(); } catch { return []; }
+    return names.map(n => {
+      try { return JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { return null; }
+    }).filter(Boolean);
+  };
+  // 每例都从「记忆层已入库」开始：capture 只认限定 memDir 的未提交变更
+  const base = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const g = (args) => spawnSync('git', args, { cwd: s.proj, encoding: 'utf8' });
+    g(['add', '.keep-memory']);
+    g(['commit', '-qm', 'memory baseline']);
+    return s;
+  };
+  const touch = (s, tag) => {
+    const p = path.join(MEM(s), 'open-loops.md');
+    fs.writeFileSync(p, `${fs.readFileSync(p, 'utf8')}\n- 组 137 ${tag}\n`, 'utf8');
+  };
+  const hook = (s, args, input) => kom(args, s, { cwd: s.home, input: JSON.stringify(input) });
+
+  // ① 同日三场先后散场：三份记录都在，入口/会话互不覆盖，且不再产生按日单槽
+  {
+    const s = base();
+    for (const [sid, entry] of [['sess-A', 'qoder-cn'], ['sess-B', 'codebuddy'], ['sess-C', 'trae']]) {
+      hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: sid });
+      touch(s, sid);
+      hook(s, ['capture', '--hook', `--entry=${entry}`], { cwd: s.proj, session_id: sid });
+    }
+    const rs = records(s);
+    assert('RT-2 同日三场各留一条记录', rs.length === 3, `实得 ${rs.length} 条：${JSON.stringify(rs.map(r => r.session))}`);
+    const byId = new Map(rs.map(r => [String(r.session), r]));
+    assert('RT-2 三场会话 id 互不覆盖', ['sess-A', 'sess-B', 'sess-C'].every(id => byId.has(id)),
+      JSON.stringify(rs.map(r => r.session)));
+    assert('RT-2 入口互不覆盖', ['qoder-cn', 'codebuddy', 'trae'].every(e => rs.some(r => r.entry === e)),
+      JSON.stringify(rs.map(r => r.entry)));
+    assert('RT-2 新写入不再产生按日单槽', !fs.existsSync(legacyPath(s)), legacyPath(s));
+    assert('RT-2 记录带本场开场时间',
+      rs.every(r => typeof r.sessionStart === 'number' && r.sessionStart > 0), JSON.stringify(rs.map(r => r.sessionStart)));
+  }
+
+  // ② 缺本场开场：判 unknown，不借别的会话或跨日旧起点
+  {
+    const s = base();
+    hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: 'sess-known' });
+    touch(s, 'unknown-case');
+    const r = hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-never-booted' });
+    const rs = records(s);
+    const rec = rs.find(x => x.session === 'sess-never-booted');
+    assert('RT-2 缺本场开场仍落一条记录', !!rec, r.out + r.err + JSON.stringify(rs));
+    assert('RT-2 缺本场开场记 sessionStart=null', rec && rec.sessionStart === null, JSON.stringify(rec));
+    const st = kom(['status'], s);
+    assertIncludes('RT-2 status 把缺开场单列为未知', st.out, '未知');
+  }
+
+  // ③ 单会话：日志落在本场窗口内判已收尾；没写日志判未收尾
+  {
+    const s = base();
+    hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: 'sess-ok' });
+    write(path.join(MEM(s), 'log', `${TODAY}.md`), '# 日志\n');
+    touch(s, 'flushed');
+    hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-ok' });
+    const st = kom(['status'], s);
+    assertIncludes('RT-2 单会话写日志判已收尾', st.out, '已收尾 1');
+    assert('RT-2 单会话无未知', !/未知 [1-9]/.test(st.out), st.out);
+  }
+  {
+    const s = base();
+    hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: 'sess-no-log' });
+    touch(s, 'unflushed');
+    hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-no-log' });
+    const st = kom(['status'], s);
+    assertIncludes('RT-2 单会话没写日志判未收尾', st.out, '未收尾 1');
+  }
+
+  // ④ 同日两场并存、日志无法证明属于哪一场：两场都标无法归属，谁都不判已收尾
+  {
+    const s = base();
+    hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: 'sess-P' });
+    touch(s, 'P');
+    hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: 'sess-Q' });
+    touch(s, 'Q');
+    // 日志写在两场开场之后：mtime 同时落在两场窗口内
+    write(path.join(MEM(s), 'log', `${TODAY}.md`), '# 日志\n');
+    hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-P' });
+    hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-Q' });
+    const st = kom(['status'], s);
+    assertIncludes('RT-2 同日多场日志归属不明单列', st.out, '无法归属');
+    assert('RT-2 归属不明时不判任何一场已收尾', !/已收尾 [1-9]/.test(st.out), st.out);
+    assertIncludes('RT-2 未收尾率分母只含可判定场次', st.out, '分母');
+  }
+
+  // ⑤ 旧版按日文件仍可读：手工 capture 写旧形态，recall 照旧提示
+  {
+    const s = base();
+    touch(s, 'legacy');
+    const r = kom(['capture'], s);
+    assert('RT-2 手工 capture 仍写旧形态', fs.existsSync(legacyPath(s)), r.out + r.err);
+    const rc = kom(['recall'], s);
+    assertIncludes('RT-2 旧形态仍被 recall 消费', rc.out, '待补证据');
+  }
+}
+
+// 组 138（0.0.77）：RT-4 接力棒对权威状态做漂移检查
+// 判据（排期卡 RT-4）：status / doctor 对可机械核对的声明做一致性检查，点名「接力棒原话」与
+// 「权威现值」并给文件行号；只报告不自动改写；status 只告警恒退出 0，doctor 计入 issues 退 1；
+// 误报防护只认结构化句式（版本号、`N 条`、`- [x]` 勾选），换防快照与正文 ✅ 都不作数。
+function G138() {
+  group('RT-4 接力棒漂移检查：版本串 / 待裁决条数 / 勾选态与权威现值对账');
+
+  const PKG = JSON.parse(read(path.join(KOM_DIR_FOR_TEST, 'package.json')) || '{}');
+  const AUTHORITATIVE = String(PKG.version || '');
+  const loopsPath = (s) => path.join(MEM(s), 'open-loops.md');
+  const base = () => {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    return s;
+  };
+  // 整份重写接力棒：内容全由用例指定，避免 init 模板里的既有条目干扰判定
+  const setLoops = (s, { focus = '- [ ] 焦点条目', next = ['- [ ] 下一步条目 A'], note = ['- 版本 9.9.9；HEAD abc1234'] } = {}) => {
+    const md = [
+      '# 未竟事项（open-loops）', '',
+      `> 最后更新：${TODAY}`, '',
+      '## 当前焦点', focus, '',
+      '## 下一步', ...next, '',
+      '## 悬而未决', '',
+      '## 备注 / 现场状态', '',
+      ...note, '',
+    ].join('\n');
+    write(loopsPath(s), md);
+    return md;
+  };
+  const driftLine = (out, needle) => new RegExp(`接力棒原话「[^」]*${needle}`).test(out);
+
+  // ① 版本串：接力棒写旧水位 → status 点名原话与权威现值并给行号，doctor 退出非零，且不改写原文
+  {
+    const s = base();
+    const md0 = setLoops(s);
+    const st = kom(['status'], s);
+    assertIncludes('RT-4 版本串漂移被点名', st.out, '接力棒漂移');
+    assert('RT-4 点名接力棒原话', driftLine(st.out, '9\\.9\\.9'), st.out);
+    assert('RT-4 点名权威现值', st.out.includes(AUTHORITATIVE), `${AUTHORITATIVE} 未出现：${st.out}`);
+    assertIncludes('RT-4 给出文件行号', st.out, 'open-loops.md:');
+    assert('RT-4 status 只告警不退出非零', st.code === 0, `code=${st.code} ${st.err}`);
+    const dr = kom(['doctor'], s);
+    assert('RT-4 doctor 对漂移退出非零', dr.code === 1, `code=${dr.code} ${dr.out}${dr.err}`);
+    assertIncludes('RT-4 doctor 也点名漂移', dr.out, '接力棒漂移');
+    assert('RT-4 不改写接力棒原文', read(loopsPath(s)) === md0, '接力棒被改写了');
+  }
+
+  // ② 负向探针的反面：把旧串改成权威版本 → 告警自动消失、doctor 恢复绿灯
+  {
+    const s = base();
+    setLoops(s, { note: [`- 版本 ${AUTHORITATIVE}；HEAD abc1234`] });
+    const st = kom(['status'], s);
+    assert('RT-4 同版本后不再告警', !st.out.includes('接力棒漂移'), st.out);
+    const dr = kom(['doctor'], s);
+    assert('RT-4 同版本 doctor 恢复绿灯', dr.code === 0, `code=${dr.code} ${dr.out}${dr.err}`);
+  }
+
+  // ③ 待裁决条数：接力棒写 0 条，漏检账本实有 1 条自动账 → 点名「0 条 vs 1 条」
+  {
+    const s = base();
+    setLoops(s, { note: ['- 当前账本 0 条待裁决（漏检账本口径）'] });
+    write(path.join(MEM(s), 'local', 'reflect', 'misses.jsonl'),
+      `${JSON.stringify({ date: TODAY, q: '漂移探针查询', src: 'search-zero' })}\n`);
+    const st = kom(['status'], s);
+    assertIncludes('RT-4 待裁决条数漂移被点名', st.out, '接力棒漂移');
+    assert('RT-4 点名接力棒原话 0 条', driftLine(st.out, '0 条待裁决'), st.out);
+    assert('RT-4 点名权威现值 1 条', /权威现值「1 条待裁决/.test(st.out), st.out);
+  }
+
+  // ④ 勾选态：下一步里已被勾选的条目仍在未勾区 → 点名；正文出现 ✅ 但没勾的行不报
+  {
+    const s = base();
+    setLoops(s, { next: ['- [x] 已完成的条目', '- [ ] 正文带 ✅ 但没勾的条目'] });
+    const st = kom(['status'], s);
+    assertIncludes('RT-4 已勾选仍在未勾区被点名', st.out, '接力棒漂移');
+    assert('RT-4 点名那条已勾选条目', driftLine(st.out, '已完成的条目'), st.out);
+    assert('RT-4 正文 ✅ 不作数（B77 单点）', !/接力棒原话「[^」]*正文带 ✅/.test(st.out), st.out);
+  }
+
+  // ⑤ 已进入当日日志「完成」但仍留在未勾区 → 点名
+  {
+    const s = base();
+    setLoops(s, { next: ['- [ ] 条目 B 已完成'] });
+    write(path.join(MEM(s), 'log', `${TODAY}.md`),
+      `# ${TODAY} 工作日志\n\n## 完成\n\n- 09:00 条目 B 已完成\n\n## 结论 / 踩坑\n\n## 未竟（同步到 open-loops）\n`);
+    const st = kom(['status'], s);
+    assertIncludes('RT-4 日志已完成仍在未勾区被点名', st.out, '接力棒漂移');
+    assert('RT-4 点名那条日志已完成条目', driftLine(st.out, '条目 B 已完成'), st.out);
+  }
+
+  // ⑥ 换防快照是历史记录，不是现值声明 → 不报。
+  //    夹具要点：备注段必须写权威版本（否则它自己就构成真漂移，快照反而被淹），
+  //    这样「不报」只能由「快照被跳过」解释。
+  {
+    const s = base();
+    setLoops(s, {
+      next: ['- （接自焦点 2026-11-24）旧快照：版本 9.9.9 已落档'],
+      note: [`- 版本 ${AUTHORITATIVE}；HEAD abc1234`],
+    });
+    const st = kom(['status'], s);
+    assert('RT-4 换防快照里的旧版本不误报', !st.out.includes('接力棒漂移'), st.out);
+  }
+
+  // ⑦ 回滚口径：单项检查可按配置关闭
+  {
+    const s = base();
+    setLoops(s);
+    const set = kom(['config', 'set', 'drift.skip', 'version', '--basis', '验证单项检查可关闭'], s);
+    assert('RT-4 漂移单项可关', set.code === 0, set.out + set.err);
+    const st = kom(['status'], s);
+    assert('RT-4 关闭版本检查后不再报该项', !st.out.includes('接力棒漂移'), st.out);
+  }
+
+  // ⑧ 版本串的扫描面含「当前焦点」：焦点写着旧水位也要点名（卡片要求焦点/下一步中的版本串）
+  {
+    const s = base();
+    setLoops(s, { focus: '- [ ] 收尾 版本 9.9.9 的遗留', note: [`- 版本 ${AUTHORITATIVE}`] });
+    const st = kom(['status'], s);
+    assertIncludes('RT-4 焦点里的旧版本也被点名', st.out, '接力棒漂移');
+    assert('RT-4 点名焦点那条原话', driftLine(st.out, '9\\.9\\.9'), st.out);
+  }
+
+  // ⑨ 批次卡态：焦点写「执行 <批次> · <卡>」，但该卡在批次文件里已完成 → 点名
+  {
+    const s = base();
+    setLoops(s, { focus: '- [ ] 执行 甲批次 · W1 收尾', note: [`- 版本 ${AUTHORITATIVE}`] });
+    write(path.join(MEM(s), 'batches', '2026-11-01-甲批次.md'),
+      '# 批次：甲批次\n\n> 开始：2026-11-01 · 状态：进行中\n\n## 卡片\n\n- [x] W1 卡一\n- [ ] W2 卡二\n');
+    const st = kom(['status'], s);
+    assertIncludes('RT-4 批次卡态矛盾被点名', st.out, '接力棒漂移');
+    assert('RT-4 点名那张已完成的卡', /权威现值「[^」]*W1/.test(st.out), st.out);
+  }
+
+  // ⑩ 批次卡态的反面：卡仍未勾 → 不报（防止把正常在途误报成漂移）
+  {
+    const s = base();
+    setLoops(s, { focus: '- [ ] 执行 甲批次 · W2 收尾', note: [`- 版本 ${AUTHORITATIVE}`] });
+    write(path.join(MEM(s), 'batches', '2026-11-01-甲批次.md'),
+      '# 批次：甲批次\n\n> 开始：2026-11-01 · 状态：进行中\n\n## 卡片\n\n- [x] W1 卡一\n- [ ] W2 卡二\n');
+    const st = kom(['status'], s);
+    assert('RT-4 在途卡不误报', !st.out.includes('接力棒漂移'), st.out);
+  }
+}
+
 export const groups = [
   { n: 128, fn: G128 },
   { n: 129, fn: G129 },
@@ -543,4 +803,6 @@ export const groups = [
   { n: 134, fn: G134 },
   { n: 135, fn: G135 },
   { n: 136, fn: G136 },
+  { n: 137, fn: G137 },
+  { n: 138, fn: G138 },
 ];

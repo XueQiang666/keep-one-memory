@@ -12,6 +12,7 @@ import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './proj
 import { CHANNEL_READ_CMDS, readLastVerInfo } from './memory.mjs';
 import { inlinePrefProblems, loadEditorEntries, localIgnoreEntries, pointerPathProblems } from './wire.mjs';
 import { cmdDoctorTeam } from './team.mjs';
+import { collectDrift, formatDriftItem } from './drift.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -392,6 +393,11 @@ export function cmdDoctor(args = {}) {
     } else if (curName && liars.length) {
       info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：把头部改为「已关闭」可消除提示`);
     }
+    // 接力棒漂移（RT-4）：与 status 同一检查面、同一口径，但 doctor 计入 issues（退出码 1）——
+    // 体检是「部署是否可信」的闸，接力棒声明与权威现值打架就算不健康。
+    // 单项可用 kom config set drift.skip <项> 关掉（回滚口径），关掉的不报也不计数。
+    const drift = collectDrift(proj);
+    for (const it of drift.items) bad(formatDriftItem(it, drift.file));
   } else {
     const orphan = findOrphanMemDir(CWD);
     if (orphan) bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 在原位置补回（多处残留先合并）`);

@@ -217,8 +217,10 @@ function checkValue(key, meta, value, where) {
       if (typeof value !== 'string') bad(`必须是字符串，收到 ${JSON.stringify(value)}`);
       break;
     case 'string-list':
-      if (!Array.isArray(value) || !value.length || value.some(x => typeof x !== 'string' || !x.trim())) {
-        bad('必须是非空字符串数组');
+      // allowEmpty：默认值就是「空列表」（如 drift.skip = 全开）时，空数组本身是合法状态。
+      // 只对默认值/覆盖值生效；CLI 侧的 `kom config set` 仍要求至少一项（空列表等于 unset，另有命令）
+      if (!Array.isArray(value) || (!value.length && !meta.allowEmpty) || value.some(x => typeof x !== 'string' || !x.trim())) {
+        bad(meta.allowEmpty ? '必须是字符串数组' : '必须是非空字符串数组');
       }
       break;
   }

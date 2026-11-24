@@ -13,7 +13,22 @@ import { exists, hookSessionId, info, ok, readHookInput, readText, todayStr, use
 import { gitRun } from './git.mjs';
 import { sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
-import { PENDING_DIR } from './paths.mjs';
+import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
+import {
+  dropDayRecords,
+  hasDayRecords,
+  judgeDay,
+  legacyDays,
+  legacyPath,
+  readDayRecords,
+  readRecord,
+  recordPath,
+  sessionDays,
+  sessionDir,
+  slugOf,
+  staleDayCount,
+  writeRecord,
+} from './pending.mjs';
 import { requireProject } from './project.mjs';
 import { wrapupDismissed } from './wrapup.mjs';
 
@@ -22,7 +37,6 @@ export const CAPTURE_NEXT_ITEMS = 12;
 export const PENDING_STALE_DAYS = 14;
 
 const relOf = (proj) => path.relative(proj.root, proj.memDir).split(path.sep).join('/');
-const pendingPath = (proj, day) => path.join(proj.memDir, PENDING_DIR, `${day}.json`);
 
 // 今日未提交变更：git 能答就用 git（避免把 init 当天创建的模板误当「干过活」），
 // 非 git 项目退化为 mtime ≥ 今日 0 点。local/ 与点文件不算共享记忆。
@@ -113,11 +127,13 @@ function validDay(day) {
 }
 
 function stalePending(proj, today) {
-  const dir = path.join(proj.memDir, PENDING_DIR);
-  let files = [];
-  try { files = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)); } catch { return 0; }
+  // 新形态按「天目录」算，旧形态按文件算——两代数据都可能在场
+  return staleDayCount(proj, today, PENDING_STALE_DAYS) + legacyStaleCount(proj, today);
+}
+
+function legacyStaleCount(proj, today) {
   const cutoff = new Date(`${today}T00:00:00`).getTime() - PENDING_STALE_DAYS * 86400000;
-  return files.filter(f => new Date(`${f.slice(0, 10)}T00:00:00`).getTime() < cutoff).length;
+  return legacyDays(proj).filter(day => new Date(`${day}T00:00:00`).getTime() < cutoff).length;
 }
 
 export function cmdCapture(args) {
@@ -132,16 +148,22 @@ export function cmdCapture(args) {
   if (dayArg && !validDay(dayArg)) throw userError(`capture 需要 YYYY-MM-DD 日期（收到：${dayArg}）`);
   if (dayArg && !args.flags.drop) throw userError('capture 只采集今天；指定日期只用于 --drop <日期>');
   const day = dayArg || todayStr();
-  const target = pendingPath(proj, day);
+  const target = legacyPath(proj, day);
   const relTarget = path.join(relOf(proj), PENDING_DIR, `${day}.json`).split(path.sep).join('/');
 
   if (args.flags.drop) {
-    if (!exists(target)) {
+    // 双读双删：新形态的当日目录 + 旧形态的按日文件，任一存在都算「有待补证据」
+    const hadRecords = hasDayRecords(proj, day);
+    const hadLegacy = exists(target);
+    if (!hadRecords && !hadLegacy) {
       info(`无待补证据：${relTarget} 不存在`);
       return;
     }
-    fs.rmSync(target, { force: true });
-    ok(`已清理待补证据：${relTarget}`);
+    if (hadRecords) dropDayRecords(proj, day);
+    if (hadLegacy) fs.rmSync(target, { force: true });
+    const where = [hadRecords ? `${PENDING_DIR}/${PENDING_SESSIONS_SUBDIR}/${day}/` : '', hadLegacy ? relTarget : '']
+      .filter(Boolean).join(' 与 ');
+    ok(`已清理待补证据：${where}`);
     return;
   }
 
@@ -155,24 +177,29 @@ export function cmdCapture(args) {
   }
 
   const md = readText(path.join(proj.memDir, 'open-loops.md')) || '';
-  const prev = (() => { try { return JSON.parse(readText(target) || 'null'); } catch { return null; } })();
   const logPath = path.join(proj.memDir, 'log', `${day}.md`);
   const logExists = exists(logPath);
   const hookFields = {};
+  // 落盘形态：有 session_id 的散场按会话落一条记录（同日多场互不覆盖）；
+  // 无 session_id 的老宿主与手工 capture 仍写旧按日单槽（旧形态只读不迁，见 pending.mjs）。
+  let sessionKey = '';
   if (hookMode) {
-    // 本场起点：优先按 session_id 配对的开场（多编辑器交错时 bootTs 单槽会被后开场者覆盖），
-    // 无 session_id 的老宿主退回 bootTs（与旧行为一致）。
+    // 本场起点：优先按 session_id 配对的开场（多编辑器交错时 bootTs 单槽会被后开场者覆盖）。
+    // 配不上就记 null（判 unknown），绝不借 bootTs 冒充本场起点——那是旧实现「不知道却说知道」的根源。
     const lv = readLastVerInfo(proj);
     const session = hookSessionId(hookInput);
     const own = session && lv?.boots ? lv.boots[session] : undefined;
     const bootTs = lv?.bootTs;
-    const sessionStart = typeof own === 'number' && own > 0
+    const paired = typeof own === 'number' && own > 0;
+    // 有 session_id 但配不上本场开场 → null（判 unknown），绝不借 bootTs 冒充本场起点：
+    // 那正是旧实现「不知道却说知道」的根源。无 session_id 的老宿主才退回单槽 bootTs。
+    const sessionStart = paired
       ? own
-      : (typeof bootTs === 'number' && bootTs > 0 ? bootTs : null);
+      : (session ? null : (typeof bootTs === 'number' && bootTs > 0 ? bootTs : null));
     if (!session) {
       info('宿主未提供 session_id：按最近一次开场判断（并行会话可能串账；重装钩子后按场配对）');
-    } else if (typeof own !== 'number') {
-      info(`本场入场记录缺失（${session.slice(0, 8)}…）：按最近一次开场判断`);
+    } else if (!paired) {
+      info(`本场入场记录缺失（${session.slice(0, 8)}…）：本场起点记为未知，不借用其他会话的开场时间`);
     }
     // 本场是否真动过共享记忆：只有动过才值得说「没写日志」。
     // 否则纯问答会话也会因「今日有旧提交」落证据，下一次开场变成常态误报。
@@ -191,11 +218,16 @@ export function cmdCapture(args) {
     hookFields.host = os.hostname();
     hookFields.entry = String(args.options?.entry || hookInput?.entry || hookInput?.editor || '').trim() || 'unknown';
     hookFields.session = session || null;
+    sessionKey = session;
   } else if (String(args.options?.entry || '').trim()) {
     // 手工 capture 也可标注来源；手动跑不是「一场会话的散场」，不写 session/unflushed。
     hookFields.host = os.hostname();
     hookFields.entry = String(args.options.entry).trim();
   }
+  // 同日同场的重跑要保留 firstAt、递增 runs；换场则各自从 0 起算（旧实现让后一场继承前一场的 runs）
+  const prev = sessionKey
+    ? readRecord(proj, day, sessionKey)
+    : (() => { try { return JSON.parse(readText(target) || 'null'); } catch { return null; } })();
   const payload = {
     date: day,
     firstAt: prev && typeof prev.firstAt === 'number' ? prev.firstAt : now,
@@ -208,8 +240,15 @@ export function cmdCapture(args) {
     logExists,
     ...hookFields,
   };
-  writeText(target, `${JSON.stringify(payload, null, 2)}\n`);
-  ok(`已落证据 ${files.length + commits.length} 项 → ${relTarget}`);
+  if (sessionKey) {
+    writeRecord(proj, day, sessionKey, payload);
+    const relRecord = path.join(relOf(proj), PENDING_DIR, PENDING_SESSIONS_SUBDIR, day, `${slugOf(sessionKey)}.json`)
+      .split(path.sep).join('/');
+    ok(`已落证据 ${files.length + commits.length} 项 → ${relRecord}`);
+  } else {
+    writeText(target, `${JSON.stringify(payload, null, 2)}\n`);
+    ok(`已落证据 ${files.length + commits.length} 项 → ${relTarget}`);
+  }
   if (!logExists) info('补写：kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop');
   const stale = stalePending(proj, todayStr());
   if (stale) info(`另有 ${stale} 份超过 ${PENDING_STALE_DAYS} 天的待补证据未处理（不自动删除）`);
@@ -217,30 +256,43 @@ export function cmdCapture(args) {
 
 // recall 用的一行提示：有今日待补证据、没有今日日志、且不在消音期才出现。
 // 只提示，不代写——补什么由写者判断，capture 只负责「别忘了」。
+// 双读：先看新形态的会话记录，再回退旧按日文件（旧数据只读不迁）。
 export function pendingNote(proj) {
   if (!proj) return null;
   if (wrapupDismissed(proj)) return null;
   const day = todayStr();
-  if (!exists(pendingPath(proj, day))) return null;
+  const hasNew = hasDayRecords(proj, day);
+  const hasLegacy = exists(legacyPath(proj, day));
+  if (!hasNew && !hasLegacy) return null;
   if (exists(path.join(proj.memDir, 'log', `${day}.md`))) return null;
-  return `待补证据：${PENDING_DIR}/${day}.json 记着今天动过的痕迹，但还没有今日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop`;
+  const where = hasNew ? `${PENDING_DIR}/${PENDING_SESSIONS_SUBDIR}/${day}/` : `${PENDING_DIR}/${day}.json`;
+  return `待补证据：${where} 记着今天动过的痕迹，但还没有今日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop`;
 }
 
 // SessionEnd 散场取证的消费端：哪一场会话结束时记了「这一场没写日志」，
 // 就把话说在下一次开场（boot 与 recall 共用这份渲染）。
-// 自清条件：对应日期的日志 mtime 晚于该场散场时间（lastAt）——补写过就不再念。
+// 新形态按「天目录」逐场判（judgeDay），旧形态沿用原判据；两代数据都读，先新后旧。
+// 自清条件不变：对应日期的日志 mtime 晚于该场散场时间（lastAt）——补写过就不再念。
 // 今日缺日志的场合交给 pendingNote，避免同一件事说两遍。
 export function unclosedNote(proj) {
   if (!proj || wrapupDismissed(proj)) return null;
-  const dir = path.join(proj.memDir, PENDING_DIR);
-  let files = [];
-  try { files = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse(); } catch { return null; }
   const today = todayStr();
-  for (const f of files) {
-    let p = null;
-    try { p = JSON.parse(readText(path.join(dir, f)) || 'null'); } catch { continue; }
+  const days = [...sessionDays(proj)].sort().reverse();
+  for (const day of days) {
+    const logPath = path.join(proj.memDir, 'log', `${day}.md`);
+    const logM = exists(logPath) ? fs.statSync(logPath).mtimeMs : 0;
+    // 逐场判：只有判成 unflushed 的场次才值得点名（unknown/ambiguous/flushed 都不念）
+    const open = judgeDay(readDayRecords(proj, day), logM).filter(v => v.verdict === 'unflushed');
+    if (!open.length) continue;
+    if (day === today && !logM) continue;
+    const n = open.length;
+    const who = n > 1 ? `${n} 场会话` : `一场会话（${String(open[0].record.entry || 'unknown')}）`;
+    return `上次会话未收尾：${day} 的${who}散场取证之后没有当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
+  }
+  // 旧形态回退：与改版前完全一致，只读不迁
+  for (const day of legacyDays(proj).sort().reverse()) {
+    const p = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
     if (!p || p.unflushed !== true) continue;
-    const day = String(p.date || f.slice(0, 10));
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
     const logM = exists(logPath) ? fs.statSync(logPath).mtimeMs : 0;
     if (logM >= (Number(p.lastAt) || 0)) continue;

@@ -374,6 +374,14 @@
       "max": 10,
       "label": "判噪回流进学习表所需项目数",
       "why": "1 个项目只是本项目取舍；2 个项目才说明跨项目都是噪声。样本太小，不用比例"
+    },
+    "drift.skip": {
+      "value": [],
+      "type": "string-list",
+      "scope": "project",
+      "allowEmpty": true,
+      "label": "接力棒漂移检查的关闭项",
+      "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone），其余项目不受影响；空列表 = 全开"
     }
   },
   "fixed": [

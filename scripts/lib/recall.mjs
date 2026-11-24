@@ -22,11 +22,13 @@ import { scaleStatusBlock } from './scale.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
 import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
 import { pendingNote, unclosedNote } from './capture.mjs';
+import { SESSION_WINDOW_DAYS, summarize as summarizeSessions } from './pending.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { findCrossProjectPatterns, crossSimMin, pairwiseMaxEntries } from './cross.mjs';
 import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
 import { evalCoverage, findMissLedger, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
+import { collectDrift, formatDriftHead, formatDriftItem } from './drift.mjs';
 import { coldFiles } from './hits.mjs';
 import { autoTidyAtRecall, decisionsWarnBytes, loadBudgetBytes, loadSetBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
@@ -662,6 +664,17 @@ export function cmdStatus(args = {}) {
   if (pending > 0) warn('存在 [待确认] 条目，下次对话应向用户确认或删除');
   const wrap = wrapupNote(proj);
   if (wrap) warn(wrap);
+  // 会话收尾率（RT-2）：分母只含「可归属且能判定」的场次（已收尾 + 未收尾），
+  // unknown（本场开场没记到）与 ambiguous（同日多场，日志证明不了是谁写的）单列、不进分母。
+  // 混进分母会把「不知道」算成「做得好」——这正是旧口径报喜的原因。
+  const sess = summarizeSessions(proj, { days: SESSION_WINDOW_DAYS, today });
+  if (sess.total) {
+    const rate = sess.rate == null ? '—' : `${sess.rate}%`;
+    info(`会话收尾：近 ${SESSION_WINDOW_DAYS} 天 ${sess.total} 场 · 已收尾 ${sess.flushed} · 未收尾 ${sess.unflushed} · 未知 ${sess.unknown} · 无法归属 ${sess.ambiguous}（未收尾率 ${rate}，分母 ${sess.judged} 场 = 已收尾 + 未收尾）`);
+    if (sess.unknown) info(`  未知 ${sess.unknown} 场：本场开场时间没记到（宿主没给 session_id 或开场未落 boots），不计入分母`);
+    if (sess.ambiguous) info(`  无法归属 ${sess.ambiguous} 场：同日多场都有开场记录，日志只能证明「有人写过」，不能证明是哪一场`);
+    if (sess.legacy) info(`  另有 ${sess.legacy} 份旧按日待补证据（只读兼容；kom capture --drop <日期> 可清）`);
+  }
   // 反思质量度量覆盖：查询集条数与最近一次分数。只报总命中率会把 canary 混进主分，
   // 所以 v2 指标拆成任务类 / 负例；查询集换了（set 变了）就不与上次比。
   const ev = evalCoverage(proj);
@@ -706,6 +719,17 @@ export function cmdStatus(args = {}) {
     warn(`提升队列 ${promo.length} 条（[待提升]）：复现够数就 kom pref "<结论>" 提升进全局层并摘标`);
     for (const l of promo.slice(0, 5)) info(l.length > 110 ? `${l.slice(0, 110)}…` : l);
     if (promo.length > 5) info(`…其余 ${promo.length - 5} 条见标记处`);
+  }
+
+  // 接力棒漂移（RT-4）：接力棒里可机械核对的声明 vs 权威现值。
+  // 只报告不改写——接力棒是用户的现场记录，改写权在用户（kom focus 回写）。
+  // 退出码契约：status 恒 0（漂移是待回写，不是命令失败）；doctor 才把它计入 issues。
+  {
+    const drift = collectDrift(proj);
+    if (drift.items.length) {
+      warn(formatDriftHead(drift.items.length));
+      for (const it of drift.items) info(formatDriftItem(it, drift.file));
+    }
   }
 
   // 跨项目模式自动发现（L1）：不等 [待提升] 手工标记，主动扫已登记项目的条目簇。

@@ -20,6 +20,7 @@ import { enumerateEntries, presentedEntryMap, scanEntryLifecycle } from './lifec
 import { readMetrics } from './metrics.mjs';
 import { readPresented } from './presented.mjs';
 import { fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { latestRecord, legacyDays, legacyPath, readDayRecords, sessionDays } from './pending.mjs';
 import { wrapupGap } from './wrapup.mjs';
 
 const ACTIVE_DAYS = 30;
@@ -59,23 +60,37 @@ function pendingCount(proj) {
   return n;
 }
 
+// 最近一次散场证据：新形态（按会话一文件）优先，旧按日文件只作回退。
+// 视图字段保持不变（date/files/commits/runs/firstAt/lastAt），另加 session/entry 便于排障。
 function pendingSnapshot(proj) {
-  const dir = path.join(proj.memDir, PENDING_FILE);
-  if (!exists(dir)) return null;
-  let names = [];
-  try { names = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort(); } catch { return null; }
-  if (!names.length) return null;
-  const name = names.at(-1);
+  const rec = latestRecord(proj);
+  if (rec) {
+    return {
+      date: String(rec.date || ''),
+      files: Array.isArray(rec.files) ? rec.files.length : 0,
+      commits: Array.isArray(rec.commits) ? rec.commits.length : 0,
+      runs: Number(rec.runs || 0),
+      firstAt: String(rec.firstAt || ''),
+      lastAt: String(rec.lastAt || ''),
+      session: rec.session ? String(rec.session) : '',
+      entry: rec.entry ? String(rec.entry) : '',
+      sessions: sessionDays(proj).reduce((n, d) => n + readDayRecords(proj, d).length, 0),
+    };
+  }
+  const days = legacyDays(proj);
+  if (!days.length) return null;
+  const day = days.at(-1);
   let o = null;
-  try { o = JSON.parse(readText(path.join(dir, name)) || ''); } catch { o = null; }
-  if (!o) return { date: name.slice(0, 10), files: 0, runs: 0, firstAt: '', lastAt: '' };
+  try { o = JSON.parse(readText(legacyPath(proj, day)) || ''); } catch { o = null; }
+  if (!o) return { date: day, files: 0, runs: 0, firstAt: '', lastAt: '' };
   return {
-    date: String(o.date || name.slice(0, 10)),
+    date: String(o.date || day),
     files: Array.isArray(o.files) ? o.files.length : 0,
     commits: Array.isArray(o.commits) ? o.commits.length : 0,
     runs: Number(o.runs || 0),
     firstAt: String(o.firstAt || ''),
     lastAt: String(o.lastAt || ''),
+    legacy: true,
   };
 }
 

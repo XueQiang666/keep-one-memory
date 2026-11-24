@@ -8,3 +8,5 @@ export const LOG_ARCHIVE_DIR = 'archive';
 export const OWNERS_FILE = 'owners.md';
 // 收尾证据（capture）：local/ 下的个人层，不进 MEMVER、不入 git
 export const PENDING_DIR = 'local/pending';
+// 会话级散场记录（RT-2）：按日分目录、按会话一文件，替代同日单槽覆盖
+export const PENDING_SESSIONS_SUBDIR = 'sessions';

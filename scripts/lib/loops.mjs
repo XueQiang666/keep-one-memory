@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { eolOf, envError, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -40,12 +40,9 @@ function itemBody(text) {
     .trim();
 }
 
-// 完成态判定单点（B77）：只认复选框契约——模板规定「完成的事项勾掉或删除」，
-// 正文里出现 ✅ 只说明某个交付单元做完了（batch 水位行、交付报告都是这种形态），
-// 不代表整条焦点事项已完结。`… W1 ✅ → 下一步 W2 …` 由 setFocus 写成 `- [ ]`，天然判未竟。
-export function doneState(line) {
-  return DONE_CHECKBOX_RE.test(String(line).trim());
-}
+// 完成态判定单点（B77）在 markdown.mjs（结构契约层）定义，此处 re-export 保持旧调用点不变：
+// 读侧模块（drift）复用同一把尺，不必依赖写侧 loops.mjs。改判定规则仍只有一处。
+export { doneState } from './markdown.mjs';
 
 export function setFocus(proj, text, opts = {}) {
   const trimmed = oneline(text);

@@ -218,9 +218,22 @@ function G116() {
   git(['commit', '-qm', 'memory layer']);
   const runHook = (args, input) => kom(args, s, { input: JSON.stringify(input) });
   const lastver = () => JSON.parse(read(path.join(MEM(s), '.kom-lastver.json')) || '{}');
-  const pending = () => {
+  // RT-2 起：带 session_id 的散场落「一场一文件」；无 session_id 的老宿主与手工 capture 仍写按日单槽
+  const legacy = () => {
     const raw = read(path.join(MEM(s), 'local', 'pending', `${TODAY}.json`));
     return raw ? JSON.parse(raw) : null;
+  };
+  const bySession = (sid) => {
+    const dir = path.join(MEM(s), 'local', 'pending', 'sessions', TODAY);
+    let names = [];
+    try { names = fs.readdirSync(dir).filter(f => f.endsWith('.json')); } catch { return null; }
+    for (const n of names) {
+      try {
+        const o = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+        if (String(o.session || '') === sid) return o;
+      } catch { /* 坏文件跳过 */ }
+    }
+    return null;
   };
 
   // A 场开场 → A 场写入 → B 场开场（bootTs 被覆盖）→ A 场关闭
@@ -233,31 +246,34 @@ function G116() {
     JSON.stringify(lastver().boots));
 
   const capA = runHook(['capture', '--hook', '--entry=qoder-cn'], { cwd: s.proj, session_id: 'sess-A' });
-  const p1 = pending();
+  const p1 = bySession('sess-A');
   assert('CR-5 先开场的后关闭仍落证据', !!p1 && p1.runs === 1, capA.out + capA.err);
   assert('CR-5 A 用自己的开场判断', p1 && p1.sessionStart === bootA, JSON.stringify({ p: p1?.sessionStart, bootA, bootB }));
   assert('CR-5 证据带 host/入口/会话', p1 && p1.host === os.hostname() && p1.entry === 'qoder-cn' && p1.session === 'sess-A', JSON.stringify(p1));
 
-  // B 场写入后关闭：用自己的起点，不串 A 的账
+  // B 场写入后关闭：用自己的起点，不串 A 的账；两场各自一条记录，runs 互不继承
   kom(['log', 'B 场写入'], s);
   runHook(['capture', '--hook', '--entry=codebuddy'], { cwd: s.proj, session_id: 'sess-B' });
-  const p2 = pending();
-  assert('CR-5 B 用自己的开场判断', p2 && p2.runs === 2 && p2.sessionStart === bootB, JSON.stringify({ p: p2?.sessionStart, bootA, bootB }));
+  const p2 = bySession('sess-B');
+  assert('CR-5 B 用自己的开场判断', p2 && p2.sessionStart === bootB, JSON.stringify({ p: p2?.sessionStart, bootA, bootB }));
   assert('CR-5 B 归属可区分', p2 && p2.entry === 'codebuddy' && p2.session === 'sess-B', JSON.stringify(p2));
+  assert('CR-5 同日两场各一条记录、runs 不互相继承',
+    p1 && p2 && p1.runs === 1 && p2.runs === 1 && !fs.existsSync(path.join(MEM(s), 'local', 'pending', `${TODAY}.json`)),
+    JSON.stringify({ a: p1?.runs, b: p2?.runs }));
 
-  // 老宿主无 session_id：退回单槽 bootTs，并给出提示（行为与旧版一致）
+  // 老宿主无 session_id：退回单槽 bootTs，并给出提示（行为与旧版一致，仍写按日单槽）
   runHook(['boot', '--format=plain'], { cwd: s.proj });
   const bootC = lastver().bootTs;
   kom(['log', 'C 场写入'], s);
   const capC = runHook(['capture', '--hook'], { cwd: s.proj });
-  const p3 = pending();
-  assert('CR-5 无 session_id 退回单槽', p3 && p3.runs === 3 && p3.sessionStart === bootC, JSON.stringify({ p: p3?.sessionStart, bootC }));
+  const p3 = legacy();
+  assert('CR-5 无 session_id 退回单槽', p3 && p3.runs === 1 && p3.sessionStart === bootC, JSON.stringify({ p: p3?.sessionStart, bootC }));
   assert('CR-5 无 session_id 给出提示', /session_id/.test(capC.out + capC.err), capC.out + capC.err);
   assert('CR-5 无入口信息记 unknown', p3 && p3.entry === 'unknown', JSON.stringify(p3));
 
   // 手工 capture 的 --entry 不能被静默吞掉（不是一场会话的散场：不写 session）
   kom(['capture', '--entry=manual-x'], s);
-  const p4 = pending();
+  const p4 = legacy();
   assert('CR-5 手工 capture 记入口', p4 && p4.entry === 'manual-x' && p4.host === os.hostname(), JSON.stringify(p4));
   assert('CR-5 手工 capture 不冒充会话散场', p4 && !Object.prototype.hasOwnProperty.call(p4, 'session'), JSON.stringify(p4));
 
