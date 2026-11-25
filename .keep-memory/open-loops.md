@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 批一至批四已完工：最新交付 0.0.81（R1/ARCH-1/ARCH-2，已提交 83b0262 并推送）→ 下一波等用户令（详见 docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md §六）（2026-11-25）
+- [ ] 妙手接入 ✅(0.0.82，双账号配置与 3409/0 回归通过；功能提交 4e1559b 已推送) → 下一步实机验证 chat.before 注入 recall/log；当前 API 无 cwd，chat.after 不自动 capture（详见 log/2026-11-25.md 14:57）（2026-11-25）
 
 ## 下一步
 - [ ] 确认新会话 SessionStart 注入是否生效；Qoder CN 已验证，其余宿主待实机核对。
@@ -32,9 +32,9 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.81；功能提交 83b0262（批四 R1/ARCH-1/ARCH-2）已推送，master 与 origin/master 同步；工作树干净。hook status 11 个宿主配置已装（Trae / DSH 无 SessionEnd）
-- RT-3 实机现状：Qoder CN 回执运行正常，其余有 SessionStart 的宿主仍显示“已配置、未验证”；需用户令后重装对应 hook 才会写 `bootEntries`，DSH 保持只读不可写。
+- 版本 0.0.82（妙手接入）；功能提交 4e1559b 已推送 origin/master，记忆提交随本批同步，master 与 origin/master 同步状态以 git 现场为准。hook status 12 个宿主配置已装（含妙手；Trae / DSH 无 SessionEnd）
+- RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
-- 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
+- 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 CLI：不读 `~/.kimi-code`、`config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写（`--target=kimi-code` 本机无法验证）；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），已实测生效
 审计遗留：第三轮 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53，见 `docs/issue/2026-11-15-00-deep-audit.md`）；第四轮 20 卡已全部落地，批六 R1/ARCH-1/ARCH-2 于 0.0.81 收口；权威清单见 `docs/issue/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`——此行不写日期，避免被 tidy 当过期现场条目转走。

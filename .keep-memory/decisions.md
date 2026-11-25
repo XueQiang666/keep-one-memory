@@ -237,3 +237,12 @@
 - 原因：A 会写出桥接不会读取的配置并制造“已装”假象；C 不符合用户要求的统一控制台。B 把宿主文件继续作为唯一事实源，同时让插件前置条件可见、可测、零写入。
 - 出处：2026-11-24 用户“dsh 有SKILL目录和钩子，安装钩子需要先检查是否安装插件”；本机桥接包 `src/config.ts` 与 `cordis.patch.yml` 只读核对；实现 `hooks.mjs`、`install.mjs`、组 136。
   别名：DSH 钩子门禁、DSH 插件挂载、KOM_DSH_PROFILE、kom-hooks.json、DSH 技能双根、公共 Agent 技能回退
+
+### 2026-11-25 · 妙手采用稳定规则入口＋账号级技能＋App Extension 会话钩子
+
+- 背景：妙手同时存在项目/用户规则、Desktop 内部 shell hook 配置与 App Extension；`catdesk-session-hooks.json` 只负责本地 CLI 传输，当前 `catdesk.appserver-loop` 实际消费的是 `chat.hooks`。技能根与扩展根位于 `~/.meituan-catpaw/<scope>`，规则入口固定为 `~/.catpaw/AGENTS.md`。
+- 选项：A 改写 Desktop 内部 shell hook / B 仅写规则与技能链接，不接散场取证 / C 固定规则入口，按账号动态管理技能，并安装启用本地 `kom.keep-one-memory` App Extension。
+- 决定：C。扩展只声明 `chat.hooks` 与 `chat.currentSession.read`，有项目 `cwd` 时 `chat.before` 运行 `boot --entry=miaoshou --format=json`、`chat.after` 运行 `capture --entry=miaoshou --hook`；当前妙手事件与 `getCurrentSession` 不提供 `cwd`，因此无 `cwd` 时 `chat.before` 注入项目内 `recall` / `log` 指令，`chat.after` 不伪造项目证据。绝不修改 `catdesk-session-hooks.json`。控制台统一预演、锁内复核、加锁、备份、应用与卸载。
+- 原因：A 改的是宿主内部传输配置，会与 Desktop 冲突且不是当前注入链；B 无法覆盖会话开场与散场取证；C 与宿主现行扩展协议一致，并支持多账号而不猜账号目录。安装登记使用宿主 SHA-256 tree digest，损坏登记册、无账号或扩展 ID 被非本地来源占用时拒写。
+- 出处：2026-11-25 用户“妙手接入本项目，并且支持通过配置后台管理”；只读核查见 `log/2026-11-25.md` 13:01，交付与复审修复见同日 14:02、14:57；功能提交 4e1559b；实现 `base.mjs`、`install.mjs`、`hooks.mjs`、`console.mjs` 与组 146/147/148。
+  别名：妙手接入、美团妙手、miaoshou、chat.before、chat.after、kom.keep-one-memory、账号级技能、App Extension 钩子
