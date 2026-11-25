@@ -176,7 +176,12 @@ export function cmdCold(proj, args) {
   const today = todayStr();
   let file = null, fpQuery = query;
   const ci = query.indexOf(':');
-  if (ci > 0) { file = query.slice(0, ci).toLowerCase(); fpQuery = query.slice(ci + 1); }
+  if (ci > 0) {
+    file = query.slice(0, ci).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+    const memRel = path.relative(proj.root, proj.memDir).replace(/\\/g, '/').replace(/\/$/, '').toLowerCase();
+    if (memRel && file.startsWith(`${memRel}/`)) file = file.slice(memRel.length + 1);
+    fpQuery = query.slice(ci + 1);
+  }
   if (fpQuery.length < 6) {
     console.error(`id 至少要 6 位指纹前缀（收到「${query}」）：完整 id 在 kom search 结果的「id：」行`);
     process.exitCode = 1;

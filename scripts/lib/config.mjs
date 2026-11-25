@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { SKILL_DIR, envError, exists, fail, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
-import { lockForCommand } from './lock.mjs';
+import { holdsLock, lockForCommand } from './lock.mjs';
 import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 
@@ -361,6 +361,7 @@ export function readTuning(proj) {
 }
 
 function appendTuning(proj, { key, from, to, basis, unset = false }) {
+  if (!holdsLock(proj.memDir)) lockForCommand(proj.memDir, 'config');
   const p = tuningPath(proj);
   const prev = readForRewrite(p) || '';
   const row = { ts: nowStamp(), date: todayStr(), key, from, to, basis };

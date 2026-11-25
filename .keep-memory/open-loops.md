@@ -11,13 +11,12 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 批一至批三 ✅(RT-6 0.0.80，未提交) → 批四 R1/ARCH-1/ARCH-2 等用户令（详见 docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md §四）（2026-11-25）
+- [ ] 批一至批四已完工：最新交付 0.0.81（R1/ARCH-1/ARCH-2，未提交）→ 下一波等用户令（详见 docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md §六）（2026-11-25）
 
 ## 下一步
 - [ ] 确认新会话 SessionStart 注入是否生效；Qoder CN 已验证，其余宿主待实机核对。
 - （接自焦点 2026-11-24）若接入发布流水线：优先 draft 存草稿再人工/程序分批提交，评估 @x1ah/fanqie-cli 或 fanqie-writer-mcp 的 dry_run+draft 模式（2026-11-22）
 - [ ] 待跟进（2026-11-22 快照转存）：2026-11-22 小浣熊桌面端会话加载机制取证：AGENTS.md 自动注入 + 记忆块注入已确认，…（全文 open-loops-archive.md）
-- 第四轮审计修复（2026-11-21，16 项确认）：按排期卡批一 F1/F4/B77/B45（数据完整性与判定同源）开工，或先落 ARCH-1 表驱动守卫防同族再漏；B77 已在本场收尾真实触发（P5 旧焦点 ✅ 被误转 log 完成，未竟部分已捞回本区）· 依据: docs/issue/2026-11-21-00-bug-arch-backlog.md
 - 漏检账本裁决（0.0.63 起自动起账）：真实零命中会自动落 `local/reflect/misses.jsonl`（无期望），status/reflect 提示待裁决——攒样本时逐条裁决“该不该找到”，该找到的补 `kom log` miss: 行；P1「≥20 例语义型漏检」靠它累积（口径见 decisions.md 2026-11-21）。当前账本 1 条待裁决（2026-11-22「番茄 上传 接口 批量」，查询早于答案落盘），随真实使用自然累积。
 - 宿主级 SessionEnd 触发核对（需用户本人操作，API stop 不算）：Qoder CN 已验证；Qoder / CodeBuddy / WorkBuddy AI 三台待实测——会话需先动过共享记忆再真实退出应用（touched 门），之后看 `local/pending/<日期>.json` 的 runs/lastAt 是否推进。
 - paraphrase / 向量前置：题集 28 题（20 正 / 8 负，R@5 0/20 · negFp 0 · 控制跑 1.000）；清单见 `docs/plan/2026-11-20-option-a-preconditions.md`——方案 A 已 P6 出局（0.0.64）、P5/P7 已收口，向量判据仍须三条同时满足（语义漏检≥20 / paraphrase R@5<70% / glossary 补救率<30%），P1 样本靠自动起账累积。
@@ -33,9 +32,9 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.80；HEAD d9ea4cd（批二已提交），master 领先 origin/master 1 笔，未推送；工作树未提交：批三 RT-6 代码、0.0.80 版本与 CHANGELOG、排期卡、质量闸与记忆文件；RT-6 commit / push 分别等用户令。hook status 11 个宿主配置已装（Trae / DSH 无 SessionEnd）
-- RT-3 实机现状：现有宿主 hook 命令仍是旧版（无 `--entry`），因此 `doctor` 显示“已配置、未验证”；需用户令后重装对应 hook 才会写 `bootEntries`，DSH 保持只读不可写。
+- 版本 0.0.81；HEAD 36d9352（批三 RT-6 已提交），master 领先 origin/master 2 笔，未推送；工作树未提交：批四 R1/ARCH-1/ARCH-2 的 0.0.81 版本与 CHANGELOG、代码、测试、排期卡、质量闸与记忆文件；批四 commit / push 分别等用户令。hook status 11 个宿主配置已装（Trae / DSH 无 SessionEnd）
+- RT-3 实机现状：Qoder CN 回执运行正常，其余有 SessionStart 的宿主仍显示“已配置、未验证”；需用户令后重装对应 hook 才会写 `bootEntries`，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 CLI：不读 `~/.kimi-code`、`config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写（`--target=kimi-code` 本机无法验证）；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），已实测生效
-审计遗留：第三轮 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53，见 `docs/issue/2026-11-15-00-deep-audit.md`）；第四轮 20 卡中批一至批五已落地（0.0.66–0.70），仅批六 R1/ARCH-1/ARCH-2 待排；ARCH-1 须在本轮 RT-2/RT-4/RT-5 合入后补新增不变量，权威清单见 `docs/issue/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
+审计遗留：第三轮 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53，见 `docs/issue/2026-11-15-00-deep-audit.md`）；第四轮 20 卡已全部落地，批六 R1/ARCH-1/ARCH-2 于 0.0.81 收口；权威清单见 `docs/issue/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`——此行不写日期，避免被 tidy 当过期现场条目转走。

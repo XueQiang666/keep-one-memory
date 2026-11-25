@@ -63,7 +63,7 @@ export function collectRuntimeReceipts(proj) {
 }
 
 export function runtimeForEntry(entry, proj, opts = {}) {
-  const staleDays = opts.staleDays ?? cfgInt(proj || {}, 'runtime.receiptStaleDays');
+  const staleDays = opts.staleDays ?? cfgInt(proj, 'runtime.receiptStaleDays');
   const base = { applicable: true, readOnly: false, staleDays, lastStartAt: null, lastEndAt: null, lastInjectAt: null, evidenceAt: null, ageDays: null };
   if (opts.readOnly) {
     return { ...base, readOnly: true, status: 'readonly', tone: 'warn', label: '只读，运行证据不可写', detail: '该宿主以只读模式注入，不伪造开场或散场时间。' };

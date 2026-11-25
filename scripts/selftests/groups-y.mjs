@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 import { tryAcquireLock, lockFileFor } from '../lib/lock.mjs';
 import { appendMetric } from '../lib/metrics.mjs';
 import { writeRecord } from '../lib/pending.mjs';
@@ -302,4 +302,189 @@ function G142() {
   assert('RT-6 无标记块预演不写盘', read(reg) === noBlockDoc, '');
 }
 
-export const groups = [{ n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }];
+function G143() {
+  group('R1 recall 日志枚举后读取失败应跳过');
+
+  const s = base();
+  const log = path.join(MEM(s), 'log', `${TODAY}.md`);
+  write(log, '# 当日日志\n\n## 完成\n\n- R1 夹具\n');
+  const cli = path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs');
+  const code = `import fs from 'node:fs';
+    const target = ${JSON.stringify(log)};
+    const orig = fs.statSync;
+    fs.statSync = function(p, ...args) {
+      if (String(p) === target) {
+        fs.rmSync(target, { force: true });
+        throw new Error('injected log stat failure');
+      }
+      return orig.call(this, p, ...args);
+    };
+    process.argv = [process.execPath, ${JSON.stringify(cli)}, 'recall'];
+    await import(${JSON.stringify(pathToFileURL(cli).href)});`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: s.proj, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools, KOM_READ_ONLY: '1' },
+  });
+  assert('R1 负向探针：日志枚举后被删 recall 不崩', r.status === 0, r.stdout + r.stderr);
+  assert('R1 失败日志不进入注入清单', !r.stdout.includes(`LOG    ${log}`), r.stdout);
+  assertIncludes('R1 明确报告跳过失败日志', r.stdout, '日志读取失败');
+}
+
+function declaredFunctions(src) {
+  const lines = String(src).split(/\r?\n/);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const decl = lines[i].match(/^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/);
+    const arrow = lines[i].match(/^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{/);
+    const name = decl?.[1] || arrow?.[1];
+    if (!name) continue;
+    let j = i + 1;
+    while (j < lines.length && !/^}\s*;?\s*(?:\/\/.*)?$/.test(lines[j])) j++;
+    out.push({ name, start: i, end: Math.min(j, lines.length - 1), body: lines.slice(i, j + 1).join('\n') });
+  }
+  return out;
+}
+
+function tidyFenceProblems(src) {
+  const lines = String(src).split(/\r?\n/);
+  const fns = declaredFunctions(src);
+  const calls = [];
+  const problems = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trimStart().startsWith('//') || !lines[i].includes('itemBlocks(')) continue;
+    const fn = fns.find(f => i >= f.start && i <= f.end);
+    calls.push({ line: i + 1, fn: fn?.name || '' });
+    if (!fn) problems.push(`itemBlocks 调用未归属函数（第 ${i + 1} 行）`);
+    else if (!/\bfenceStates\s*\(/.test(fn.body)) problems.push(`${fn.name} 的 itemBlocks 未使用 fenceStates（第 ${i + 1} 行）`);
+  }
+  return { calls, problems };
+}
+
+function ledgerLockProblems(sources) {
+  const candidates = [];
+  const problems = [];
+  for (const [file, src] of Object.entries(sources)) {
+    if (!/['"`]local\/[^'"`]+\.jsonl['"`]/.test(src)) continue;
+    for (const fn of declaredFunctions(src)) {
+      if (!/\breadForRewrite\s*\(/.test(fn.body) || !/\bwriteText\s*\(/.test(fn.body)) continue;
+      candidates.push(`${file}:${fn.name}`);
+      if (!/\b(?:withBestEffortLock|holdsLock|observeLedgerWrite)\s*\(/.test(fn.body)) {
+        problems.push(`${file}:${fn.name} 追加 local 账本未进锁`);
+      }
+    }
+  }
+  const wrapped = candidates.some(c => /^(?:metrics|presented|misses|engine|hits)\.mjs:/.test(c));
+  const wrapper = declaredFunctions(sources['health.mjs'] || '').find(f => f.name === 'observeLedgerWrite');
+  if (wrapped && (!wrapper || !/\bwithBestEffortLock\s*\(/.test(wrapper.body))) {
+    problems.push('observeLedgerWrite wrapper 本身未进 withBestEffortLock');
+  }
+  return { candidates, problems };
+}
+
+function editorGuardProblems(sources) {
+  const modules = ['wire.mjs', 'install.mjs', 'hooks.mjs'];
+  const guarded = modules.filter(file => /\bassertEditorWriteSafe\s*\(/.test(sources[file] || ''));
+  const problems = modules.filter(file => !guarded.includes(file))
+    .map(file => `${file} 写编辑器配置未过 assertEditorWriteSafe`);
+  const defs = Object.entries(sources).filter(([, src]) => /^(?:export\s+)?function\s+underTmp\s*\(/m.test(src)).map(([file]) => file);
+  if (defs.length !== 1 || defs[0] !== 'base.mjs') problems.push(`underTmp 定义不唯一：${defs.join('、') || '无'}`);
+  return { count: guarded.length + (defs.length === 1 && defs[0] === 'base.mjs' ? 1 : 0), problems };
+}
+
+const ADR_GUARDS = [
+  { file: 'search.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*t\.category === 'decisions'\s*\}\)/], mutate: s => s.replace(/adr:\s*t\.category === 'decisions'/, 'adr: false') },
+  { file: 'lifecycle.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
+  { file: 'reflect.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
+  { file: 'hits.mjs', patterns: [/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/], mutate: s => s.replace(/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/, 'searchUnits(md).some(') },
+  { file: 'recall.mjs', patterns: [/ALIAS_FILES = \[\['decisions\.md',\s*true\]/, /aliasCoverage\([^\n]*\{\s*adr\s*\}\)/], mutate: s => s.replace(/\['decisions\.md',\s*true\]/, "['decisions.md', false]") },
+];
+
+function adrGuardProblems(sources) {
+  const collected = ADR_GUARDS.filter(rule => rule.patterns.every(re => re.test(sources[rule.file] || '')));
+  const problems = ADR_GUARDS.filter(rule => !collected.includes(rule))
+    .map(rule => `${rule.file} 的 decisions 消费未传 adr 或双解析`);
+  return { count: collected.length, problems };
+}
+
+function G144() {
+  group('ARCH-1 表驱动源码守卫：四族不变量非零采集且移除即红');
+
+  const libDir = path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib');
+  const sources = Object.fromEntries(fs.readdirSync(libDir).filter(f => f.endsWith('.mjs')).map(f => [f, read(path.join(libDir, f)) || '']));
+  const guards = [
+    {
+      id: 'tidy-fence', file: 'tidy.mjs',
+      count: () => tidyFenceProblems(sources['tidy.mjs']).calls.length,
+      problems: src => tidyFenceProblems(src).problems,
+      mutate: src => src.replace('const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移', 'const fenced = [];'),
+    },
+    {
+      id: 'ledger-lock', file: 'metrics.mjs',
+      count: () => ledgerLockProblems(sources).candidates.length,
+      problems: src => ledgerLockProblems({ ...sources, 'metrics.mjs': src }).problems,
+      mutate: src => src.replace(/\bobserveLedgerWrite\s*\(/g, 'unlockedLedgerWrite('),
+    },
+    {
+      id: 'editor-write', file: 'install.mjs',
+      count: () => editorGuardProblems(sources).count,
+      problems: src => editorGuardProblems({ ...sources, 'install.mjs': src }).problems,
+      mutate: src => src.replace(/\bassertEditorWriteSafe\s*\(/g, 'uncheckedEditorWrite('),
+    },
+    {
+      id: 'decisions-adr', file: 'lifecycle.mjs',
+      count: () => adrGuardProblems(sources).count,
+      problems: src => adrGuardProblems({ ...sources, 'lifecycle.mjs': src }).problems,
+      mutate: ADR_GUARDS.find(rule => rule.file === 'lifecycle.mjs').mutate,
+    },
+  ];
+
+  for (const guard of guards) {
+    assert(`ARCH-1 ${guard.id} 非零采集`, guard.count() > 0, '0');
+    assert(`ARCH-1 ${guard.id} 当前源码通过`, guard.problems(sources[guard.file]).length === 0,
+      guard.problems(sources[guard.file]).join('；'));
+    const mutated = guard.mutate(sources[guard.file]);
+    assert(`ARCH-1 ${guard.id} 移除守卫后必红`, mutated !== sources[guard.file]
+      && guard.problems(mutated).length > 0, '变异未被守卫检出');
+  }
+}
+
+function G145() {
+  group('ARCH-2 ADR 指纹往返：search id 可被 cold 与 hit 读回');
+
+  const s = base();
+  write(path.join(MEM(s), 'decisions.md'), [
+    '# 决策记录（decisions）', '',
+    `### ${DAYS_AGO(100)} · 往返锚点甲`,
+    '- 背景：验证 search 与生命周期、命中账使用同一 ADR 单元',
+    '- 决定：往返唯一词甲按内容指纹认条',
+    '',
+    `### ${DAYS_AGO(100)} · 往返锚点乙`,
+    '- 决定：另一条决策不共享指纹',
+    '',
+  ].join('\n'));
+
+  const search = kom(['search', '往返唯一词甲'], s);
+  const fullId = search.out.match(/id：((?:\.keep-memory\/)?decisions\.md:[a-f0-9]{10})/)?.[1];
+  const id = fullId?.split(':').pop();
+  assert('ARCH-2 search 输出 ADR id', search.code === 0 && !!fullId, search.out + search.err);
+
+  const cold = kom(['reflect', '--cold', fullId], s);
+  assert('ARCH-2 search 完整 id 可被 reflect --cold 读回', cold.code === 0 && !cold.out.includes('未命中'), cold.out + cold.err);
+  assertIncludes('ARCH-2 已展示 ADR 不判冷', cold.out, '不冷：展示账最近');
+
+  const logged = kom(['log', `ARCH-2 往返验证 hit: ${fullId}`, '--note'], s);
+  assert('ARCH-2 search 完整 id 可被 hit 读回且不报无效', logged.code === 0 && !logged.out.includes('命中记账跳过'), logged.out + logged.err);
+  const hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('ARCH-2 hit 账保留同一 ADR 指纹', hits.includes(`"file":"${fullId.slice(0, fullId.lastIndexOf(':'))}"`) && hits.includes(`"fp":"${id}"`), hits);
+
+  const changed = read(path.join(MEM(s), 'decisions.md')).replace('往返唯一词甲', '往返唯一词甲已改');
+  write(path.join(MEM(s), 'decisions.md'), changed);
+  kom(['memver'], s);
+  const stale = kom(['log', `ARCH-2 过期指纹 hit: ${fullId}`, '--note'], s);
+  assertIncludes('ARCH-2 负向探针：ADR 内容变化后旧 id 被拒', stale.out, '命中记账跳过');
+  const hitsAfter = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
+  assert('ARCH-2 过期 id 不污染命中账', (hitsAfter.match(/往返唯一词甲/g) || []).length === 0
+    && (hitsAfter.match(/"fp":"/g) || []).length === 1, hitsAfter);
+}
+
+export const groups = [{ n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }, { n: 143, fn: G143 }, { n: 144, fn: G144 }, { n: 145, fn: G145 }];

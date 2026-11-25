@@ -468,6 +468,7 @@ function G135() {
   fs.mkdirSync(path.join(s.tools, '.qoder-cn'), { recursive: true });
   const probe = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftests', 'fixtures', 'console-probe.mjs');
   const r = spawnSync(process.execPath, [probe], {
+    cwd: s.proj,
     encoding: 'utf8',
     env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
   });

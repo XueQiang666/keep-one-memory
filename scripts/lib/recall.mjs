@@ -271,9 +271,15 @@ function renderRecall(opts) {
     // 注入上限（不截内容，改道指令）：日志超限只读文末（结论多在末尾分区）；「下一步」超限
     // 只处理前 N 条。全文与余量按需——上限拦的是无意识全量注入，不是信息本身
     for (const l of recentLogs(proj.memDir, 1)) {
+      let sz;
+      try {
+        sz = fs.statSync(l).size;
+      } catch {
+        console.log(`# 日志读取失败：${l} —— 跳过该篇`);
+        continue;
+      }
       console.log(`LOG    ${l}`);
-      shown.push({ f: `log/${path.basename(l)}`, b: sizeOf(l) });
-      const sz = fs.statSync(l).size;
+      shown.push({ f: `log/${path.basename(l)}`, b: sz });
       const logCap = logInjectCapBytes(proj);
       if (sz > logCap) {
         console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(logCap / 1024) | 0}KB——开场只读文末最近 ${cfgInt(proj, 'budget.logTailLines')} 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);

@@ -1,8 +1,8 @@
 # 代码 bug 与架构缺陷修复排期（2026-11-21 第四轮审计）
 
 - 来源：`research/kom-bug-arch-audit_final.md`（第四轮独立审计，HEAD a6b1c22 / 0.0.65）
-- 状态：批一（0.0.66）、批三（0.0.67）、批四（0.0.68）、批五（0.0.69）与批二（0.0.70）已落地（2026-11-21）；批六待排期（评审建议顺序：批六）
-- 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡）
+- 状态：批一（0.0.66）、批三（0.0.67）、批四（0.0.68）、批五（0.0.69）、批二（0.0.70）与批六（0.0.81）已落地；批六于 2026-11-25 完成
+- 卡数：6 批 20 卡（批一 4 + 批二 3 + 批三 4 + 批四 4 + 批五 2 + 批六 3；F2 按模块拆 3 张子卡；批六随本轮审计修复交付）
 - 编号沿用审计报告 F/B/E/G/R 前缀；每卡带验收标准与负向探针要求
 - 依赖：ARCH-1 ① 须在 F1/F4 合入后启用（先红后绿，批次一已合入）；ARCH-2 以 B45 卡为前置（批次一已落地）
 - 修复纪律：按项目约定自动升 patch、五处版本同改同一次提交（package.json / SKILL.md / SKILL.en.md / CHANGELOG 首节 / docs/quality/history.jsonl）；多笔批量修复整批修完统一跑一次全量 gate；每笔针对性验证（目标单测红→绿）
@@ -11,6 +11,7 @@
 - 批四交付证据（0.0.68，2026-11-21）：定向组 50/56/80/101/130 共 137 断言全绿（首跑 2 红系断言设计问题——零提案交代清单里也含规则 id，判“是否出提案”改用提案块头正则 `^## 提案 \d+ · IMP-XXX：`）；全量 `npm test` 3063 通过 / 0 失败（基线 3043，新增 20 条）；`npm run check` 89/89；质量闸记 0.0.68（task 3/3 · canary 1/1 · neg 1/1）。F3 手工实证：150000 档 EXIT=0 / 1.2s（hits=150000）、1000000 档 EXIT=0 / 6.7s（判词“MEMVER 写 361ms > 300ms”），故保留 `MAX_SIZE=1000000`、150000 固化为回归档。B79 用例另起组 130（groups-f.mjs 59.9KB 已贴 G50 的 60KB 红线，不再加行）
 - 批五交付证据（0.0.69，2026-11-21）：定向组 35/110/131 共 99 断言全绿（新增组 131：B42 交付物判定 + 完整拷贝 doctor 干净 / 抽掉 config.defaults.json 即报差异；B21 underTmp 与护栏只在 base.mjs 定义的源码守卫、三入口引用、hook install 拒写且真实配置零改动、沙箱两边 tmp 不误拦）；全量 `npm test` 3078 通过 / 0 失败（基线 3063，新增 15 条）；`npm run check` 89/89；质量闸记 0.0.69（task 3/3 · canary 1/1 · neg 1/1）
 - 批二交付证据（0.0.70，2026-11-21）：定向组 132/133/134 共 26 断言全绿（组 132 F2-a 三类标记与处置口径；组 133 F2-b 坏 config 降级注入落首行、修好即消、未知参数/值非法不降级；组 134 F2-c 入口三路分流守卫 + 13 模块迁移守卫 + 坏 config 下 search 退出 0、用户输入/环境类退出 1 文案不变）；全量 `npm test` 3127 通过 / 0 失败（基线 3078，新增约 49 条）；`npm run check` 89/89；质量闸记 0.0.70（task 3/3 · canary 1/1 · neg 1/1）。`scripts/lib/*.mjs` 剩余 `fail(` 全为入口与用户输入类（args 5 / config 24 / scale 11 / bloat 6 / batch 31 / reflect 29 / bench 11 / loops 5 / prefs 6 / init 6 / harvest 1 / base 3），已登记豁免，未一刀切
+- 批六交付证据（0.0.81，2026-11-25）：R1 日志枚举后 stat 失败先红后绿；ARCH-1 四族表驱动守卫与变异探针、ARCH-2 完整 search id 往返及旧解析器红灯均已落组 143–145。首轮审查发现非零采集写死、完整 id 被测试剥前缀，补红后修复；最终全量自测 3355 通过 / 0 失败，`npm run check` 100/100，质量闸 3/3 · 1/1 · 1/1。全量顺带修复无项目沙箱下回执读取把空对象当项目导致的控制台 `/api/state` 500。
 
 ## 批一：数据完整性与判定同源（P1/P2，建议优先）✅ 0.0.66 落地
 
@@ -113,19 +114,22 @@
   - 回归：hook 安装组（组 110 等）不红
   - 落地（0.0.69）：`scripts/lib/base.mjs` 新增单点 `underTmp(p)`（realpath 归一再 `path.relative(os.tmpdir(), p)`，边界目录算不在 tmp）与 `assertEditorWriteSafe(args, cmd, opts = {})`（opts 支持 subject/head/why/out/verb，默认 KOM_HOME 口径；`--force` 越线；fail 文案给 `unset KOM_HOME` 与 `kom <cmd> --force` 两条出路）。wire.mjs 删本地护栏、install.mjs 删本地 underTmp 并改传 `{ subject: SKILL_DIR, head: '技能本体在临时目录', why: '临时目录被清理后链接会变成死链', out: '确认要建：kom install --link --force', verb: '拒建链接' }`、hooks.mjs install/uninstall 分支首句各加一次。组 131 守卫三条（两函数定义只 base.mjs、wire/install/hooks 均引用）+ 行为两条（真实 homedir 时 `kom hook install --target=workbuddy` 退出 1、含拒写/unset KOM_HOME/--force、`~/.workbuddy/settings.json` 零改动；沙箱两边 tmp 时不误拦且配置内落 `kom.mjs`）。
 
-## 批六：P3 与架构守卫（建议随批落地）
+## 批六：P3 与架构守卫（建议随批落地）✅ 0.0.81 落地
 
-- [ ] R1 recall 裸 statSync 改 sizeOf
+- [x] R1 recall 裸 statSync 改 sizeOf
   - 改动：`scripts/lib/recall.mjs:251` 复用 L250 已算出的 sizeOf 结果（连 stat 都省），或最小改法包 try
   - 验收：日志文件枚举后被删时 recall 不崩（降级跳过该篇）
-- [ ] ARCH-1 表驱动源码守卫（跨发现归纳，防同族再漏）
+  - 落地（0.0.81）：日志枚举后先安全 `statSync`，失败输出“日志读取失败”并 `continue`，不进入 `LOG` 清单；同一大小同时用于展示账与上限判断，去掉重复 stat。组 143 子进程注入枚举后删文件，旧实现退出 1，新实现退出 0 且明确跳过。
+- [x] ARCH-1 表驱动源码守卫（跨发现归纳，防同族再漏）
   - 改动：selftests 架构组增全称断言：① tidy.mjs 每个 itemBlocks 调用所在函数含 fenceStates（函数级，覆盖 trimDailyLog:291 与 trimLoopsBudget:490/509）；② lib/ 每个追加 local/ 账本的 writeText 函数含 withBestEffortLock/holdsLock；③ 写真实编辑器配置入口含 assertEditorWriteSafe，且 underTmp 只在 base.mjs 定义；④ decisions.md 的 searchUnits 消费点传 adr 或双解析
   - 验收：守卫自身非零采集（防守卫 0 采集，Q2-03 同款）；故意去掉一处守卫即红
   - 依赖：① 须在 F1/F4 合入后启用（先红后绿，否则红绿倒挂）
-- [ ] ARCH-2 往返一致性断言
+  - 落地（0.0.81）：新增组 144，四族统一走“实际采集数 > 0 / 当前源码无问题 / 内存变异后必红”。账本族首跑真实发现 `appendTuning` 无函数级锁，已补 `holdsLock` 检查与可重入抢锁；RT-5 的 `observeLedgerWrite` 作为统一包装被认可，但 wrapper 自身必须含 `withBestEffortLock`。函数采集覆盖顶层声明与顶层箭头函数。
+- [x] ARCH-2 往返一致性断言
   - 改动：selftests 增“search 输出的 id 必须能被 reflect --cold 与 hit: 读回”断言（decisions ADR 条目）
   - 验收：B45 修复后该断言绿；修复前红
   - 依赖：B45 卡
+  - 落地（0.0.81）：新增组 145，直接回传 search 完整 id（含 `.keep-memory/` 前缀）给 `reflect --cold` 与 `hit:`；`cmdCold` 按项目记忆目录前缀归一化文件列。旧 ADR 解析器副本复现 5 条失败；完整 id 探针复现 cold 2 条失败，修复后 7 条全绿；ADR 内容变化后的旧指纹仍被 hit 拒绝且不污染账本。
 
 ## 不纳入本轮范围
 
