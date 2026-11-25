@@ -376,7 +376,7 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
         </div>
         <div class="stats">
           <div class="stat"><div class="stat-label">已识别宿主</div><div class="stat-value" id="statRecognized">—</div><div class="stat-note" id="noteRecognized">正在扫描</div></div>
-          <div class="stat"><div class="stat-label">完整接入</div><div class="stat-value acid" id="statHealthy">—</div><div class="stat-note">技能、指针与钩子均可用</div></div>
+          <div class="stat"><div class="stat-label">完整接入</div><div class="stat-value acid" id="statHealthy">—</div><div class="stat-note">技能、指针、钩子与运行回执均可用</div></div>
           <div class="stat warn"><div class="stat-label">需要处理</div><div class="stat-value amber" id="statAttention">—</div><div class="stat-note" id="noteAttention">正在扫描</div></div>
           <div class="stat"><div class="stat-label">技能版本</div><div class="stat-value" id="statVersion" style="font-size:28px">__KOM_VERSION__</div><div class="stat-note">与当前仓库一致</div></div>
         </div>
@@ -392,7 +392,7 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
               <div class="panel-meta" id="lastScan">LAST SCAN · 09:42:18</div>
             </div>
             <div class="table-wrap"><table>
-              <thead><tr><th>宿主</th><th>SKILL</th><th>指令入口</th><th>SessionStart</th><th>SessionEnd</th><th></th></tr></thead>
+              <thead><tr><th>宿主</th><th>SKILL</th><th>指令入口</th><th>SessionStart</th><th>SessionEnd</th><th>运行回执</th><th></th></tr></thead>
               <tbody id="hostRows"></tbody>
             </table></div>
           </div>
@@ -560,6 +560,7 @@ function renderRows() {
     <td>${statusHtml(h.pointer.tone, h.pointer.label)}</td>
     <td>${hookCell(h.hook, 'start')}</td>
     <td>${hookCell(h.hook, 'end')}</td>
+    <td>${statusHtml(h.runtime.tone, h.runtime.label)}</td>
     <td><button class="row-action" data-host="${esc(h.id)}" type="button">查看 →</button></td>
   </tr>`).join('');
 }
@@ -651,6 +652,7 @@ function renderHost(id, navigate = true) {
     detailCard('指令指针', host.pointer),
     detailCard('SessionStart', start, start.label === '已装' ? '开场读记忆可用' : start.label, start.detail),
     detailCard('SessionEnd', end, end.label === '已装' ? '散场取证可用' : end.label, end.detail),
+    detailCard('运行回执', host.runtime),
   ].join('');
   $('#hookCards').innerHTML = [
     detailCard('SessionStart', start, start.label === '已装' ? '开场读记忆' : start.label, start.detail, start.command),

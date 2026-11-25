@@ -37,7 +37,7 @@ function G78() {
     assert('M5 默认值文件可解析', !!cfg && !!cfg.params, String(raw).slice(0, 120));
     const params = (cfg && cfg.params) || {};
     const keys = Object.keys(params);
-    assert('M5 参数数量与已知面一致', keys.length === 42, `实际 ${keys.length}`);
+    assert('M5 参数数量与已知面一致', keys.length === 46, `实际 ${keys.length}`);
 
     const badMeta = keys.filter((k) => {
       const m = params[k] || {};

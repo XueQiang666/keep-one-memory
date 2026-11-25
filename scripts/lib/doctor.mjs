@@ -13,6 +13,9 @@ import { CHANNEL_READ_CMDS, readLastVerInfo } from './memory.mjs';
 import { inlinePrefProblems, loadEditorEntries, localIgnoreEntries, pointerPathProblems } from './wire.mjs';
 import { cmdDoctorTeam } from './team.mjs';
 import { collectDrift, formatDriftItem } from './drift.mjs';
+import { formatHealthIssues, readHealth } from './health.mjs';
+import { HOOK_TARGETS, inspectHookTarget } from './hooks.mjs';
+import { runtimeForEntry } from './receipts.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -312,6 +315,22 @@ export function cmdDoctor(args = {}) {
   const proj = findProject(CWD);
   if (proj) {
     ok(`项目记忆：${proj.memDir}`);
+    const obsHealth = readHealth(proj);
+    if (obsHealth.issues.length) {
+      warn(`观测健康：${formatHealthIssues(obsHealth)}`);
+      info('修复：检查 local/reflect/ 下对应账本的权限、目录占位、并发锁与坏 JSONL 行；主命令不受影响，修复后可删除 local/reflect/health.jsonl 清空观测');
+    } else {
+      info(`观测健康（近 ${obsHealth.days} 天）：跳写 0 · 写失败 0 · 当前坏行 0 · 不可读 0`);
+    }
+    for (const target of HOOK_TARGETS) {
+      const installed = exists(path.join(TOOLS_HOME, target.dir));
+      if (!installed) continue;
+      const hook = inspectHookTarget(target, true);
+      const runtime = runtimeForEntry(target.id, proj, {
+        installed: true, configured: hook.start?.state === 'ok', readOnly: !!target.readOnly,
+      });
+      info(`${target.name} 运行回执：${runtime.label}${runtime.ageDays == null ? '' : `（证据 ${runtime.ageDays} 天）`}——${runtime.detail}`);
+    }
     // 读侧断电探测：hook 没装、或装了但被宿主忽略，两种失效都只留下「lastver 很久没更新」这一条证据——
     // 注入内容不落会话存档（2026-11-18 实测），事后搜不到，只能靠这条记账。
     const lv = readLastVerInfo(proj);

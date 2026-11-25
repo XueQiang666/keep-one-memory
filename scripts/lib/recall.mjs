@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
@@ -30,7 +30,9 @@ import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
 import { evalCoverage, findMissLedger, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
 import { collectDrift, formatDriftHead, formatDriftItem } from './drift.mjs';
 import { coldFiles } from './hits.mjs';
-import { autoTidyAtRecall, decisionsWarnBytes, loadBudgetBytes, loadSetBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
+import { formatHealthIssues, readHealth } from './health.mjs';
+import { autoTidyAtRecall, decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
+import { PART_NAMES, fitInjectionBudget } from './injection.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 
 // ---------- recall ----------
@@ -178,6 +180,18 @@ function batchHalfState(proj) {
 
 export function cmdRecall(opts = {}) {
   const proj = findProject(opts.cwd || CWD);
+  const captured = captureStdout(() => renderRecall(opts));
+  const fitted = proj ? fitInjectionBudget(captured.text, proj) : { text: captured.text, report: null };
+  process.stdout.write(fitted.text);
+  return fitted.report;
+}
+
+export function recallInjectionSnapshot(proj) {
+  return captureStdout(() => cmdRecall({ cwd: proj.root, renderOnly: true })).value;
+}
+
+function renderRecall(opts) {
+  const proj = findProject(opts.cwd || CWD);
   const ro = readOnlyMode();
   // F2-b：项目配置损坏（坏 JSON / 结构非法）是环境读失败，按默认参数继续——降级提示放输出最前，
   // 宿主拿到的 additionalContext 首行就是它，不依赖 stderr（stderr 是否可见不可控）。
@@ -201,7 +215,7 @@ export function cmdRecall(opts = {}) {
     // 空指纹会让写前对账 fail-open（见 boot.mjs 头注）。
     if (ro) console.log('# 只读模式：跳过自动瘦身与指纹写入');
     else if (opts.boot) console.log('# hook 模式：跳过自动瘦身（瘦身仍由 kom recall / 收尾做）');
-    else autoTidyAtRecall(proj, par);
+    else if (!opts.renderOnly) autoTidyAtRecall(proj, par);
     console.log(`# project_root: ${proj.root}`);
     console.log(`# memory_dir: ${proj.memDir}`);
   } else {
@@ -326,7 +340,7 @@ export function cmdRecall(opts = {}) {
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
     // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
     // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
-    if (!ro && !opts.boot) {
+    if (!ro && !opts.boot && !opts.renderOnly) {
       try {
         const last = lastPresentedMs(proj, 'recall');
         if (!last || Date.now() - last > RECALL_DEDUPE_MS) {
@@ -403,7 +417,7 @@ export function cmdRecall(opts = {}) {
     // 半状态对账：卡态与焦点水位脱节（崩溃窗口）在开场就点名，别让它拖到下次 batch 操作才发现
     const half = batchHalfState(proj);
     if (half) console.log(`# ${half}`);
-    if (!ro) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall', opts.boot ? { session: opts.session } : {}); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
+    if (!ro && !opts.renderOnly) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall', opts.boot ? { session: opts.session, entry: opts.entry } : {}); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }
@@ -633,6 +647,9 @@ export function cmdStatus(args = {}) {
   } else {
     info('展示信号：近 30 天无记录（recall / search 跑过即累积；只读模式不写）');
   }
+  const obsHealth = readHealth(proj);
+  info(`观测健康（近 ${obsHealth.days} 天）：跳写 ${obsHealth.totals.skipped} · 写失败 ${obsHealth.totals.writeFailures} · 连续失败最大 ${obsHealth.maxStreak} · 当前坏行 ${obsHealth.totals.badLines} · 不可读 ${obsHealth.totals.readFailures}`);
+  if (obsHealth.issues.length) warn(`观测健康明细：${formatHealthIssues(obsHealth)}——修复账本权限/锁竞争/坏行后，删除 local/reflect/health.jsonl 可清空观测`);
   info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
   // 别名覆盖（RQ-1）：只观测不门禁——让「没写」在输出里出现，剩下的靠纪律
   const aliasCov = ALIAS_FILES.map(([f, adr]) => ({
@@ -645,11 +662,14 @@ export function cmdStatus(args = {}) {
   if (uncovered.length) {
     info(`别名覆盖为 0：${uncovered.join(' / ')}（新条目按 capture-rules 补「别名：」行，换说法才搜得到）`);
   }
-  // 开场注入仪表：必读集每会话固定注入，超预算先收最大文件（每 KB 都乘以会话数）
-  const load = loadSetBytes(proj);
-  info(`开场注入 ${(load.bytes / 1024).toFixed(1)}KB / 软预算 ${Math.round(loadBudgetBytes(proj) / 1024)}KB（最大 ${load.top.name} ${(load.top.bytes / 1024).toFixed(1)}KB）`);
-  if (load.bytes > loadBudgetBytes(proj)) {
-    warn(`开场注入 ${(load.bytes / 1024).toFixed(0)}KB 超软预算（≈${Math.round(loadBudgetBytes(proj) / 1024)}KB）：先收 ${load.top.name}——机械轮转交 kom tidy，语义压缩交 agent 收尾时做`);
+  // 开场注入仪表：与 recall/boot 共用最终渲染载荷，不把源文件大小冒充模型收到的字节。
+  const injection = recallInjectionSnapshot(proj);
+  if (injection) {
+    const p = injection.parts;
+    info(`实际注入载荷 ${injection.bytes}B（${(injection.bytes / 1024).toFixed(1)}KB）/ 软预算 ${Math.round(injection.budgetBytes / 1024)}KB`
+      + ` · 必读文件 ${p.required}B · 摘要 ${p.summary}B · 提醒 ${p.reminders}B · 现场 ${p.scene}B`
+      + ` · 最大 ${PART_NAMES[injection.top[0]]} ${injection.top[1]}B`);
+    if (injection.over) warn(`实际注入载荷超软预算 ${injection.bytes - injection.budgetBytes}B：补充摘要与提醒已压到下限，剩余必读文件 / 现场保留不截断`);
   }
   if (logs.length) {
     const last = path.basename(logs[logs.length - 1], '.md');

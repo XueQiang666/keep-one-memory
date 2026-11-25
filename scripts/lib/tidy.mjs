@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, GLOBAL_HOME, collapseBlank, eolOf, exists, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
+import { DAY_MS, collapseBlank, eolOf, exists, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockBusyText, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, archiveMarker, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
@@ -80,31 +80,6 @@ export function loopsStats(proj) {
     }
   }
   return { bytes: Buffer.byteLength(md, 'utf8'), next, nextBytes };
-}
-
-// 开场注入量仪表：recall 必读集的实时字节数（全局偏好 2 + INDEX/接力棒 + 近 1 日志）。
-// 必读集每个新会话固定注入一次，超出的每 KB 都乘以会话数；按需层（glossary/conventions/
-// decisions/toolchain）只在用到时读一次，不乘会话数——不计入。软预算只告警不硬拦：
-// 机械轮转交 kom tidy，语义压缩交 agent 在收尾时做（先收最大文件）
-export const loadBudgetBytes = (proj) => cfgInt(proj, 'budget.loadKB') * 1024;
-
-export function loadSetBytes(proj) {
-  const files = [
-    path.join(GLOBAL_HOME, 'profile.md'),
-    path.join(GLOBAL_HOME, 'coding-style.md'),
-    path.join(proj.memDir, 'INDEX.md'),
-    path.join(proj.memDir, 'open-loops.md'),
-  ];
-  const logs = recentLogs(proj.memDir, 1);
-  if (logs.length) files.push(logs[0]);
-  let bytes = 0;
-  let top = { name: '-', bytes: 0 };
-  for (const p of files) {
-    const b = exists(p) ? fs.statSync(p).size : 0;
-    bytes += b;
-    if (b > top.bytes) top = { name: path.basename(p), bytes: b };
-  }
-  return { bytes, top };
 }
 
 // 接力棒机械瘦身：只搬不删，只认三种无歧义形态——

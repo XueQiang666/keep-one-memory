@@ -476,7 +476,7 @@ function G7() {
     assert('status 决策行带体积', /决策 1 条（\d+\.\dKB）/.test(r.out), r.out);
     assertIncludes('status 未竟计数过滤占位行', r.out, '未竟事项 1 条');
     assertIncludes('status 待确认计数', r.out, '待确认 1 条');
-    assert('status 报开场注入量与软预算', /开场注入 \d+\.\dKB \/ 软预算 20KB（最大 \S+ \d+\.\dKB）/.test(r.out), r.out);
+    assert('status 报实际注入载荷与软预算', /实际注入载荷 \d+B（\d+\.\dKB）\/ 软预算 20KB · 必读文件 \d+B · 摘要 \d+B · 提醒 \d+B · 现场 \d+B · 最大 (?:必读文件|摘要|提醒|现场) \d+B/.test(r.out), r.out);
     assertIncludes('status 最近日志今天', r.out, `最近日志：${TODAY}（今天）`);
     assertIncludes('status 全局最后更新', r.out, '全局最后更新');
     assertIncludes('status 已登记项目数', r.out, '已登记项目：1 个');
@@ -487,9 +487,10 @@ function G7() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     write(path.join(MEM(s), 'open-loops.md'), '# 接力棒\n\n## 下一步\n\n' + '- 待办：内容若干，模拟超重接力棒的一行\n'.repeat(1400));
+    write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 1 }));
     const r = kom(['status'], s);
-    assertIncludes('status 开场注入超软预算告警', r.out, '超软预算');
-    assertIncludes('status 超预算点名最大文件', r.out, '最大 open-loops.md');
+    assertIncludes('status 实际注入载荷超软预算告警', r.out, '实际注入载荷超软预算');
+    assert('status 超预算点名最大分类', /最大 (?:必读文件|摘要|提醒|现场) \d+B/.test(r.out), r.out);
   }
 
   {

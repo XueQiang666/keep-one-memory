@@ -26,10 +26,11 @@ import { groups as groupsU } from './selftests/groups-u.mjs';
 import { groups as groupsV } from './selftests/groups-v.mjs';
 import { groups as groupsW } from './selftests/groups-w.mjs';
 import { groups as groupsX } from './selftests/groups-x.mjs';
+import { groups as groupsY } from './selftests/groups-y.mjs';
 
 export const GROUPS = [
   ...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF,
   ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK, ...groupsL,
   ...groupsM, ...groupsN, ...groupsO, ...groupsP, ...groupsQ, ...groupsR,
-  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX,
+  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY,
 ].sort((a, b) => a.n - b.n);

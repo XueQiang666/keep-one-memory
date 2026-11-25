@@ -5,6 +5,9 @@
 import { cfgInt } from './config.mjs';
 
 // 近 1 日志注入上限：结论多在文末分区，头部是过程流水
+export function loadBudgetBytes(proj) {
+  return cfgInt(proj, 'budget.loadKB') * 1024;
+}
 export function logInjectCapBytes(proj) {
   return cfgInt(proj, 'budget.logInjectKB') * 1024;
 }

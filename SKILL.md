@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.77
+version: 0.0.79
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -58,10 +58,10 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
   这些靠 MEMVER + `git log -p` + 人工合并兜底，不承诺「必达」。
 - **只读模式**：`KOM_READ_ONLY=1` 关闭读命令的自动瘦身、last-read 写入与 `batch list` 自动认领；
   `tidy` 降级为 `--dry-run`，其他写命令直接拒收。
-- **开场成本**：必读集按字节设限。接力棒 >6KB 时**摘要注入**（焦点 + 下一步前 12 条 + 现场，
+- **开场成本**：`boot` / `recall` / `status` 按最终渲染载荷计量，输出 `INJECT` 字节数与“必读文件 / 摘要 / 提醒 / 现场”分解；JSON 包装另计。超预算先压补充摘要与提醒，焦点、当前日志有效尾部与围栏不截断，省略显式报数并给 `kom search` 入口，仍超限则告警剩余项。接力棒 >6KB 时**摘要注入**（焦点 + 下一步前 12 条 + 现场，
   全文按需读，不再整文件注入）；近 1 日志 >8KB 只读文末 80 行；「下一步」超 12 条、
   INDEX「关联层:」声明的书侧/子项目接力棒以 RELATED 行一并列出；同仓库姊妹 worktree 以
-  `SIBLING` 行给出分支 / 焦点 / MEMVER / 最后修改，另一工作区刚写过焦点另有「跨工作区在场」提示。
+  `SIBLING` 行给出分支 / 焦点 / MEMVER / 最后修改，另一工作区刚写过焦点另有“跨工作区在场”提示。
 - **加载即瘦身**：recall 顺手机械转存——完成态勾行、过期「接自焦点」快照（默认 >3 天）、
   过期现场条目 → `open-loops-archive.md`；`[已废弃]` 决策整节 → `decisions-archive.md`；
   单日日志 >16KB 时「完成」分区早期条目 → `log/archive/`；>90 天或日报总量 >512KB 时按月
@@ -174,9 +174,9 @@ node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入�
 node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针（已有层沿用；--dir 只接受 .keep-memory 或 docs/memory）
 node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）
-node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量仪表）
+node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量、观测账健康仪表）
 node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度；不写记忆层
-node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地部署控制台：SKILL/指针/hook 状态、差异预演、备份应用与卸载；仅监听 127.0.0.1，本期只管理 keep-one-memory
+node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地部署控制台：SKILL/指针/hook 状态、宿主运行回执、差异预演、备份应用与卸载；仅监听 127.0.0.1，本期只管理 keep-one-memory
 node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；词面零命中时用项目 glossary 词条一次性同义扩展重查；仍零命中且 ≥3 词时降级为覆盖度查询（标「部分匹配 x/y」）；全类别真零命中自动记入漏检账本（无期望待裁决，status/reflect 提示）；类别 all|decisions|open-loops|logs|batches|archive
 node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选（--apply 机械废弃重复旧条目，--words 缺词登记「待补定义」行；--dismiss/--undismiss 判噪，--learn/--unlearn/--list-learned 跨项目学习停用词；老化/缺词阈值见 kom config）
 node <skill目录>/scripts/kom.mjs config [list|<参数名>]  # 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）

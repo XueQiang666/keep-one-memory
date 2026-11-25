@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { engineStats } from './engine.mjs';
-import { withBestEffortLock } from './lock.mjs';
+import { observeLedgerWrite } from './health.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE } from './paths.mjs';
 import { relatedLayers, registryRows } from './search.mjs';
@@ -103,7 +103,7 @@ export function recordHits(proj, text) {
   if (out.length) {
     // 读-改-写进尽力而为锁（E2，与 metrics/engine 同契约 F-12）：唯一调用方 cmdLog 已持项目写锁，
     // holdsLock 可重入直接执行；将来若出现无锁调用方，抢不到按「本轮不记」跳过而不是覆盖丢行。
-    const wrote = withBestEffortLock(proj.memDir, 'hits', () => {
+    const wrote = observeLedgerWrite(proj, 'hits', () => {
       const p = hitsPath(proj);
       // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史命中）。
       // 失败抛 komRead，由 cmdLog 的反馈兜底吞掉——日志写入不受影响。

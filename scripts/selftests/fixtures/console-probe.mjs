@@ -100,7 +100,8 @@ try {
   result.checks.apply = applied.status === 200 && appliedJson.applied.length === 3;
   result.checks.backup = !!appliedJson.backup && fs.existsSync(path.join(appliedJson.backup, 'manifest.json'));
   const qoder = appliedJson.state.hosts.find(h => h.id === 'qoder-cn');
-  result.checks.healthy = qoder?.healthy === true && qoder.skill.tone === 'ok' && qoder.pointer.tone === 'ok' && qoder.hook.tone === 'ok';
+  result.checks.staticHealthy = qoder?.skill.tone === 'ok' && qoder.pointer.tone === 'ok' && qoder.hook.tone === 'ok';
+  result.checks.runtimeUnverified = qoder?.runtime?.status === 'unverified' && qoder.healthy === false;
 
   const settings = path.join(tools, '.qoder-cn', 'settings.json');
   const config = JSON.parse(fs.readFileSync(settings, 'utf8'));

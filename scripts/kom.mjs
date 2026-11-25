@@ -184,8 +184,8 @@ function usage() {
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >6KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
                              另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）
-  kom boot [--format=plain|json] [--cwd <目录>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
-                              （跳过自动瘦身，只写读侧指纹 cmd=boot）；cwd 缺省取 stdin 事件里的项目根
+  kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]  hook 专用开场：与 recall 同一份清单，但不改记忆内容
+                              （跳过自动瘦身，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根
   kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code]
                               装 SessionStart + SessionEnd 钩子：开场读记忆由宿主执行，散场落取证（capture --hook）
                               WorkBuddy 两版 / Qoder 两版 / Trae 两版 / Kimi Code 写 json 格式，CodeBuddy 写 plain；

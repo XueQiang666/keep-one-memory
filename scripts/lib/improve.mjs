@@ -13,6 +13,7 @@ import { crossDismissCandidates } from './learned.mjs';
 import { requireProject } from './project.mjs';
 import { dirManifest, SKILL_INSTALL_DIRS } from './doctor.mjs';
 import { findMissLedger } from './reflect-read.mjs';
+import { readHealth } from './health.mjs';
 import {
   findDuplicateGroups,
   findMissingTerms,
@@ -160,9 +161,22 @@ const ruleDeploy = (ev) => ev.deploy.map(d => ({
   rollback: '—（部署修复无回滚需求）',
 }));
 
+const ruleObsHealth = (ev) => ev.health.issues
+  .filter(i => i.count >= ev.healthThreshold).slice(0, 3).map(i => {
+    const current = i.kind === '坏行' || i.kind === '不可读';
+    return {
+      id: 'IMP-OBS-HEALTH',
+      title: `观测账 ${i.ledger} 出现${i.kind} ${i.count} 次`,
+      evidence: `health ledger=${i.ledger} count=${i.count} windowDays=${ev.health.days} kind=${i.kind}${current ? ' scope=current' : ''}`,
+      action: `检查 local/reflect/${i.ledger === 'health' ? 'health.jsonl' : `${i.ledger}.jsonl`} 的权限、目录占位、并发锁与坏行；跳写/写失败修复后可删除 health.jsonl 清空事件，坏行/不可读须修原账本`,
+      accept: `kom status 的${current ? '当前账本' : `近 ${ev.health.days} 天`}观测健康中，${i.ledger} ${i.kind} 计数不再增长`,
+      rollback: '删除健康账只清空跳写/写失败事件；坏行/不可读随原账本修复消失，不触碰共享记忆',
+    };
+  });
+
 const RULES = [
   ruleEvalDrop, ruleGlossary, ruleMissRepeat, ruleReplayStill,
-  ruleLearned, ruleDup, ruleStale, ruleTuningUnmeasured, ruleDeploy,
+  ruleLearned, ruleDup, ruleStale, ruleTuningUnmeasured, ruleDeploy, ruleObsHealth,
 ];
 
 // 模板拒收：没有证据键的建议不成文（防御性检查，规则函数理应保证）
@@ -179,6 +193,7 @@ export function cmdImprove() {
   const windowDays = cfgInt(proj, 'improve.windowDays');
   const staleMin = cfgInt(proj, 'improve.staleMin');
   const staleDays = cfgInt(proj, 'reflect.staleDays');
+  const healthThreshold = cfgInt(proj, 'health.failureThreshold');
 
   const scan = {
     metrics: { files: 0, entries: 0 },
@@ -194,6 +209,7 @@ export function cmdImprove() {
   let crossRows = [];
   try { crossRows = crossDismissCandidates().rows; } catch { /* 无全局层：回流维度跳过 */ }
   const deploy = deployDrift();
+  const health = readHealth(proj);
 
   const evidence = {
     metricsRows,
@@ -208,6 +224,8 @@ export function cmdImprove() {
     staleDays,
     lastTuning: (() => { const t = readTuning(proj); return t.length ? t[t.length - 1] : null; })(),
     deploy,
+    health,
+    healthThreshold,
   };
 
   const suggestions = RULES.reduce((list, rule) => {
@@ -219,7 +237,8 @@ export function cmdImprove() {
   lines.push(`证据面：metrics ${windowDays} 天 ${metricsRows.length} 行（eval ${metricsRows.filter(r => r.cmd === 'eval').length}`
     + ` · replay ${metricsRows.filter(r => r.cmd === 'replay').length} · reflect ${metricsRows.filter(r => r.cmd === 'reflect').length}）`
     + ` · 缺词候选 ${missing.length} · 重复结论 ${dups.length} 组 · [待确认] ${stale.length} 条（门槛 ${staleMin}）`
-    + ` · miss 账本 ${missLedger.total} 条${missLedger.autoPending ? `（自动起账待裁决 ${missLedger.autoPending}）` : ''} · 判噪回流 ${crossRows.length} · 调参账本 ${evidence.lastTuning ? '有' : '无'} · 安装漂移 ${deploy.length} 处`);
+    + ` · miss 账本 ${missLedger.total} 条${missLedger.autoPending ? `（自动起账待裁决 ${missLedger.autoPending}）` : ''} · 判噪回流 ${crossRows.length} · 调参账本 ${evidence.lastTuning ? '有' : '无'} · 安装漂移 ${deploy.length} 处`
+    + ` · 观测健康 跳写 ${health.totals.skipped} / 写失败 ${health.totals.writeFailures} / 当前坏行 ${health.totals.badLines} / 不可读 ${health.totals.readFailures}（近 ${health.days} 天，门槛 ${healthThreshold}）`);
   if (!suggestions.length) {
     lines.push('');
     lines.push('提案 0 条：所有规则都跑过、门槛未达。下面交代每条规则的证据量与门槛——零提案 ≠ 零扫描：');
@@ -236,6 +255,7 @@ export function cmdImprove() {
       ? `最新一笔 ${evidence.lastTuning.ts || evidence.lastTuning.date} ${evidence.lastTuning.key}——其后${evidence.lastTuning.ts && metricsRows.some(r => r.cmd === 'eval' && r.ts > evidence.lastTuning.ts) ? '已有' : '无'} eval 行`
       : '为空（没调过参就不欠度量）'));
     lines.push(`  - IMP-DEPLOY：安装漂移 ${deploy.length} 处`);
+    lines.push(`  - IMP-OBS-HEALTH：观测健康问题 ${health.issues.length} 项（门槛 ${healthThreshold}；跳写/写失败/坏行分开计数）`);
     console.log(lines.join('\n'));
     appendImproveMetric(proj, RULES.length, 0, {});
     return;

@@ -22,11 +22,14 @@ function G117() {
 
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
-    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'learned', 'limits', 'logs',
+    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'health', 'injection', 'learned', 'limits', 'logs',
       'markdown', 'memory', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'scale',
       'search', 'stale', 'tidy', 'timeliness', 'wire', 'wrapup'],
+    injection: ['limits'],
+    health: ['base', 'config', 'lock'],
+    receipts: ['base', 'config', 'memory', 'pending'],
     search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'tokenize'],
-    improve: ['base', 'config', 'doctor', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
+    improve: ['base', 'config', 'doctor', 'health', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     bloat: ['base', 'lock', 'project', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
@@ -34,9 +37,9 @@ function G117() {
     drift: ['base', 'batch-state', 'config', 'markdown', 'reflect-read'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
-    hits: ['base', 'engine', 'lock', 'markdown', 'paths', 'project', 'search'],
+    hits: ['base', 'engine', 'health', 'markdown', 'paths', 'project', 'search'],
     // 观测账本落盘（engine/hits）要进尽力而为锁（E1/E2）——写侧依赖显式登记，不再靠「表外不问」
-    engine: ['base', 'lock'],
+    engine: ['base', 'health'],
     scale: ['base', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
     wrapup: ['base', 'git', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
@@ -381,13 +384,14 @@ function G124() {
   {
     const hitsSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'hits.mjs')) || '';
     const engineSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'engine.mjs')) || '';
+    const healthSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'health.mjs')) || '';
     assert('E1 engine 读改写进尽力而为锁',
-      /withBestEffortLock\(proj\.memDir,\s*'engine'/.test(engineSrc)
-      && /withBestEffortLock\(proj\.memDir,\s*'engine'[\s\S]{0,400}readForRewrite\(p\)[\s\S]{0,300}writeText\(p,/.test(engineSrc),
+      /observeLedgerWrite\(proj,\s*'engine'[\s\S]*?readForRewrite\([\s\S]*?writeText\(/.test(engineSrc)
+      && /withBestEffortLock\(proj\.memDir,\s*ledger/.test(healthSrc),
       engineSrc.slice(0, 400));
     assert('E2 hits 读改写进尽力而为锁',
-      /withBestEffortLock\(proj\.memDir,\s*'hits'/.test(hitsSrc)
-      && /withBestEffortLock\(proj\.memDir,\s*'hits'[\s\S]{0,400}readForRewrite\(p\)[\s\S]{0,400}writeText\(p,/.test(hitsSrc),
+      /observeLedgerWrite\(proj,\s*'hits'[\s\S]*?readForRewrite\([\s\S]*?writeText\(/.test(hitsSrc)
+      && /withBestEffortLock\(proj\.memDir,\s*ledger/.test(healthSrc),
       hitsSrc.slice(-900));
 
     // 双进程夹具：4 个真进程同时 search（都触发 glossary 扩展），账本必须每行合法 JSON 且去重后 1 行

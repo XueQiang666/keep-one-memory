@@ -118,9 +118,9 @@ function G110() {
     const wb = read('.workbuddy').hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
     const ai = read('.workbuddy-ai').hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
     const cb = read('.codebuddy').hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
-    assert('B8 WorkBuddy 写 json 格式', wb.includes('boot --format=json'), wb);
-    assert('B8 WorkBuddy AI 写 json 格式', ai.includes('boot --format=json'), ai);
-    assert('B8 CodeBuddy 写 plain 格式', cb.includes('boot --format=plain'), cb);
+    assert('B8 WorkBuddy 写 json 格式', wb.includes('boot --entry=workbuddy --format=json'), wb);
+    assert('B8 WorkBuddy AI 写 json 格式', ai.includes('boot --entry=workbuddy-ai --format=json'), ai);
+    assert('B8 CodeBuddy 写 plain 格式', cb.includes('boot --entry=codebuddy --format=plain'), cb);
     assert('B8 matcher 固定 startup（避免 resume 重复注入）',
       read('.workbuddy').hooks?.SessionStart?.[0]?.matcher === 'startup', r.out + r.err);
     assert('B8 安装保留原有设置键', read('.workbuddy').enabledPlugins?.keep === true, JSON.stringify(read('.workbuddy')));
@@ -248,13 +248,13 @@ function G110() {
     const q = JSON.parse(fs.readFileSync(qPath, 'utf8'));
     const qCmd = q.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
     assert('B18 --target=qoder 只动 Qoder，不碰 Qoder CN',
-      r.code === 0 && qCmd.includes('boot --format=json') && !fs.existsSync(cnPath), r.out + JSON.stringify(q));
+      r.code === 0 && qCmd.includes('boot --entry=qoder --format=json') && !fs.existsSync(cnPath), r.out + JSON.stringify(q));
     assert('B18 Qoder 保留原有设置键', q.enabledPlugins?.keep === true, JSON.stringify(q));
     const r2 = kom(['hook', 'install', '--target=qoder-cn'], s);
     const cn = JSON.parse(fs.readFileSync(cnPath, 'utf8'));
     const cnCmd = cn.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
     assert('B18 --target=qoder-cn 写 Qoder CN 的 settings.json',
-      r2.code === 0 && cnCmd.includes('boot --format=json'), r2.out + JSON.stringify(cn));
+      r2.code === 0 && cnCmd.includes('boot --entry=qoder-cn --format=json'), r2.out + JSON.stringify(cn));
     kom(['hook', 'install', '--target=qoder'], s);
     const q2 = JSON.parse(fs.readFileSync(qPath, 'utf8'));
     assert('B18 重复安装 Qoder 仍只有一条 kom hook',
@@ -413,7 +413,7 @@ function G110() {
     const start = j.hooks?.SessionStart?.[0] || {};
     const cmd = start.hooks?.[0]?.command || '';
     assert('B23 Trae 写 hooks.json（顶层 version + SessionStart）',
-      r.code === 0 && j.version === 1 && cmd.includes('boot --format=json'), r.out + JSON.stringify(j));
+      r.code === 0 && j.version === 1 && cmd.includes('boot --entry=trae-cn --format=json'), r.out + JSON.stringify(j));
     assert('B23 PowerShell 调用符 & 在（裸引号路径会被解析成字符串）', cmd.startsWith('& "'), cmd);
     assert('B23 Trae 的 SessionStart 不写 matcher（只对工具/通知事件有效）',
       !Object.prototype.hasOwnProperty.call(start, 'matcher'), JSON.stringify(start));

@@ -793,6 +793,110 @@ function G138() {
   }
 }
 
+// 组 139（0.0.78）：RT-1 注入预算按实际渲染载荷计量
+function G139() {
+  group('RT-1 实际注入载荷：摘要超限负向探针 / JSON 包装分层');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  write(path.join(s.home, 'profile.md'), '# 全局偏好\n\n- 短偏好\n');
+  write(path.join(s.home, 'coding-style.md'), '# 编码风格\n\n- 短风格\n');
+  write(path.join(MEM(s), 'INDEX.md'), '# 索引\n');
+  write(path.join(MEM(s), 'open-loops.md'), `# 接力棒\n\n## 当前焦点\n\n- [ ] 必保留焦点\n\n## 下一步\n\n${'- 下一步占位：必须进入大棒摘要\n'.repeat(45)}\n## 悬而未决\n\n## 备注 / 现场状态\n`);
+  write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 3, 'budget.batonDigestKB': 1 }));
+  for (let i = 0; i < 7; i++) {
+    const day = i === 0 ? TODAY : DAYS_AGO(i);
+    write(path.join(MEM(s), 'log', `${day}.md`),
+      `# ${day} 日志\n\n## 完成\n\n- 09:00 ${'摘要载荷'.repeat(30)}甲${i}\n- 10:00 ${'摘要载荷'.repeat(30)}乙${i}\n\n## 结论 / 踩坑\n\n## 未竟（同步到 open-loops）\n`);
+  }
+  const sourceFiles = [
+    path.join(s.home, 'profile.md'), path.join(s.home, 'coding-style.md'),
+    path.join(MEM(s), 'INDEX.md'), path.join(MEM(s), 'open-loops.md'),
+    path.join(MEM(s), 'log', `${TODAY}.md`),
+  ];
+  const sourceBytes = sourceFiles.reduce((n, p) => n + fs.statSync(p).size, 0);
+  assert('RT-1 夹具源文件低于预算（旧口径会漏报）', sourceBytes < 3 * 1024, String(sourceBytes));
+
+  const boot = kom(['boot', '--format=json'], s);
+  let json = null;
+  try { json = JSON.parse(boot.out); } catch { /* 断言里报 */ }
+  const context = json?.hookSpecificOutput?.additionalContext || '';
+  const metric = context.match(/INJECT  实际载荷 (\d+)B \/ 预算 (\d+)B · 必读文件 (\d+)B · 摘要 (\d+)B · 提醒 (\d+)B · 现场 (\d+)B · 最大 (\S+) (\d+)B/);
+  assert('RT-1 负向探针：旧实现未按实际载荷截断', boot.code === 0 && Buffer.byteLength(context, 'utf8') <= 3 * 1024,
+    `实际 ${Buffer.byteLength(context, 'utf8')}B：${context.slice(-500)}${boot.err}`);
+  assert('RT-1 仪表字节等于 additionalContext 实际字节', !!metric && Number(metric[1]) === Buffer.byteLength(context, 'utf8'), context.slice(-500));
+  assert('RT-1 四类分解加和等于总载荷', !!metric && [3, 4, 5, 6].reduce((n, i) => n + Number(metric[i]), 0) === Number(metric[1]), context.slice(-500));
+  assert('RT-1 JSON 包装字节单列且不混入预算', !!json?.injection && json.injection.payloadBytes === Buffer.byteLength(context, 'utf8')
+    && json.injection.wrapperBytes === Buffer.byteLength(boot.out, 'utf8') - Buffer.byteLength(context, 'utf8'), boot.out.slice(-300));
+  assertIncludes('RT-1 超限压缩显式报省略数', context, '已省略');
+  assertIncludes('RT-1 保留焦点', context, '必保留焦点');
+  assertIncludes('RT-1 保留当前日志入口', context, `LOG    ${path.join(MEM(s), 'log', `${TODAY}.md`)}`);
+
+  const recall = kom(['recall'], s);
+  const recallMetric = recall.out.match(/INJECT  实际载荷 (\d+)B/);
+  assert('RT-1 recall 仪表等于自身输出字节', !!recallMetric && Number(recallMetric[1]) === Buffer.byteLength(recall.out, 'utf8'), recall.out.slice(-500));
+  const status = kom(['status'], s);
+  assert('RT-1 status 复用同一实际载荷口径', !!recallMetric && status.out.includes(`实际注入载荷 ${recallMetric[1]}B`), status.out);
+
+  // ② 没有摘要超限时， reminders 仍按实际字节参与预算并优先压缩。
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'open-loops.md'), `# 接力棒\n\n## 当前焦点\n\n- [ ] 提醒压缩焦点\n\n## 下一步\n\n${Array.from({ length: 20 }, (_, i) => `- 事项 ${i + 1}`).join('\n')}\n\n## 悬而未决\n\n## 备注 / 现场状态\n`);
+    write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 2, 'budget.nextInjectItems': 1 }));
+    const dead = Array.from({ length: 12 }, (_, i) => `C:/不存在的记忆路径/${String(i).padStart(2, '0')}/${'长路径'.repeat(12)}.md`).map(p => `\`${p}\``).join('\n');
+    write(path.join(s.tools, '.claude', 'CLAUDE.md'), `<!-- keep-one-memory:start -->\n${dead}\n<!-- keep-one-memory:end -->\n`);
+    const r = kom(['boot'], s);
+    assert('RT-1 提醒超限也能压回预算', r.code === 0 && Buffer.byteLength(r.out, 'utf8') <= 2 * 1024, r.out.slice(-500));
+    assert('RT-1 提醒省略显式计数', /已省略摘要 0 行 \/ 提醒 [1-9]\d* 行/.test(r.out), r.out.slice(-500));
+    assert('RT-1 被压缩的提醒不再注入', !r.out.includes('「下一步」20 条超开场上限'), r.out);
+    assertIncludes('RT-1 压缩后保留检索入口', r.out, 'kom search <关键词> 取回');
+  }
+
+  // ③ 必读入口本身超预算时不能静默截断，必须告警并说明剩余项。
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const layers = [];
+    for (let i = 0; i < 24; i++) {
+      const dir = path.join(s.proj, `关联层-${String(i).padStart(2, '0')}-${'长目录名'.repeat(8)}`, '.keep-memory');
+      write(path.join(dir, 'open-loops.md'), '# 关联层接力棒\n');
+      layers.push(`"${path.relative(s.proj, dir).split(path.sep).join('/')}"`);
+    }
+    write(path.join(MEM(s), 'INDEX.md'), `# 索引\n\n关联层: ${layers.join(' ')}\n`);
+    write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 1 }));
+    const r = kom(['boot'], s);
+    assert('RT-1 必读项超预算时显式告警', r.out.includes('无法压到预算内'), r.out.slice(-500));
+    assertIncludes('RT-1 告警说明剩余项', r.out, '剩余项：必读文件 / 现场');
+    assert('RT-1 无法压缩时仍保留全部关联层入口', (r.out.match(/^RELATED /gm) || []).length === 24, r.out);
+    assert('RT-1 告警不冒充预算内', /INJECT  实际载荷 (\d+)B \/ 预算 1024B/.test(r.out)
+      && Number(r.out.match(/INJECT  实际载荷 (\d+)B/)[1]) > 1024, r.out.slice(-300));
+  }
+
+  // ④ 当前日志尾部提示与代码围栏原文不因预算压缩而消失或被改写。
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const loops = `# 接力棒\n\n## 当前焦点\n\n- [ ] 围栏保留\n\n## 下一步\n\n## 悬而未决\n\n## 备注 / 现场状态\n\n### 调试现场\n\n\`\`\`md\n- [x] 围栏里的假完成态\n${'围栏原文不得截断'.repeat(20)}\n\`\`\`\n`;
+    write(path.join(MEM(s), 'open-loops.md'), loops);
+    write(path.join(MEM(s), 'log', `${TODAY}.md`), `# ${TODAY} 日志\n\n## 结论 / 踩坑\n\n${Array.from({ length: 200 }, (_, i) => `- 日志尾行 ${i + 1}：${'正文'.repeat(30)}`).join('\n')}\n`);
+    write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 1, 'budget.logInjectKB': 1, 'budget.logTailLines': 10 }));
+    const beforeLoops = read(path.join(MEM(s), 'open-loops.md'));
+    const beforeLog = read(path.join(MEM(s), 'log', `${TODAY}.md`));
+    const boot = kom(['boot'], s);
+    assertIncludes('RT-1 保留当前日志有效尾部提示', boot.out, '开场只读文末最近 10 行');
+    assertIncludes('RT-1 保留当前日志路径', boot.out, `LOG    ${path.join(MEM(s), 'log', `${TODAY}.md`)}`);
+    const recall = kom(['recall'], s);
+    assert('RT-1 预算压缩不改写围栏原文', read(path.join(MEM(s), 'open-loops.md')) === beforeLoops, 'open-loops 被改写');
+    assert('RT-1 预算压缩不改写当前日志', read(path.join(MEM(s), 'log', `${TODAY}.md`)) === beforeLog, '日志被改写');
+    assert('RT-1 围栏用例 recall 仍成功', recall.code === 0, recall.out + recall.err);
+  }
+}
+
 export const groups = [
   { n: 128, fn: G128 },
   { n: 129, fn: G129 },
@@ -805,4 +909,5 @@ export const groups = [
   { n: 136, fn: G136 },
   { n: 137, fn: G137 },
   { n: 138, fn: G138 },
+  { n: 139, fn: G139 },
 ];

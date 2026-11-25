@@ -17,30 +17,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { fail, hookSessionId, isDegradable, readHookInput } from './base.mjs';
+import { captureStdout, fail, hookSessionId, isDegradable, readHookInput } from './base.mjs';
 import { cmdRecall } from './recall.mjs';
 
 export const BOOT_FORMATS = ['plain', 'json'];
-
-// stdout 捕获：recall 的渲染散落在几十处 console.log，改造成本远大于收益。
-// 劫持 process.stdout.write 是最小侵入面——不管内部怎么打，都先收起来，再决定包不包 JSON。
-function captureStdout(fn) {
-  const chunks = [];
-  const orig = process.stdout.write;
-  process.stdout.write = function patched(chunk, encoding, cb) {
-    chunks.push(typeof chunk === 'string' ? chunk : String(chunk));
-    // 保持 write 的回调契约，否则被包装的流会挂住等待 drain
-    if (typeof encoding === 'function') encoding();
-    else if (typeof cb === 'function') cb();
-    return true;
-  };
-  try {
-    fn();
-  } finally {
-    process.stdout.write = orig;
-  }
-  return chunks.join('');
-}
 
 export function cmdBoot(args = {}) {
   const format = String(args.options?.format || 'plain').trim();
@@ -50,6 +30,7 @@ export function cmdBoot(args = {}) {
   const input = readHookInput();
   // 会话标识只用于 lastver 的按场开场记账（CR-5）；宿主不提供时退回单槽 bootTs。
   const session = hookSessionId(input);
+  const entry = String(args.options?.entry || '').trim();
   // 优先级：显式 --cwd > hook 事件里的 cwd > 当前进程目录。
   // hook 进程的 cwd 不可靠（IDE 会话可能开在任意目录），实测桌面版把项目根放在 stdin 里。
   // 先 resolve 再 chdir：--cwd 允许相对路径，chdir 之后再解析会相对新目录（差一层）
@@ -62,8 +43,10 @@ export function cmdBoot(args = {}) {
   }
 
   let text = '';
+  let injection = null;
   try {
-    text = captureStdout(() => cmdRecall({ boot: true, cwd: cwd || undefined, session }));
+    const captured = captureStdout(() => { injection = cmdRecall({ boot: true, cwd: cwd || undefined, session, entry }); });
+    text = captured.text;
   } catch (e) {
     // fail-open：hook 失败不该阻断会话，也不该在编辑器里弹红。
     // 但也不能静默——留一行原因，否则「hook 没生效」会退化成无从排查的玄学。
@@ -75,10 +58,26 @@ export function cmdBoot(args = {}) {
   }
 
   if (format === 'json') {
-    process.stdout.write(JSON.stringify({
+    const payload = {
       continue: true,
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text },
-    }));
+    };
+    if (injection) payload.injection = {
+      payloadBytes: injection.bytes,
+      wrapperBytes: 0,
+      budgetBytes: injection.budgetBytes,
+      parts: injection.parts,
+    };
+    let out = JSON.stringify(payload);
+    if (injection) {
+      payload.injection.wrapperBytes = Buffer.byteLength(out, 'utf8') - injection.bytes;
+      out = JSON.stringify(payload);
+      if (Buffer.byteLength(out, 'utf8') - injection.bytes !== payload.injection.wrapperBytes) {
+        payload.injection.wrapperBytes = Buffer.byteLength(out, 'utf8') - injection.bytes;
+        out = JSON.stringify(payload);
+      }
+    }
+    process.stdout.write(out);
   } else {
     process.stdout.write(text);
   }

@@ -78,6 +78,25 @@ export function ok(msg) { console.log(`✓ ${msg}`); }
 export function info(msg) { console.log(`  ${msg}`); }
 export function warn(msg) { console.log(`! ${msg}`); }
 
+// 同步收集 stdout，供 hook JSON 包装与注入预算在输出前处理；finally 必须恢复流。
+export function captureStdout(fn) {
+  const chunks = [];
+  const original = process.stdout.write;
+  process.stdout.write = function patched(chunk, encoding, cb) {
+    chunks.push(typeof chunk === 'string' ? chunk : String(chunk));
+    if (typeof encoding === 'function') encoding();
+    else if (typeof cb === 'function') cb();
+    return true;
+  };
+  let value;
+  try {
+    value = fn();
+  } finally {
+    process.stdout.write = original;
+  }
+  return { text: chunks.join(''), value };
+}
+
 // ---------- 错误分级（F2-a 原语：库层只抛不退出，退出收敛到入口） ----------
 //
 // 三类错误与处置口径（调用方按标记分流，不解析文案）：

@@ -142,6 +142,11 @@ export function readLastVerInfo(proj) {
           .filter(([k, v]) => typeof k === 'string' && k && Number.isFinite(Number(v)))
           .map(([k, v]) => [k, Number(v)]))
         : {},
+      bootEntries: (w.bootEntries && typeof w.bootEntries === 'object' && !Array.isArray(w.bootEntries))
+        ? Object.fromEntries(Object.entries(w.bootEntries)
+          .filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v)
+          .map(([k, v]) => [k, v]))
+        : {},
     };
   } catch { return null; }
 }
@@ -191,17 +196,24 @@ export function noteVer(proj, kind, cmd, extra = {}) {
     // 本场开场时间只认 boot：recall 可能在任何时候跑，不能当作会话起点
     const prevBoot = prev && Object.prototype.hasOwnProperty.call(prev, 'bootTs') ? prev.bootTs : null;
     const boots = prev ? { ...prev.boots } : {};
+    const bootEntries = prev ? { ...prev.bootEntries } : {};
     if (kind === 'read' && cmd === 'boot') {
       rec.bootTs = ts;
       // 带 session_id 的 boot 额外记一条按会话的开场：bootTs 单槽会被后开场的宿主覆盖（CR-5）。
       const sid = String(extra.session || '').trim();
       if (sid) {
         boots[sid] = ts;
+        bootEntries[sid] = String(extra.entry || '').trim() || 'unknown';
         const oldest = Object.keys(boots).sort((a, b) => boots[a] - boots[b]);
-        while (oldest.length > BOOTS_CAP) delete boots[oldest.shift()];
+        while (oldest.length > BOOTS_CAP) {
+          const old = oldest.shift();
+          delete boots[old];
+          delete bootEntries[old];
+        }
       }
     } else if (prevBoot != null) rec.bootTs = prevBoot;
     if (Object.keys(boots).length) rec.boots = boots;
+    if (Object.keys(bootEntries).length) rec.bootEntries = bootEntries;
     writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
   } catch { /* ignore */ }
 }

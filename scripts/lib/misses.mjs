@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
-import { withBestEffortLock } from './lock.mjs';
+import { observeLedgerWrite } from './health.mjs';
 import { normalize } from './normalize.mjs';
 
 export const MISSES_FILE = 'local/reflect/misses.jsonl';
@@ -42,7 +42,7 @@ export function recordMiss(proj, q) {
   if (!query) return false;
   const key = normalize(query);
   const date = todayStr();
-  return withBestEffortLock(proj.memDir, 'misses', () => {
+  return observeLedgerWrite(proj, 'misses', () => {
     const p = missesPath(proj);
     // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史漏检）。
     const prev = readForRewrite(p) || '';

@@ -8,7 +8,7 @@
 import path from 'node:path';
 
 import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
-import { withBestEffortLock } from './lock.mjs';
+import { observeLedgerWrite } from './health.mjs';
 
 export const ENGINE_FILE = 'local/reflect/engine.jsonl';
 
@@ -22,7 +22,7 @@ export function enginePath(proj) {
 // 与 metrics 同一契约（F-12/E1）：读命令不持项目写锁，读-改-写必须进尽力而为锁；
 // 主命令已持锁直接执行，抢不到按「本轮不记」跳过（附赠信号不值得阻塞检索）。
 export function recordEngineUse(proj, file, why) {
-  return withBestEffortLock(proj.memDir, 'engine', () => {
+  return observeLedgerWrite(proj, 'engine', () => {
     const p = enginePath(proj);
     // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史消费）。
     const prev = readForRewrite(p) || '';

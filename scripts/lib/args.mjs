@@ -24,7 +24,7 @@ export const CMD_SWITCHES = {
   unwire:  { options: [], flags: ['project', 'force'] },
   forget:  { options: ['dir'], flags: ['force'] },
   recall:  { options: [], flags: [] },
-  boot:    { options: ['format', 'cwd'], flags: [] },
+  boot:    { options: ['format', 'cwd', 'entry'], flags: [] },
   hook:    { options: ['target'], flags: [] },
   status:  { options: [], flags: ['cross', 'wrapup-ok'] },
   memver:  { options: [], flags: [] },

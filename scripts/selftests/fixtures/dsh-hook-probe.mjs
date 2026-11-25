@@ -87,7 +87,7 @@ try {
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   const start = config.hooks.SessionStart.flatMap(g => g.hooks || []);
   result.checks.startOnly = !!config.hooks.SessionStart && !config.hooks.SessionEnd;
-  result.checks.readOnlyCommand = start.some(h => (/\$env:KOM_READ_ONLY='1'/.test(h.command || '') || /KOM_READ_ONLY=1/.test(h.command || '')) && /boot --format=json/.test(h.command || ''));
+  result.checks.readOnlyCommand = start.some(h => (/\$env:KOM_READ_ONLY='1'/.test(h.command || '') || /KOM_READ_ONLY=1/.test(h.command || '')) && /boot --entry=dsh --format=json/.test(h.command || ''));
   result.checks.preserveUserHook = start.some(h => h.command === 'echo user-hook');
   result.checks.healthy = !!target && inspectHookTarget(target, true).tone === 'ok';
   result.checks.idempotent = !!target && !planHookInstall(target).changed;

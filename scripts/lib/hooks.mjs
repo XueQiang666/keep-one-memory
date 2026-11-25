@@ -59,7 +59,7 @@ function bootCommand(t) {
   // PowerShell 宿主（Trae）里引号路径不能裸放行首，前面必须有调用符 &。
   const prefix = t.ps ? '& ' : '';
   const readOnly = t.readOnly ? (process.platform === 'win32' ? "$env:KOM_READ_ONLY='1'; " : 'KOM_READ_ONLY=1 ') : '';
-  return `${readOnly}${prefix}"${process.execPath}" "${script}" boot --format=${t.format}`;
+  return `${readOnly}${prefix}"${process.execPath}" "${script}" boot --entry=${t.id} --format=${t.format}`;
 }
 
 // 入口名进命令：散场证据要能回答「哪个编辑器那一场」（--entry 放在 --hook 前，

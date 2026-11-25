@@ -190,7 +190,7 @@ function G126() {
       /missStats\(proj,\s*days,\s*logQueries\)/.test(readSrc) && /if\s*\(!r\.pending\)\s*continue/.test(readSrc), '');
     assert('P1 账本落 local/（不入 git、不入 MEMVER）',
       /export const MISSES_FILE = 'local\/reflect\/misses\.jsonl'/.test(missSrc), '');
-    assert('P1 写侧走尽力而为锁（F-12 同型）', /withBestEffortLock\(proj\.memDir,\s*'misses'/.test(missSrc), '');
+    assert('P1 写侧走尽力而为锁（F-12 同型）', /observeLedgerWrite\(proj,\s*'misses'/.test(missSrc), '');
   }
 }
 

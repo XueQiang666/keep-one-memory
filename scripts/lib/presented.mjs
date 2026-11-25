@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { daysBetween, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
-import { withBestEffortLock } from './lock.mjs';
+import { observeLedgerWrite } from './health.mjs';
 
 export const PRESENTED_FILE = 'local/reflect/presented.jsonl';
 // 双阈值（budget.presentedKeepDays / budget.presentedKB，项目参数）：
@@ -74,7 +74,7 @@ function pruneText(raw, keepDays, maxBytes) {
 // 追加一行；返回写入后的字节数（抢不到锁跳过时返回 undefined——附赠信号语义，F-12）。
 // 读改写用严格读取（读不到不能当空文件覆盖历史）；追加进尽力而为锁，理由同 metrics（F-12）。
 export function recordPresented(proj, row) {
-  return withBestEffortLock(proj.memDir, 'presented', () => {
+  return observeLedgerWrite(proj, 'presented', () => {
     const p = presentedPath(proj);
     const prev = readForRewrite(p) || '';
     const line = `${JSON.stringify({ ts: nowStamp(), ...row })}\n`;

@@ -92,6 +92,42 @@
       "label": "[待确认] 积压多少条才进提案",
       "why": "一两条待确认是日常节奏，天天提案会让提案贬值；攒到一批再裁定"
     },
+    "runtime.receiptStaleDays": {
+      "value": 7,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "宿主运行回执过期阈值（天）",
+      "why": "配置存在不等于运行成功；超过阈值的最近回执显示证据过期，并给重开会话或重装钩子出口"
+    },
+    "health.windowDays": {
+      "value": 7,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "观测健康回看窗口（天）",
+      "why": "status / doctor / improve 共用同一近窗，避免同一故障在不同入口出现不同计数"
+    },
+    "health.failureThreshold": {
+      "value": 1,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1000,
+      "label": "观测健康进入 improve 提案的失败阈值",
+      "why": "默认 1 让第一次写失败就可见；坏行与锁跳写单独计数，不混成零事件"
+    },
+    "budget.healthLedgerKB": {
+      "value": 64,
+      "type": "int",
+      "scope": "project",
+      "min": 4,
+      "max": 4096,
+      "label": "观测健康账体积上限（KB）",
+      "why": "健康账只记结果与错误码、不记正文；超限丢最旧事件，最新故障永保留"
+    },
     "budget.logInjectKB": {
       "value": 8,
       "type": "int",
@@ -170,8 +206,8 @@
       "scope": "project",
       "min": 1,
       "max": 2048,
-      "label": "开场必读集软预算（KB）",
-      "why": "必读集每会话固定注入一次，每多 1KB 都乘会话数"
+      "label": "开场实际注入载荷软预算（KB）",
+      "why": "按最终渲染文本计量；超限先压补充摘要与提醒，焦点、当前日志尾部与围栏不截断，无法压入时显式告警"
     },
     "budget.decisionsWarnKB": {
       "value": 48,

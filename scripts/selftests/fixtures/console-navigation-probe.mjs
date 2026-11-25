@@ -114,6 +114,7 @@ try {
         tone: 'warn', label: '未装', detail: '未安装', path: '/tmp/settings.json', schema: 'JSON', applicable: true,
         start: { state: 'none' }, end: { state: 'none' },
       },
+      runtime: { status: 'unverified', tone: 'warn', label: '已配置、未验证', detail: '没有回执', lastStartAt: null, lastEndAt: null, lastInjectAt: null },
     }],
     repairPlans: [{
       id: 'plan-1', hostId: 'qoder-cn', hostName: 'Qoder CN', kind: 'hook-install', title: '安装钩子',

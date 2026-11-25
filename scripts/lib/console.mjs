@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 import {
-  EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, envError, editorWriteSafeProblem,
+  EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, envError, editorWriteSafeProblem,
   exists, readForRewrite, readText, userError, writeText,
 } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
@@ -19,6 +19,8 @@ import {
 import {
   inspectSkillInstall, skillLinkPlan, skillUnlinkPlan,
 } from './install.mjs';
+import { findProject } from './project.mjs';
+import { runtimeForEntry } from './receipts.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_PLANS = 20;
@@ -42,7 +44,7 @@ function hostId(entry) {
   return `host-${createHash('sha1').update(rel || entry.name).digest('hex').slice(0, 10)}`;
 }
 
-function collectHostRecords() {
+function collectHostRecords(proj) {
   const byDir = new Map();
   const add = (entry) => {
     const dir = entry.dir || (entry.file ? path.dirname(entry.file) : '');
@@ -76,10 +78,16 @@ function collectHostRecords() {
     const hook = hookTarget
       ? inspectHookTarget(hookTarget, installed)
       : { applicable: false, tone: 'info', label: '不适用', detail: '该宿主没有已知钩子协议', path: '无', start: null, end: null };
-    const attention = installed && [skill, pointer, hook].some(x => x.tone === 'warn' || x.tone === 'bad');
+    const runtime = hookTarget
+      ? runtimeForEntry(hookTarget.id, proj, {
+        installed, configured: hook.start?.state === 'ok', readOnly: !!hookTarget.readOnly,
+      })
+      : { applicable: false, tone: 'info', label: '不适用', detail: '该宿主没有已知钩子协议' };
+    const attention = installed && ([skill, pointer, hook].some(x => x.tone === 'warn' || x.tone === 'bad')
+      || (runtime.applicable && (runtime.tone === 'warn' || runtime.tone === 'bad')));
     const healthy = installed && !attention;
     return {
-      id: hostId(entry), name: entry.name, entry, hookTarget, installed, skill, pointer, hook, attention, healthy,
+      id: hostId(entry), name: entry.name, entry, hookTarget, installed, skill, pointer, hook, runtime, attention, healthy,
     };
   }).sort((a, b) => Number(b.installed) - Number(a.installed) || a.name.localeCompare(b.name));
 }
@@ -202,7 +210,8 @@ function publicPlan(plan) {
 }
 
 export function collectConsoleState() {
-  const records = collectHostRecords();
+  const proj = findProject(CWD);
+  const records = collectHostRecords(proj);
   const repairPlans = buildRepairPlans(records);
   return {
     meta: {
@@ -219,14 +228,14 @@ export function collectConsoleState() {
     hosts: records.map(h => ({
       id: h.id, name: h.name, installed: h.installed, attention: h.attention, healthy: h.healthy,
       dir: h.entry.dir,
-      skill: h.skill, pointer: h.pointer, hook: h.hook,
+      skill: h.skill, pointer: h.pointer, hook: h.hook, runtime: h.runtime,
     })),
     repairPlans: repairPlans.map(publicPlan),
   };
 }
 
 function allPlans() {
-  const records = collectHostRecords();
+  const records = collectHostRecords(findProject(CWD));
   return [
     ...buildRepairPlans(records),
     ...records.map(host => {
@@ -243,7 +252,7 @@ export function getConsolePlan(planId) {
 }
 
 export function getHostUninstallPlan(hostId) {
-  const host = collectHostRecords().find(h => h.id === hostId);
+  const host = collectHostRecords(findProject(CWD)).find(h => h.id === hostId);
   if (!host) throw userError(`未知宿主：${hostId}`);
   const plan = buildUninstallPlan(host);
   if (!plan) throw userError('该宿主没有可卸载的 keep-one-memory 接入');
