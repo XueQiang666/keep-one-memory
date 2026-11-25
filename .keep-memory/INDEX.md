@@ -50,7 +50,7 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 
 ### 按问题找决策
 
-[decisions.md](decisions.md) 17 条，按主题搜比通读快：`kom search 冷记忆 CR-12`（判冷口径）· `kom search MCP 重开条件`（为何不接）· `kom search P6 出局`（A 为何不做）· `kom search searchStrict`（度量口径）· `kom search 自动起账`（漏检账本）。
+[decisions.md](decisions.md) 26 条，按主题搜比通读快：`kom search 冷记忆 CR-12`（判冷口径）· `kom search MCP 重开条件`（为何不接）· `kom search P6 出局`（A 为何不做）· `kom search searchStrict`（度量口径）· `kom search 自动起账`（漏检账本）。
 
 ## 排期与选型文档
 
