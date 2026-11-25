@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
@@ -62,6 +62,11 @@ export function upsertBlock(file, blockLines, newFileHeader) {
   }
   if (next.state !== 'updated' || next.text !== content) writeText(file, next.text);
   return next.state;
+}
+
+function entryInstalled(entry) {
+  const registered = EDITOR_REGISTRY.find(e => e.file === entry.file);
+  return registered ? editorInstalled(registered) : !!(entry.dir && exists(entry.dir));
 }
 
 export function loadEditorEntries() {
@@ -199,7 +204,7 @@ export function wireGlobal(args = {}) {
   // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
   lockForCommand(GLOBAL_HOME, 'wire');
   if (process.env.KOM_HOME) {
-    const targets = loadEditorEntries().filter(e => exists(e.file) || (e.dir && exists(e.dir))).map(e => e.file);
+    const targets = loadEditorEntries().filter(e => exists(e.file) || entryInstalled(e)).map(e => e.file);
     info(`KOM_HOME 已显式指定：${GLOBAL_HOME}（默认 ${path.join(os.homedir(), '.keep-one-memory')}）`);
     info(`本次指针写入目标：${targets.length ? targets.join('、') : '（无已安装编辑器）'}`);
   }
@@ -211,12 +216,13 @@ export function wireGlobal(args = {}) {
   const skipped = [];
   const broken = [];
   for (const e of loadEditorEntries()) {
-    const installed = e.dir && exists(e.dir);
+    const installed = entryInstalled(e);
     if (!exists(e.file)) {
       if (!installed) {
         skipped.push(e.name);
         continue;
       }
+      fs.mkdirSync(path.dirname(e.file), { recursive: true });
       // 编辑器已装但还没有指令文件：创建一个，只含标题与指针块
       upsertBlock(e.file, lines, e.header || `# ${path.basename(e.file)}`);
       ok(`${e.name} 已创建 ${path.basename(e.file)} 并写入指针`);

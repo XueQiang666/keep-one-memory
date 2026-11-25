@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.81
+version: 0.0.82
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -39,8 +39,9 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 - **开场可由宿主保证**（`kom hook install`）：把 SessionStart 钩子写进编辑器配置，新会话由宿主跑
   `kom boot`（与 recall 同一份清单、跳过瘦身、只落读侧指纹），不再依赖模型记得调 recall。
   WorkBuddy / WorkBuddy AI / Qoder / Qoder CN / Trae / Trae CN / Kimi Code 写 `--format=json`，CodeBuddy 写 `--format=plain`；多数宿主装完需重启（配置在启动时快照），Qoder CN 实测新开会话即生效。Trae 的全局配置是独立的 `hooks.json`，且官方六类事件里没有 SessionEnd——只能装开场，散场取证装不了；Windows 下 Trae 用 PowerShell 执行 hook，命令前带 `& ` 调用符。Kimi Code 是唯一的 TOML 宿主：hook 写 `~/.kimi-code/config.toml` 的 `[[hooks]]` 块，字段只认 `event` / `matcher` / `command` / `timeout`（多一个键会让它整个配置加载失败）。DSH 写当前 profile 的 `kom-hooks.json`，只装 SessionStart 并以 `KOM_READ_ONLY=1` 运行；安装前必须已有 `@deepseek-ai/dsh-hooks-claude-code` 插件并在 `cordis.patch.yml` 挂载，否则提示先安装 / 挂载且不写配置。
+- **美团妙手走 App Extension**：`kom hook install --target=miaoshou` 在每个账号的 `~/.meituan-catpaw/<scope>/app-extensions` 安装并启用 `kom.keep-one-memory`，通过 `chat.before` 注入记忆指令、`chat.after` 在可归属项目时落 `capture` 取证；不改 Desktop 内部 `catdesk-session-hooks.json`。当前妙手事件与 `getCurrentSession` 不提供项目 `cwd`：无 `cwd` 时 `chat.before` 注入项目内 `recall` / `log` 指令，`chat.after` 不伪造证据；只有宿主返回 `cwd` 时才自动执行 `boot` / `capture`。全局规则入口固定为 `~/.catpaw/AGENTS.md`，技能链接自动进入各账号 `skills/`；控制台可统一预演、备份应用与卸载。
 - **没有 hook 写入口的宿主靠指令文件**：`kom wire` 除各编辑器自有入口外，还会写跨工具通用入口 `~/.agents/AGENTS.md`（技能链接落 `~/.agents/skills`）。Kimi 桌面版这类宿主把品牌目录放在产品私有路径、每次启动重写配置，只有通用入口读得到。
-- **技能目录在用户主目录之外的宿主，`install --link` 够不着**：它只链注册表里的 `<配置目录>/skills/keep-one-memory`。Kimi 桌面版的技能根是产品私有路径（本机 `D:\KimiData\daimon-share\daimon\skills`），且**宿主一旦传了 `skillDirs`，内核就不再读 `~/.agents/skills`**——只认那一个根，需手工 `mklink /J` 一次，且新开会话才重扫（无文件 watcher）。
+- **技能目录在用户主目录之外的宿主，`install --link` 够不着**：普通注册项只链 `<配置目录>/skills/keep-one-memory`；妙手由动态适配器发现账号目录，是例外。Kimi 桌面版的技能根是产品私有路径（本机 `D:\KimiData\daimon-share\daimon\skills`），且**宿主一旦传了 `skillDirs`，内核就不再读 `~/.agents/skills`**——只认那一个根，需手工 `mklink /J` 一次，且新开会话才重扫（无文件 watcher）。
 - **会话中查具体条目用 `kom search <关键词…>`**：条目级检索、结果带 id，比整文件翻读快；没装钩子、模型没跑 recall 的会话里，常驻指针块也会给同一条提示。
 - **主动提议安装**：`doctor` 报「读侧从未记账 / 读侧 N 天未跑」，或用户首次在本项目用本技能时，
   主动问一次「要不要装 SessionStart 钩子（`kom hook install`）」，并讲清代价：编辑器 `settings.json`

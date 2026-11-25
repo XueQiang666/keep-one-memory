@@ -29,10 +29,17 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
 `~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`、`~/.codebuddy/rules/RULE.mdc`、
-`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
+`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.catpaw/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
 最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
 只有 `~/.agents/` 这条读得到。DSH 同时扫描 `~/.dsh/skills` 与 `~/.agents/skills`；公共 Agent 已有有效技能链接时，
 控制台不会重复提示建立 DSH 用户级链接。
+
+美团妙手使用稳定规则入口 `~/.catpaw/AGENTS.md`，技能链接自动写入每个已登录账号的
+`~/.meituan-catpaw/<scope>/skills/keep-one-memory`。`kom hook install --target=miaoshou` 安装并启用
+`kom.keep-one-memory` App Extension：`chat.before` 注入记忆指令，`chat.after` 在可归属项目时写散场取证；不会改
+Desktop 内部的 `catdesk-session-hooks.json`。当前妙手事件不提供项目 `cwd`，因此无 `cwd` 时注入项目内
+`recall` / `log` 指令，不伪造自动取证；宿主返回 `cwd` 时才自动执行 `boot` / `capture`。安装、修复与卸载都可通过
+`kom console` 预演和备份应用。
 
 **例外：技能目录在用户主目录之外的宿主。** `install --link` 只链注册表里的
 `<配置目录>/skills/keep-one-memory` 这个形状。Kimi 桌面版把技能根放在产品私有路径
@@ -100,7 +107,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
 | `boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]` | hook 专用开场：与 recall 同一份清单、跳过瘦身、只落读侧指纹；`--entry` 供宿主运行回执归属，宿主跑的就是它 |
-| `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
+| `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
 | `status` / `memver` / `doctor` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生（个人层误入库、本机状态文件、冲突标记、owners） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |

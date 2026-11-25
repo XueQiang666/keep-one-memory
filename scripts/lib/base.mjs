@@ -43,6 +43,8 @@ export const EDITOR_REGISTRY = [
   { name: 'Trae CN', dir: '.trae-cn', file: null, skillSub: 'skills' },
   // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）。
   { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  // 妙手：规则入口固定在 ~/.catpaw/AGENTS.md；技能根随账号放在 ~/.meituan-catpaw/<scope>/skills。
+  { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou' },
   // DSH：用户级技能根 ~/.dsh/skills；公共 ~/.agents/skills 由下一条通用入口单独管理。
   { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'] },
   // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
@@ -60,6 +62,36 @@ export const EDITOR_ENTRIES = EDITOR_REGISTRY.filter(e => e.file).map(e => ({
   file: path.join(TOOLS_HOME, e.file),
   header: e.header,
 }));
+
+export function miaoshouProfiles(toolsHome = TOOLS_HOME) {
+  const root = path.join(toolsHome, '.meituan-catpaw');
+  let rows = [];
+  try { rows = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  return rows.filter(row => row.isDirectory()
+    && ['skills', 'desk', 'hooks', 'app-extensions'].some(name => fs.existsSync(path.join(root, row.name, name))))
+    .map(row => path.join(root, row.name)).sort();
+}
+
+export function editorSkillTargets(e, toolsHome = TOOLS_HOME) {
+  if (!e.skillSub) return [];
+  if (e.dynamic === 'miaoshou') {
+    return miaoshouProfiles(toolsHome).map(profile => path.join(profile, e.skillSub, 'keep-one-memory'));
+  }
+  const dir = path.isAbsolute(e.dir) ? e.dir : path.join(toolsHome, e.dir);
+  if (Array.isArray(e.skillRoots) && e.skillRoots.length) {
+    const root = e.skillRoots[0];
+    return [path.join(path.isAbsolute(root) ? root : path.join(toolsHome, root), 'keep-one-memory')];
+  }
+  return [path.join(dir, e.skillSub, 'keep-one-memory')];
+}
+
+export function editorInstalled(e, toolsHome = TOOLS_HOME) {
+  if (e.dynamic === 'miaoshou') {
+    return exists(path.join(toolsHome, '.catpaw')) || miaoshouProfiles(toolsHome).length > 0;
+  }
+  return exists(path.isAbsolute(e.dir) ? e.dir : path.join(toolsHome, e.dir));
+}
+
 // 自定义编辑器入口：KOM_HOME/editors.json → { "entries": [{ "name": "Cursor", "file": ".cursor/AGENTS.md" }] }
 // file 用相对路径 / ~/ 开头时相对编辑器配置根（TOOLS_HOME）解析，绝对路径原样使用；
 // 与内置入口按解析后的绝对路径去重，JSON 坏了则只用内置入口并警告。

@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "name": "keep-one-memory",
+  "publisher": "kom",
+  "displayName": "keep-one-memory",
+  "version": "__KOM_VERSION__",
+  "apiVersion": "^1.0.1-beta.26",
+  "engines": {
+    "catpaw": {
+      "minInclusive": "2026.1101.1241"
+    }
+  },
+  "runtime": {
+    "kind": "desktop-node",
+    "entry": "./extension.js",
+    "module": "esm"
+  },
+  "capabilities": ["chat.hooks", "chat.currentSession.read"],
+  "contributes": {}
+}

@@ -7,7 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorWriteSafeProblem, exists, invariantError, info, ok, warn } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 import { dirManifest } from './doctor.mjs';
 
@@ -27,12 +27,12 @@ function samePath(a, b) {
   return norm(a) === norm(b);
 }
 
-function editorDirOf(e) {
-  return path.isAbsolute(e.dir) ? e.dir : path.join(TOOLS_HOME, e.dir);
+export function skillTargets(e) {
+  return editorSkillTargets(e);
 }
 
 export function skillTarget(e) {
-  return path.join(editorDirOf(e), e.skillSub, 'keep-one-memory');
+  return skillTargets(e)[0] || '';
 }
 
 function inspectSkillPath(e, target, installed) {
@@ -58,19 +58,31 @@ function inspectSkillPath(e, target, installed) {
 }
 
 export function inspectSkillInstall(e, installed = true) {
-  const target = skillTarget(e);
   if (!e.skillSub) return { tone: 'info', label: '不适用', detail: '该宿主没有已知技能目录', path: '无' };
-  if (!installed) return inspectSkillPath(e, target, false);
+  const targets = skillTargets(e);
+  if (!targets.length) {
+    return e.dynamic === 'miaoshou'
+      ? { tone: 'warn', label: '待检测账号', detail: '未发现妙手账号级 skills 目录', path: '无' }
+      : { tone: 'warn', label: '待链接', detail: '技能目录尚未接入', path: '无' };
+  }
+  if (!installed) return inspectSkillPath(e, targets[0], false);
   const candidates = Array.isArray(e.skillRoots) && e.skillRoots.length
     ? e.skillRoots.map(root => path.join(path.isAbsolute(root) ? root : path.join(TOOLS_HOME, root), 'keep-one-memory'))
-    : [target];
-  const states = candidates.map(candidate => inspectSkillPath(e, candidate, true));
-  return states.find(state => state.tone === 'ok') || states[0];
+    : targets;
+  const states = candidates.map(target => inspectSkillPath(e, target, true));
+  if (Array.isArray(e.skillRoots) && e.skillRoots.length) return states.find(state => state.tone === 'ok') || states[0];
+  if (states.every(state => state.tone === 'ok')) {
+    return { ...states[0], detail: states.length > 1 ? `${states.length} 个账号均已接入` : states[0].detail };
+  }
+  if (states.some(state => state.tone === 'ok')) {
+    return { tone: 'warn', label: '部分待链接', detail: `${states.filter(x => x.tone === 'ok').length}/${states.length} 个账号已接入`, path: states.find(x => x.tone !== 'ok').path };
+  }
+  return states.find(state => state.tone === 'bad') || states[0];
 }
 
 export function skillLinkPlan(e, args = { flags: {} }) {
-  const target = skillTarget(e);
-  const state = inspectSkillInstall(e, exists(editorDirOf(e)));
+  const targets = skillTargets(e);
+  const state = inspectSkillInstall(e, editorInstalled(e));
   const safetyProblem = editorWriteSafeProblem(args, 'console apply', {
     subject: SKILL_DIR,
     head: '技能本体在临时目录',
@@ -78,26 +90,32 @@ export function skillLinkPlan(e, args = { flags: {} }) {
     out: '确认要建：kom console --force',
     verb: '拒建链接',
   });
+  const rows = targets.map(file => {
+    const row = inspectSkillPath(e, file, true);
+    return { file, before: row.label, after: '已链接', state: row.label, changed: row.label === '待链接' };
+  });
+  const changed = rows.filter(row => row.changed);
   return {
-    file: target,
+    file: changed[0]?.file || rows[0]?.file || '',
     before: state.label,
     after: '已链接',
     state: state.label,
-    changed: state.label === '待链接',
+    changed: changed.length > 0,
+    targets: rows,
+    blocked: targets.length ? '' : '未发现妙手账号级 skills 目录，先启动妙手并登录一个账号',
     safetyProblem,
   };
 }
 
-export function applySkillLink(e) {
-  const target = skillTarget(e);
+export function applySkillLink(e, target = skillTarget(e)) {
+  if (!target) throw invariantError('未发现可接入的技能目录');
   if (exists(target)) throw invariantError(`技能路径已存在，拒绝覆盖：${target}`);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.symlinkSync(SKILL_DIR, target, process.platform === 'win32' ? 'junction' : 'dir');
   return target;
 }
 
-export function skillUnlinkPlan(e) {
-  const target = skillTarget(e);
+function skillUnlinkAt(e, target) {
   let lst = null;
   try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
   if (!lst || !lst.isSymbolicLink()) return { file: target, before: '非自有链接', after: '非自有链接', changed: false };
@@ -108,12 +126,23 @@ export function skillUnlinkPlan(e) {
   return { file: target, before: own ? '自有链接' : '其他链接', after: '缺失', changed: own };
 }
 
-export function applySkillUnlink(e) {
-  const target = skillTarget(e);
-  const plan = skillUnlinkPlan(e);
-  if (!plan.changed) throw invariantError(`只移除指向当前仓库的技能链接，拒绝删除：${target}`);
-  fs.rmSync(target, { force: true });
-  return target;
+export function skillUnlinkPlan(e) {
+  const rows = skillTargets(e).map(target => skillUnlinkAt(e, target));
+  const changed = rows.filter(row => row.changed);
+  return {
+    file: changed[0]?.file || rows[0]?.file || '',
+    before: changed.length ? '自有链接' : '非自有链接',
+    after: '缺失',
+    changed: changed.length > 0,
+    targets: rows,
+  };
+}
+
+export function applySkillUnlink(e, target = '') {
+  const rows = target ? [skillUnlinkAt(e, target)] : skillUnlinkPlan(e).targets.filter(row => row.changed);
+  if (!rows.length) throw invariantError('只移除指向当前仓库的技能链接，拒绝删除其他路径');
+  for (const row of rows) fs.rmSync(row.file, { force: true });
+  return rows.map(row => row.file);
 }
 
 // 技能目录链接：只处理注册表里「有 skillSub + 配置目录已存在」的编辑器。
@@ -132,19 +161,25 @@ function linkSkillDirs(args) {
     verb: '拒建链接',
   });
   for (const e of EDITOR_REGISTRY.filter(x => x.skillSub)) {
-    const editorDir = path.join(TOOLS_HOME, e.dir);
-    if (!exists(editorDir)) continue;
+    const editorDir = path.isAbsolute(e.dir) ? e.dir : path.join(TOOLS_HOME, e.dir);
+    if (!editorInstalled(e)) continue;
     const plan = skillLinkPlan(e, args);
-    if (!plan.changed) {
-      rows.push({ name: e.name, state: plan.before === '已链接' ? 'linked' : 'occupied', target: plan.file });
+    if (!plan.targets.length) {
+      rows.push({ name: e.name, state: 'unavailable', target: plan.file, reason: plan.blocked });
       continue;
     }
-    if (dry) { rows.push({ name: e.name, state: 'would-link', target: plan.file }); continue; }
-    try {
-      applySkillLink(e);
-      rows.push({ name: e.name, state: 'linked-now', target: plan.file });
-    } catch (err) {
-      rows.push({ name: e.name, state: 'failed', target: plan.file, reason: err && (err.code || err.message) });
+    for (const target of plan.targets) {
+      if (!target.changed) {
+        rows.push({ name: e.name, state: target.before === '已链接' || target.before === '拷贝一致' ? 'linked' : 'occupied', target: target.file });
+        continue;
+      }
+      if (dry) { rows.push({ name: e.name, state: 'would-link', target: target.file }); continue; }
+      try {
+        applySkillLink(e, target.file);
+        rows.push({ name: e.name, state: 'linked-now', target: target.file });
+      } catch (err) {
+        rows.push({ name: e.name, state: 'failed', target: target.file, reason: err && (err.code || err.message) });
+      }
     }
   }
   return rows;
@@ -160,6 +195,7 @@ function printLinkRows(rows, dry) {
     else if (r.state === 'linked-now') ok(`${r.name}：技能链接已建立 → ${r.target}`);
     else if (r.state === 'would-link') info(`${r.name}：将建立技能链接 → ${r.target}（--dry-run 未执行）`);
     else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不指向本仓库，未覆盖——先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
+    else if (r.state === 'unavailable') warn(`${r.name}：${r.reason}`);
     else warn(`${r.name}：建链接失败（${r.reason}）→ ${r.target}`);
   }
   void dry;

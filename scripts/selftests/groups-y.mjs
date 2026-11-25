@@ -487,4 +487,253 @@ function G145() {
     && (hitsAfter.match(/"fp":"/g) || []).length === 1, hitsAfter);
 }
 
-export const groups = [{ n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }, { n: 143, fn: G143 }, { n: 144, fn: G144 }, { n: 145, fn: G145 }];
+function miaoshouSandbox() {
+  const s = base();
+  fs.mkdirSync(path.join(s.tools, '.catpaw'), { recursive: true });
+  for (const account of ['acct-a', 'acct-b']) {
+    fs.mkdirSync(path.join(s.tools, '.meituan-catpaw', account, 'skills'), { recursive: true });
+    fs.mkdirSync(path.join(s.tools, '.meituan-catpaw', account, 'app-extensions'), { recursive: true });
+  }
+  return s;
+}
+
+function G146() {
+  group('妙手宿主接入：稳定规则入口、账号级技能与 App Extension 钩子');
+
+  const s = miaoshouSandbox();
+  const agents = path.join(s.tools, '.catpaw', 'AGENTS.md');
+  const wire = kom(['wire'], s);
+  assert('妙手 wire 创建稳定全局规则入口', wire.code === 0 && fs.existsSync(agents), wire.out + wire.err);
+  assertIncludes('妙手指针块可被规则加载器识别', read(agents), 'keep-one-memory:start');
+
+  const link = kom(['install', '--link'], s);
+  assert('妙手 install --link 退出 0', link.code === 0, link.out + link.err);
+  for (const account of ['acct-a', 'acct-b']) {
+    const target = path.join(s.tools, '.meituan-catpaw', account, 'skills', 'keep-one-memory');
+    let real = '';
+    try { real = fs.realpathSync(target); } catch { /* 缺失 */ }
+    assert(`妙手技能链接进入账号 ${account}`, real.toLowerCase() === path.resolve(KOM_DIR_FOR_TEST).toLowerCase(), `${target} → ${real}`);
+  }
+  assert('妙手不把技能链到错误的稳定目录', !fs.existsSync(path.join(s.tools, '.catpaw', 'skills', 'keep-one-memory')), '');
+
+  const occupied = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'skills', 'keep-one-memory');
+  fs.rmSync(occupied, { force: true });
+  fs.mkdirSync(occupied, { recursive: true });
+  write(path.join(occupied, 'USER.md'), 'keep');
+  const again = kom(['install', '--link'], s);
+  assert('妙手技能链接不覆盖用户占用路径', again.code === 0 && read(path.join(occupied, 'USER.md')) === 'keep', again.out + again.err);
+
+  fs.rmSync(path.join(occupied, 'USER.md'), { force: true });
+  fs.rmdirSync(occupied);
+  const hook = kom(['hook', 'install', '--target=miaoshou'], s);
+  assert('妙手 hook install 退出 0', hook.code === 0, hook.out + hook.err);
+  for (const account of ['acct-a', 'acct-b']) {
+    const root = path.join(s.tools, '.meituan-catpaw', account, 'app-extensions');
+    const registry = JSON.parse(read(path.join(root, 'installed', 'extensions.json')) || '[]');
+    const state = JSON.parse(read(path.join(root, 'state.json')) || '{}');
+    const row = registry.find(x => x.identifier?.id === 'kom.keep-one-memory');
+    assert(`妙手 ${account} 扩展登记存在`, !!row && row.metadata?.source === 'local', JSON.stringify(registry));
+    assert(`妙手 ${account} 扩展默认启用`, state.enabled?.['kom.keep-one-memory'] === true, JSON.stringify(state));
+    const pkg = row ? path.join(root, 'installed', row.relativeLocation) : '';
+    const manifest = pkg ? JSON.parse(read(path.join(pkg, 'extension.json')) || '{}') : {};
+    const code = pkg ? read(path.join(pkg, 'extension.js')) || '' : '';
+    assert(`妙手 ${account} 扩展声明 chat.hooks`, manifest.capabilities?.includes('chat.hooks'), JSON.stringify(manifest));
+    assertIncludes(`妙手 ${account} 开场钩子调用 boot`, code, '"boot", "--entry=miaoshou", "--format=json"');
+    assertIncludes(`妙手 ${account} 散场钩子调用 capture`, code, '"capture", "--entry=miaoshou", "--hook"');
+    const syntax = spawnSync(process.execPath, ['--check', path.join(pkg, 'extension.js')], { encoding: 'utf8' });
+    assert(`妙手 ${account} 生成扩展语法有效`, syntax.status === 0, syntax.stderr);
+  }
+
+  const root = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'app-extensions');
+  const registryPath = path.join(root, 'installed', 'extensions.json');
+  const statePath = path.join(root, 'state.json');
+  const registryBefore = read(registryPath);
+  const stateBefore = read(statePath);
+  const second = kom(['hook', 'install', '--target=miaoshou'], s);
+  assert('妙手 hook 重复安装幂等', second.code === 0 && read(registryPath) === registryBefore && read(statePath) === stateBefore, second.out + second.err);
+  const status = kom(['hook', 'status', '--target=miaoshou'], s);
+  assert('妙手 hook status 识别扩展已装', status.code === 0 && /妙手.*已装/.test(status.out), status.out + status.err);
+
+  write(registryPath, '{bad json');
+  const broken = kom(['hook', 'install', '--target=miaoshou'], s);
+  assert('妙手负向探针：损坏登记册拒写且不覆盖', broken.code !== 0 && read(registryPath) === '{bad json', broken.out + broken.err);
+  write(registryPath, registryBefore);
+  write(statePath, stateBefore);
+
+  const uninstall = kom(['hook', 'uninstall', '--target=miaoshou'], s);
+  assert('妙手 hook uninstall 退出 0', uninstall.code === 0, uninstall.out + uninstall.err);
+  for (const account of ['acct-a', 'acct-b']) {
+    const extRoot = path.join(s.tools, '.meituan-catpaw', account, 'app-extensions');
+    const registry = JSON.parse(read(path.join(extRoot, 'installed', 'extensions.json')) || '[]');
+    const state = JSON.parse(read(path.join(extRoot, 'state.json')) || '{}');
+    assert(`妙手 ${account} 卸载移除登记`, !registry.some(x => x.identifier?.id === 'kom.keep-one-memory'), JSON.stringify(registry));
+    assert(`妙手 ${account} 卸载移除启用位`, state.enabled?.['kom.keep-one-memory'] === undefined, JSON.stringify(state));
+  }
+
+  const noAccount = sandbox({ git: true });
+  kom(['init', '--global'], noAccount);
+  fs.mkdirSync(path.join(noAccount.tools, '.catpaw'), { recursive: true });
+  const missing = kom(['hook', 'install', '--target=miaoshou'], noAccount);
+  assert('妙手负向探针：无账号目录不凭空安装扩展', missing.code !== 0 && /账号/.test(missing.err + missing.out), missing.out + missing.err);
+}
+
+function applyConsoleInSandbox(s, plans) {
+  const url = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'console.mjs')).href;
+  const code = `import { applyConsolePlans } from ${JSON.stringify(url)}; console.log(JSON.stringify(applyConsolePlans(${JSON.stringify(plans)})));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: s.proj, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+  try { return { code: r.status, result: JSON.parse(r.stdout), err: r.stderr }; }
+  catch { return { code: r.status, result: null, err: r.stdout + r.stderr }; }
+}
+
+function G147() {
+  group('妙手配置后台：多账号预演、备份应用与卸载');
+
+  const s = miaoshouSandbox();
+  const before = consoleState(s);
+  const host = before.state?.hosts.find(h => h.id === 'miaoshou');
+  assert('控制台识别妙手宿主', before.code === 0 && host?.installed === true, JSON.stringify(host) + before.err);
+  assert('控制台妙手指针待写入', host?.pointer?.label === '待写入', JSON.stringify(host?.pointer));
+  assert('控制台妙手技能待链接', host?.skill?.label === '待链接', JSON.stringify(host?.skill));
+  assert('控制台妙手钩子待安装', host?.hook?.tone === 'warn', JSON.stringify(host?.hook));
+  const plans = before.state?.repairPlans.filter(p => p.hostId === 'miaoshou') || [];
+  assert('控制台为妙手生成三类修复计划', ['pointer-wire', 'skill-link', 'hook-install'].every(kind => plans.some(p => p.kind === kind)), JSON.stringify(plans));
+  const skillPlan = plans.find(p => p.kind === 'skill-link');
+  assert('妙手技能预演覆盖全部账号', skillPlan?.changes?.length === 2, JSON.stringify(skillPlan));
+
+  const applied = applyConsoleInSandbox(s, plans);
+  assert('控制台应用妙手计划成功', applied.code === 0 && applied.result?.ok === true, applied.err + JSON.stringify(applied.result));
+  assert('控制台应用返回备份路径', typeof applied.result?.backup === 'string' && applied.result.backup.includes('console-backup'), JSON.stringify(applied.result));
+  const after = consoleState(s);
+  const healthy = after.state?.hosts.find(h => h.id === 'miaoshou');
+  assert('控制台应用后妙手静态接入健康', healthy?.pointer?.tone === 'ok' && healthy?.skill?.tone === 'ok' && healthy?.hook?.tone === 'ok', JSON.stringify(healthy));
+
+  const stalePreview = { ...plans[0], hash: '0'.repeat(64) };
+  const stale = applyConsoleInSandbox(s, [stalePreview]);
+  assert('控制台负向探针：过期计划哈希拒绝应用', stale.code !== 0 && /计划内容已变化|计划已失效/.test(stale.err), stale.err);
+
+  const uninstallUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'console.mjs')).href;
+  const code = `import { getHostUninstallPlan, applyConsolePlans } from ${JSON.stringify(uninstallUrl)}; const p=getHostUninstallPlan('miaoshou'); console.log(JSON.stringify({p, r:applyConsolePlans([p])}));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: s.proj, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+  assert('控制台妙手卸载计划可应用', r.status === 0, r.stdout + r.stderr);
+  const removed = consoleState(s).state?.hosts.find(h => h.id === 'miaoshou');
+  assert('控制台卸载后妙手恢复待接入', removed?.pointer?.label === '待写入' && removed?.skill?.label === '待链接' && removed?.hook?.tone === 'warn', JSON.stringify(removed));
+}
+
+function G148() {
+  group('妙手复审修复：宿主 API 降级、登记完整性与控制台原子性');
+
+  {
+    const s = miaoshouSandbox();
+    kom(['hook', 'install', '--target=miaoshou'], s);
+    const root = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'app-extensions');
+    const registry = JSON.parse(read(path.join(root, 'installed', 'extensions.json')) || '[]');
+    const pkg = path.join(root, 'installed', registry[0].relativeLocation);
+    const mock = path.join(s.tools, 'mock-host');
+    const mockModule = path.join(mock, 'node_modules', 'catpaw');
+    fs.mkdirSync(mockModule, { recursive: true });
+    write(path.join(mock, 'extension.mjs'), read(path.join(pkg, 'extension.js')));
+    write(path.join(mockModule, 'package.json'), JSON.stringify({ name: 'catpaw', type: 'module', exports: './index.js' }));
+    write(path.join(mockModule, 'index.js'), 'export const state={session:{experts:[],prompt:""},hooks:null};export const chat={getCurrentSession:async()=>state.session,hooks:{register(value){state.hooks=value;return{dispose(){}}}}};');
+    const extensionUrl = pathToFileURL(path.join(mock, 'extension.mjs')).href;
+    const stateUrl = pathToFileURL(path.join(mockModule, 'index.js')).href;
+    const code = `const extension=await import(${JSON.stringify(extensionUrl)});const {state}=await import(${JSON.stringify(stateUrl)});extension.activate({subscriptions:[]});const signal=new AbortController().signal;const before=await state.hooks.before({sessionId:"no-cwd"},signal);const after=await state.hooks.after({sessionId:"no-cwd"},signal);console.log(JSON.stringify({before,after:after??null}));`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: mock, encoding: 'utf8' });
+    let result = null;
+    try { result = JSON.parse(r.stdout); } catch { /* 下方报现场 */ }
+    assert('妙手当前 API 无 cwd 时仍注入 recall/log 指令', r.status === 0 && /recall/.test(result?.before?.appendPrompt || '') && /log/.test(result?.before?.appendPrompt || ''), r.stdout + r.stderr);
+    assert('妙手当前 API 无 cwd 时散场不伪造项目证据', r.status === 0 && result?.after === null, r.stdout + r.stderr);
+  }
+
+  {
+    const s = miaoshouSandbox();
+    kom(['hook', 'install', '--target=miaoshou'], s);
+    const root = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'app-extensions');
+    const file = path.join(root, 'installed', 'extensions.json');
+    const original = read(file);
+    const rows = JSON.parse(original);
+    write(file, `${JSON.stringify([...rows, rows[0]], null, 2)}\n`);
+    const duplicate = kom(['hook', 'install', '--target=miaoshou'], s);
+    assert('妙手负向探针：重复扩展 ID 拒写', duplicate.code !== 0 && read(file).includes('kom.keep-one-memory'), duplicate.out + duplicate.err);
+    write(file, original);
+    const tampered = JSON.parse(original);
+    tampered[0].metadata.artifactDigest = '0'.repeat(64);
+    write(file, `${JSON.stringify(tampered, null, 2)}\n`);
+    const stale = kom(['hook', 'status', '--target=miaoshou'], s);
+    assert('妙手负向探针：摘要篡改不再显示已装', !/妙手.*已装/.test(stale.out), stale.out + stale.err);
+    const repaired = kom(['hook', 'install', '--target=miaoshou'], s);
+    const fixed = JSON.parse(read(file) || '[]')[0];
+    assert('妙手摘要篡改可由安装修复', repaired.code === 0 && fixed?.metadata?.artifactDigest !== '0'.repeat(64), repaired.out + repaired.err + read(file));
+  }
+
+  {
+    const s = miaoshouSandbox();
+    kom(['hook', 'install', '--target=miaoshou'], s);
+    const root = path.join(s.tools, '.meituan-catpaw', 'acct-b', 'app-extensions');
+    const registryFile = path.join(root, 'installed', 'extensions.json');
+    const stateFile = path.join(root, 'state.json');
+    const rows = JSON.parse(read(registryFile) || '[]');
+    rows[0].metadata.source = 'market';
+    write(registryFile, `${JSON.stringify(rows, null, 2)}\n`);
+    const state = JSON.parse(read(stateFile) || '{}');
+    state.enabled['kom.keep-one-memory'] = true;
+    write(stateFile, `${JSON.stringify(state, null, 2)}\n`);
+    const uninstall = kom(['hook', 'uninstall', '--target=miaoshou'], s);
+    const afterRegistry = JSON.parse(read(registryFile) || '[]');
+    const afterState = JSON.parse(read(stateFile) || '{}');
+    assert('妙手卸载不删除非本地扩展登记', uninstall.code === 0 && afterRegistry.some(x => x.identifier?.id === 'kom.keep-one-memory'), uninstall.out + uninstall.err);
+    assert('妙手卸载不禁用非本地扩展启用位', afterState.enabled?.['kom.keep-one-memory'] === true, JSON.stringify(afterState));
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const account = path.join(s.tools, '.meituan-catpaw', 'only-account');
+    fs.mkdirSync(path.join(account, 'skills'), { recursive: true });
+    fs.mkdirSync(path.join(account, 'app-extensions'), { recursive: true });
+    const state = consoleState(s).state;
+    const host = state?.hosts.find(h => h.id === 'miaoshou');
+    assert('妙手仅账号目录时控制台仍识别已安装', host?.installed === true, JSON.stringify(host));
+    assert('妙手仅账号目录时仍生成修复计划', (state?.repairPlans.filter(p => p.hostId === 'miaoshou') || []).length === 3, JSON.stringify(state?.repairPlans));
+    const linked = kom(['install', '--link'], s);
+    assert('妙手仅账号目录时 install 仍建立技能链接', linked.code === 0 && fs.existsSync(path.join(account, 'skills', 'keep-one-memory')), linked.out + linked.err);
+  }
+
+  {
+    const s = miaoshouSandbox();
+    const plan = consoleState(s).state?.repairPlans.find(p => p.hostId === 'miaoshou' && p.kind === 'pointer-wire');
+    const target = plan?.changes?.[0]?.target || '';
+    const consoleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'console.mjs')).href;
+    const code = `import fs from "node:fs";import path from "node:path";const target=${JSON.stringify(target)};const original=fs.readFileSync;let fired=false;fs.readFileSync=function(p,...args){let value,error;try{value=original.call(this,p,...args)}catch(e){error=e}if(!fired&&path.resolve(String(p))===path.resolve(target)){fired=true;fs.writeFileSync(target,"external-change\\n")}if(error)throw error;return value};const {applyConsolePlans}=await import(${JSON.stringify(consoleUrl)});try{applyConsolePlans([${JSON.stringify(plan)}]);console.log(JSON.stringify({ok:true}))}catch(e){console.log(JSON.stringify({ok:false,error:e.message}))}`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: s.proj, encoding: 'utf8', env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools } });
+    let result = null;
+    try { result = JSON.parse(r.stdout); } catch { /* 下方报现场 */ }
+    assert('控制台负向探针：锁内复核拒绝并发外部修改', r.status === 0 && result?.ok === false && read(target) === 'external-change\n', r.stdout + r.stderr);
+  }
+
+  {
+    const s = miaoshouSandbox();
+    const plan = consoleState(s).state?.repairPlans.find(p => p.hostId === 'miaoshou' && p.kind === 'hook-install');
+    const stateTarget = plan?.changes?.find(c => c.target.endsWith('state.json'))?.target || '';
+    const packageTarget = plan?.changes?.find(c => c.target.endsWith('extension.json'))?.target || '';
+    const consoleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'console.mjs')).href;
+    const code = `import fs from "node:fs";import path from "node:path";const target=${JSON.stringify(stateTarget)};const original=fs.renameSync;fs.renameSync=function(from,to,...args){if(path.resolve(String(to))===path.resolve(target))throw new Error("injected-state-write-failure");return original.call(this,from,to,...args)};const {applyConsolePlans}=await import(${JSON.stringify(consoleUrl)});try{applyConsolePlans([${JSON.stringify(plan)}]);console.log(JSON.stringify({ok:true}))}catch(e){console.log(JSON.stringify({ok:false,error:e.message}))}`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: s.proj, encoding: 'utf8', env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools } });
+    let result = null;
+    try { result = JSON.parse(r.stdout); } catch { /* 下方报现场 */ }
+    assert('控制台负向探针：首次安装失败进入回滚', r.status === 0 && result?.ok === false && /injected-state-write-failure/.test(result?.error || ''), r.stdout + r.stderr);
+    assert('控制台回滚删除本轮新建扩展文件而非留空壳', !fs.existsSync(packageTarget) && !fs.existsSync(stateTarget), JSON.stringify({ packageTarget, stateTarget }));
+  }
+}
+
+export const groups = [
+  { n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }, { n: 143, fn: G143 },
+  { n: 144, fn: G144 }, { n: 145, fn: G145 }, { n: 146, fn: G146 }, { n: 147, fn: G147 },
+  { n: 148, fn: G148 },
+];

@@ -52,3 +52,4 @@
 {"version":"0.0.79","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RT-5 观测账健康面与 RT-3 宿主运行回执"}
 {"version":"0.0.80","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"RT-6 登记册生命周期核验与跨项目活跃分母"}
 {"version":"0.0.81","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"批四 R1/ARCH-1/ARCH-2：日志读取失败降级、表驱动架构守卫与 ADR 完整 id 往返"}
+{"version":"0.0.82","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"新增妙手动态宿主、多账号 App Extension 与控制台差异计划，并修复登记完整性、锁内复核与回滚边界"}

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -14,7 +14,7 @@ import { inlinePrefProblems, loadEditorEntries, localIgnoreEntries, pointerPathP
 import { cmdDoctorTeam } from './team.mjs';
 import { collectDrift, formatDriftItem } from './drift.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
-import { HOOK_TARGETS, inspectHookTarget } from './hooks.mjs';
+import { HOOK_TARGETS, inspectHookTarget, presentTargets } from './hooks.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
@@ -80,7 +80,7 @@ export function deadLocalLinks(memDir, files) {
 // 技能安装位置（从编辑器注册表单点派生）：有 skillSub 的条目才做安装检查。
 // 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错。
 export const SKILL_INSTALL_DIRS = EDITOR_REGISTRY.filter(e => e.skillSub)
-  .map(e => ({ name: e.name, dir: e.dir, sub: e.skillSub }));
+  .map(e => ({ name: e.name, dir: e.dir, sub: e.skillSub, targets: editorSkillTargets(e) }));
 
 // 已知指令文件名：注册表里出现过的文件名 + 项目内常见契约名。
 // 未注册检测只认这些特征，不按目录名硬编码——新增编辑器不需要先改探测表。
@@ -98,6 +98,7 @@ export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
   const out = [];
   const registered = new Set([
     ...EDITOR_REGISTRY.map(e => path.resolve(toolsHome, e.dir)),
+    path.resolve(toolsHome, '.meituan-catpaw'),
     ...extraDirs.map(d => path.resolve(d)),
   ]);
   const candidates = [];
@@ -219,9 +220,11 @@ export function cmdDoctor(args = {}) {
     return true;
   };
   for (const e of SKILL_INSTALL_DIRS) {
-    const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
-    if (!present(inst)) continue;
-    checkInstall(e.name, inst);
+    for (const inst of e.targets) {
+      if (!present(inst)) continue;
+      const label = e.targets.length > 1 ? `${e.name}（${path.basename(path.dirname(path.dirname(inst)))}）` : e.name;
+      checkInstall(label, inst);
+    }
   }
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
   for (const e of EDITOR_REGISTRY) {
@@ -322,9 +325,9 @@ export function cmdDoctor(args = {}) {
     } else {
       info(`观测健康（近 ${obsHealth.days} 天）：跳写 0 · 写失败 0 · 当前坏行 0 · 不可读 0`);
     }
+    const presentHookTargets = new Set(presentTargets().map(target => target.id));
     for (const target of HOOK_TARGETS) {
-      const installed = exists(path.join(TOOLS_HOME, target.dir));
-      if (!installed) continue;
+      if (!presentHookTargets.has(target.id)) continue;
       const hook = inspectHookTarget(target, true);
       const runtime = runtimeForEntry(target.id, proj, {
         installed: true, configured: hook.start?.state === 'ok', readOnly: !!target.readOnly,

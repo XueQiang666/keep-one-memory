@@ -17,8 +17,10 @@
 // 用户若在同一 hook 里加了 --cwd 等参数，视为自定义，安装/卸载都不动它，避免静默抹掉参数。
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
-import { SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, ok, readForRewrite, userError, warn, writeText } from './base.mjs';
+import { GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, miaoshouProfiles, ok, readForRewrite, readText, userError, warn, writeText } from './base.mjs';
+import { lockForCommand } from './lock.mjs';
 
 // dir 相对 TOOLS_HOME（与 EDITOR_REGISTRY 同规则，自测可用 KOM_TOOLS_HOME 隔离）
 export const HOOK_TARGETS = [
@@ -36,6 +38,7 @@ export const HOOK_TARGETS = [
   // 它同时支持 SessionStart（matcher=startup|resume）与 SessionEnd（matcher=exit|archive），
   // 且 stdout 会追加进开场上下文——与 kom boot --format=json 同构，所以 format 仍是 json。
   { id: 'kimi-code', name: 'Kimi Code', dir: '.kimi-code', format: 'json', hooksFile: 'config.toml', toml: true },
+  { id: 'miaoshou', name: '美团妙手', dir: '.catpaw', format: 'json', miaoshou: true },
   // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
   { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
 ];
@@ -91,7 +94,9 @@ function detectIndent(raw) {
 
 // 「检测到宿主」只要求配置目录在，不要求 settings.json 已存在——首次安装恰恰发生在还没有配置时。
 export function presentTargets() {
-  return HOOK_TARGETS.filter(t => exists(path.join(TOOLS_HOME, t.dir)));
+  return HOOK_TARGETS.filter(t => t.miaoshou
+    ? exists(path.join(TOOLS_HOME, t.dir)) || miaoshouProfiles(TOOLS_HOME).length > 0
+    : exists(path.join(TOOLS_HOME, t.dir)));
 }
 
 // init 结尾的提议：装与不装都要给出代价与出口。
@@ -99,7 +104,7 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .dsh）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
   info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
@@ -182,12 +187,282 @@ function dshPluginState() {
   return { state: 'ready', profile, configPath: path.normalize(mount.configPath), problem: '' };
 }
 
+const MIAOSHOU_EXTENSION_ID = 'kom.keep-one-memory';
+
+function miaoshouExtensionRoots() {
+  return miaoshouProfiles(TOOLS_HOME).map(profile => path.join(profile, 'app-extensions'));
+}
+
+function komVersion() {
+  try { return JSON.parse(readText(path.join(SKILL_DIR, 'package.json'))).version; }
+  catch { throw envError('package.json 不可读，无法生成妙手扩展'); }
+}
+
+function renderMiaoshouPackage() {
+  const version = komVersion();
+  const script = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
+  const fallback = `请在处理用户请求前运行 node ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} recall；任务完成或会话收尾时运行同脚本 log 写入摘要与下一步。`;
+  const manifest = readText(path.join(SKILL_DIR, 'templates', 'miaoshou-extension', 'extension.json'));
+  const code = readText(path.join(SKILL_DIR, 'templates', 'miaoshou-extension', 'extension.js'));
+  if (manifest == null || code == null) throw envError('妙手扩展模板缺失');
+  return {
+    version,
+    manifest: manifest.replaceAll('__KOM_VERSION__', version),
+    code: code
+      .replaceAll('__KOM_NODE__', JSON.stringify(process.execPath))
+      .replaceAll('__KOM_SCRIPT__', JSON.stringify(script))
+      .replaceAll('__KOM_FALLBACK__', JSON.stringify(fallback)),
+  };
+}
+
+function miaoshouDigest(files) {
+  const hash = createHash('sha256');
+  for (const rel of Object.keys(files).sort((a, b) => a.localeCompare(b))) {
+    const data = Buffer.from(files[rel], 'utf8');
+    hash.update(JSON.stringify([rel.replace(/\\/g, '/'), data.length, false]));
+    hash.update('\0');
+    hash.update(data);
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
+function readMiaoshouJson(file, fallback, label) {
+  const raw = readForRewrite(file);
+  if (raw == null) return { raw: null, value: fallback };
+  let value;
+  try { value = JSON.parse(raw); }
+  catch (e) { throw userError(`${label} 不是合法 JSON：${file}（${e.message}）`); }
+  return { raw, value };
+}
+
+function miaoshouRegistry(root) {
+  const loaded = readMiaoshouJson(path.join(root, 'installed', 'extensions.json'), [], '妙手扩展登记册');
+  if (!Array.isArray(loaded.value)) throw userError(`妙手扩展登记册必须是数组：${path.join(root, 'installed', 'extensions.json')}`);
+  return loaded;
+}
+
+function miaoshouState(root) {
+  const loaded = readMiaoshouJson(path.join(root, 'state.json'), { version: 1, enabled: {} }, '妙手扩展状态');
+  if (!loaded.value || typeof loaded.value !== 'object' || Array.isArray(loaded.value)
+    || !loaded.value.enabled || typeof loaded.value.enabled !== 'object' || Array.isArray(loaded.value.enabled)) {
+    throw userError(`妙手扩展状态缺少 enabled 对象：${path.join(root, 'state.json')}`);
+  }
+  return loaded;
+}
+
+function miaoshouRows(registry) {
+  const rows = registry.value.filter(row => row?.identifier?.id === MIAOSHOU_EXTENSION_ID);
+  if (rows.length > 1) throw userError(`妙手扩展登记册存在重复 ID：${MIAOSHOU_EXTENSION_ID}`);
+  return rows;
+}
+
+function miaoshouMetadataMatches(row, version, digest) {
+  return row?.version === version
+    && row.metadata?.source === 'local'
+    && row.metadata?.snapshotFormat === 'sha256-tree-v1'
+    && row.metadata?.artifactDigest === digest
+    && row.metadata?.targetPlatform === `${process.platform}-${process.arch}`
+    && row.metadata?.installationRevision === createHash('sha256').update(`${MIAOSHOU_EXTENSION_ID}:${version}:${digest}`).digest('hex');
+}
+
+function safeMiaoshouRelative(row) {
+  return typeof row?.relativeLocation === 'string'
+    && path.basename(row.relativeLocation) === row.relativeLocation
+    && row.relativeLocation.startsWith(`${MIAOSHOU_EXTENSION_ID}-`);
+}
+
+function hookFileChange(target, before, after) {
+  return { type: after === null ? 'file-delete' : 'file-write', target, before, after };
+}
+
+function filesUnder(dir) {
+  if (!exists(dir)) return [];
+  const out = [];
+  const walk = current => {
+    for (const row of fs.readdirSync(current, { withFileTypes: true })) {
+      const file = path.join(current, row.name);
+      if (row.isSymbolicLink()) throw userError(`妙手扩展包禁止符号链接：${file}`);
+      if (row.isDirectory()) walk(file);
+      else if (row.isFile()) out.push(file);
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+function planMiaoshouInstall() {
+  const roots = miaoshouExtensionRoots();
+  if (!roots.length) {
+    return { file: path.join(TOOLS_HOME, '.meituan-catpaw'), before: null, after: null, changed: false, changes: [], blocked: '未发现妙手账号目录，先启动妙手并登录一个账号' };
+  }
+  const pkg = renderMiaoshouPackage();
+  const files = { 'extension.json': pkg.manifest, 'extension.js': pkg.code };
+  const digest = miaoshouDigest(files);
+  const relative = `${MIAOSHOU_EXTENSION_ID}-${pkg.version}-local-${digest}`;
+  const changes = [];
+  let primary = null;
+  let removed = 0;
+  for (const root of roots) {
+    const registry = miaoshouRegistry(root);
+    const state = miaoshouState(root);
+    const rowsForId = miaoshouRows(registry);
+    const old = rowsForId[0] || null;
+    if (old && old.metadata?.source !== 'local') throw userError(`扩展 ID 已被非本地来源占用：${MIAOSHOU_EXTENSION_ID}`);
+    const installed = path.join(root, 'installed');
+    const packageDir = path.join(installed, relative);
+    if (old?.relativeLocation && old.relativeLocation !== relative) {
+      if (!safeMiaoshouRelative(old)) throw userError(`妙手扩展旧包路径不安全：${old.relativeLocation}`);
+      const oldDir = path.join(installed, old.relativeLocation);
+      for (const file of filesUnder(oldDir)) changes.push(hookFileChange(file, readForRewrite(file), null));
+      changes.push({ type: 'dir-delete', target: oldDir, before: '旧扩展包', after: '缺失' });
+      removed++;
+    }
+    for (const [name, content] of Object.entries(files)) {
+      const file = path.join(packageDir, name);
+      const before = readForRewrite(file);
+      if (before !== content) changes.push(hookFileChange(file, before, content));
+    }
+    let rows = registry.value;
+    if (!old || old.relativeLocation !== relative || !miaoshouMetadataMatches(old, pkg.version, digest)) {
+      const installedTimestamp = old?.metadata?.installedTimestamp
+        ?? Math.floor(fs.statSync(path.join(SKILL_DIR, 'package.json')).mtimeMs);
+      const row = {
+        identifier: { id: MIAOSHOU_EXTENSION_ID },
+        version: pkg.version,
+        relativeLocation: relative,
+        metadata: {
+          source: 'local',
+          snapshotFormat: 'sha256-tree-v1',
+          installationRevision: createHash('sha256').update(`${MIAOSHOU_EXTENSION_ID}:${pkg.version}:${digest}`).digest('hex'),
+          artifactDigest: digest,
+          installedTimestamp,
+          targetPlatform: `${process.platform}-${process.arch}`,
+        },
+      };
+      rows = old ? registry.value.map(item => item === old ? row : item) : [...registry.value, row];
+      const after = `${JSON.stringify(rows, null, 2)}\n`;
+      const file = path.join(installed, 'extensions.json');
+      if (registry.raw !== after) changes.push(hookFileChange(file, registry.raw, after));
+      primary ||= { file, before: registry.raw, after };
+    }
+    if (state.value.enabled[MIAOSHOU_EXTENSION_ID] !== true) {
+      const afterValue = { ...state.value, version: 1, enabled: { ...state.value.enabled, [MIAOSHOU_EXTENSION_ID]: true } };
+      const after = `${JSON.stringify(afterValue, null, 2)}\n`;
+      const file = path.join(root, 'state.json');
+      changes.push(hookFileChange(file, state.raw, after));
+      primary ||= { file, before: state.raw, after };
+    }
+  }
+  return { ...(primary || { file: path.join(roots[0], 'state.json'), before: null, after: null }), changed: changes.length > 0, changes, removed, blocked: '' };
+}
+
+function planMiaoshouUninstall() {
+  const roots = miaoshouExtensionRoots();
+  const changes = [];
+  let primary = null;
+  let removed = 0;
+  for (const root of roots) {
+    const registry = miaoshouRegistry(root);
+    const state = miaoshouState(root);
+    const row = miaoshouRows(registry)[0] || null;
+    if (row?.metadata?.source === 'local') {
+      if (!safeMiaoshouRelative(row)) throw userError(`妙手扩展包路径不安全：${row.relativeLocation}`);
+      const packageDir = path.join(root, 'installed', row.relativeLocation);
+      for (const file of filesUnder(packageDir)) changes.push(hookFileChange(file, readForRewrite(file), null));
+      changes.push({ type: 'dir-delete', target: packageDir, before: '本地扩展包', after: '缺失' });
+      const rows = registry.value.filter(item => item !== row);
+      const file = path.join(root, 'installed', 'extensions.json');
+      const after = `${JSON.stringify(rows, null, 2)}\n`;
+      if (registry.raw !== after) {
+        changes.push(hookFileChange(file, registry.raw, after));
+        primary ||= { file, before: registry.raw, after };
+      }
+      if (Object.prototype.hasOwnProperty.call(state.value.enabled, MIAOSHOU_EXTENSION_ID)) {
+        const enabled = { ...state.value.enabled };
+        delete enabled[MIAOSHOU_EXTENSION_ID];
+        const afterValue = { ...state.value, version: 1, enabled };
+        const file = path.join(root, 'state.json');
+        const after = `${JSON.stringify(afterValue, null, 2)}\n`;
+        changes.push(hookFileChange(file, state.raw, after));
+        primary ||= { file, before: state.raw, after };
+      }
+      removed++;
+    }
+  }
+  return { ...(primary || { file: path.join(TOOLS_HOME, '.meituan-catpaw'), before: null, after: null }), changed: changes.length > 0, changes, removed, blocked: '' };
+}
+
+function applyMiaoshouChanges(changes) {
+  const roots = miaoshouExtensionRoots();
+  for (const change of changes) {
+    const target = path.resolve(change.target);
+    if (!roots.some(root => target === path.resolve(root) || target.startsWith(`${path.resolve(root)}${path.sep}`))) {
+      throw userError(`妙手扩展变更越出账号目录：${change.target}`);
+    }
+  }
+  const lock = lockForCommand(GLOBAL_HOME, 'hook miaoshou');
+  try {
+    for (const change of changes) {
+      if (change.type === 'file-write') writeText(change.target, change.after);
+      else if (change.type === 'file-delete') fs.rmSync(change.target, { force: true });
+      else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
+      else throw userError(`未知妙手扩展变更：${change.type}`);
+    }
+  } finally {
+    lock.release();
+  }
+}
+
+function inspectMiaoshouHook(installed) {
+  const roots = miaoshouExtensionRoots();
+  const pathLabel = roots[0] || path.join(TOOLS_HOME, '.meituan-catpaw');
+  if (!installed) return { applicable: true, tone: '', label: '未安装', detail: '未检测到妙手配置目录', path: pathLabel, start: null, end: null };
+  if (!roots.length) {
+    return { applicable: true, tone: 'warn', label: '待检测账号', detail: '未发现妙手账号目录', path: pathLabel, start: { state: 'none' }, end: { state: 'none' }, schema: 'App Extension' };
+  }
+  const pkg = renderMiaoshouPackage();
+  const files = { 'extension.json': pkg.manifest, 'extension.js': pkg.code };
+  const relative = `${MIAOSHOU_EXTENSION_ID}-${pkg.version}-local-${miaoshouDigest(files)}`;
+  const states = [];
+  for (const root of roots) {
+    try {
+      const registry = miaoshouRegistry(root);
+      const state = miaoshouState(root);
+      const row = miaoshouRows(registry)[0] || null;
+      const safePath = safeMiaoshouRelative(row);
+      const packageDir = safePath ? path.join(root, 'installed', row.relativeLocation) : '';
+      const ok = !!row && miaoshouMetadataMatches(row, pkg.version, miaoshouDigest(files))
+        && safePath && row.relativeLocation === relative
+        && readForRewrite(path.join(packageDir, 'extension.json')) === pkg.manifest
+        && readForRewrite(path.join(packageDir, 'extension.js')) === pkg.code
+        && state.value.enabled[MIAOSHOU_EXTENSION_ID] === true;
+      states.push({ ok, row, root });
+    } catch (e) {
+      states.push({ ok: false, error: e.message, root });
+    }
+  }
+  const okCount = states.filter(state => state.ok).length;
+  const tone = okCount === states.length ? 'ok' : (okCount === 0 && states.every(state => !state.row) ? 'warn' : 'bad');
+  const label = tone === 'ok' ? '已装' : (okCount === 0 && states.every(state => !state.row) ? '待安装' : '待修复');
+  const detail = tone === 'ok' ? `${states.length} 个账号扩展已启用（无 cwd 时注入 recall/log 指令）`
+    : states.find(state => state.error)?.error || `${okCount}/${states.length} 个账号与当前技能版本一致`;
+  return {
+    applicable: true, tone, label, detail, path: pathLabel,
+    start: { state: tone === 'ok' ? 'ok' : (states.some(state => state.row) ? 'stale' : 'none') },
+    end: { state: tone === 'ok' ? 'na' : (states.some(state => state.row) ? 'stale' : 'none') },
+    schema: 'App Extension',
+  };
+}
+
 function hookInstallProblem(t) {
+  if (t?.miaoshou) return miaoshouExtensionRoots().length ? '' : '未发现妙手账号目录，先启动妙手并登录一个账号';
   return t?.dsh ? dshPluginState().problem : '';
 }
 
 export function hookConfigPath(t) {
   if (!t) return '无';
+  if (t.miaoshou) return miaoshouExtensionRoots()[0] || path.join(TOOLS_HOME, '.meituan-catpaw');
   if (!t.dsh) return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
   try {
     const plugin = dshPluginState();
@@ -402,6 +677,7 @@ function jsonInstallText(t, loaded) {
 }
 
 export function planHookInstall(t) {
+  if (t?.miaoshou) return planMiaoshouInstall();
   const loaded = loadSettings(t);
   const tomlNext = t.toml ? tomlInstallText(t, loaded.text || '') : null;
   const after = t.toml ? tomlNext.text : jsonInstallText(t, loaded);
@@ -417,6 +693,7 @@ export function planHookInstall(t) {
 }
 
 export function planHookUninstall(t) {
+  if (t?.miaoshou) return planMiaoshouUninstall();
   const loaded = loadSettings(t);
   if (t.toml) {
     if (loaded.raw === null) return { file: loaded.p, before: null, after: null, changed: false, removed: 0 };
@@ -444,6 +721,7 @@ export function inspectHookTarget(t, installed = true) {
   const file = hookConfigPath(t);
   if (!t) return { applicable: false, tone: 'info', label: '不适用', detail: '该宿主没有已知钩子协议', path: '无', start: null, end: null };
   if (!installed) return { applicable: true, tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: file, start: null, end: null };
+  if (t.miaoshou) return inspectMiaoshouHook(true);
   if (t.dsh) {
     let plugin;
     try { plugin = dshPluginState(); }
@@ -494,6 +772,14 @@ export function inspectHookTarget(t, installed = true) {
 
 function installOne(t) {
   const plan = planHookInstall(t);
+  if (plan.blocked) throw userError(plan.blocked);
+  if (t.miaoshou) {
+    applyMiaoshouChanges(plan.changes);
+    ok(`${t.name}：App Extension chat.hooks 已安装并启用（无 cwd 时注入 recall/log 指令）`);
+    info('当前妙手事件不提供项目 cwd：自动 boot/capture 仅在宿主返回 cwd 时执行；否则由注入指令在项目内 recall/log');
+    info('生效条件：重启妙手并新开会话；不要修改 Desktop 内部 catdesk-session-hooks.json');
+    return;
+  }
   if (plan.changed) writeText(plan.file, plan.after);
   const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
   const startDesc = t.hooksFile ? '无 matcher' : 'startup';
@@ -519,12 +805,24 @@ function installOne(t) {
 
 function uninstallOne(t) {
   const plan = planHookUninstall(t);
+  if (t.miaoshou) {
+    applyMiaoshouChanges(plan.changes);
+    if (plan.removed) ok(`${t.name}：已移除 ${plan.removed} 个账号的 kom App Extension`);
+    else info(`${t.name}：没有 kom App Extension`);
+    return;
+  }
   if (plan.changed) writeText(plan.file, plan.after);
   if (plan.removed) ok(`${t.name}：已移除 ${plan.removed} 条 kom hook（${plan.file} 里其余配置原样保留）`);
   else info(`${t.name}：没有 kom hook（未安装或已移除）`);
 }
 
 function statusOne(t) {
+  if (t.miaoshou) {
+    const state = inspectMiaoshouHook(true);
+    if (state.tone === 'ok') ok(`${t.name}：App Extension 已装（${state.detail}）`);
+    else warn(`${t.name}：${state.label}（${state.detail}）→ kom hook install --target=miaoshou`);
+    return { bad: state.tone === 'bad' };
+  }
   if (t.dsh) {
     const problem = hookInstallProblem(t);
     if (problem) {
@@ -594,7 +892,7 @@ export function cmdHook(args = {}) {
       try { problem = hookInstallProblem(t); } catch (e) { problem = e.message; }
       return problem ? { target: t, problem } : null;
     }).filter(Boolean);
-    if (targets.length === 1 && targets[0].id === 'dsh' && blocked.length) {
+    if (targets.length === 1 && (targets[0].id === 'dsh' || targets[0].id === 'miaoshou') && blocked.length) {
       throw userError(`钩子前置检查未通过：\n${blocked.map(x => x.problem).join('\n')}`);
     }
     for (const item of blocked) warn(`— ${item.target.name}：${item.problem}（跳过）`);

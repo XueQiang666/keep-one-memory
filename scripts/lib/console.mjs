@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 import {
-  EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, envError, editorWriteSafeProblem,
+  EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, editorInstalled, envError, editorWriteSafeProblem,
   exists, readForRewrite, readText, userError, writeText,
 } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
@@ -60,6 +60,7 @@ function collectHostRecords(proj) {
       header: e.header,
       skillSub: e.skillSub || null,
       skillRoots: e.skillRoots || null,
+      dynamic: e.dynamic || null,
     });
   }
   for (const e of loadEditorEntries()) add(e);
@@ -67,7 +68,7 @@ function collectHostRecords(proj) {
     add({ name: t.name, dir: path.join(TOOLS_HOME, t.dir), file: null, header: '', skillSub: null });
   }
   return [...byDir.values()].map(entry => {
-    const installed = exists(entry.dir);
+    const installed = editorInstalled(entry);
     const hookTarget = HOOK_TARGETS.find(t => samePath(path.join(TOOLS_HOME, t.dir), entry.dir)) || null;
     const skill = entry.skillSub
       ? inspectSkillInstall(entry, installed)
@@ -139,11 +140,15 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
   const plans = [];
   for (const host of records) {
     if (!host.installed) continue;
-    if (host.entry.skillSub && host.skill.label === '待链接') {
+    if (host.entry.skillSub && (host.skill.label === '待链接' || host.skill.label === '部分待链接'
+      || (host.entry.dynamic === 'miaoshou' && host.skill.tone === 'warn'))) {
       const p = skillLinkPlan(host.entry, args);
-      plans.push(makePlan(host, 'skill-link', '建立 keep-one-memory 技能链接', [{
-        type: 'link-create', target: p.file, before: p.before, after: p.after, source: SKILL_DIR, changed: p.changed,
-      }], { blocked: p.safetyProblem || '' }));
+      const changes = (p.targets || []).filter(row => row.changed).map(row => ({
+        type: 'link-create', target: row.file, before: row.before, after: row.after, source: SKILL_DIR,
+      }));
+      plans.push(makePlan(host, 'skill-link', '建立 keep-one-memory 技能链接', changes, {
+        blocked: p.blocked || p.safetyProblem || '',
+      }));
     }
     if (host.entry.file && (host.pointer.tone === 'warn' || host.pointer.tone === 'bad')) {
       try {
@@ -158,9 +163,9 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
     if (host.hookTarget && (host.hook.tone === 'warn' || host.hook.tone === 'bad')) {
       try {
         const p = planHookInstall(host.hookTarget);
-        if (p.changed) plans.push(makePlan(host, 'hook-install', '安装或修复会话钩子', [fileChange(p.file, p.before, p.after)], {
+        if (p.changed) plans.push(makePlan(host, 'hook-install', '安装或修复会话钩子', p.changes || [fileChange(p.file, p.before, p.after)], {
           blocked: p.blocked || '',
-          checks: ['只替换 kom 自己的 hook 条目', '用户其他 hooks 与配置键保持原样', '应用后重新读取 JSON / TOML 状态'],
+          checks: ['只替换 kom 自己的 hook 条目', '用户其他 hooks 与配置键保持原样', '应用后重新读取宿主配置状态'],
         }));
       } catch (e) {
         plans.push(makePlan(host, 'hook-install', '安装或修复会话钩子', [], { blocked: e.message }));
@@ -174,7 +179,9 @@ function buildUninstallPlan(host) {
   const changes = [];
   if (host.entry.skillSub) {
     const p = skillUnlinkPlan(host.entry);
-    if (p.changed) changes.push({ type: 'link-delete', target: p.file, before: p.before, after: p.after, source: SKILL_DIR });
+    for (const row of (p.targets || []).filter(item => item.changed)) {
+      changes.push({ type: 'link-delete', target: row.file, before: row.before, after: row.after, source: SKILL_DIR });
+    }
   }
   if (host.entry.file) {
     const p = pointerRemovalPlan(host.entry);
@@ -182,7 +189,7 @@ function buildUninstallPlan(host) {
   }
   if (host.hookTarget) {
     const p = planHookUninstall(host.hookTarget);
-    if (p.changed) changes.push(fileChange(p.file, p.before, p.after));
+    if (p.changed) changes.push(...(p.changes || [fileChange(p.file, p.before, p.after)]));
   }
   if (!changes.length) return null;
   return makePlan(host, 'uninstall', '卸载 keep-one-memory 接入', changes, {
@@ -199,10 +206,12 @@ function publicPlan(plan) {
     changes: plan.changes.map(c => ({
       type: c.type,
       target: c.target,
-      diff: c.type.startsWith('link')
+      diff: c.type.startsWith('link') || c.type === 'dir-delete'
         ? [
           { type: 'ctx', text: `target: ${c.target}` },
-          { type: c.type === 'link-create' ? 'add' : 'del', text: `${c.type === 'link-create' ? '+' : '-'} keep-one-memory ${c.type === 'link-create' ? '→' : '←'} ${c.source || SKILL_DIR}` },
+          { type: c.type === 'link-create' ? 'add' : 'del', text: c.type === 'dir-delete'
+            ? '- keep-one-memory App Extension package'
+            : `${c.type === 'link-create' ? '+' : '-'} keep-one-memory ${c.type === 'link-create' ? '→' : '←'} ${c.source || SKILL_DIR}` },
         ]
         : diffLines(c.before, c.after),
     })),
@@ -289,6 +298,7 @@ function applyChange(change) {
     fs.mkdirSync(path.dirname(change.target), { recursive: true });
     fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
   } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
+  else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
   else throw userError(`未知变更类型：${change.type}`);
 }
 
@@ -304,19 +314,41 @@ function verifyChange(change) {
   } else if (change.type === 'link-delete') {
     try { fs.lstatSync(change.target); throw new Error(`链接删除复核失败：${change.target}`); }
     catch (e) { if (e.code !== 'ENOENT') throw e; }
+  } else if (change.type === 'dir-delete') {
+    if (exists(change.target)) throw new Error(`目录删除复核失败：${change.target}`);
+  }
+}
+
+function assertChangesCurrent(changes) {
+  for (const change of changes) {
+    if (change.type === 'file-write' || change.type === 'file-delete') {
+      if (readForRewrite(change.target) !== change.before) {
+        throw httpError(409, `目标在预演后被外部修改，已拒绝应用：${change.target}`);
+      }
+      continue;
+    }
+    let current = null;
+    try { current = fs.lstatSync(change.target); } catch { /* 不存在 */ }
+    if (change.type === 'link-create' && current) {
+      throw httpError(409, `链接目标在预演后被外部创建，已拒绝应用：${change.target}`);
+    }
+    if ((change.type === 'link-delete' || change.type === 'dir-delete') && !current) {
+      throw httpError(409, `删除目标在预演后已被外部移除，已拒绝应用：${change.target}`);
+    }
   }
 }
 
 function rollback(changes) {
   for (const c of [...changes].reverse()) {
     try {
-      if (c.type === 'file-write') writeText(c.target, c.before || '');
-      else if (c.type === 'file-delete') writeText(c.target, c.before || '');
-      else if (c.type === 'link-create') fs.rmSync(c.target, { force: true });
+      if (c.type === 'file-write' || c.type === 'file-delete') {
+        if (c.before === null) fs.rmSync(c.target, { force: true });
+        else writeText(c.target, c.before);
+      } else if (c.type === 'link-create') fs.rmSync(c.target, { force: true });
       else if (c.type === 'link-delete') {
         fs.mkdirSync(path.dirname(c.target), { recursive: true });
         fs.symlinkSync(c.source, c.target, process.platform === 'win32' ? 'junction' : 'dir');
-      }
+      } else if (c.type === 'dir-delete') fs.mkdirSync(c.target, { recursive: true });
     } catch { /* 回滚失败由外层保留备份路径 */ }
   }
 }
@@ -334,33 +366,37 @@ export function applyConsolePlans(previews, opts = {}) {
   }
   const safetyProblem = editorWriteSafeProblem({ flags: opts.force ? { force: true } : {} }, 'console apply');
   if (safetyProblem) throw userError(safetyProblem);
-  const current = allPlans();
-  const selected = [];
-  const targets = new Set();
-  for (const preview of previews) {
-    const plan = current.find(p => p.id === preview?.id);
-    if (!plan) throw httpError(409, `计划已失效，请重新扫描：${preview?.id || '未知'}`);
-    if (plan.hash !== preview.hash) throw httpError(409, `计划内容已变化，请重新预演：${plan.id}`);
-    if (plan.blocked) throw userError(plan.blocked);
-    if (!plan.changes.length) throw userError(`计划没有可应用变更：${plan.id}`);
-    for (const c of plan.changes) {
-      const key = norm(c.target);
-      if (targets.has(key)) throw userError(`多个计划写入同一目标，已拒绝：${c.target}`);
-      targets.add(key);
-    }
-    selected.push(plan);
-  }
-  const changes = selected.flatMap(p => p.changes);
   const lock = lockForCommand(GLOBAL_HOME, 'console apply');
   let backup = null;
+  let changes = [];
+  let writing = false;
   try {
+    const current = allPlans();
+    const selected = [];
+    const targets = new Set();
+    for (const preview of previews) {
+      const plan = current.find(p => p.id === preview?.id);
+      if (!plan) throw httpError(409, `计划已失效，请重新扫描：${preview?.id || '未知'}`);
+      if (plan.hash !== preview.hash) throw httpError(409, `计划内容已变化，请重新预演：${plan.id}`);
+      if (plan.blocked) throw userError(plan.blocked);
+      if (!plan.changes.length) throw userError(`计划没有可应用变更：${plan.id}`);
+      for (const c of plan.changes) {
+        const key = norm(c.target);
+        if (targets.has(key)) throw userError(`多个计划写入同一目标，已拒绝：${c.target}`);
+        targets.add(key);
+      }
+      selected.push(plan);
+    }
+    changes = selected.flatMap(p => p.changes);
+    assertChangesCurrent(changes);
     backup = createBackup(changes, selected);
+    writing = true;
     for (const change of changes) applyChange(change);
     for (const change of changes) verifyChange(change);
     return { ok: true, backup: backup.dir, applied: selected.map(p => p.id) };
   } catch (e) {
-    rollback(changes);
-    e.message = `${e.message}\n已尝试回滚；备份保留在：${backup?.dir || '未创建'}`;
+    if (writing) rollback(changes);
+    e.message = `${e.message}${writing ? `\n已尝试回滚；备份保留在：${backup?.dir || '未创建'}` : ''}`;
     throw e;
   } finally {
     lock.release();
