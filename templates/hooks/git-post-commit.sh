@@ -8,5 +8,11 @@
 # 卸载：删除 .git/hooks/post-commit 即可。
 # 已有 post-commit 钩子时不要覆盖，把下面一行追加进去。
 
-node "<skill目录>/scripts/kom.mjs" capture >/dev/null 2>&1 || true
+if ! command -v node >/dev/null 2>&1; then
+  echo "keep-one-memory: 未找到 node，跳过 capture" >&2
+  exit 0
+fi
+if ! node "<skill目录>/scripts/kom.mjs" capture >/dev/null; then
+  echo "keep-one-memory: capture 失败，请手动运行 kom capture 检查" >&2
+fi
 exit 0

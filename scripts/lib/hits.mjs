@@ -9,13 +9,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { daysBetween, readText, todayStr } from './base.mjs';
 import { engineStats } from './engine.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE } from './paths.mjs';
 import { relatedLayers, registryRows } from './search.mjs';
 import { memRelPrefix } from './project.mjs';
+import { appendJsonl, readJsonl } from './jsonl.mjs';
 
 
 const HITS_FILE = 'local/reflect/hits.jsonl';
@@ -44,6 +45,11 @@ export function hitsPath(proj) {
 // （--all 登记册行）——按层目录名 / 登记册行对号解析到实际路径，允许落在本项目记忆层之外；
 // 命中账按 label 原样记账，冷记忆只看本层文件，不受影响。「全局/」label 指向全局层，
 // 不入项目命中账（file 字段口径是记忆层内文件），维持 invalid。
+function insidePath(root, target) {
+  const rel = path.relative(root, target);
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 function hitTarget(proj, file) {
   let rel = String(file).replace(/\\/g, '/').replace(/^\.\//, '');
   const related = rel.match(/^关联层\[([^\]]*)\]\/(.+)$/);
@@ -51,6 +57,7 @@ function hitTarget(proj, file) {
     const dir = relatedLayers(proj).find(d => path.basename(path.dirname(d)) === related[1]);
     if (!dir) return null;
     const abs = path.resolve(dir, related[2]);
+    if (!insidePath(dir, abs)) return null;
     try { return fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
   }
   const rowHit = rel.match(/^([^/]+)\/(\.keep-memory|docs\/memory)\/(.+)$/);
@@ -58,6 +65,7 @@ function hitTarget(proj, file) {
     const row = registryRows().find(r => r.name === rowHit[1] && r.mem === rowHit[2]);
     if (row) {
       const abs = path.resolve(row.root, row.mem, rowHit[3]);
+      if (!insidePath(path.join(row.root, row.mem), abs)) return null;
       try { return fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
     }
   }
@@ -105,10 +113,7 @@ export function recordHits(proj, text) {
     // holdsLock 可重入直接执行；将来若出现无锁调用方，抢不到按「本轮不记」跳过而不是覆盖丢行。
     const wrote = observeLedgerWrite(proj, 'hits', () => {
       const p = hitsPath(proj);
-      // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史命中）。
-      // 失败抛 komRead，由 cmdLog 的反馈兜底吞掉——日志写入不受影响。
-      const prev = readForRewrite(p) || '';
-      writeText(p, `${prev}${out.map(o => JSON.stringify(o)).join('\n')}\n`);
+      appendJsonl(p, out);
       return true;
     }) === true;
     return { recorded: wrote ? out.length : 0, invalid };
@@ -118,16 +123,11 @@ export function recordHits(proj, text) {
 
 // 近 N 天命中统计：{ total, byFile: [{file,count,last}] }
 export function hitStats(proj, days = 30) {
-  const raw = readText(hitsPath(proj));
-  if (!raw) return { total: 0, byFile: [] };
+  const rows = readJsonl(hitsPath(proj), { valid: o => o && typeof o.file === 'string' }).rows;
   const map = new Map();
   let total = 0;
   const today = todayStr();
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (!o || !o.file) continue;
+  for (const o of rows) {
     if (o.date && daysBetween(o.date, today) > days) continue;
     total++;
     if (!map.has(o.file)) map.set(o.file, { file: o.file, count: 0, last: o.date });

@@ -7,9 +7,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { lockFileFor } from '../lib/lock.mjs';
 
 import { DAYS_AGO, KOM, MEM, TIDY_BATON, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 
@@ -317,11 +317,8 @@ function G84() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    // 复刻 lock.mjs lockFileFor：记忆层绝对路径 md5 前 12 位（Windows 小写化）
-    const abs = MEM(s);
-    const norm = process.platform === 'win32' ? abs.toLowerCase() : abs;
-    const lockFile = path.join(os.tmpdir(), 'kom-locks',
-      `kom-${createHash('md5').update(norm).digest('hex').slice(0, 12)}.lock`);
+    // 使用生产 lockFileFor，避免测试手抄哈希与锁目录分叉
+    const lockFile = lockFileFor(MEM(s));
     fs.mkdirSync(path.dirname(lockFile), { recursive: true });
     try {
       fs.writeFileSync(lockFile, JSON.stringify({ token: 'selftest', pid: process.pid, ts: Date.now(), cmd: 'selftest' }));
@@ -397,9 +394,9 @@ function G84() {
         const lines = fs.readFileSync(p, 'utf8').split(/\\r?\\n/);
         const i1 = lines.findIndex(l => l.includes('2026-01-01 重复条目${marker}'));
         const i2 = lines.findIndex(l => l.includes('2026-01-02 重复条目${marker}'));
-        const dups = [{ file: 'decisions.md', key: 'dup', items: [
-          { file: 'decisions.md', idx: [i1], line: i1 + 1, raw: lines[i1], date: '2026-01-01' },
-          { file: 'decisions.md', idx: [i2], line: i2 + 1, raw: lines[i2], date: '2026-01-02' },
+        const dups = [{ file: 'conventions.md', key: 'dup', items: [
+          { file: 'conventions.md', idx: [i1], line: i1 + 1, raw: lines[i1], date: '2026-01-01' },
+          { file: 'conventions.md', idx: [i2], line: i2 + 1, raw: lines[i2], date: '2026-01-02' },
         ]}];
         ${mutate ? `fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('重复条目${marker}：先写缓存再写库\\n- 2026-01-02', '重复条目${marker}：窗口内被人改了\\n- 2026-01-02'));` : ''}
         const r = applyMergeDuplicates({ memDir: ${JSON.stringify(projMemDir)} }, dups, ${JSON.stringify(TODAY)});
@@ -414,10 +411,10 @@ function G84() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    const dec = path.join(MEM(s), 'decisions.md');
-    write(dec, `${read(dec)}\n- 2026-01-01 重复条目甲：先写缓存再写库\n- 2026-01-02 重复条目甲：先写缓存再写库\n`);
-    const stale = runApply(MEM(s), dec, true, '甲', { home: s.home, tools: s.tools });
-    const after = read(dec);
+    const conv = path.join(MEM(s), 'conventions.md');
+    write(conv, `${read(conv)}\n- 2026-01-01 重复条目甲：先写缓存再写库\n- 2026-01-02 重复条目甲：先写缓存再写库\n`);
+    const stale = runApply(MEM(s), conv, true, '甲', { home: s.home, tools: s.tools });
+    const after = read(conv);
     assert('F-11 窗口内被改时不盲改（MARKED=0）', stale.code === 0 && stale.out.includes('MARKED=0'), `${stale.code} ${stale.out}${stale.err}`);
     // 行级断言（模板头部本身含「[已废弃 → 见日期]」字样，不能整文 includes 判）
     const l1 = after.split('\n').find(l => l.includes('2026-01-01 重复条目甲'));
@@ -427,10 +424,10 @@ function G84() {
     const s2 = sandbox({ git: true });
     kom(['init', '--global'], s2);
     kom(['init'], s2);
-    const dec2 = path.join(MEM(s2), 'decisions.md');
-    write(dec2, `${read(dec2)}\n- 2026-01-01 重复条目乙：先写缓存再写库\n- 2026-01-02 重复条目乙：先写缓存再写库\n`);
-    const normal = runApply(MEM(s2), dec2, false, '乙', { home: s2.home, tools: s2.tools });
-    const after2 = read(dec2);
+    const conv2 = path.join(MEM(s2), 'conventions.md');
+    write(conv2, `${read(conv2)}\n- 2026-01-01 重复条目乙：先写缓存再写库\n- 2026-01-02 重复条目乙：先写缓存再写库\n`);
+    const normal = runApply(MEM(s2), conv2, false, '乙', { home: s2.home, tools: s2.tools });
+    const after2 = read(conv2);
     assert('F-11 正常路径仍标记旧条目（MARKED=1）', normal.code === 0 && normal.out.includes('MARKED=1'), `${normal.code} ${normal.out}${normal.err}`);
     assert('F-11 旧条目带 [已废弃]、最新条目保留', after2.split('\n').some(l => l.includes('2026-01-01 重复条目乙') && l.includes('[已废弃'))
       && after2.split('\n').some(l => l.includes('2026-01-02 重复条目乙') && !l.includes('[已废弃')), after2);
@@ -564,14 +561,14 @@ function G87() {
   group('批三审计修复回归：关联层引号路径 / hit 空格 label / 中文文件名');
 
   const makeRelatedLayer = (s, layerName) => {
-    const layer = path.join(s.dir, layerName, '.keep-memory');
+    const layer = path.join(s.proj, layerName, '.keep-memory');
     fs.mkdirSync(layer, { recursive: true });
     write(path.join(layer, 'INDEX.md'), '# 层索引\n\n## 一句话定位\n\n- 书-包两层实验层\n');
     write(path.join(layer, 'decisions.md'), '## 决策记录（decisions）\n\n- 2026-01-01 层外独有词QWXYZ：选了甲方案\n');
   };
   const declareLayer = (s, layerName) => {
     const idx = path.join(MEM(s), 'INDEX.md');
-    write(idx, read(idx).replace('## 技术栈', `关联层: "../${layerName}/.keep-memory"\n\n## 技术栈`));
+    write(idx, read(idx).replace('## 技术栈', `关联层: "${layerName}/.keep-memory"\n\n## 技术栈`));
   };
   const readHits = (s) => read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
 
@@ -646,7 +643,7 @@ function G88() {
     kom(['init'], s);
     const items = [];
     for (let i = 1; i <= 12; i++) {
-      // 普通事项行（不带「（接自焦点 旧日期）」快照前缀——否则会被自动瘦身转存，摘要就没料了）
+      // 普通事项行（不带「（接自焦点 旧日期）」快照前缀——否则会被显式 tidy 转存，摘要就没料了）
       items.push(`- 事项${i}：${'占位内容'.repeat(50)}使棒体超过摘要阈值`);
     }
     write(path.join(MEM(s), 'open-loops.md'),

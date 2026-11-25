@@ -5,11 +5,12 @@ import path from 'node:path';
 
 import { eolOf, envError, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 import { recordHits } from './hits.mjs';
+import { cleanupFlushedPending } from './capture.mjs';
 import { appendMetric, lastMetric } from './metrics.mjs';
 import { readPresented, usedFilesFromText } from './presented.mjs';
 
@@ -62,6 +63,7 @@ export function setFocus(proj, text, opts = {}) {
   const sus = opts.quiet ? null : parallelSessionSuspected(proj);
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
+  const fenced = fenceStates(lines);
   const headIdx = lines.findIndex(l => /^##\s*当前焦点/.test(l));
   if (headIdx === -1) {
     warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
@@ -69,23 +71,35 @@ export function setFocus(proj, text, opts = {}) {
   }
   let nextIdx = lines.length;
   for (let i = headIdx + 1; i < lines.length; i++) {
-    if (SECTION_BOUNDARY_RE.test(lines[i])) { nextIdx = i; break; }
+    if (!fenced[i] && SECTION_BOUNDARY_RE.test(lines[i])) { nextIdx = i; break; }
   }
   // 旧焦点归档：手工换焦点时，焦点区内所有非空、非引导（>）行——不拘 checkbox/子条目/散文
   // 形态——都挪进「下一步」。过滤器只认 `- [ ]` 会把缩进子条目、已勾行、手写散文静默蒸发（审计 D2）；
   // 模板占位行（<正在做的事项>）是脚手架不是内容，不归档。
   const guides = [];
   const archived = [];
-  for (let i = headIdx + 1; i < nextIdx; i++) {
-    const t = lines[i].trim();
-    if (!t) continue;
-    if (QUOTE_LINE_RE.test(t)) { guides.push(lines[i]); continue; } // 引导注释整行保留，不是焦点
-    if (!opts.quiet && !isPlaceholderLine(t)) {
-      // 已完成态快照（- [x] 勾行）不进「下一步」——那里只放未竟项，完成态的结论按模板
-      // 进当日 log（反馈#9）。本行是否完成只由 doneState 判（B77），正文 ✅ 不作数
-      const done = doneState(t);
-      const stripped = itemBody(t);
-      if (stripped && stripped !== trimmed && !/^无在途批次/.test(stripped)) archived.push({ text: stripped, done });
+  const focusLines = lines.slice(headIdx + 1, nextIdx);
+  const hasFence = focusLines.some((_, i) => fenced[headIdx + 1 + i]);
+  if (hasFence && !opts.quiet) {
+    for (const line of focusLines) if (QUOTE_LINE_RE.test(line.trim())) guides.push(line);
+    const raw = focusLines.filter((line, i) => {
+      const t = line.trim();
+      if (!t) return fenced[headIdx + 1 + i];
+      return !QUOTE_LINE_RE.test(t) && !isPlaceholderLine(t);
+    });
+    if (raw.length) archived.push({ text: raw.join(eol), done: false, raw: true });
+  } else {
+    for (let i = headIdx + 1; i < nextIdx; i++) {
+      const t = lines[i].trim();
+      if (!t) continue;
+      if (QUOTE_LINE_RE.test(t)) { guides.push(lines[i]); continue; } // 引导注释整行保留，不是焦点
+      if (!opts.quiet && !isPlaceholderLine(t)) {
+        // 已完成态快照（- [x] 勾行）不进「下一步」——那里只放未竟项，完成态的结论按模板
+        // 进当日 log（反馈#9）。本行是否完成只由 doneState 判（B77），正文 ✅ 不作数
+        const done = doneState(t);
+        const stripped = itemBody(t);
+        if (stripped && stripped !== trimmed && !/^无在途批次/.test(stripped)) archived.push({ text: stripped, done });
+      }
     }
   }
   const entry = `- [${opts.done ? 'x' : ' '}] ${trimmed}（${todayStr()}）`;
@@ -116,7 +130,7 @@ export function setFocus(proj, text, opts = {}) {
         kept.push(old);
         return true;
       })
-      .map(old => `- （接自焦点 ${todayStr()}）${old}`);
+      .map(old => old.raw ? old.text : `- （接自焦点 ${todayStr()}）${old}`);
     if (skipped.length) info(`旧焦点已在「下一步」，跳过重复归档：${skipped.join('；')}`);
     if (moved.length && nextHead !== -1) {
       lines.splice(nextHead + 1, 0, ...moved);
@@ -145,7 +159,7 @@ export function setFocus(proj, text, opts = {}) {
     warn(`并行告警：${sus.text}（${sus.mins} 分钟内）疑似并行会话在途——已按指令替换`);
     info('若非预期：先 kom status 对 MEMVER，git log -p -- .keep-memory 回放对方改动，再向用户确认');
   } else if (sus) {
-    // 弱信号：本地写者登记（含 recall 自动瘦身）能解释这次刷新，不是他人在场，只提示在途形态
+    // 弱信号：本地写者登记（如本会话刚跑的 batch / tidy）能解释这次刷新，不是他人在场，只提示在途形态
     info(`在途提示：${sus.text}（${sus.mins} 分钟内刷新，本地写者登记能解释）——已按指令替换`);
   }
   return true;
@@ -247,6 +261,7 @@ export function cmdLog(text, args) {
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';
   const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`);
+  try { cleanupFlushedPending(proj); } catch { /* 证据清理失败不影响日志主契约 */ }
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。
   let explicitHits = 0;

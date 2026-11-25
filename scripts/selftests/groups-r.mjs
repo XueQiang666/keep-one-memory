@@ -1,6 +1,6 @@
 // hook 通道（组 110）：SessionStart 安装器与 boot 入口。
 // 这一组的价值不在「命令能跑」，而在三条不变量：
-//   ① boot 与 recall 同源，但绝不改记忆内容（瘦身是 recall 的事）；
+//   ① boot 与 recall 同源，两者都不改记忆内容；机械瘦身只由显式 tidy 执行；
 //   ② boot 必须留读侧指纹——空缺会让写前对账 fail-open；
 //   ③ 安装器幂等、可卸、路径一坏就红（本体迁移是这类 hook 最常见的死法）。
 import fs from 'node:fs';
@@ -51,7 +51,7 @@ function G110() {
     const s = projectSandbox();
     const r = kom(['boot'], s);
     assert('B1 boot 默认输出 plain 且标注 hook 模式',
-      r.code === 0 && r.out.includes('# kom boot') && r.out.includes('hook 模式'), r.out + r.err);
+      r.code === 0 && r.out.includes('# kom boot') && r.out.includes('hook 注入清单'), r.out + r.err);
     assert('B1 不冒充 recall 首行（避免「以为跑了完整开场」）', !r.out.includes('# kom recall —'), r.out);
   }
 
@@ -67,7 +67,7 @@ function G110() {
       !!j && j.hookSpecificOutput.additionalContext.includes('PROJECT'), r.out.slice(0, 200));
   }
 
-  // B3/B4 跳过瘦身 vs recall 会瘦身：同一夹具两路对照，证明断言有区分力
+  // B3/B4：boot 与 recall 都不改共享记忆；显式 tidy 才转存完成态条目
   {
     const s = projectSandbox();
     const loops = seedDoneItem(s);
@@ -77,7 +77,10 @@ function G110() {
     assert('B3 boot 不改记忆内容（完成态条目仍在棒上）', afterBoot === before, `${before} → ${afterBoot}`);
     kom(['recall'], s);
     const afterRecall = fs.statSync(loops).size;
-    assert('B4 对照：recall 会把完成态条目转存走', afterRecall < afterBoot, `${afterBoot} → ${afterRecall}`);
+    assert('B4 recall 也保持只读（完成态条目仍在棒上）', afterRecall === afterBoot, `${afterBoot} → ${afterRecall}`);
+    kom(['tidy'], s);
+    const afterTidy = fs.statSync(loops).size;
+    assert('B4 显式 tidy 才把完成态条目转存走', afterTidy < afterRecall, `${afterRecall} → ${afterTidy}`);
   }
 
   // B5 读侧指纹：boot 占了开场入口，就必须把写前对账的基线续上
@@ -414,7 +417,7 @@ function G110() {
     const cmd = start.hooks?.[0]?.command || '';
     assert('B23 Trae 写 hooks.json（顶层 version + SessionStart）',
       r.code === 0 && j.version === 1 && cmd.includes('boot --entry=trae-cn --format=json'), r.out + JSON.stringify(j));
-    assert('B23 PowerShell 调用符 & 在（裸引号路径会被解析成字符串）', cmd.startsWith('& "'), cmd);
+    assert('B23 PowerShell 调用符 & 在（单引号路径不展开元字符）', cmd.startsWith("& '"), cmd);
     assert('B23 Trae 的 SessionStart 不写 matcher（只对工具/通知事件有效）',
       !Object.prototype.hasOwnProperty.call(start, 'matcher'), JSON.stringify(start));
     assert('B23 不碰用户已有条目', JSON.stringify(j.hooks.PreToolUse) === JSON.stringify([userGroup]), JSON.stringify(j.hooks));

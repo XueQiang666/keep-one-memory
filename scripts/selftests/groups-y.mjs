@@ -366,7 +366,9 @@ function ledgerLockProblems(sources) {
   for (const [file, src] of Object.entries(sources)) {
     if (!/['"`]local\/[^'"`]+\.jsonl['"`]/.test(src)) continue;
     for (const fn of declaredFunctions(src)) {
-      if (!/\breadForRewrite\s*\(/.test(fn.body) || !/\bwriteText\s*\(/.test(fn.body)) continue;
+      const writes = /\b(?:writeText|writeJsonlLines|appendJsonl|updateJsonl)\s*\(/.test(fn.body);
+      const reads = /\b(?:readForRewrite|readJsonlLines|updateJsonl)\s*\(/.test(fn.body);
+      if (!writes || (!reads && !/\bappendJsonl\s*\(/.test(fn.body))) continue;
       candidates.push(`${file}:${fn.name}`);
       if (!/\b(?:withBestEffortLock|holdsLock|observeLedgerWrite)\s*\(/.test(fn.body)) {
         problems.push(`${file}:${fn.name} 追加 local 账本未进锁`);
@@ -545,8 +547,17 @@ function G146() {
   }
 
   const root = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'app-extensions');
-  const registryPath = path.join(root, 'installed', 'extensions.json');
   const statePath = path.join(root, 'state.json');
+  const state = JSON.parse(read(statePath) || '{}');
+  state.version = 2;
+  state.enabled['kom.keep-one-memory'] = false;
+  write(statePath, `${JSON.stringify(state, null, '\t').replace(/\n/g, '\r\n')}\r\n`);
+  const reinstalled = kom(['hook', 'install', '--target=miaoshou'], s);
+  const stateAfter = JSON.parse(read(statePath) || '{}');
+  assert('妙手安装保留宿主 state version', reinstalled.code === 0 && stateAfter.version === 2, reinstalled.out + reinstalled.err + read(statePath));
+  assert('妙手安装保留宿主缩进与 CRLF', read(statePath).includes('\t') && read(statePath).includes('\r\n'), read(statePath));
+
+  const registryPath = path.join(root, 'installed', 'extensions.json');
   const registryBefore = read(registryPath);
   const stateBefore = read(statePath);
   const second = kom(['hook', 'install', '--target=miaoshou'], s);
@@ -669,6 +680,20 @@ function G148() {
     const repaired = kom(['hook', 'install', '--target=miaoshou'], s);
     const fixed = JSON.parse(read(file) || '[]')[0];
     assert('妙手摘要篡改可由安装修复', repaired.code === 0 && fixed?.metadata?.artifactDigest !== '0'.repeat(64), repaired.out + repaired.err + read(file));
+  }
+
+  {
+    const s = miaoshouSandbox();
+    kom(['hook', 'install', '--target=miaoshou'], s);
+    const root = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'app-extensions');
+    const registry = JSON.parse(read(path.join(root, 'installed', 'extensions.json')) || '[]');
+    const pkg = path.join(root, 'installed', registry[0].relativeLocation);
+    const external = path.join(s.dir, 'external-package');
+    write(path.join(external, 'KEEP.md'), 'keep');
+    fs.rmSync(pkg, { recursive: true, force: true });
+    fs.symlinkSync(external, pkg, process.platform === 'win32' ? 'junction' : 'dir');
+    const uninstall = kom(['hook', 'uninstall', '--target=miaoshou'], s);
+    assert('妙手负向探针：根 junction 拒删', uninstall.code !== 0 && read(path.join(external, 'KEEP.md')) === 'keep', uninstall.out + uninstall.err);
   }
 
   {

@@ -11,8 +11,8 @@ export { safeCommandToken };
 export const VALUE_OPTIONS = ['dir', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port'];
 export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials'];
 
-// 只读模式：读命令在 CI / 只读文件系统上使用时，禁止一切写副作用
-// （自动瘦身、last-read 指纹、批次自动认领）。写命令在入口统一拒收。
+// 只读模式：读命令在 CI / 只读文件系统上使用时，关闭 last-read 指纹与批次自动认领等写副作用。
+// 写命令在入口统一拒收。
 export function readOnlyMode() {
   return process.env.KOM_READ_ONLY === '1';
 }
@@ -75,6 +75,7 @@ export function parseArgs(argv) {
   const flags = {};
   const options = {};
   const positional = [];
+  const seenValues = new Set();
   // 白名单外一律拒绝：拼错开关（--if-verse）或缺值会让写保护静默消失且退出码 0，
   // 这比直接报错危险得多（审计 D1）
   for (let i = 0; i < argv.length; i++) {
@@ -86,6 +87,10 @@ export function parseArgs(argv) {
       if (!VALUE_OPTIONS.includes(key) && !BOOL_FLAGS.includes(key)) {
         fail(`未知开关 --${key}。合法开关：${[...VALUE_OPTIONS, ...BOOL_FLAGS].map(k => `--${k}`).join(' ')}\n`
           + `  写保护开关拼错会静默失效（如 --if-verse），故一律拒绝而不放行`);
+      }
+      if (VALUE_OPTIONS.includes(key)) {
+        if (seenValues.has(key)) fail(`值开关 --${key} 重复出现；请只保留一个值`);
+        seenValues.add(key);
       }
       if (eq !== -1) {
         // 布尔开关带 =值 会落进 options 而不是 flags，静默错路由（如 --note=true 写错分区）——直接拒收

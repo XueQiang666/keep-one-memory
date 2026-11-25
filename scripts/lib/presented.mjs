@@ -5,11 +5,13 @@
 //   search = 条目级（带指纹），是唯一能算「展示了但没被引用」的信号源
 // 边界：只记「端上来」这个事实，不推断「有没有用」——使用信号仍由 kom log 的
 //       显式 hit 与文件级匹配给出；条目级语义匹配不做（无 ground truth，假阳性会污染指标）。
+import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { daysBetween, nowStamp, readText, todayStr, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
+import { parseJsonl, readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 
 export const PRESENTED_FILE = 'local/reflect/presented.jsonl';
 // 双阈值（budget.presentedKeepDays / budget.presentedKB，项目参数）：
@@ -23,20 +25,12 @@ export function presentedPath(proj) {
 }
 
 function parseRows(raw) {
-  const rows = [];
-  for (const line of String(raw || '').split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (!o || !o.cmd || !o.ts) continue; // 坏行跳过，不让一行脏数据毁掉整本账
-    rows.push(o);
-  }
-  return rows;
+  return parseJsonl(raw, o => o && !!o.cmd && !!o.ts).rows;
 }
 
 // 近 N 天；days <= 0 表示全量（调用方自己按 ts 过滤）
 export function readPresented(proj, days = 30) {
-  const rows = parseRows(readText(presentedPath(proj)));
+  const rows = readJsonl(presentedPath(proj), { valid: o => o && !!o.cmd && !!o.ts }).rows;
   if (days <= 0) return rows;
   const today = todayStr();
   return rows.filter(r => daysBetween(String(r.ts).slice(0, 10), today) <= days);
@@ -60,15 +54,23 @@ function pruneText(raw, keepDays, maxBytes) {
   let kept = parseRows(raw).filter(r => daysBetween(String(r.ts).slice(0, 10), today) <= keepDays);
   const render = (arr) => (arr.length ? `${arr.map(r => JSON.stringify(r)).join('\n')}\n` : '');
   let text = render(kept);
-  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return { text, droppedBefore: '' };
   const avg = Buffer.byteLength(text, 'utf8') / Math.max(1, kept.length);
-  kept = kept.slice(-Math.max(1, Math.floor(maxBytes / avg)));
+  const keep = Math.max(1, Math.floor(maxBytes / avg));
+  const droppedBefore = kept.length > keep ? String(kept[kept.length - keep - 1]?.ts || kept[0]?.ts || '') : '';
+  kept = kept.slice(-keep);
   text = render(kept);
   while (Buffer.byteLength(text, 'utf8') > maxBytes && kept.length > 1) {
+    droppedBefore = String(kept[0]?.ts || droppedBefore);
     kept = kept.slice(1);
     text = render(kept);
   }
-  return text;
+  return { text, droppedBefore };
+}
+
+export function presentedPruneInfo(proj) {
+  const file = path.join(proj.memDir, 'local', 'reflect', 'presented-pruned.json');
+  try { return JSON.parse(readText(file) || 'null'); } catch { return null; }
 }
 
 // 追加一行；返回写入后的字节数（抢不到锁跳过时返回 undefined——附赠信号语义，F-12）。
@@ -76,12 +78,23 @@ function pruneText(raw, keepDays, maxBytes) {
 export function recordPresented(proj, row) {
   return observeLedgerWrite(proj, 'presented', () => {
     const p = presentedPath(proj);
-    const prev = readForRewrite(p) || '';
     const line = `${JSON.stringify({ ts: nowStamp(), ...row })}\n`;
-    let next = `${prev}${line}`;
+    const lines = readJsonlLines(p);
+    lines.push(line.trimEnd());
+    let next = `${lines.join('\n')}\n`;
     const maxBytes = cfgInt(proj, 'budget.presentedKB') * 1024;
-    if (Buffer.byteLength(next, 'utf8') > maxBytes) next = pruneText(next, cfgInt(proj, 'budget.presentedKeepDays'), maxBytes);
-    writeText(p, next);
+    if (Buffer.byteLength(next, 'utf8') > maxBytes) {
+      const pruned = pruneText(next, cfgInt(proj, 'budget.presentedKeepDays'), maxBytes);
+      next = pruned.text;
+      if (pruned.droppedBefore) {
+        const prev = presentedPruneInfo(proj);
+        const droppedBefore = !prev?.droppedBefore || pruned.droppedBefore < prev.droppedBefore
+          ? pruned.droppedBefore : prev.droppedBefore;
+        writeText(path.join(proj.memDir, 'local', 'reflect', 'presented-pruned.json'),
+          `${JSON.stringify({ droppedBefore, at: nowStamp() })}\n`);
+      }
+    }
+    writeJsonlLines(p, next.trimEnd().split('\n').filter(Boolean));
     return Buffer.byteLength(next, 'utf8');
   });
 }

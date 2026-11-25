@@ -23,25 +23,25 @@ function G117() {
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
     recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'health', 'injection', 'learned', 'limits', 'logs',
-      'markdown', 'memory', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'scale',
-      'search', 'stale', 'tidy', 'timeliness', 'wire', 'wrapup'],
+      'markdown', 'memory', 'memory-stats', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'scale',
+      'search', 'stale', 'timeliness', 'wire', 'wrapup'],
     injection: ['limits'],
-    health: ['base', 'config', 'lock'],
+    health: ['base', 'config', 'jsonl', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
     'registry-read': ['base', 'markdown'],
     search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
     improve: ['base', 'config', 'doctor', 'health', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
-    bloat: ['base', 'lock', 'project', 'search'],
+    bloat: ['base', 'jsonl', 'lock', 'project', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
     drift: ['base', 'batch-state', 'config', 'markdown', 'reflect-read'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'project', 'registry-read', 'text-sim'],
-    hits: ['base', 'engine', 'health', 'markdown', 'paths', 'project', 'search'],
+    hits: ['base', 'engine', 'health', 'jsonl', 'markdown', 'paths', 'project', 'search'],
     // 观测账本落盘（engine/hits）要进尽力而为锁（E1/E2）——写侧依赖显式登记，不再靠「表外不问」
-    engine: ['base', 'health'],
-    scale: ['base', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
+    engine: ['base', 'health', 'jsonl'],
+    scale: ['base', 'jsonl', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
     wrapup: ['base', 'git', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
     timeliness: ['base', 'config', 'markdown', 'prefs'],
@@ -49,7 +49,7 @@ function G117() {
   };
   // 只用于报错时点名「这条边通向哪一侧」；放行判定只看白名单
   const WRITE_LAYER = new Set(['memory', 'lock', 'loops', 'registry', 'wire', 'batch', 'batch-state', 'config',
-    'tidy', 'global-tidy', 'reflect', 'capture', 'init', 'install', 'hooks', 'harvest', 'ui', 'boot']);
+    'tidy', 'global-tidy', 'reflect', 'capture', 'init', 'install', 'hooks', 'harvest', 'ui', 'boot', 'jsonl']);
 
   const missingMods = Object.keys(READ_LAYER).filter(m => !all.includes(`${m}.mjs`));
   assert('只读层模块均存在', missingMods.length === 0, missingMods.join(','));
@@ -186,7 +186,7 @@ function G120() {
 
   const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'ui.mjs'));
   assert('ui 不再使用 shell:true', !/shell:\s*true/.test(src));
-  assert('openFile 走参数数组', /spawn\(cmd, argv,/.test(src) && /\['\/c', 'start', '', p\]/.test(src));
+  assert('Windows 打开走 explorer 参数数组', /spawn\(cmd, argv,/.test(src) && /\['explorer\.exe', \[p\]\]/.test(src));
   assert('路径不再拼进命令串', !/"\$\{p\}"/.test(src));
 }
 
@@ -389,11 +389,11 @@ function G124() {
     const engineSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'engine.mjs')) || '';
     const healthSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'health.mjs')) || '';
     assert('E1 engine 读改写进尽力而为锁',
-      /observeLedgerWrite\(proj,\s*'engine'[\s\S]*?readForRewrite\([\s\S]*?writeText\(/.test(engineSrc)
+      /observeLedgerWrite\(proj,\s*'engine'[\s\S]*?readJsonlLines\([\s\S]*?appendJsonl\(/.test(engineSrc)
       && /withBestEffortLock\(proj\.memDir,\s*ledger/.test(healthSrc),
       engineSrc.slice(0, 400));
     assert('E2 hits 读改写进尽力而为锁',
-      /observeLedgerWrite\(proj,\s*'hits'[\s\S]*?readForRewrite\([\s\S]*?writeText\(/.test(hitsSrc)
+      /observeLedgerWrite\(proj,\s*'hits'[\s\S]*?appendJsonl\(/.test(hitsSrc)
       && /withBestEffortLock\(proj\.memDir,\s*ledger/.test(healthSrc),
       hitsSrc.slice(-900));
 

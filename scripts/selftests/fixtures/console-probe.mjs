@@ -50,6 +50,16 @@ try {
     req.end();
   });
   result.checks.badHost = badHostStatus === 403;
+  const malformedStatus = await new Promise((resolve, reject) => {
+    const u = new URL(base);
+    const req = http.request({
+      hostname: u.hostname, port: u.port, path: '//',
+      headers: { Host: u.host },
+    }, res => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.end();
+  });
+  result.checks.malformedUrl = malformedStatus === 400;
   const badOrigin = await request('/api/plan', { method: 'POST', token, headers: { Origin: 'http://evil.test' }, body: { planId: 'x' } });
   result.checks.badOrigin = badOrigin.status === 403;
 

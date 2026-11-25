@@ -7,8 +7,9 @@
 // 落盘 local/reflect/engine.jsonl（append-only，不入 git、不入 MEMVER）；同日同文件同原因只记一次。
 import path from 'node:path';
 
-import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { daysBetween, todayStr } from './base.mjs';
 import { observeLedgerWrite } from './health.mjs';
+import { appendJsonl, readJsonl, readJsonlLines } from './jsonl.mjs';
 
 export const ENGINE_FILE = 'local/reflect/engine.jsonl';
 
@@ -24,27 +25,20 @@ export function enginePath(proj) {
 export function recordEngineUse(proj, file, why) {
   return observeLedgerWrite(proj, 'engine', () => {
     const p = enginePath(proj);
-    // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史消费）。
-    const prev = readForRewrite(p) || '';
     const line = JSON.stringify({ date: todayStr(), file, why });
-    if (prev.split(/\r?\n/).some(l => l.trim() === line)) return false;
-    writeText(p, `${prev}${line}\n`);
+    if (readJsonlLines(p).some(l => l.trim() === line)) return false;
+    appendJsonl(p, { date: todayStr(), file, why });
     return true;
   }) === true;
 }
 
 // 近 N 天引擎消费统计：{ total, byFile: [{ file, count, last, why }] }
 export function engineStats(proj, days = 30) {
-  const raw = readText(enginePath(proj));
-  if (!raw) return { total: 0, byFile: [] };
+  const rows = readJsonl(enginePath(proj), { valid: o => o && typeof o.file === 'string' }).rows;
   const today = todayStr();
   const map = new Map();
   let total = 0;
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (!o || !o.file) continue;
+  for (const o of rows) {
     if (o.date && daysBetween(o.date, today) > days) continue;
     total++;
     if (!map.has(o.file)) map.set(o.file, { file: o.file, count: 0, last: o.date, why: o.why || '' });

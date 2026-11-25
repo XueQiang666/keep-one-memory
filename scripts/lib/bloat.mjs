@@ -19,8 +19,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DAY_MS, TEMPLATES, fail, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, TEMPLATES, fail, nowStamp, readText, todayStr, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
+import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { BM25_MAX_DOCS, DEGRADE_MIN_GROUPS, searchMemory, searchStrict } from './search.mjs';
 
@@ -169,7 +170,7 @@ export function judgeBloat(rows) {
 export function appendBloatRecords(proj, run, ts, rows) {
   withBestEffortLock(proj.memDir, 'bloat', () => {
     const p = bloatPath(proj);
-    const prev = (readForRewrite(p) || '').split(/\r?\n/).filter(Boolean);
+    const prev = readJsonlLines(p);
     const all = [...prev, ...rows.map(r => JSON.stringify({ cmd: 'bench-bloat', ts, run, ...r }))];
     const order = [];
     const byRun = new Map();
@@ -181,7 +182,7 @@ export function appendBloatRecords(proj, run, ts, rows) {
       byRun.get(id).push(line);
     }
     const kept = order.slice(-BLOAT_LEDGER_RUNS).flatMap(id => byRun.get(id));
-    writeText(p, kept.length ? `${kept.join('\n')}\n` : '');
+    writeJsonlLines(p, kept);
   });
 }
 

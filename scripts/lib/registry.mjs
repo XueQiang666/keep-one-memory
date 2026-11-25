@@ -24,9 +24,9 @@ export const REG_END = '<!-- keep-one-memory:projects:end -->';
 // 不再靠调用方传 lock:false 这种隐式契约。
 export function registerProject(root, memDir) {
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
-  let md = readText(registerPath);
-  if (!md) return false;
   if (!holdsLock(GLOBAL_HOME)) lockForCommand(GLOBAL_HOME, 'register-project');
+  const md = readForRewrite(registerPath);
+  if (!md) return false;
   const name = path.basename(root);
   const relMem = path.relative(root, memDir).split(path.sep).join('/');
   const remote = sanitizeGitRemote(getGitRemote(root));

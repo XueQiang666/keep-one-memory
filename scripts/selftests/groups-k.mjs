@@ -196,6 +196,10 @@ function G97() {
     const json = read(path.join(hooks, 'claude-code-session-end.json')) || '';
     assert('Claude Code 钩子为合法 JSON', (() => { try { JSON.parse(json); return true; } catch { return false; } })(), json.slice(0, 120));
     assert('钩子模板不含绝对盘符路径', !/[A-Za-z]:\\/.test(sh + json), '出现盘符路径');
+    assert('git 钩子不再静默吞错', !sh.includes('|| true') && sh.includes('capture 失败'), sh);
+    assert('Claude Code 模板与安装器同为 hook 形态', json.includes('capture --entry=claude-code --hook'), json);
+    const attrs = read(path.join(KOM_DIR_FOR_TEST, '.gitattributes')) || '';
+    assert('shell 模板固定 LF', /\*\.sh text eol=lf/.test(attrs), attrs);
   }
 }
 
@@ -204,7 +208,7 @@ function G97() {
 //   ① reflect --apply 登记 cmd=reflect / kind=memory，status 据此报断链
 //   ② config set 登记 kind=config，不据此报断链
 //   ③ 读命令（batch list / config list）不动写者登记
-//   ④ recall 自动瘦身登记 kind=recall-tidy，不据此报断链
+//   ④ recall 保持只读，不登记写者、不改共享记忆
 //   ⑤ wrapup-stats --days 30 可解析、可复现；--days 0 报错退出 1
 function writerOf(s) {
   const raw = read(path.join(MEM(s), '.kom-writer.json'));
@@ -265,15 +269,17 @@ function G98() {
     assert('config list 不登记写者', writerBytes(s) === before, `${before} -> ${writerBytes(s)}`);
   }
 
-  // ④ recall 的自动瘦身是读取副作用，不该催收尾
+  // ④ recall 是读取命令，不登记写者、不改共享记忆
   {
     const s = tidySandbox(TIDY_BATON);
+    const loopsPath = path.join(MEM(s), 'open-loops.md');
+    const before = read(loopsPath);
     const r = kom(['recall'], s);
     assert('recall 退出 0', r.code === 0, `exit=${r.code} ${(r.err || '').slice(0, 140)}`);
-    const w = writerOf(s);
-    assert('recall 瘦身登记 kind=recall-tidy', w.kind === 'recall-tidy', JSON.stringify(w));
+    assert('recall 不改共享接力棒', read(loopsPath) === before);
+    assert('recall 不登记写者', writerBytes(s) === null);
     const st = kom(['status'], s);
-    assert('recall-tidy 不报写者断链', !st.out.includes('写者登记'), st.out.slice(-200));
+    assert('recall 不产生写者断链', !st.out.includes('写者断链'), st.out.slice(-200));
   }
 
   // ⑤ 30 天基线：只读回溯、可复现

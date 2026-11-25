@@ -63,7 +63,10 @@ fs.cpSync(path.join(FIXTURE, 'fixture', 'memory'), mem, { recursive: true });
 
 // 2) 跑冻结查询集
 const queries = path.join(FIXTURE, 'fixture', 'eval-queries.json');
-const r = run(['reflect', '--eval', '--eval-file', queries]);
+const localQueries = path.join(mem, 'local', 'reflect', 'eval-queries.json');
+fs.mkdirSync(path.dirname(localQueries), { recursive: true });
+fs.copyFileSync(queries, localQueries);
+const r = run(['reflect', '--eval', '--eval-file', 'local/reflect/eval-queries.json']);
 if (r.status !== 0) fail(`fixture eval 失败（exit ${r.status}）\n${r.stdout || ''}${r.stderr || ''}`);
 
 // 3) 从沙箱 metrics 取本次分数（eval 追加式账本，取最后一条 cmd=eval）

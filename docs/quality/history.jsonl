@@ -54,3 +54,4 @@
 {"version":"0.0.81","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"批四 R1/ARCH-1/ARCH-2：日志读取失败降级、表驱动架构守卫与 ADR 完整 id 往返"}
 {"version":"0.0.82","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"新增妙手动态宿主、多账号 App Extension 与控制台差异计划，并修复登记完整性、锁内复核与回滚边界"}
 {"version":"0.0.83","date":"2026-11-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"S1-A 结构化注入、命令 token 双闸与偏好独立审批；S1-B remote 凭据脱敏与存量修复"}
+{"version":"0.0.84","date":"2026-11-26","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"P1/P2 与架构债修复：写侧归档、锁与宿主事务、边界兼容、JSONL 单点与纯读渲染收口"}

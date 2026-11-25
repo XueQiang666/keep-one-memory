@@ -129,24 +129,12 @@ function G35() {
     // wire 护栏：KOM_HOME 指向临时目录而编辑器配置根是真实目录 → 拒写且真实文件零改动
     const s = sandbox();
     kom(['init', '--global'], s);
-    let homedirUnderTmp = false;
-    try {
-      const rel = path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(os.homedir()));
-      homedirUnderTmp = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-    } catch { /* 保守按不在临时目录处理 */ }
-    if (!homedirUnderTmp) {
-      const realAgents = path.join(os.homedir(), '.zcode', 'AGENTS.md');
-      const before = read(realAgents);
-      const r = kom(['wire'], s, { home: s.home, tools: os.homedir() });
-      assert('wire 临时目录 home 拒写退出码 1', r.code === 1 && (r.out + r.err).includes('拒写'), r.out + r.err);
-      assertIncludes('拒写文案点名测试环境变量出路', r.out + r.err, 'unset KOM_HOME');
-      assertIncludes('拒写文案给 --force 出路', r.out + r.err, '--force');
-      if (before !== null) assert('拒写时真实编辑器文件零改动', read(realAgents) === before);
-    } else {
-      // 真实 homedir 本身在临时目录下：护栏形态不适用，改为验证同侧临时目录不误拦
-      const r = kom(['wire'], s, { home: s.home, tools: os.homedir() });
-      assert('homedir 在临时目录 → wire 不误拦', r.code === 0, r.out + r.err);
-    }
+    const tools = path.join(KOM_DIR_FOR_TEST, `.selftest-tools-never-written-${process.pid}`);
+    const r = kom(['wire'], s, { home: s.home, tools });
+    assert('wire 临时目录 home 拒写退出码 1', r.code === 1 && (r.out + r.err).includes('拒写'), r.out + r.err);
+    assertIncludes('拒写文案点名测试环境变量出路', r.out + r.err, 'unset KOM_HOME');
+    assertIncludes('拒写文案给 --force 出路', r.out + r.err, '--force');
+    assert('拒写时真实路径零创建', !fs.existsSync(tools), tools);
   }
 
   {
@@ -419,7 +407,7 @@ function G37() {
     const lastver = path.join(MEM(s), '.kom-lastver.json');
     const r = kom(['recall'], s, { env: { KOM_READ_ONLY: '1' } });
     assert('只读 recall 成功', r.code === 0, r.out + r.err);
-    assertIncludes('只读 recall 明示跳过写入', r.out, '只读模式');
+    assert('只读 recall 不宣称自动瘦身', !r.out.includes('自动瘦身'), r.out);
     assert('只读 recall 不改接力棒', read(loops) === before);
     assert('只读 recall 不写 lastver', !fs.existsSync(lastver));
     const bl = kom(['batch', 'list'], s, { env: { KOM_READ_ONLY: '1' } });
@@ -439,7 +427,7 @@ function G38() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    const other = path.join(s.dir, 'other-proj');
+    const other = path.join(s.proj, 'other-proj');
     fs.mkdirSync(other, { recursive: true });
     write(path.join(other, 'x.md'), 'x\n');
     const g2 = (args) => spawnSync('git', args, { cwd: other, encoding: 'utf8' });
@@ -458,7 +446,7 @@ function G38() {
     assert('--all 退出码 0', r1.code === 0, r1.err);
     assertIncludes('--all 与 scope=open-loops 正交组合', kom(['search', 'ALLKW', '--all', '--scope=open-loops'], s).out, 'ALLKW 只在');
     assertIncludes('--all 不绕过 scope=decisions', kom(['search', 'ALLKW', '--all', '--scope', 'decisions'], s).out, '无命中');
-    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n\n- 关联层: ../other-proj/.keep-memory ../other-proj/.keep-memory .keep-memory\n');
+    write(path.join(MEM(s), 'INDEX.md'), '# 索引\n\n- 关联层: other-proj/.keep-memory other-proj/.keep-memory .keep-memory\n');
     const dedup = kom(['search', 'ALLKW', '--all', '--scope', 'open-loops'], s);
     assertIncludes('关联层与登记册重复路径只展示一次', dedup.out, '共 1 处命中 / 1 个文件');
     assertIncludes('重复路径保留首次发现关联层标签', dedup.out, '关联层[other-proj]/open-loops.md');
@@ -470,10 +458,10 @@ function G38() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    const book = path.join(s.dir, 'book');
+    const book = path.join(s.proj, 'book');
     write(path.join(book, '.keep-memory', 'open-loops.md'), '# 未竟事项\n\n## 当前焦点\n\n- [ ] RELKW 书侧棒上的焦点\n');
     let idx = read(path.join(MEM(s), 'INDEX.md')) || '';
-    idx += '\n- 关联层: ../book/.keep-memory\n';
+    idx += '\n- 关联层: book/.keep-memory\n';
     write(path.join(MEM(s), 'INDEX.md'), idx);
     const r1 = kom(['search', 'RELKW'], s);
     assertIncludes('关联层进检索范围', r1.out, 'RELKW 书侧棒上的焦点');
@@ -904,18 +892,23 @@ function G41() {
     assertIncludes('搬出的早期条目在 log/archive', arc, 'OLDLOG01');
     assertIncludes('归档带横幅', arc, '完成分区早期条目');
     assertIncludes('search 命中 log/archive', kom(['search', 'OLDLOG01'], s).out, 'log/archive');
-    // D-04：模拟「归档已写、主日志没写」的崩溃窗口，重跑不得再追加一份归档
-    write(logFile, body);
-    if (lastverBefore == null) fs.rmSync(lastverPath, { force: true });
-    else write(lastverPath, lastverBefore);
-    const rCrash = kom(['tidy'], s);
+    // D-04：在归档已写、主日志未写时真实 kill，重跑不得再追加一份归档
+    const crashSandbox = sandbox({ git: true });
+    kom(['init', '--global'], crashSandbox);
+    kom(['init'], crashSandbox);
+    const crashLog = path.join(MEM(crashSandbox), 'log', `${TODAY}.md`);
+    const crashArc = path.join(MEM(crashSandbox), 'log', 'archive', `${TODAY}.md`);
+    write(crashLog, body);
+    const killed = kom(['tidy'], crashSandbox, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'tidy-source' } });
+    assert('崩溃窗口 kill 发生在主日志写入前', killed.code !== 0 && read(crashLog) === body && read(crashArc)?.includes('OLDLOG01'), killed.out + killed.err);
+    const rCrash = kom(['tidy'], crashSandbox);
     assertIncludes('崩溃窗口重跑仍清理主日志', rCrash.out, '日志单日超限');
-    const arc2 = read(arcPath) || '';
+    const arc2 = read(crashArc) || '';
     assert('崩溃窗口重跑不重复归档', (arc2.match(/OLDLOG01\b/g) || []).length === 1, arc2.slice(0, 200));
-    const before = read(logFile);
-    const r2 = kom(['tidy'], s);
-    assert('二次 tidy 不再裁同一天', !r2.out.includes('日志单日超限'), r2.out);
-    assert('二次 tidy 主日志不变（幂等）', read(logFile) === before);
+    const before = read(crashLog);
+    const r2 = kom(['tidy'], crashSandbox);
+    assert('二次 tidy 不再裁同一天', !r2.out.includes('日志单日超限'), r2.out + r2.err);
+    assert('二次 tidy 主日志不变（幂等）', read(crashLog) === before);
   }
 
   {

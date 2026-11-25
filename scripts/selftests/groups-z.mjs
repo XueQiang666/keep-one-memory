@@ -1,10 +1,17 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, claudeMd, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, ROOT, assert, assertIncludes, claudeMd, group, kom, read, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
 import { memoryData } from '../lib/injection.mjs';
+import { daysBetween } from '../lib/base.mjs';
+import { samePath } from '../lib/project.mjs';
+import { searchUnits } from '../lib/markdown.mjs';
+import { LOCK_STALE_MS, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
+import { cleanupFlushedPending } from '../lib/capture.mjs';
+import { recordPath, writeRecord } from '../lib/pending.mjs';
 
 function dataEnvelopes(text) {
   const rows = [];
@@ -278,4 +285,483 @@ function G152() {
   assert('R5-04 只读模式不得修复存量', ro.code !== 0 && (read(registryFile) || '').includes('TOPSECRET'), ro.out + ro.err);
 }
 
-export const groups = [{ n: 63, fn: G63 }, { n: 149, fn: G149 }, { n: 150, fn: G150 }, { n: 151, fn: G151 }, { n: 152, fn: G152 }];
+function G153() {
+  group('R5-11/R5-31：自测沙箱与真实目录隔离');
+
+  assert('R5-11 当前自测根被判为安全沙箱', safeSelftestRoot(ROOT), ROOT);
+  assert('R5-11 系统临时根本身不可删', !safeSelftestRoot(os.tmpdir()), os.tmpdir());
+  assert('R5-11 父目录不可删', !safeSelftestRoot(path.dirname(ROOT)), path.dirname(ROOT));
+  assert('R5-11 非 kom 前缀目录不可删', !safeSelftestRoot(path.join(ROOT, 'not-a-selftest')), '');
+
+  const outside = path.join(KOM_DIR_FOR_TEST, `.selftest-root-must-be-ignored-${process.pid}`);
+  const harnessUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftest-harness.mjs')).href;
+  const code = `const { ROOT } = await import(${JSON.stringify(harnessUrl)}); process.stdout.write(ROOT);`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: KOM_DIR_FOR_TEST,
+    encoding: 'utf8',
+    env: { ...process.env, KOM_SELFTEST_ROOT: outside, KOM_SELFTEST_GROUPS: '' },
+  });
+  assert('R5-11 父进程忽略外部 KOM_SELFTEST_ROOT', child.status === 0 && child.stdout !== outside
+    && path.basename(child.stdout).startsWith('kom-selftest-'), child.stdout + child.stderr);
+  assert('R5-11 外部目标零创建', !fs.existsSync(outside), outside);
+}
+
+function G154() {
+  group('R5-10：锁门闩接管、PID 复用与私有目录');
+
+  const key = path.join(ROOT, `lock-${process.pid}-${Date.now()}`);
+  const file = lockFileFor(key);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  assert('R5-10 锁目录按用户隔离', path.basename(path.dirname(file)).startsWith('kom-locks-'), file);
+
+  {
+    const gate = `${file}.gate`;
+    fs.mkdirSync(gate);
+    const old = new Date(Date.now() - LOCK_STALE_MS - 5000);
+    fs.utimesSync(gate, old, old);
+    const got = tryAcquireLock(key, 'stale-gate');
+    assert('R5-10 过期无锁门闩可接管', got.ok, JSON.stringify(got));
+    got.handle?.release();
+  }
+
+  {
+    const gate = `${file}.gate`;
+    fs.mkdirSync(gate);
+    const got = tryAcquireLock(key, 'fresh-gate');
+    assert('R5-10 新门闩不接管', !got.ok && !!got.holder?.gate, JSON.stringify(got));
+    assert('R5-10 新门闩不被 sentinel 污染', fs.readdirSync(gate).length === 0, JSON.stringify(fs.readdirSync(gate)));
+    fs.rmdirSync(gate);
+  }
+
+  {
+    const gate = `${file}.gate`;
+    fs.mkdirSync(gate);
+    const old = new Date(Date.now() - LOCK_STALE_MS - 5000);
+    fs.utimesSync(gate, old, old);
+    write(file, JSON.stringify({ token: 'live', pid: process.pid, host: os.hostname(),
+      startedAt: Date.now() - process.uptime() * 1000, ts: Date.now(), cmd: 'live' }));
+    const got = tryAcquireLock(key, 'old-gate-live-lock');
+    assert('R5-10 过期门闩遇活锁不接管', !got.ok && !got.error, JSON.stringify(got));
+    fs.rmdirSync(gate);
+    fs.rmSync(file, { force: true });
+  }
+
+  {
+    write(file, JSON.stringify({ token: 'reused', pid: process.pid, host: os.hostname(),
+      startedAt: Date.now() - process.uptime() * 1000 - 3600000, ts: Date.now() - LOCK_STALE_MS - 5000, cmd: 'reused' }));
+    const got = tryAcquireLock(key, 'pid-reuse');
+    assert('R5-10 PID 复用可判 stale', got.ok, JSON.stringify(got));
+    got.handle?.release();
+  }
+
+  {
+    write(file, JSON.stringify({ token: 'other-host', pid: process.pid, host: 'other-host',
+      startedAt: Date.now() - process.uptime() * 1000, ts: Date.now(), cmd: 'other-host' }));
+    const got = tryAcquireLock(key, 'host-mismatch');
+    assert('R5-10 异主机锁可判 stale', got.ok, JSON.stringify(got));
+    got.handle?.release();
+  }
+}
+
+function runHostWrite(s, code) {
+  const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'host-write.mjs')).href;
+  return spawnSync(process.execPath, ['--input-type=module', '-e',
+    `const { applyHostChanges } = await import(${JSON.stringify(moduleUrl)});\n${code}`], {
+    cwd: s.proj,
+    encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+}
+
+function G155() {
+  group('R5-12/13/14/18/19：宿主事务与写侧边界');
+
+  {
+    const s = sandbox();
+    kom(['init', '--global'], s);
+    const target = path.join(s.dir, 'host.txt');
+    write(target, 'before\n');
+    const changes = [{ type: 'file-write', target, before: 'before\n', after: 'after\n' }];
+    const applied = runHostWrite(s, `const backup = applyHostChanges(${JSON.stringify(changes)}, { plans: ['test'], label: 'selftest' }); process.stdout.write(backup.dir);`);
+    assert('R5-12 宿主事务应用成功', applied.status === 0 && read(target) === 'after\n', applied.stdout + applied.stderr);
+    assert('R5-12 宿主事务保留备份', applied.status === 0 && fs.existsSync(path.join(applied.stdout, 'manifest.json')), applied.stdout);
+
+    write(target, 'external\n');
+    const conflict = runHostWrite(s, `applyHostChanges(${JSON.stringify(changes)}, { plans: ['test'], label: 'selftest' });`);
+    assert('R5-12 预演后外部修改拒绝应用', conflict.status !== 0 && /外部修改/.test(conflict.stderr), conflict.stdout + conflict.stderr);
+    assert('R5-12 拒绝应用不覆盖外部内容', read(target) === 'external\n', read(target));
+
+    write(target, 'before\n');
+    const rollback = runHostWrite(s, `applyHostChanges([{ type: 'file-write', target: ${JSON.stringify(target)}, before: 'before\\n', after: 'after\\n' }, { type: 'unknown', target: ${JSON.stringify(target)} }], { plans: ['test'], label: 'selftest' });`);
+    assert('R5-12 中途失败回滚原文', rollback.status !== 0 && read(target) === 'before\n', rollback.stdout + rollback.stderr);
+
+    const dir = path.join(s.dir, 'rollback-dir');
+    write(path.join(dir, 'nested', 'KEEP.md'), 'keep');
+    const dirRollback = runHostWrite(s, `applyHostChanges([{ type: 'dir-delete', target: ${JSON.stringify(dir)} }, { type: 'unknown', target: ${JSON.stringify(target)} }], { plans: ['test'], label: 'selftest' });`);
+    assert('R5-32 目录删除失败恢复文件树', dirRollback.status !== 0 && read(path.join(dir, 'nested', 'KEEP.md')) === 'keep', dirRollback.stdout + dirRollback.stderr);
+
+    const replaced = path.join(s.dir, 'replaced-dir');
+    write(path.join(replaced, 'OLD.md'), 'old');
+    const identity = runHostWrite(s, `const { pathIdentity } = await import(${JSON.stringify(pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'host-write.mjs')).href)}); process.stdout.write(pathIdentity(${JSON.stringify(replaced)}));`);
+    assert('目录身份夹具可读取', identity.status === 0 && !!identity.stdout, identity.stdout + identity.stderr);
+    fs.rmSync(replaced, { recursive: true, force: true });
+    write(path.join(replaced, 'NEW.md'), 'new');
+    const replacedCheck = runHostWrite(s, `const { assertHostChangesCurrent } = await import(${JSON.stringify(pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'host-write.mjs')).href)}); assertHostChangesCurrent([{ type: 'dir-delete', target: ${JSON.stringify(replaced)}, beforeStat: ${JSON.stringify(identity.stdout)} }]);`);
+    assert('目录预演后被替换时拒删', replacedCheck.status !== 0 && /已被替换/.test(replacedCheck.stderr), replacedCheck.stdout + replacedCheck.stderr);
+    assert('拒删保留替换后的新目录', read(path.join(replaced, 'NEW.md')) === 'new' && read(path.join(replaced, 'OLD.md')) === null);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const komPath = path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs');
+    const code = `const { spawn } = require('node:child_process');`
+      + `const run = id => new Promise((resolve, reject) => {`
+      + `const ch = spawn(process.execPath, [${JSON.stringify(komPath)}, 'boot', '--format=json'], { cwd: ${JSON.stringify(s.proj)}, env: process.env, stdio: ['pipe','ignore','pipe'] });`
+      + `let err=''; ch.stderr.on('data', d => err += d); ch.on('error', reject);`
+      + `ch.on('exit', c => c === 0 ? resolve() : reject(new Error(err)));`
+      + `ch.stdin.end(JSON.stringify({ cwd: ${JSON.stringify(s.proj)}, session_id: id })); });`
+      + `Promise.all([run('boot-a'), run('boot-b')]).then(() => process.exit(0)).catch(e => { console.error(e.message); process.exit(1); });`;
+    const both = spawnSync(process.execPath, ['-e', code], {
+      cwd: s.proj, encoding: 'utf8',
+      env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+    });
+    const lastver = JSON.parse(read(path.join(MEM(s), '.kom-lastver.json')) || '{}');
+    assert('R5-13 并发 boot 均成功', both.status === 0, both.stdout + both.stderr);
+    assert('R5-13 并发 boot 不互相覆盖会话映射', !!lastver.boots?.['boot-a'] && !!lastver.boots?.['boot-b'], JSON.stringify(lastver));
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const gitignore = path.join(s.proj, '.gitignore');
+    fs.rmSync(gitignore);
+    fs.mkdirSync(gitignore);
+    const r = kom(['init'], s);
+    assert('R5-14 不可读 gitignore 拒绝覆盖', r.code !== 0 && fs.statSync(gitignore).isDirectory(), r.out + r.err);
+  }
+
+  {
+    const s = sandbox();
+    kom(['init', '--global'], s);
+    const tools = path.join(KOM_DIR_FOR_TEST, `.selftest-force-tools-${process.pid}`);
+    fs.mkdirSync(path.join(tools, '.claude'), { recursive: true });
+    try {
+      const r = kom(['install', '--force'], s, { tools });
+      assert('R5-18 install --force 传给 init', r.code === 0 && fs.existsSync(path.join(tools, '.claude', 'CLAUDE.md')), r.out + r.err);
+    } finally {
+      fs.rmSync(tools, { recursive: true, force: true });
+    }
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const file = lockFileFor(MEM(s));
+    write(file, JSON.stringify({ token: 'project-lock', pid: process.pid, host: os.hostname(),
+      startedAt: Date.now() - process.uptime() * 1000, ts: Date.now(), cmd: 'hold' }));
+    try {
+      const r = kom(['unwire', '--project'], s);
+      assert('R5-19 项目指针使用项目层锁', r.code !== 0 && /另一 kom 进程/.test(r.err), r.out + r.err);
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  }
+}
+
+function G156() {
+  group('S2 R5-05/07/08/20/35：写侧结构与归档完整性');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const adr = `### 2026-11-01 · 相同决策\n\n- 背景：同一背景\n- 选项：A / B\n- 决定：B。\n- 原因：同一原因\n`;
+    write(path.join(MEM(s), 'decisions.md'), `# 决策\n\n${adr}\n${adr}`);
+    const before = read(path.join(MEM(s), 'decisions.md'));
+    const r = kom(['reflect', '--apply'], s);
+    assert('R5-05 ADR 整节不机械标废', r.code === 0 && read(path.join(MEM(s), 'decisions.md')) === before, r.out + r.err);
+    assert('R5-05 报告说明 ADR 跳过原因', r.out.includes('ADR') && r.out.includes('整节语义判断'), r.out);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'open-loops.md'), '# 未竟事项\n\n## 下一步\n\n- [x] 已完成\n  ```\n  代码原文\n```\n\n## 悬而未决\n\n- [ ] 后续标题仍可见\n');
+    const before = read(path.join(MEM(s), 'open-loops.md'));
+    const r = kom(['tidy'], s);
+    assert('R5-07 围栏跨块时整条留棒', r.code === 0 && read(path.join(MEM(s), 'open-loops.md')) === before, r.out + r.err + read(path.join(MEM(s), 'open-loops.md')));
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    const archive = path.join(MEM(s), 'open-loops-archive.md');
+    write(loops, '# 未竟事项\n\n## 下一步\n\n- [x] 单测通过\n');
+    kom(['tidy'], s);
+    write(loops, '# 未竟事项\n\n## 下一步\n\n- [x] 单测通过\n');
+    kom(['memver'], s);
+    kom(['tidy'], s);
+    assert('R5-08 同文第二批仍归档', ((read(archive) || '').match(/- \[x\] 单测通过/g) || []).length === 2, read(archive));
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    write(loops, '# 未竟事项\n\n## 当前焦点\n\n- [ ] 旧焦点\n  ```\n  焦点代码甲\n\n\n  焦点代码乙\n  ```\n\n## 下一步\n\n- [ ] 原有下一步\n');
+    const r = kom(['focus', '新焦点'], s);
+    const after = read(loops) || '';
+    assert('R5-20 焦点围栏原样归档', r.code === 0 && after.includes('焦点代码甲\n\n\n  焦点代码乙'), after);
+    assert('R5-20 归档不吞掉后续分区', after.includes('## 下一步') && after.includes('原有下一步'), after);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const day = (offset) => {
+      const d = new Date(Date.now() + offset * 86400000);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    write(path.join(MEM(s), 'log', `${day(0)}.md`), '# 日志\n\n## 完成\n- QuantumBanana 缺词候选\n');
+    write(path.join(MEM(s), 'log', `${day(-1)}.md`), '# 日志\n\n## 完成\n- QuantumBanana 缺词候选\n');
+    write(path.join(MEM(s), 'log', `${day(-2)}.md`), '# 日志\n\n## 完成\n- QuantumBanana 缺词候选\n');
+    const conventions = path.join(MEM(s), 'conventions.md');
+    write(conventions, '# 约定\n\n- 同一偏好条目足够长用于重复检测\n- 同一偏好条目足够长用于重复检测\n');
+    const before = read(conventions);
+    fs.rmSync(path.join(MEM(s), 'glossary.md'));
+    const r = kom(['reflect', '--apply', '--words'], s);
+    assert('R5-35 缺 glossary 在写盘前拒收', r.code !== 0 && read(conventions) === before, r.out + r.err);
+    assert('R5-35 拒收文案说明未写入', (r.out + r.err).includes('未写入任何重复条目标记'), r.out + r.err);
+  }
+}
+
+function G157() {
+  group('S4 R5-06/15/16/17：边界、兼容与线性解析');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const outside = path.join(s.dir, 'outside-memory');
+    write(path.join(outside, 'INDEX.md'), '# 私有项目\n');
+    write(path.join(outside, 'open-loops.md'), '# 私有接力棒\n');
+    const index = path.join(MEM(s), 'INDEX.md');
+    write(index, `${read(index)}\n关联层: ${outside}\n关联层: ../outside-memory\n`);
+    const r = kom(['recall'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('R5-06 绝对关联层被忽略', r.out.includes('关联层声明越界已忽略') && !r.out.includes(`RELATED ${outside}`), r.out);
+    assert('R5-06 父目录关联层被忽略', r.out.includes('越出项目根'), r.out);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'config.json'), '{"budget.presentedKB":16,"future.unknown":true}\n');
+    const value = kom(['config', 'budget.presentedKB'], s);
+    assert('未知键不抹掉合法项目覆盖', value.code === 0 && /budget\.presentedKB = 16/.test(value.out), value.out + value.err);
+    const recall = kom(['recall'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('未知键降级点名且不称全部回退', recall.out.includes('未知键已忽略，其余合法覆盖继续生效'), recall.out);
+  }
+
+  {
+    const pathological = `# a${' '.repeat(50000)}x`;
+    const started = Date.now();
+    const units = searchUnits(pathological);
+    const elapsed = Date.now() - started;
+    assert('R5-16 病态标题线性完成', elapsed < 2000 && units.length === 1, `${elapsed}ms`);
+    const heading = searchUnits('## 标题 ###')[0]?.headings?.[0]?.title;
+    assert('R5-16 标题尾部 # 仍正确剥离', heading === '标题', String(heading));
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const tag = spawnSync('git', ['update-ref', 'refs/tags/-evil', 'HEAD'], { cwd: s.proj, encoding: 'utf8' });
+    assert('R5-17 短横线 tag 夹具创建', tag.status === 0, tag.stderr);
+    const r = kom(['release', '0.0.84'], s);
+    assert('R5-17 release 不把 tag 当选项', r.code === 0, r.out + r.err);
+  }
+}
+
+function G158() {
+  group('P2 R5-21/22/23/26/28/33/36：正确性与边界清理');
+
+  assert('R5-26 非法日期统一返回 -1', daysBetween('not-a-date', '2026-11-26') === -1, '');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const duplicate = kom(['search', 'x', '--since', '2026-01-01', '--since', '2026-01-02'], s);
+    assert('R5-28 重复值开关拒收', duplicate.code !== 0 && /重复出现/.test(duplicate.err), duplicate.out + duplicate.err);
+    const badDay = kom(['search', 'x', '--since', '2026-02-30'], s);
+    assert('R5-33 since 校验真实日历', badDay.code !== 0 && /真实日历/.test(badDay.err), badDay.out + badDay.err);
+    const outside = path.join(s.dir, 'outside-eval.json');
+    write(outside, '{"schema":2,"cases":[]}\n');
+    const evalOutside = kom(['reflect', '--eval', '--eval-file', outside], s);
+    assert('R5-36 eval-file 越界拒收', evalOutside.code !== 0 && /只能指向当前项目记忆层/.test(evalOutside.err), evalOutside.out + evalOutside.err);
+    const outsideDir = path.join(s.dir, 'outside-eval-dir');
+    write(path.join(outsideDir, 'cases.json'), '{"schema":2,"cases":[]}\n');
+    const linkedDir = path.join(MEM(s), 'linked-eval');
+    fs.symlinkSync(outsideDir, linkedDir, process.platform === 'win32' ? 'junction' : 'dir');
+    const evalLinked = kom(['reflect', '--eval', '--eval-file', path.join(linkedDir, 'cases.json')], s);
+    assert('eval-file 符号链接真实路径越界拒收', evalLinked.code !== 0 && /真实路径越出/.test(evalLinked.err), evalLinked.out + evalLinked.err);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const externalA = path.join(s.dir, 'external-a');
+    const externalB = path.join(s.dir, 'external-b');
+    write(path.join(externalA, 'KEEP.md'), 'a');
+    write(path.join(externalB, 'KEEP.md'), 'b');
+    const link = path.join(MEM(s), 'linked-dir');
+    fs.symlinkSync(externalA, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const v1 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)?.[1];
+    fs.rmdirSync(link);
+    fs.symlinkSync(externalB, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const v2 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)?.[1];
+    assert('R5-21 符号链接目标变化进入指纹', !!v1 && !!v2 && v1 !== v2, `${v1} ${v2}`);
+    assert('R5-21 指纹不跟随链接删除目标', read(path.join(externalA, 'KEEP.md')) === 'a' && read(path.join(externalB, 'KEEP.md')) === 'b', '');
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    spawnSync('git', ['add', '.keep-memory'], { cwd: s.proj, encoding: 'utf8' });
+    spawnSync('git', ['commit', '-qm', 'init memory'], { cwd: s.proj, encoding: 'utf8' });
+    kom(['boot', '--format=json'], s, { input: JSON.stringify({ cwd: s.proj, session_id: 'cleanup-session' }) });
+    fs.appendFileSync(path.join(MEM(s), 'open-loops.md'), '\n- [ ] capture 清理探针\n');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    const captured = kom(['capture', '--hook'], s, { input: JSON.stringify({ cwd: s.proj, session_id: 'cleanup-session' }) });
+    assert('R5-22 capture 夹具落证据', captured.code === 0, captured.out + captured.err);
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const sessionDir = path.join(MEM(s), 'local', 'pending', 'sessions', day);
+    assert('R5-22 清理前证据存在', fs.existsSync(sessionDir), `${sessionDir}\n${captured.out}${captured.err}`);
+    kom(['memver'], s);
+    const logged = kom(['log', '清理已落盘证据', '--note'], s);
+    assert('R5-22 补日志后清理散场证据', logged.code === 0 && !fs.existsSync(sessionDir), logged.out + logged.err);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    const sameA = path.join(s.dir, 'a', 'same');
+    const sameB = path.join(s.dir, 'b', 'same');
+    fs.mkdirSync(sameA, { recursive: true });
+    fs.mkdirSync(sameB, { recursive: true });
+    kom(['init'], s, { cwd: sameA });
+    kom(['init'], s, { cwd: sameB });
+    const row = '- 2026-11-01 · 同名项目也必须参与跨项目模式比较 · 出处：test\n';
+    write(path.join(sameA, '.keep-memory', 'conventions.md'), `# 约定\n\n${row}`);
+    write(path.join(sameB, '.keep-memory', 'conventions.md'), `# 约定\n\n${row}`);
+    const r = kom(['status', '--cross'], s, { cwd: sameA });
+    assert('R5-25 同名目录仍参与跨项目聚类', r.out.includes('跨项目模式候选 1 组'), r.out);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const proj = { root: s.proj, memDir: MEM(s) };
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const logPath = path.join(MEM(s), 'log', `${day}.md`);
+    write(logPath, `# ${day}\n\n## 完成\n\n- 已补日志\n`);
+    const logTime = Date.now() - 10000;
+    fs.utimesSync(logPath, new Date(logTime), new Date(logTime));
+    const base = { firstAt: logTime, lastAt: logTime, runs: 1, files: [], commits: [] };
+    writeRecord(proj, day, 'flushed-session', { ...base, sessionStart: logTime - 10000, unflushed: false });
+    writeRecord(proj, day, 'later-session', { ...base, sessionStart: Date.now() + 60000, unflushed: true });
+    writeRecord(proj, day, 'unknown-session', { ...base, sessionStart: null, unflushed: true });
+    cleanupFlushedPending(proj);
+    assert('散场清理只删已归属的 flushed 场次', read(recordPath(proj, day, 'flushed-session')) === null);
+    assert('散场清理保留同日未收尾场次', read(recordPath(proj, day, 'later-session')) !== null);
+    assert('散场清理保留未知起点场次', read(recordPath(proj, day, 'unknown-session')) !== null);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'config.json'), '{"budget.presentedKB":16}\n');
+    const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'presented.mjs')).href;
+    const code = `const { recordPresented } = await import(${JSON.stringify(moduleUrl)});`
+      + `const fs = await import('node:fs');`
+      + `const proj = { root: ${JSON.stringify(s.proj)}, memDir: ${JSON.stringify(MEM(s))} };`
+      + `let firstTs = ''; let secondDrop = '';`
+      + `for (let i = 0; i < 3; i++) {`
+      + `recordPresented(proj, { cmd: 'search', shown: 1, items: [{ f: '.keep-memory/decisions.md', fp: 'aaaaaaaaaa' }], pad: 'x'.repeat(12000) });`
+      + `if (i === 0) firstTs = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl'))}, 'utf8').trim()).ts;`
+      + `if (i === 1) secondDrop = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(MEM(s), 'local', 'reflect', 'presented-pruned.json'))}, 'utf8')).droppedBefore;`
+      + `} process.stdout.write(JSON.stringify({ firstTs, secondDrop }));`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: s.proj, encoding: 'utf8', env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+    });
+    const info = JSON.parse(read(path.join(MEM(s), 'local', 'reflect', 'presented-pruned.json')) || 'null');
+    const witness = JSON.parse(r.stdout || '{}');
+    assert('R5-24 字节裁剪保留未知区间标记', r.status === 0 && !!info?.droppedBefore, r.stdout + r.stderr);
+    assert('R5-24 多次裁剪不把最早未知边界后移', witness.firstTs && witness.secondDrop === witness.firstTs && info.droppedBefore === witness.firstTs, JSON.stringify({ witness, info }));
+    assert('R5-24 裁剪后仍受字节上限约束', fs.statSync(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl')).size <= 16 * 1024, '');
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const other = sandbox({ git: true });
+    write(path.join(other.proj, 'other.md'), 'other');
+    const g = spawnSync('git', ['add', '.'], { cwd: other.proj, encoding: 'utf8' });
+    spawnSync('git', ['commit', '-qm', 'OTHERCOMMIT'], { cwd: other.proj, encoding: 'utf8' });
+    const boot = kom(['boot', '--cwd', other.proj], s);
+    assert('R5-23 boot 无项目记忆时 SCENE 取事件目录', boot.code === 0 && boot.out.includes('OTHERCOMMIT'), boot.out + boot.err);
+  }
+}
+
+function G159() {
+  group('架构债：JSONL 单点、纯读渲染与错误出口');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    const target = path.join(s.dir, 'concurrent.jsonl');
+    const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'jsonl.mjs')).href;
+    const runner = path.join(s.dir, 'jsonl-runner.mjs');
+    write(runner, `import { appendJsonl } from ${JSON.stringify(moduleUrl)};\n`
+      + `import { withBestEffortLock } from ${JSON.stringify(pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'lock.mjs')).href)};\n`
+      + `const worker = Number(process.argv[2]);\n`
+      + `const proj = { root: ${JSON.stringify(s.proj)}, memDir: ${JSON.stringify(path.join(s.proj, '.keep-memory'))} };\n`
+      + `withBestEffortLock(proj.memDir, 'jsonl-test', () => { for (let i = 0; i < 5; i++) appendJsonl(${JSON.stringify(target)}, { worker, i }); }, { waitMs: 3000 });\n`);
+    const code = `const { spawn } = require('node:child_process');`
+      + `const run = worker => new Promise((resolve, reject) => {`
+      + `const child = spawn(process.execPath, [${JSON.stringify(runner)}, String(worker)], { stdio: ['ignore','ignore','pipe'], env: process.env });`
+      + `let err = ''; child.stderr.on('data', d => err += d); child.on('error', reject); child.on('exit', c => c === 0 ? resolve() : reject(new Error(err))); });`
+      + `Promise.all([0,1,2,3].map(run)).then(() => process.exit(0)).catch(e => { console.error(e.message); process.exit(1); });`;
+    const r = spawnSync(process.execPath, ['-e', code], { cwd: s.proj, encoding: 'utf8' });
+    const lines = (read(target) || '').split(/\r?\n/).filter(Boolean);
+    assert('架构2 并发 JSONL 追加不丢行', r.status === 0 && lines.length === 20, `${r.stdout}${r.stderr}\n${lines.length}`);
+  }
+
+  assert('架构4 空路径不等价于 CWD', !samePath('', process.cwd()) && !samePath(process.cwd(), ''), '');
+  const recallSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'recall.mjs')) || '';
+  assert('架构3 recall 不再依赖 tidy 写侧', !/from\s+['"]\.\/tidy\.mjs['"]/.test(recallSrc), '');
+  for (const file of ['prefs.mjs', 'batch.mjs', 'config.mjs']) {
+    const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', file)) || '';
+    assert(`架构6 ${file} 不再同步 process.exit`, !/\bfail\(/.test(src), file);
+  }
+}
+
+export const groups = [{ n: 63, fn: G63 }, { n: 149, fn: G149 }, { n: 150, fn: G150 }, { n: 151, fn: G151 }, { n: 152, fn: G152 }, { n: 153, fn: G153 }, { n: 154, fn: G154 }, { n: 155, fn: G155 }, { n: 156, fn: G156 }, { n: 157, fn: G157 }, { n: 158, fn: G158 }, { n: 159, fn: G159 }];

@@ -62,7 +62,8 @@ export function scaffold(srcDir, destDir, vars, created = [], opts = {}) {
 
 // 盘符大小写与工作区检出路径的书写差异不应拆成两行登记
 export function samePath(a, b) {
-  const norm = (p) => { try { return path.resolve(String(p || '')); } catch { return String(p || ''); } };
+  if (!a || !b) return false;
+  const norm = (p) => { try { return path.resolve(String(p)); } catch { return String(p); } };
   const na = norm(a);
   const nb = norm(b);
   return na === nb || (process.platform === 'win32' && na.toLowerCase() === nb.toLowerCase());

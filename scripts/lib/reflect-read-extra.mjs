@@ -13,7 +13,7 @@ import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, toda
 import { projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
-import { fenceStates, glossaryCollectedTerms, itemBlocks } from './markdown.mjs';
+import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits } from './markdown.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
 
 // ---------- 反思候选检测（确定性子集）----------
@@ -34,11 +34,22 @@ function entryDate(text) {
 }
 
 // 单文件条目盘点：fence 内、占位行、过短键（<6 码点）不算条目
-function scanFileItems(memDir, f) {
+function scanFileItems(memDir, f, { adr = false } = {}) {
   const md = readForRewrite(path.join(memDir, f));
   const lines = md.split(/\r?\n/);
   const fence = fenceStates(lines);
   const byKey = new Map();
+  if (adr && f === 'decisions.md') {
+    for (const unit of searchUnits(md, { adr: true })) {
+      if (unit.type !== 'adr') continue;
+      const key = reflectEntryKey(unit.text);
+      if (key.length < 6) continue;
+      if (!byKey.has(key)) byKey.set(key, []);
+      byKey.get(key).push({ file: f, idx: [unit.start - 1], line: unit.start, raw: unit.text,
+        date: entryDate(unit.text), type: 'adr' });
+    }
+    return byKey;
+  }
   for (const b of itemBlocks(lines, 0, lines.length)) {
     if (fence[b.idx[0]]) continue;
     if (isPlaceholderLine(b.text)) continue;
@@ -70,7 +81,7 @@ export function findDuplicateGroupsIn(memDir, files, scan = null) {
     if (!readText(p)) continue;
     let byKey;
     // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable，「0 候选」与「文件读不到」可分
-    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    try { byKey = scanFileItems(memDir, f, { adr: true }); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
     if (scan) {
       scan.files++;
       for (const items of byKey.values()) scan.entries += items.length;

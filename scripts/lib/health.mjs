@@ -1,9 +1,9 @@
-import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, nowStamp, readForRewrite, todayStr, writeText } from './base.mjs';
+import { daysBetween, nowStamp, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { withBestEffortLock } from './lock.mjs';
+import { readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 
 export const HEALTH_FILE = 'local/reflect/health.jsonl';
 const LEDGER_FILES = {
@@ -29,12 +29,11 @@ function recordHealth(proj, ledger, kind, code = '') {
   try {
     withBestEffortLock(healthPath(proj), 'health', () => {
       const p = healthPath(proj);
-      const prev = readForRewrite(p) || '';
-      const row = { ts: nowStamp(), ledger, kind, ...(code ? { code } : {}) };
-      let lines = `${prev}${JSON.stringify(row)}\n`.split('\n').filter(Boolean);
+      const lines = readJsonlLines(p);
+      lines.push(JSON.stringify({ ts: nowStamp(), ledger, kind, ...(code ? { code } : {}) }));
       const maxBytes = cfgInt(proj, 'budget.healthLedgerKB') * 1024;
-      while (lines.length > 1 && Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8') > maxBytes) lines = lines.slice(1);
-      writeText(p, `${lines.join('\n')}\n`);
+      while (lines.length > 1 && Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8') > maxBytes) lines.shift();
+      writeJsonlLines(p, lines);
     });
   } catch { /* 健康账失败不递归上报 */ }
 }
@@ -57,28 +56,8 @@ export function observeLedgerWrite(proj, ledger, fn) {
   }
 }
 
-function parseLines(raw, valid) {
-  const rows = [];
-  let badLines = 0;
-  for (const line of String(raw || '').split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try {
-      const o = JSON.parse(line);
-      if (!valid(o)) badLines++;
-      else rows.push(o);
-    } catch { badLines++; }
-  }
-  return { rows, badLines };
-}
-
 function readLedger(file, valid) {
-  let raw;
-  try { raw = fs.readFileSync(file, 'utf8'); }
-  catch (e) {
-    if (e?.code === 'ENOENT') return { rows: [], badLines: 0, readFailures: 0 };
-    return { rows: [], badLines: 0, readFailures: 1 };
-  }
-  return { ...parseLines(raw, valid), readFailures: 0 };
+  return readJsonl(file, { valid });
 }
 
 export function readHealth(proj, opts = {}) {

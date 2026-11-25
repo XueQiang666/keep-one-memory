@@ -159,8 +159,8 @@ function G78() {
     assert('M5 手改跨项目键被点名', handGlobal.code === 1 && handGlobal.err.includes('跨项目参数'), handGlobal.out + handGlobal.err);
 
     write(path.join(MEM(s), 'config.json'), '{\n  "bogus.key": 1\n}\n');
-    const handUnknown = kom(['config'], s);
-    assert('M5 手改未知键被点名', handUnknown.code === 1 && handUnknown.err.includes('未知参数'), handUnknown.out + handUnknown.err);
+    const handUnknown = kom(['recall'], s);
+    assert('M5 手改未知键降级并点名', handUnknown.code === 0 && handUnknown.out.includes('未知参数') && handUnknown.out.includes('未知键已忽略'), handUnknown.out + handUnknown.err);
 
     write(path.join(MEM(s), 'config.json'), '{\n  "budget.loopsHardKB": 10\n}\n');
     const handRel = kom(['reflect'], s);

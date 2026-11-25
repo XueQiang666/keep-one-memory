@@ -111,6 +111,8 @@ function G54() {
       '# 决策\n\n'
       + `### ${DAYS_AGO(14)} · 提交规范\n\n- 背景：多人协作\n\n- 决定：提交信息用中文，type 用英文前缀\n\n`
       + `### ${DAYS_AGO(3)} · 提交规范补充\n\n- 决定：提交信息用中文，type 用英文前缀\n`);
+    write(path.join(MEM(s), 'conventions.md'),
+      '# 约定\n\n- 2026-11-01 · 重复偏好甲 · 出处：test\n- 2026-11-02 · 重复偏好甲 · 出处：test\n');
     write(path.join(MEM(s), 'open-loops.md'),
       '# 未竟事项\n\n## 当前焦点\n\n- [ ] 日常\n\n'
       + `## 悬而未决\n\n- [ ] 疑似倾向 zod 做校验 [待确认]（${DAYS_AGO(30)}）\n`);
@@ -148,7 +150,7 @@ function G54() {
     const before = read(path.join(MEM(s), 'decisions.md'));
     const r = kom(['reflect'], s);
     assert('R2 dry-run 退出码 0', r.code === 0, r.out + r.err);
-    assertIncludes('R2 重复结论候选', r.out, '提交信息用中文');
+    assertIncludes('R2 重复结论候选', r.out, '重复偏好甲');
     assertIncludes('R2 老化待确认候选', r.out, '[待确认]');
     assertIncludes('R2 缺词候选', r.out, '燃料池');
     assert('R2 dry-run 不改决策', read(path.join(MEM(s), 'decisions.md')) === before, '决策文件被修改');
@@ -158,14 +160,16 @@ function G54() {
     const r2 = kom(['reflect', '--apply'], s);
     assert('R2 apply 退出码 0', r2.code === 0, r2.out + r2.err);
     const dec = read(path.join(MEM(s), 'decisions.md')) || '';
+    const conv = read(path.join(MEM(s), 'conventions.md')) || '';
     const glo = read(path.join(MEM(s), 'glossary.md')) || '';
-    assert('R2 旧条目已标废弃', dec.includes(`[已废弃 ${TODAY}]`), dec);
-    assert('R2 最新条目原样保留', dec.includes(`### ${DAYS_AGO(3)} · 提交规范补充`), dec);
-    assert('R2 只标记不删除（旧正文保留）', dec.includes('背景：多人协作'), dec);
+    assert('R2 普通列表旧条目已标废弃', conv.includes(`[已废弃 ${TODAY}]`), conv);
+    assert('R2 ADR 不机械标废', !dec.includes(`[已废弃 ${TODAY}]`), dec);
+    assert('R2 最新条目原样保留', conv.includes('2026-11-02 · 重复偏好甲'), conv);
+    assert('R2 只标记不删除（旧正文保留）', conv.includes('2026-11-01 · 重复偏好甲'), conv);
     assert('R2 缺词候选不自动落表', !glo.includes('燃料池'), glo);
     assert('R2 apply 幂等（重复申请无新增标记）', kom(['reflect', '--apply'], s).code === 0);
-    const dec2 = read(path.join(MEM(s), 'decisions.md')) || '';
-    assert('R2 幂等后废弃标记不翻倍', (dec2.match(/\[已废弃/g) || []).length === 1, dec2);
+    const conv2 = read(path.join(MEM(s), 'conventions.md')) || '';
+    assert('R2 幂等后废弃标记不翻倍', (conv2.match(/\[已废弃/g) || []).length === 1, conv2);
 
     // --apply --words：缺词候选登记为 glossary「待补定义」行（只登记不撰写，幂等）
     const s4 = setup();
@@ -571,12 +575,18 @@ function G61() {
     assert('C1 主文件废弃条目已搬走', !read(prof).includes('废弃条目 0'), read(prof));
     assert('C1 归档保留历史与新增', read(arc).includes('HISTORY_ROW') && read(arc).includes('废弃条目 0'), read(arc));
     assert('C1 归档带幂等标记', /kom-tidy:[0-9a-f]{10}/.test(read(arc)), read(arc));
-    // 模拟「归档写成功、主文件没写成」：主文件恢复为轮转前，归档已含同批原文
-    write(prof, original);
-    const r2 = kom(['tidy', '--global'], s);
+    // 真实 kill 在归档已写、主文件未写时；pending marker 保留，重跑只清理主文件
+    const crash = globalProfileSandbox();
+    const crashProf = path.join(crash.home, 'profile.md');
+    const crashArc = path.join(crash.home, 'profile-archive.md');
+    write(crashProf, original);
+    write(crashArc, '# profile 归档\n- HISTORY_ROW\n');
+    const killed = kom(['tidy', '--global'], crash, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'tidy-global-source' } });
+    assert('C1 崩溃 kill 发生在主文件写入前', killed.code !== 0 && read(crashProf) === original && read(crashArc)?.includes('废弃条目 0'), killed.out + killed.err);
+    const r2 = kom(['tidy', '--global'], crash);
     assert('C1 半状态重跑退出码 0', r2.code === 0, r2.out + r2.err);
-    assert('C1 半状态重跑不重复追加', (read(arc).match(/废弃条目 0/g) || []).length === 1, read(arc));
-    assert('C1 半状态重跑清理主文件', !read(prof).includes('废弃条目 0'), read(prof));
+    assert('C1 半状态重跑不重复追加', (read(crashArc).match(/废弃条目 0/g) || []).length === 1, read(crashArc));
+    assert('C1 半状态重跑清理主文件', !read(crashProf).includes('废弃条目 0'), read(crashProf));
   }
 
   // 2) 归档不可读：明确失败，归档与主文件都不动
@@ -926,8 +936,7 @@ function G70() {
   const root = KOM_DIR_FOR_TEST;
   const doc = p => read(path.join(root, p)) || '';
   const cmds = Object.keys(CMD_SWITCHES);
-  const src = doc('scripts/kom.mjs');
-  const usage = src.slice(src.indexOf('function usage()'), src.indexOf('const argv = process.argv'));
+  const usage = doc('scripts/lib/usage.mjs');
   const used = new Set([...usage.matchAll(/\bkom\s+([a-z][a-z0-9-]*)/g)].map(m => m[1]).filter(x => x !== 'batch'));
   const missingInUsage = cmds.filter(c => !used.has(c));
   const extraInUsage = [...used].filter(c => !cmds.includes(c));

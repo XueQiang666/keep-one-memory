@@ -154,24 +154,40 @@ export function layerTargets(memDir, prefix) {
 
 // INDEX.md「关联层:」声明（包-书两层场景）：值 = 相对项目根的记忆目录路径，空白分隔可多个。
 // 目录须像记忆层（有 open-loops.md 或 INDEX.md）才收，坏路径静默跳过——声明是辅助，不阻塞主检索
-export function relatedLayers(proj) {
+function relatedLayerDeclarations(proj) {
   const md = readText(path.join(proj.memDir, 'INDEX.md'));
-  if (!md) return [];
-  const out = [];
+  if (!md) return { valid: [], problems: [] };
+  const valid = [];
+  const problems = [];
   for (const l of md.split(/\r?\n/)) {
     const m = l.match(/^\s*(?:[-*]\s*)?关联层[：:]\s*(.+)$/);
     if (!m) continue;
-    // 带空格的层目录路径用引号包起（F-08）：Windows 目录名含空格常见，裸空白拆分会把路径
-    // 劈成两个不存在路径再被「坏路径静默跳过」丢掉。无引号仍按空白拆分，向后兼容。
     for (const raw of (m[1].match(/"[^"]*"|\S+/g) || []).map(t => t.replace(/^"|"$/g, ''))) {
       if (!raw) continue;
+      if (path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw)) {
+        problems.push({ raw, reason: '绝对路径' });
+        continue;
+      }
       const dir = path.resolve(proj.root, raw);
+      const rel = path.relative(proj.root, dir);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        problems.push({ raw, reason: '越出项目根' });
+        continue;
+      }
       if (samePath(dir, proj.memDir)) continue;
       if ((exists(path.join(dir, 'open-loops.md')) || exists(path.join(dir, 'INDEX.md')))
-        && !out.some(x => samePath(x, dir))) out.push(dir);
+        && !valid.some(x => samePath(x, dir))) valid.push(dir);
     }
   }
-  return out;
+  return { valid, problems };
+}
+
+export function relatedLayerProblems(proj) {
+  return relatedLayerDeclarations(proj).problems;
+}
+
+export function relatedLayers(proj) {
+  return relatedLayerDeclarations(proj).valid;
 }
 
 // ---------- glossary 查询扩展（确定性，P0.5）----------
@@ -473,7 +489,7 @@ export function cmdSearch(args) {
   const until = String(args.options?.until || '').trim();
   const asOf = String(args.options?.['as-of'] || '').trim();
   for (const [k, v] of [['since', since], ['until', until]]) {
-    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw userError(`--${k} 需要 YYYY-MM-DD 日期（收到：${v}）`);
+    if (v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !validDay(v))) throw userError(`--${k} 需要真实日历日期 YYYY-MM-DD（收到：${v}）`);
   }
   if (since && until && since > until) throw userError(`--since ${since} 晚于 --until ${until}：区间为空`);
   // as-of 是「回到某一天」：形状合法但日历不存在（如 2026-02-30）会让结果静默变空，必须拒收

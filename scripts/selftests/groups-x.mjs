@@ -229,28 +229,19 @@ function G131() {
     assert(`B21 ${f} 引用共享护栏而非自带一份`, /assertEditorWriteSafe\(/.test(libSrc(f)), f);
   }
 
-  // ---------- B21 行为：hook install 写真实编辑器配置，护栏必须拦在写盘之前 ----------
+  // ---------- B21 行为：hook install 写临时目录外配置，护栏必须拦在写盘之前 ----------
   {
-    let homedirUnderTmp = false;
-    try {
-      const rel = path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(os.homedir()));
-      homedirUnderTmp = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-    } catch { /* 保守按不在临时目录处理 */ }
-    const probe = path.join(os.homedir(), '.workbuddy', 'settings.json');
+    const tools = path.join(KOM_DIR_FOR_TEST, `.selftest-tools-never-written-${process.pid}`);
+    const probe = path.join(tools, '.workbuddy', 'settings.json');
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    if (!homedirUnderTmp) {
-      const before = read(probe);
-      const r = kom(['hook', 'install', '--target=workbuddy'], s, { home: s.home, tools: os.homedir() });
-      assert('B21 hook install 临时目录 home 拒写退出码 1',
-        r.code === 1 && (r.out + r.err).includes('拒写'), r.out + r.err);
-      assertIncludes('B21 hook 拒写点名测试环境变量出路', r.out + r.err, 'unset KOM_HOME');
-      assertIncludes('B21 hook 拒写给 --force 出路', r.out + r.err, '--force');
-      assert('B21 拒写发生在写盘之前（真实配置零改动）', read(probe) === before, probe);
-    } else {
-      assert('B21 homedir 在临时目录 → 护栏形态不适用（跳过）', true, '');
-    }
+    const r = kom(['hook', 'install', '--target=workbuddy'], s, { home: s.home, tools });
+    assert('B21 hook install 临时目录 home 拒写退出码 1',
+      r.code === 1 && (r.out + r.err).includes('拒写'), r.out + r.err);
+    assertIncludes('B21 hook 拒写点名测试环境变量出路', r.out + r.err, 'unset KOM_HOME');
+    assertIncludes('B21 hook 拒写给 --force 出路', r.out + r.err, '--force');
+    assert('B21 拒写发生在写盘之前（目标零创建）', !fs.existsSync(tools), tools);
   }
 
   // ---------- B21 行为：沙箱两边都在临时目录时不得误拦，hook 照常安装 ----------
@@ -367,15 +358,16 @@ function G133() {
     assert('F2-b 配置修好后 recall 退出 0 且无降级提示',
       r2.code === 0 && !/降级提示/.test(r2.out), `code=${r2.code} ${r2.out}`);
 
-    // ---------- 用户输入类：未知参数不降级，退出 1 给中文原因 ----------
+    // ---------- 未知参数：向后兼容降级，退出 0 并显式提示 ----------
     write(cfgFile, '{"notAParam": 1}\n');
     const r3 = kom(['recall'], s);
-    assert('F2-b 未知参数不降级（退出码 1）', r3.code === 1, `code=${r3.code}`);
+    assert('F2-b 未知参数降级退出码 0', r3.code === 0, `code=${r3.code} ${r3.out}${r3.err}`);
     assertIncludes('F2-b 未知参数给中文原因', r3.out + r3.err, '未知参数 notAParam');
-    assert('F2-b 未知参数不吞成降级', !/降级提示/.test(r3.out + r3.err), r3.out + r3.err);
+    assertIncludes('F2-b 未知参数忽略后继续', r3.out, '未知键已忽略');
 
     // ---------- 用户输入类：kom config set 值非法仍退出 1 ----------
     write(cfgFile, '{}\n');
+    kom(['memver'], s);
     const r4 = kom(['config', 'set', 'budget.logDailyCapKB', '大', '--basis', '测试依据指标'], s);
     assert('F2-b config set 值非法退出码 1', r4.code === 1, `code=${r4.code} ${r4.out}${r4.err}`);
     assertIncludes('F2-b config set 值非法给中文原因', r4.out + r4.err, '整数');

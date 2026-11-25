@@ -7,7 +7,7 @@ import os from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 
-import { CWD, GLOBAL_HOME, eolOf, exists, fail, info, ok, oneline, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { CWD, GLOBAL_HOME, eolOf, exists, info, ok, oneline, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { findProject } from './project.mjs';
 import { STALE_DISMISS_DAYS, STALE_DISMISS_FILE } from './stale.mjs';
@@ -21,7 +21,7 @@ export const PREF_STALE_DAYS = 14;
 
 // --style → coding-style.md，--tool → toolchain.md，缺省 profile.md；两者互斥
 export function prefTarget(args) {
-  if (args.flags.style && args.flags.tool) fail('--style 与 --tool 互斥：一次只落一份文件');
+  if (args.flags.style && args.flags.tool) throw userError('--style 与 --tool 互斥：一次只落一份文件');
   if (args.flags.style) return 'coding-style.md';
   if (args.flags.tool) return 'toolchain.md';
   return 'profile.md';
@@ -60,9 +60,9 @@ function writeRecords(file, rows) {
 
 function prefSection(args) {
   const raw = args.options.sec;
-  if (raw != null && /[\r\n]/.test(raw)) fail('--sec 不能包含换行');
+  if (raw != null && /[\r\n]/.test(raw)) throw userError('--sec 不能包含换行');
   const sec = oneline(raw || '').trim();
-  if (sec.length > 80) fail('--sec 不能超过 80 个字符');
+  if (sec.length > 80) throw userError('--sec 不能超过 80 个字符');
   return sec || '其他偏好';
 }
 
@@ -79,9 +79,9 @@ function appendPrefEntry(file, entry, targetSec) {
   const lines = raw.split(/\r?\n/);
   const claim = prefClaimOf(entry);
   const dupIdx = lines.findIndex(l => prefClaimOf(l) === claim);
-  if (dupIdx !== -1) fail(`已有同文条目（${file} 第 ${dupIdx + 1} 行）：${lines[dupIdx].trim()}\n`
+  if (dupIdx !== -1) throw userError(`已有同文条目（${file} 第 ${dupIdx + 1} 行）：${lines[dupIdx].trim()}\n`
     + '  kom pref 只追加不合并；要补充证据请直接编辑该条目');
-  const hi = lines.findIndex(l => l.startsWith('## ') && l.slice(3).toLowerCase().includes(targetSec.toLowerCase()));
+  const hi = lines.findIndex(l => l.startsWith('## ') && l.slice(3).trim().toLowerCase() === targetSec.toLowerCase());
   if (hi === -1) {
     while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
     lines.push('', `## ${targetSec}`, '', entry);
@@ -109,7 +109,7 @@ function clearStaleDismiss() {
 }
 
 function queuePref(text, args) {
-  if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+  if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
   const file = prefTarget(args);
   const sec = prefSection(args);
   const src = oneline(args.options.src || '');
@@ -119,14 +119,14 @@ function queuePref(text, args) {
   const raw = readForRewrite(path.join(GLOBAL_HOME, file)) || '';
   const rawLines = raw.split(/\r?\n/);
   const dupIdx = rawLines.findIndex(l => prefClaimOf(l) === claim);
-  if (dupIdx !== -1) fail(`已有同文条目（${file} 第 ${dupIdx + 1} 行）：${rawLines[dupIdx].trim()}\n`
+  if (dupIdx !== -1) throw userError(`已有同文条目（${file} 第 ${dupIdx + 1} 行）：${rawLines[dupIdx].trim()}\n`
     + '  kom pref 只追加不合并；要补充证据请直接编辑该条目');
   const secs = raw.split(/\r?\n/).filter(l => l.startsWith('## ')).map(l => l.slice(3).trim()).filter(Boolean);
   info(`目标：${file} → ${sec}（现有节：${secs.length ? secs.join(' / ') : '（无）'}）`);
   const queueFile = PREF_QUEUE_FILE();
   const rows = readRecords(queueFile);
   if (rows.some(r => r.file === file && r.claim === claim && r.sec === sec && r.src === src)) {
-    fail('同一偏好已在待审队列中');
+    throw userError('同一偏好已在待审队列中');
   }
   const id = randomBytes(6).toString('hex');
   const entry = prefEntry(claim, src);
@@ -145,23 +145,23 @@ function queuePref(text, args) {
 
 async function approvePref(id) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    fail('偏好批准必须在交互终端执行；agent 或非交互环境不得代批');
+    throw userError('偏好批准必须在交互终端执行；agent 或非交互环境不得代批');
   }
-  if (!/^[a-f0-9]{12}$/.test(id)) fail('待审编号必须是 12 位小写十六进制');
+  if (!/^[a-f0-9]{12}$/.test(id)) throw userError('待审编号必须是 12 位小写十六进制');
   const queueFile = PREF_QUEUE_FILE();
   const pending = readRecords(queueFile).find(r => r.id === id);
-  if (!pending) fail(`待审队列不存在编号 ${id}`);
+  if (!pending) throw userError(`待审队列不存在编号 ${id}`);
   process.stdout.write(`\n待批准全局偏好\n  来源项目：${pending.sourceProject}\n  目标文件：${pending.file}\n  分类：${pending.sec}\n  原文：${pending.claim}${pending.src ? `\n  出处：${pending.src}` : ''}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   let answer = '';
   try { answer = (await rl.question(`输入 approve ${id} 确认：`)).trim(); }
   finally { rl.close(); }
-  if (answer !== `approve ${id}`) fail('批准口令不匹配，未写入全局偏好');
+  if (answer !== `approve ${id}`) throw userError('批准口令不匹配，未写入全局偏好');
 
   lockForCommand(GLOBAL_HOME, 'pref approve');
   const rows = readRecords(queueFile);
   const current = rows.find(r => r.id === id);
-  if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) fail('待审条目在确认期间已变化，请重新查看');
+  if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) throw userError('待审条目在确认期间已变化，请重新查看');
   const entry = current.entry;
   appendPrefEntry(current.file, entry, current.sec);
   writeRecords(PREF_APPROVALS_FILE(), [...readRecords(PREF_APPROVALS_FILE()), {
@@ -208,19 +208,19 @@ export function approvedPrefHashes(file) {
 export async function cmdPref(text, args) {
   text = (text || '').trim();
   if (args.flags['stale-ok']) {
-    if (text || args.options.approve) fail('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
-    if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+    if (text || args.options.approve) throw userError('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
+    if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
     lockForCommand(GLOBAL_HOME, 'pref --stale-ok');
     writeText(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'pref --stale-ok' }));
     ok(`全局偏好层停滞提醒已消音 ${STALE_DISMISS_DAYS} 天（写入新 pref 自然恢复提醒周期）`);
     return;
   }
   if (args.options.approve) {
-    if (text) fail('--approve 不能同时带偏好正文');
+    if (text) throw userError('--approve 不能同时带偏好正文');
     await approvePref(String(args.options.approve));
     return;
   }
-  if (!text) fail('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
+  if (!text) throw userError('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
     + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）\n'
     + '  批准：kom pref --approve <编号>（仅交互终端）');
   queuePref(text, args);

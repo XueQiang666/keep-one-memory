@@ -19,8 +19,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DAY_MS, TEMPLATES, fail, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, TEMPLATES, fail, nowStamp, readText, todayStr, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
+import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 import { memVersion } from './memory.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { pairwiseClusters, pairwisePairs } from './pairwise.mjs';
@@ -270,7 +271,7 @@ export function judgeScale(rows) {
 export function appendScaleRecords(proj, run, ts, rows) {
   withBestEffortLock(proj.memDir, 'scale', () => {
     const p = scalePath(proj);
-    const prev = (readForRewrite(p) || '').split(/\r?\n/).filter(Boolean);
+    const prev = readJsonlLines(p);
     const all = [...prev, ...rows.map(r => JSON.stringify({ cmd: 'bench-scale', ts, run, ...r }))];
     // 按「整次运行」截断：切在半次运行中间，status 会拿残档判定（例如只剩 20000 之外的小档 → 谎报「未覆盖」）
     const order = [];
@@ -283,7 +284,7 @@ export function appendScaleRecords(proj, run, ts, rows) {
       byRun.get(id).push(line);
     }
     const kept = order.slice(-SCALE_LEDGER_RUNS).flatMap(id => byRun.get(id));
-    writeText(p, kept.length ? `${kept.join('\n')}\n` : '');
+    writeJsonlLines(p, kept);
   });
 }
 

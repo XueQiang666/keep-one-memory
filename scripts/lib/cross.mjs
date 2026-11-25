@@ -34,7 +34,7 @@ export const CROSS_MIN_LEN = 12;
 // 算法单点在 text-sim.mjs（global-tidy 的并条候选共用；避免 tidy 经 cross 依赖读侧）
 export { grams, jaccard } from './text-sim.mjs';
 
-function appendEntries(out, project, memDir, file, decisionsOnly) {
+function appendEntries(out, project, projectName, memDir, file, decisionsOnly) {
   const md = readText(path.join(memDir, file));
   if (!md) return;
   const lines = stripComments(md).split(/\r?\n/);
@@ -44,7 +44,7 @@ function appendEntries(out, project, memDir, file, decisionsOnly) {
     if (decisionsOnly && !/^-\s*决定[：:]/.test(line.trim())) return;
     const body = entryBody(line);
     if (!body || body.length < CROSS_MIN_LEN) return;
-    out.push({ project, file, line: i + 1, text: body, grams: grams(body) });
+    out.push({ project, projectName, file, line: i + 1, text: body, grams: grams(body) });
   });
 }
 
@@ -83,8 +83,8 @@ export function findCrossProjectPatterns(proj = null) {
   const entries = [];
   for (const r of uniqueRows) {
     const memDir = path.join(r.root, r.mem);
-    appendEntries(entries, r.name, memDir, 'conventions.md', false);
-    appendEntries(entries, r.name, memDir, 'decisions.md', true);
+    appendEntries(entries, r.root, r.name, memDir, 'conventions.md', false);
+    appendEntries(entries, r.root, r.name, memDir, 'decisions.md', true);
   }
   scanned.entries = entries.length;
   const cap = pairwiseMaxEntries(proj);
@@ -103,8 +103,8 @@ export function findCrossProjectPatterns(proj = null) {
   const result = [];
   for (const idxs of clusters) {
     const members = idxs.map(i => entries[i]);
-    const projects = [...new Set(members.map(m => m.project))];
-    if (projects.length < 2) continue;
+    if (new Set(members.map(m => m.project)).size < 2) continue;
+    const projects = [...new Set(members.map(m => m.projectName))];
     // 代表文本：取最短的一条（最短通常是最凝练的表述）；sample 只用于展示
     const sample = members.map(m => m.text).sort((a, b) => a.length - b.length)[0];
     // 已提升判定：簇内任一条与全局条目高度相似即跳过（避免反复提名已经进全局层的东西）。

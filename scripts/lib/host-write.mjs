@@ -1,0 +1,148 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+
+import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, userError, writeText } from './base.mjs';
+import { samePath } from './project.mjs';
+
+export function hostConflict(statusOrMessage, message) {
+  const status = typeof statusOrMessage === 'number' ? statusOrMessage : 409;
+  const err = new Error(typeof statusOrMessage === 'number' ? message : statusOrMessage);
+  err.httpStatus = status;
+  return err;
+}
+
+export function pathIdentity(target) {
+  try {
+    const st = fs.lstatSync(target);
+    return `${st.dev}:${st.ino}:${st.mtimeMs}`;
+  } catch { return null; }
+}
+
+export function assertHostChangesCurrent(changes) {
+  for (const change of changes) {
+    if (change.type === 'file-write' || change.type === 'file-delete') {
+      if (readForRewrite(change.target) !== change.before) {
+        throw hostConflict(`目标在预演后被外部修改，已拒绝应用：${change.target}`);
+      }
+      continue;
+    }
+    let current = null;
+    try { current = fs.lstatSync(change.target); } catch { /* 不存在 */ }
+    if (change.type === 'link-create' && current) {
+      throw hostConflict(`链接目标在预演后被外部创建，已拒绝应用：${change.target}`);
+    }
+    if (change.type === 'link-delete' && current && !current.isSymbolicLink()) {
+      throw hostConflict(`删除目标在预演后已不是符号链接，已拒绝应用：${change.target}`);
+    }
+    if ((change.type === 'link-delete' || change.type === 'dir-delete') && !current) {
+      throw hostConflict(`删除目标在预演后已被外部移除，已拒绝应用：${change.target}`);
+    }
+    if (change.type === 'dir-delete' && change.beforeStat && pathIdentity(change.target) !== change.beforeStat) {
+      throw hostConflict(`目录目标在预演后已被替换，已拒绝递归删除：${change.target}`);
+    }
+  }
+}
+
+export function createHostBackup(changes, plans, label = 'host') {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dir = path.join(GLOBAL_HOME, 'local', `${label}-backup`, `${stamp}-${randomBytes(4).toString('hex')}`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const manifest = { createdAt: new Date().toISOString(), plans: plans.map(p => p.id || String(p)), targets: [] };
+  let seq = 0;
+  const backupTree = (target, dest) => {
+    for (const row of fs.readdirSync(target, { withFileTypes: true })) {
+      const src = path.join(target, row.name);
+      const out = path.join(dest, row.name);
+      if (row.isDirectory()) {
+        fs.mkdirSync(out, { recursive: true });
+        backupTree(src, out);
+      } else if (row.isFile()) {
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.copyFileSync(src, out);
+      }
+    }
+  };
+  for (const change of changes) {
+    if (change.type.startsWith('file')) {
+      const name = `${String(++seq).padStart(2, '0')}-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}-${path.basename(change.target)}`;
+      if (change.before !== null) writeText(path.join(dir, name), change.before);
+      manifest.targets.push({ type: change.type, target: change.target, backup: change.before === null ? null : name });
+    } else if (change.type === 'dir-delete' && exists(change.target)) {
+      const name = `${String(++seq).padStart(2, '0')}-dir-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}`;
+      const dest = path.join(dir, name);
+      fs.mkdirSync(dest, { recursive: true });
+      backupTree(change.target, dest);
+      change.backupRoot = dir;
+      change.backupDir = name;
+      manifest.targets.push({ type: change.type, target: change.target, backup: name });
+    } else {
+      manifest.targets.push({ type: change.type, target: change.target, source: change.source || SKILL_DIR });
+    }
+  }
+  writeText(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return { dir, manifest };
+}
+
+export function applyHostChange(change) {
+  if (change.type === 'file-write') writeText(change.target, change.after);
+  else if (change.type === 'file-delete') fs.rmSync(change.target, { force: true });
+  else if (change.type === 'link-create') {
+    fs.mkdirSync(path.dirname(change.target), { recursive: true });
+    fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+  } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
+  else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
+  else throw userError(`未知变更类型：${change.type}`);
+}
+
+export function verifyHostChange(change) {
+  if (change.type === 'file-write') {
+    if (readForRewrite(change.target) !== change.after) throw new Error(`写入复核失败：${change.target}`);
+  } else if (change.type === 'file-delete') {
+    if (exists(change.target)) throw new Error(`删除复核失败：${change.target}`);
+  } else if (change.type === 'link-create') {
+    let real = null;
+    try { real = fs.realpathSync(change.target); } catch { /* 失效 */ }
+    if (!real || !samePath(real, change.source)) throw new Error(`链接复核失败：${change.target}`);
+  } else if (change.type === 'link-delete') {
+    try { fs.lstatSync(change.target); throw new Error(`链接删除复核失败：${change.target}`); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+  } else if (change.type === 'dir-delete') {
+    if (exists(change.target)) throw new Error(`目录删除复核失败：${change.target}`);
+  }
+}
+
+export function rollbackHostChanges(changes) {
+  for (const change of [...changes].reverse()) {
+    try {
+      if (change.type === 'file-write' || change.type === 'file-delete') {
+        if (change.before === null) fs.rmSync(change.target, { force: true });
+        else writeText(change.target, change.before);
+      } else if (change.type === 'link-create') fs.rmSync(change.target, { force: true });
+      else if (change.type === 'link-delete') {
+        fs.mkdirSync(path.dirname(change.target), { recursive: true });
+        fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+      } else if (change.type === 'dir-delete') {
+        fs.mkdirSync(change.target, { recursive: true });
+        if (change.backupRoot && change.backupDir) {
+          fs.cpSync(path.join(change.backupRoot, change.backupDir), change.target, { recursive: true });
+        }
+      }
+    } catch { /* 外层保留备份路径 */ }
+  }
+}
+
+export function applyHostChanges(changes, opts = {}) {
+  assertHostChangesCurrent(changes);
+  const backup = createHostBackup(changes, opts.plans || [], opts.label || 'host');
+  try {
+    for (const change of changes) applyHostChange(change);
+    for (const change of changes) verifyHostChange(change);
+    return backup;
+  } catch (err) {
+    rollbackHostChanges(changes);
+    err.message = `${err.message}\n已尝试回滚；备份保留在：${backup.dir}`;
+    throw err;
+  }
+}

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, eolOf, envError, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { CWD, eolOf, envError, exists, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { GLOBAL_HOME } from './base.mjs';
 import { globalDismissPath, isGlobalScopeKey, projectDismissPath, readDismissedAt, writeDismissedAt } from './candidates.mjs';
 import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, syncDismissExport, writeLearnedTable, readLearned } from './learned.mjs';
@@ -198,9 +198,11 @@ function deprecateLine(raw, today) {
 
 export function applyMergeDuplicates(proj, dups, today) {
   let marked = 0;
+  let skipped = 0;
   const touched = [];
   for (const f of [...new Set(dups.map(g => g.file))]) {
     const groups = dups.filter(g => g.file === f);
+    if (f === 'decisions.md') { skipped += groups.length; continue; }
     const md = readForRewrite(path.join(proj.memDir, f));
     const lines = md.split(/\r?\n/);
     const eol = eolOf(md);
@@ -231,7 +233,7 @@ export function applyMergeDuplicates(proj, dups, today) {
     writeText(path.join(proj.memDir, f), out);
     touched.push(f);
   }
-  return { marked, touched };
+  return { marked, touched, skipped };
 }
 
 // ---------- 命令入口 ----------
@@ -242,6 +244,7 @@ export function applyAppendMissingTerms(proj, missing, today) {
   if (!missing.length) return { added: 0 };
   const p = path.join(proj.memDir, 'glossary.md');
   const md = readForRewrite(p);
+  if (!md) throw userError('glossary.md 不存在，无法登记缺词候选');
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const existing = new Set(glossaryTerms(proj).map(t => t.toLowerCase()));
@@ -548,9 +551,29 @@ function evalMissingToken(proj, c, q) {
 export function cmdEval(proj, args) {
   const explicit = args.options['eval-file'];
   const regen = !!args.flags.regen;
-  if (explicit && regen) fail('--eval-file 指向的查询集不会被重建：--regen 只作用于自动生成的查询集');
+  if (explicit && regen) throw userError('--eval-file 指向的查询集不会被重建：--regen 只作用于自动生成的查询集');
   let rel = explicit ? String(explicit).replace(/\\/g, '/') : '';
   let source = 'explicit';
+  if (explicit) {
+    const target = path.resolve(proj.memDir, rel);
+    const inside = path.relative(proj.memDir, target);
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) {
+      throw userError('--eval-file 只能指向当前项目记忆层内的查询集');
+    }
+    let realMem;
+    let realTarget;
+    try {
+      realMem = fs.realpathSync(proj.memDir);
+      realTarget = fs.realpathSync(target);
+    } catch {
+      throw userError('--eval-file 必须指向已存在的查询集文件');
+    }
+    const realInside = path.relative(realMem, realTarget);
+    if (!realInside || realInside.startsWith('..') || path.isAbsolute(realInside)) {
+      throw userError('--eval-file 的真实路径越出当前项目记忆层');
+    }
+    rel = inside.split(path.sep).join('/');
+  }
   if (!rel) {
     if (readText(path.resolve(proj.memDir, EVAL_DEFAULT_FILE))) { rel = EVAL_DEFAULT_FILE; source = 'user'; }
     else {
@@ -738,7 +761,7 @@ function cmdDismiss(args, proj, opts = {}) {
   const dismiss = (args.options.dismiss || '').trim();
   const undismiss = (args.options.undismiss || '').trim();
   if (args.flags['list-dismissed']) {
-    if (dismiss || undismiss) fail('--list-dismissed 不与 --dismiss/--undismiss 同用');
+    if (dismiss || undismiss) throw userError('--list-dismissed 不与 --dismiss/--undismiss 同用');
     const projectTerms = proj ? readDismissed(proj) : {};
     const globalTerms = readDismissedAt(globalDismissPath());
     const pKeys = Object.keys(projectTerms).sort();
@@ -755,16 +778,16 @@ function cmdDismiss(args, proj, opts = {}) {
     }
     return;
   }
-  if (dismiss && undismiss) fail('--dismiss 与 --undismiss 互斥：一次只处理一条');
+  if (dismiss && undismiss) throw userError('--dismiss 与 --undismiss 互斥：一次只处理一条');
   const term = dismiss || undismiss;
-  if (!term) fail('用法：kom reflect --dismiss <词条或候选键> [--reason <原因>] | --undismiss <…> | --list-dismissed');
-  if (dismiss && (args.flags.apply || args.flags.words)) fail('--dismiss 是判噪登记，不与 --apply/--words 同用');
+  if (!term) throw userError('用法：kom reflect --dismiss <词条或候选键> [--reason <原因>] | --undismiss <…> | --list-dismissed');
+  if (dismiss && (args.flags.apply || args.flags.words)) throw userError('--dismiss 是判噪登记，不与 --apply/--words 同用');
   const globalScope = opts.globalScope || isGlobalScopeKey(term);
   if (globalScope) {
     if (!exists(GLOBAL_HOME)) throw envError(`全局记忆未初始化（${GLOBAL_HOME}）：先跑 kom init --global 再记录全局候选判噪`);
     lockForCommand(GLOBAL_HOME, 'reflect --dismiss');
   } else {
-    if (!proj) fail('缺词判噪需要项目记忆：请在项目内执行；全局候选（cross:/dup: 开头）可在任意目录判噪');
+    if (!proj) throw userError('缺词判噪需要项目记忆：请在项目内执行；全局候选（cross:/dup: 开头）可在任意目录判噪');
     lockForCommand(proj.memDir, 'reflect --dismiss');
   }
   const tablePath = globalScope ? globalDismissPath() : dismissedPath(proj);
@@ -780,7 +803,7 @@ function cmdDismiss(args, proj, opts = {}) {
     writeDismissedAt(tablePath, terms);
     ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；下次对应候选不再列出（--undismiss 可撤销）`);
   } else {
-    if (!existing) fail(`判噪记录里没有「${term}」；--list-dismissed 查看`);
+    if (!existing) throw userError(`判噪记录里没有「${term}」；--list-dismissed 查看`);
     delete terms[existing];
     writeDismissedAt(tablePath, terms);
     ok(`已撤销判噪：「${existing}」，下次会重新列为候选`);
@@ -803,7 +826,7 @@ function cmdLearned(args) {
   const unlearn = (args.options.unlearn || '').trim();
   if (!globalMemoryReady()) throw envError(`全局记忆未初始化（${GLOBAL_HOME} 缺 profile.md）：先跑 kom init --global`);
   if (args.flags['list-learned']) {
-    if (learn || unlearn) fail('--list-learned 不与 --learn/--unlearn 同用');
+    if (learn || unlearn) throw userError('--list-learned 不与 --learn/--unlearn 同用');
     const doc = readLearned();
     const keys = Object.keys(doc.terms).sort();
     if (!keys.length) {
@@ -820,17 +843,17 @@ function cmdLearned(args) {
     }
     return;
   }
-  if (learn && unlearn) fail('--learn 与 --unlearn 互斥：一次只处理一条');
+  if (learn && unlearn) throw userError('--learn 与 --unlearn 互斥：一次只处理一条');
   const term = learn || unlearn;
-  if (!term) fail('用法：kom reflect --learn <词> [--reason <原因>] | --unlearn <词> | --list-learned');
+  if (!term) throw userError('用法：kom reflect --learn <词> [--reason <原因>] | --unlearn <词> | --list-learned');
   lockForCommand(GLOBAL_HOME, 'reflect --learn');
   const doc = readLearned();
   const existing = Object.keys(doc.terms).find(k => k.toLowerCase() === term.toLowerCase());
   if (learn) {
     const hit = aggregateDismissedTerms().rows.find(r => r.term.toLowerCase() === term.toLowerCase());
-    if (!hit) fail(`「${term}」不在判噪摘要里：只有被项目判噪过的词才能学成停用词（先在项目里 kom reflect --dismiss <词>）`);
+    if (!hit) throw userError(`「${term}」不在判噪摘要里：只有被项目判噪过的词才能学成停用词（先在项目里 kom reflect --dismiss <词>）`);
     if (hit.count < learnedMinProjects()) {
-      fail(`「${hit.term}」只有 ${hit.count} 个项目判噪（需 ≥${learnedMinProjects()}）：单项目噪声留在项目表即可，不跨项目生效`);
+      throw userError(`「${hit.term}」只有 ${hit.count} 个项目判噪（需 ≥${learnedMinProjects()}）：单项目噪声留在项目表即可，不跨项目生效`);
     }
     if (existing) {
       info(`「${existing}」已在学习表中（${doc.terms[existing].date || '无日期'}），未重复写入；要改原因先 --unlearn`);
@@ -844,7 +867,7 @@ function cmdLearned(args) {
     info('此后所有项目的 reflect 不再提名该缺词候选；撤销：kom reflect --unlearn <词>');
     return;
   }
-  if (!existing) fail(`学习表里没有「${term}」；kom reflect --list-learned 查看`);
+  if (!existing) throw userError(`学习表里没有「${term}」；kom reflect --list-learned 查看`);
   delete doc.terms[existing];
   writeLearnedTable(doc.terms);
   ok(`已撤销学习停用词：「${existing}」，缺词候选会重新提名（若仍有项目判噪）`);
@@ -925,14 +948,14 @@ export function cmdReflect(args) {
   if (args.flags.global) {
     if (apply || words || args.options.dismiss || args.options.undismiss || args.options.learn || args.options.unlearn
       || args.flags['list-dismissed'] || args.flags['list-learned'] || args.flags.eval || args.flags.replay) {
-      fail('--global 只出报告：不与 --apply / --words / --dismiss / --learn / --eval / --replay 同用（全局层不自动改写）');
+      throw userError('--global 只出报告：不与 --apply / --words / --dismiss / --learn / --eval / --replay 同用（全局层不自动改写）');
     }
     cmdReflectGlobal();
     return;
   }
   if (args.flags['stale-ok']) {
     const proj = requireProject();
-    if (apply || words || args.flags.replay) fail('--stale-ok 只消音提醒，不跑检测或重放；要检测请去掉 --stale-ok');
+    if (apply || words || args.flags.replay) throw userError('--stale-ok 只消音提醒，不跑检测或重放；要检测请去掉 --stale-ok');
     lockForCommand(proj.memDir, 'reflect --stale-ok');
     dismissReflectRemind(proj);
     ok(`反思提醒已消音 ${REFLECT_REMIND_DAYS} 天（写入新快照自然恢复提醒周期）`);
@@ -942,10 +965,10 @@ export function cmdReflect(args) {
     // 条目生命周期（M9）：只读查询 + 只落指标；与其他改写/度量模式互斥（同 --replay 的待遇）
     const proj = requireProject();
     if (apply || words || args.flags.eval || args.flags.replay || args.flags.assert || args.flags.global) {
-      fail('--cold 是条目生命周期查询，不与 --apply/--words/--eval/--replay/--assert/--global 同用');
+      throw userError('--cold 是条目生命周期查询，不与 --apply/--words/--eval/--replay/--assert/--global 同用');
     }
-    if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) fail('--cold 不与 --dismiss/--undismiss/--list-dismissed 同用');
-    if (args.options.learn || args.options.unlearn || args.flags['list-learned']) fail('--cold 不与 --learn/--unlearn/--list-learned 同用');
+    if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) throw userError('--cold 不与 --dismiss/--undismiss/--list-dismissed 同用');
+    if (args.options.learn || args.options.unlearn || args.flags['list-learned']) throw userError('--cold 不与 --learn/--unlearn/--list-learned 同用');
     cmdCold(proj, args);
     return;
   }
@@ -953,34 +976,34 @@ export function cmdReflect(args) {
     // 断言冒烟（M10）：只读验证 + 只落指标；失败断言只提案不落笔
     const proj = requireProject();
     if (apply || words || args.flags.eval || args.flags.replay || args.flags.cold || args.flags.global) {
-      fail('--assert 是断言冒烟，不与 --apply/--words/--eval/--replay/--cold/--global 同用');
+      throw userError('--assert 是断言冒烟，不与 --apply/--words/--eval/--replay/--cold/--global 同用');
     }
-    if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) fail('--assert 不与 --dismiss/--undismiss/--list-dismissed 同用');
-    if (args.options.learn || args.options.unlearn || args.flags['list-learned']) fail('--assert 不与 --learn/--unlearn/--list-learned 同用');
+    if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) throw userError('--assert 不与 --dismiss/--undismiss/--list-dismissed 同用');
+    if (args.options.learn || args.options.unlearn || args.flags['list-learned']) throw userError('--assert 不与 --learn/--unlearn/--list-learned 同用');
     cmdAssert(proj);
     return;
   }
-  if (words && !apply) fail('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
+  if (words && !apply) throw userError('--words 需与 --apply 同用（kom reflect --apply --words）；单独 --words 容易误以为只是预览');
   if (args.flags.replay) {
     const proj = requireProject();
-    if (apply || words) fail('--replay 是漏检重放（只读），不与 --apply/--words 同用');
-    if (args.flags.eval) fail('--replay 与 --eval 二选一：前者重放漏检账本，后者跑全套质量度量');
-    if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) fail('--replay 不与 --dismiss/--undismiss/--list-dismissed 同用');
-    if (args.options.learn || args.options.unlearn || args.flags['list-learned']) fail('--replay 不与 --learn/--unlearn/--list-learned 同用');
+    if (apply || words) throw userError('--replay 是漏检重放（只读），不与 --apply/--words 同用');
+    if (args.flags.eval) throw userError('--replay 与 --eval 二选一：前者重放漏检账本，后者跑全套质量度量');
+    if (args.options.dismiss || args.options.undismiss || args.flags['list-dismissed']) throw userError('--replay 不与 --dismiss/--undismiss/--list-dismissed 同用');
+    if (args.options.learn || args.options.unlearn || args.flags['list-learned']) throw userError('--replay 不与 --learn/--unlearn/--list-learned 同用');
     cmdReplay(proj, args);
     return;
   }
   if (args.flags.eval) {
     const proj = requireProject();
-    if (apply || words || args.flags.replay) fail('--eval 是度量，不与 --apply/--words/--replay 同用');
+    if (apply || words || args.flags.replay) throw userError('--eval 是度量，不与 --apply/--words/--replay 同用');
     cmdEval(proj, args);
     return;
   }
   const rawDismiss = (args.options.dismiss || args.options.undismiss || '').trim();
   const dismissGlobal = isGlobalScopeKey(rawDismiss);
   if (args.options.learn || args.options.unlearn || args.flags['list-learned']) {
-    if (apply || words) fail('--learn/--unlearn 是学习停用词维护，不与 --apply/--words 同用');
-    if (args.options.dismiss || args.options.undismiss) fail('--learn/--unlearn 不与 --dismiss/--undismiss 同用：先判噪，够项目数再学');
+    if (apply || words) throw userError('--learn/--unlearn 是学习停用词维护，不与 --apply/--words 同用');
+    if (args.options.dismiss || args.options.undismiss) throw userError('--learn/--unlearn 不与 --dismiss/--undismiss 同用：先判噪，够项目数再学');
     cmdLearned(args);
     return;
   }
@@ -1051,13 +1074,18 @@ export function cmdReflect(args) {
     ok('无重复结论条目可合并（--apply 未做任何改动）');
     return;
   }
+  // 缺词登记前先做全量预检：glossary 缺失时不能在重复条目已写盘后才失败。
+  if (words && missing.terms.length && !exists(path.join(proj.memDir, 'glossary.md'))) {
+    throw userError('glossary.md 不存在，无法执行 --apply --words；未写入任何重复条目标记');
+  }
   // 无跨文件事务（与 tidy 同边界）：逐文件原子写，中途失败已落盘的标记不回滚，重跑幂等
-  const { marked, touched } = applyMergeDuplicates(proj, dups, todayStr());
+  const { marked, touched, skipped } = applyMergeDuplicates(proj, dups, todayStr());
   const wordsNote = words ? applyAppendMissingTerms(proj, missing.terms, todayStr()) : { added: 0 };
   if (marked > 0) {
     appendLog(proj, '## 完成', `- ${nowTime()} kom reflect --apply 废弃重复结论 ${marked} 组（${touched.join('、')}，保留各组最新一条）`);
   }
   ok(`已废弃 ${marked} 组重复结论的旧条目：${touched.join('、')}${freshVerNote(proj)}`);
+  if (skipped) info(`${skipped} 组 ADR 重复候选未做机械废弃：decisions.md 必须按整节语义判断`);
   if (words) {
     if (wordsNote.added > 0) ok(`glossary 已登记 ${wordsNote.added} 个「待补定义」词条（定义需 agent 撰写补全）`);
     else info('缺词候选均已在 glossary 中或无可登记词条，未追加');

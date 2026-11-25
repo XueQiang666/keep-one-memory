@@ -18,7 +18,7 @@ import path from 'node:path';
 
 import { PROJECT_FILES, daysBetween, oneline, readText, todayStr } from './base.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
-import { readPresented } from './presented.mjs';
+import { presentedPruneInfo, readPresented } from './presented.mjs';
 import { cfgInt } from './config.mjs';
 import { appendMetric } from './metrics.mjs';
 import { memRelPrefix } from './project.mjs';
@@ -91,19 +91,22 @@ export function scanEntryLifecycle(proj, scan = null) {
   const cap = cfgInt(proj, 'lifecycle.coldCap');
   const rows = enumerateEntries(proj, scan);
   const { map, searchRows } = presentedEntryMap(proj);
+  const pruneInfo = presentedPruneInfo(proj);
+  const prunedBefore = String(pruneInfo?.droppedBefore || '').slice(0, 10);
   const today = todayStr();
   const cold = [];
-  let undated = 0, tooYoung = 0, presentedHits = 0, deprecatedCount = 0;
+  let undated = 0, tooYoung = 0, presentedHits = 0, deprecatedCount = 0, prunedUnknown = 0;
   for (const r of rows) {
     if (r.deprecated) { deprecatedCount++; continue; }
     if (!r.date) { undated++; continue; }
     const days = daysBetween(r.date, today);
     if (days < coldDays) { tooYoung++; continue; }
     if (map.has(`${r.file.toLowerCase()}|${r.fp}`)) { presentedHits++; continue; }
+    if (prunedBefore && r.date <= prunedBefore) { prunedUnknown++; continue; }
     cold.push({ ...r, days });
   }
   return {
-    cold, undated, tooYoung, presentedHits, deprecatedCount,
+    cold, undated, tooYoung, presentedHits, deprecatedCount, prunedUnknown,
     entries: rows.length, files: LIFECYCLE_SCAN_FILES.length,
     searchRows, shown: map.size, coldDays, cap,
     presentedKeepDays: cfgInt(proj, 'budget.presentedKeepDays'),
@@ -131,6 +134,7 @@ export function formatLifecycleSection(life) {
     lines.push(`  - ${c.file}:${c.line}（${c.date}，${c.days} 天前）fp=${c.fp}「${c.text}」`);
   }
   if (life.undated) lines.push(`  无日期条目 ${life.undated} 条：无法判龄，未计入冷判定`);
+  if (life.prunedUnknown) lines.push(`  展示账字节裁剪覆盖区间内的 ${life.prunedUnknown} 条：无法证明是否展示过，未计入冷判定`);
   if (life.searchRows && life.presentedHits) {
     lines.push(`  已满龄但展示账有记录 ${life.presentedHits} 条：不算冷`);
   }

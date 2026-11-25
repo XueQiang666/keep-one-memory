@@ -16,7 +16,7 @@ import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, r
 import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
 import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
-import { SEARCH_STATS_FILE, relatedLayers } from './search.mjs';
+import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
 import { scaleStatusBlock } from './scale.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
@@ -31,7 +31,7 @@ import { evalCoverage, findMissLedger, formatReflectSummary, reflectLastSummary,
 import { collectDrift, formatDriftHead, formatDriftItem } from './drift.mjs';
 import { coldFiles } from './hits.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
-import { autoTidyAtRecall, decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
+import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 
@@ -186,7 +186,26 @@ function batchHalfState(proj) {
 
 export function cmdRecall(opts = {}) {
   const proj = findProject(opts.cwd || CWD);
-  const captured = captureStdout(() => renderRecall(opts));
+  const ro = readOnlyMode();
+  const par = proj ? parallelSessionSuspected(proj) : null;
+  const captured = captureStdout(() => {
+    const meta = renderRecall({ ...opts, parallel: par });
+    if (proj && !ro && !opts.boot && !opts.renderOnly) {
+      try {
+        const last = lastPresentedMs(proj, 'recall');
+        if (!last || Date.now() - last > RECALL_DEDUPE_MS) {
+          recordPresented(proj, {
+            cmd: 'recall', level: 'session', items: meta.shown,
+            totalB: meta.globalB + meta.shown.reduce((n, x) => n + (x.b || 0), 0),
+            sum7: meta.weekRows.length ? meta.weekDays.length : 0,
+          });
+        }
+      } catch { /* 会话标记是附赠信号，不阻塞开场 */ }
+    }
+    if (proj && !ro) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall',
+      opts.boot ? { session: opts.session, entry: opts.entry } : {});
+    return meta;
+  });
   const fitted = proj ? fitInjectionBudget(captured.text, proj) : { text: captured.text, report: null };
   process.stdout.write(fitted.text);
   return fitted.report;
@@ -197,8 +216,8 @@ export function recallInjectionSnapshot(proj) {
 }
 
 function renderRecall(opts) {
-  const proj = findProject(opts.cwd || CWD);
-  const ro = readOnlyMode();
+  const cwd = opts.cwd || process.cwd();
+  const proj = findProject(cwd);
   // F2-b：项目配置损坏（坏 JSON / 结构非法）是环境读失败，按默认参数继续——降级提示放输出最前，
   // 宿主拿到的 additionalContext 首行就是它，不依赖 stderr（stderr 是否可见不可控）。
   // 默认值文件本身坏了不在此处降级（那是不可降级的环境错误，照常退出 1）。
@@ -212,16 +231,11 @@ function renderRecall(opts) {
     ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
     : '# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');
   console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
-  // 并行疑似只判一次：瘦身的跳过判断与文末提示共用同一份（瘦身前）快照，防瘦身后 mtime 刷新自触发提示
-  const par = proj ? parallelSessionSuspected(proj) : null;
+  // 并行疑似只判一次，文末提示使用同一份渲染前快照。
+  const par = opts.parallel || null;
   if (proj) {
-    // 加载即瘦身：机械转存先行，其后 MEMVER 输出都基于瘦身后状态。
-    // 弱信号（本地写者登记能解释）照常瘦身——只在强信号时由 autoTidyAtRecall 内部跳过
-    // boot（hook 入口）与只读的区别：同样不碰记忆内容，但必须写 lastver——
+    // boot（hook 入口）同样不碰共享记忆内容，但正常模式必须写 lastver——
     // 空指纹会让写前对账 fail-open（见 boot.mjs 头注）。
-    if (ro) console.log('# 只读模式：跳过自动瘦身与指纹写入');
-    else if (opts.boot) console.log('# hook 模式：跳过自动瘦身（瘦身仍由 kom recall / 收尾做）');
-    else if (!opts.renderOnly) autoTidyAtRecall(proj, par);
     console.log(`# project_root: ${proj.root}`);
     console.log(`# memory_dir: ${proj.memDir}`);
   } else {
@@ -231,6 +245,8 @@ function renderRecall(opts) {
   // 展示账（M2）：只记「真的进了输出」的文件；全局两件恒定注入，只计字节不单列条目
   const shown = [];
   let globalB = 0;
+  let weekRows = [];
+  let weekDays = [];
   const sizeOf = (p) => { try { return fs.statSync(p).size; } catch { return 0; } };
   const emit = (tag, p) => {
     if (!exists(p)) return false;
@@ -296,8 +312,8 @@ function renderRecall(opts) {
     // 为什么带结论/踩坑：只摘「完成」等于只交结果——下一场知道做了什么，不知道试过什么、哪里死了、
     // 为什么改道，于是重走一遍。结论/踩坑是过程的第一落点（死路与判断都写在这里），必须进开场。
     const today = todayStr();
-    const weekRows = [];
-    const weekDays = [];
+    weekRows = [];
+    weekDays = [];
     for (const f of recentLogs(proj.memDir, 7)) {
       const day = path.basename(f, '.md');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || daysBetween(day, today) > 7) continue;
@@ -337,6 +353,9 @@ function renderRecall(opts) {
     if (!dig && ns && ns.next > nextCap) {
       console.log(`# 「下一步」${ns.next} 条超开场上限 ${nextCap} 条：开场只按文件顺序处理前 ${nextCap} 条，其余留待收尾用 kom tidy 收口`);
     }
+    for (const problem of relatedLayerProblems(proj)) {
+      console.log(`# 关联层声明越界已忽略：${memoryData(problem.raw)}（${problem.reason}）`);
+    }
     for (const d of relatedLayers(proj)) {
       const lp = path.join(d, 'open-loops.md');
       if (exists(lp)) console.log(`RELATED ${memoryData(lp)}`);
@@ -352,23 +371,11 @@ function renderRecall(opts) {
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
     // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
     // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
-    if (!ro && !opts.boot && !opts.renderOnly) {
-      try {
-        const last = lastPresentedMs(proj, 'recall');
-        if (!last || Date.now() - last > RECALL_DEDUPE_MS) {
-          recordPresented(proj, {
-            cmd: 'recall', level: 'session', items: shown,
-            totalB: globalB + shown.reduce((n, x) => n + (x.b || 0), 0),
-            sum7: weekRows.length ? weekDays.length : 0,
-          });
-        }
-      } catch { /* 会话标记是附赠信号，不阻塞开场 */ }
-    }
   } else {
     console.log('# 仅加载全局层；若当前目录是项目根，执行 kom init 建立项目记忆');
   }
 
-  const scene = gitScene(proj?.root ?? CWD,
+  const scene = gitScene(proj?.root ?? cwd,
     proj ? path.relative(proj.root, proj.memDir).split(path.sep).join('/') || null : null);
   if (scene && scene.unavailable) {
     console.log(`# 现场不可用：${memoryData(scene.reason)}——SCENE / 跨机器声明 / 水位对账不可用，仅 MEMVER 指纹可用`);
@@ -429,10 +436,10 @@ function renderRecall(opts) {
     // 半状态对账：卡态与焦点水位脱节（崩溃窗口）在开场就点名，别让它拖到下次 batch 操作才发现
     const half = batchHalfState(proj);
     if (half) console.log(`# ${memoryData(half)}`);
-    if (!ro && !opts.renderOnly) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall', opts.boot ? { session: opts.session, entry: opts.entry } : {}); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }
+  return { shown, globalB, weekRows, weekDays };
 }
 
 // 日志文件名的「最近一天」：日报原样；月度合并文件（YYYY-MM）取月末（超过今天则按今天）。
@@ -616,7 +623,7 @@ export function cmdStatus(args = {}) {
   }
 
   const logs = recentLogs(proj.memDir, 100);
-  // 体积盘点（机械转存已归 tidy/recall，这里只报告）：棒是每会话全量注入的工作内存，不是档案柜
+  // 体积盘点（机械转存只归显式 tidy，这里只报告）：棒是每会话全量注入的工作内存，不是档案柜
 
   const st = loopsStats(proj);
   if (st) {

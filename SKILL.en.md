@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.83
+version: 0.0.84
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -42,7 +42,7 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
 ```
 
 - **The opening can be guaranteed by the host** (`kom hook install`): it writes a SessionStart hook into the
-  editor settings, so a new session runs `kom boot` (same rendering as recall, skips tidy, records the read-side
+  editor settings, so a new session runs `kom boot` (same read-only rendering as recall, records the read-side
   fingerprint only) instead of relying on the model remembering to call recall. WorkBuddy / WorkBuddy AI /
   Qoder / Qoder CN / Trae / Trae CN / Kimi Code write `--format=json`; CodeBuddy writes `--format=plain`. Most hosts snapshot hooks at startup, so restart them;
   Qoder CN was measured to pick up a new hook on the next session without a restart. Trae keeps its global
@@ -81,9 +81,9 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
 - **Scene check**: uncommitted changes the baton never mentions mean the baton may be stale — trust the scene, confirm the difference with the user first. If the baton's "notes / scene status" declares where changes went (pushed as wip / on another machine), the declaration wins over the local SCENE.
 - **Write-before reconciliation is on by default**: read commands persist a last-read fingerprint; before writing memory (focus / log / batch / release / tidy) it is compared automatically and the write is refused when the layer changed externally within what this machine can detect (an explicit `--if-ver <fingerprint>` wins). If the fingerprint changed, replay `git log -p -- .keep-memory` first; a branch change too means a git checkout, not a parallel writer.
 - **Protection boundary (best-effort)**: catches two local processes writing at once, direct edits between read and write, and `tidy` crash reruns. It cannot catch two live sessions feeding each other, delayed cloud-drive sync, an editor writing right after an edit, or cross-machine concurrency — those rely on MEMVER + `git log -p` + manual merges. Not a hard guarantee.
-- **Read-only mode**: `KOM_READ_ONLY=1` turns off auto-tidying on reads, last-read writes and `batch list` auto-claim; `tidy` degrades to `--dry-run`, `forget --dry-run` remains available for unregister previews, and other write commands are rejected.
+- **Read-only mode**: `KOM_READ_ONLY=1` turns off last-read writes and `batch list` auto-claim; `tidy` degrades to `--dry-run`, `forget --dry-run` remains available for unregister previews, and other write commands are rejected.
 - **Startup cost**: `boot` / `recall` / `status` measure the final rendered payload and print an `INJECT` byte total with a required-files / summaries / reminders / scene breakdown; JSON wrapper bytes are separate. Over budget, supplementary summaries and reminders are compressed first; focus, the current log's effective tail and fenced text are never truncated. Omissions report counts and a `kom search` entry, and an irreducible overage warns about the remaining items. Baton >6KB is **injected as a summary** (focus + first 12 next steps + scene; read the full file on demand); the latest log >8KB only yields its last 80 lines; more than 12 next steps, or batons declared by INDEX `related layers:` are listed as RELATED lines; sibling worktrees of the same repository appear as `SIBLING` lines with branch / focus / MEMVER / last modified, and a focus written by another workspace triggers a "cross-workspace present" hint.
-- **Tidy on load**: recall mechanically archives as it reads — completed checkboxes, stale "inherited focus" snapshots (default >3 days), stale scene entries → `open-loops-archive.md`; whole `[deprecated]` decision sections → `decisions-archive.md`; early "done" entries of a >16KB daily log → `log/archive/`; logs older than 90 days or >512KB total merge into monthly `log/YYYY-MM.md`; a baton over the 14KB hard budget moves out the oldest next steps (8KB section budget) and old scene entries (2KB). Baton/decision archives move, never delete; monthly log merge deletes the daily carrier but keeps every line in the monthly file. Archives never load at startup; pending acceptance/decisions leave a "follow-up" stub (degraded to an index line after 14 days). **Skip only when a parallel writer is confirmed** (this session's own batch transitions and auto-tidy do not count — tidy registers itself as a writer, so later focus/tidy runs do not mistake its own refresh for a parallel write). Local concurrent writes are serialized by a temp-dir lock: project-layer write commands and global `pref`/`forget`/`wire`/`unwire` refuse to write when the lock is taken; registry activity and run registration just skip (best-effort, let the main command through); recall's auto-tidy only skips the tidy.
+- **Explicit tidy**: `kom tidy` mechanically archives completed checkboxes, stale "inherited focus" snapshots (default >3 days) and stale scene entries → `open-loops-archive.md`; whole `[deprecated]` decision sections → `decisions-archive.md`; early "done" entries of a >16KB daily log → `log/archive/`; logs older than 90 days or >512KB total merge into monthly `log/YYYY-MM.md`; a baton over the 14KB hard budget moves out the oldest next steps (8KB section budget) and old scene entries (2KB). Baton/decision archives move, never delete; monthly log merge deletes the daily carrier but keeps every line in the monthly file. Archives never load at startup; pending acceptance/decisions leave a "follow-up" stub (degraded to an index line after 14 days). `recall` / `boot` never tidy or modify shared memory. Local concurrent writes are serialized by a temp-dir lock: project-layer write commands and global `pref`/`forget`/`wire`/`unwire` refuse to write when the lock is taken; registry activity and run registration just skip (best-effort, let the main command through); `tidy --dry-run` does not take the lock.
 - Brief in three sentences: what the project is / last progress and next step / which preferences were loaded.
 - Missing memory (first use): run `kom init --global` and `kom init`, fill in naturally during the first conversation, never invent user preferences. Read order, cross-machine exceptions and branch concurrency: [references/recall-protocol.md](references/recall-protocol.md).
 
@@ -152,7 +152,7 @@ node <skill-dir>/scripts/kom.mjs init --global   # init global layer + pointers 
 node <skill-dir>/scripts/kom.mjs install [--link] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors); no project layer
 node <skill-dir>/scripts/kom.mjs init            # project init + registry + repo AGENTS.md pointer (existing layer reused; --dir only .keep-memory or docs/memory)
 node <skill-dir>/scripts/kom.mjs wire            # (re)write global pointers: new editor, changed KOM_HOME, new machine
-node <skill-dir>/scripts/kom.mjs recall          # startup list + git scene + MEMVER + pointer self-check (tidy on load)
+node <skill-dir>/scripts/kom.mjs recall          # startup list + git scene + MEMVER + pointer self-check (no tidy)
 node <skill-dir>/scripts/kom.mjs status          # health and freshness of both layers (incl. injection and observation-ledger health meters)
 node <skill-dir>/scripts/kom.mjs ui [--out <path|->] [--open]  # single-file read-only panel (no scripts, no external links): overview / file health / cold entries / open loops / activity; never writes memory
 node <skill-dir>/scripts/kom.mjs console [--port <port>] [--no-open] [--force]  # local deployment console: SKILL/pointer/hook status, host runtime receipts, dry-run plans, backup/apply/uninstall; loopback only, keep-one-memory scope
@@ -163,7 +163,7 @@ node <skill-dir>/scripts/kom.mjs config set <param> <value> --basis "<metric>"  
 node <skill-dir>/scripts/kom.mjs config unset <param> --basis "<reason>"        # drop the override, back to default
 node <skill-dir>/scripts/kom.mjs improve        # read-only proposals from metrics/candidates/dismissals/misses/deployment: evidence → proposal → acceptance → rollback; no evidence key, no proposal
 node <skill-dir>/scripts/kom.mjs pref "<conclusion>" [--sec <section>] [--src <source>] [--style|--tool]   # queues by default; approve with pref --approve <id> in an interactive terminal
-node <skill-dir>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # mechanical tidy of baton + decisions + logs (recall runs it)
+node <skill-dir>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # explicit mechanical tidy of baton + decisions + logs
 node <skill-dir>/scripts/kom.mjs focus "one line" [--if-ver <fp>]   # refresh open-loops focus only (fails without a baton)
 node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive
 node <skill-dir>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # batch execution (one card in flight)

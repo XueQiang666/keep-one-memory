@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 
 import { GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, miaoshouProfiles, ok, readForRewrite, readText, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
+import { applyHostChanges, pathIdentity } from './host-write.mjs';
 
 // dir 相对 TOOLS_HOME（与 EDITOR_REGISTRY 同规则，自测可用 KOM_TOOLS_HOME 隔离）
 export const HOOK_TARGETS = [
@@ -45,10 +46,10 @@ export const HOOK_TARGETS = [
 
 const DSH_HOOK_PLUGIN = '@deepseek-ai/dsh-hooks-claude-code';
 
-const KOM_CMD_RE = /kom\.mjs"?\s+boot\b[^\n]*--format=(?:json|plain)\s*$/;
+const KOM_CMD_RE = /kom\.mjs['"]?\s+boot\b[^\n]*--format=(?:json|plain)\s*$/;
 // 散场取证：SessionEnd 调 capture --hook（读 stdin 的 cwd，记「这一场没写日志」）。
 // SessionEnd 不能阻塞也不能唤醒模型，所以输出一概不依赖宿主展示——证据落 pending，下一次开场点名。
-const CAPTURE_CMD_RE = /kom\.mjs"?\s+capture\b[^\n]*--hook\s*$/;
+const CAPTURE_CMD_RE = /kom\.mjs['"]?\s+capture\b[^\n]*--hook\s*$/;
 
 // 存在性必须 realpath：accessSync 对悬空 junction 返回成功（0.0.39 的同款坑）。
 function pathUsable(p) {
@@ -56,19 +57,25 @@ function pathUsable(p) {
   try { fs.realpathSync(p); return true; } catch { return false; }
 }
 
+function quoteHookArg(value, t) {
+  const text = String(value);
+  if (t.ps) return `'${text.replace(/'/g, "''")}'`;
+  if (process.platform === 'win32') return `"${text.replace(/"/g, '\\"')}"`;
+  return `'${text.replace(/'/g, "'\"'\"'")}'`;
+}
+
 function bootCommand(t) {
   const script = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
-  // 引号必须成对：两个路径都可能带空格（Program Files / 用户名）。
-  // PowerShell 宿主（Trae）里引号路径不能裸放行首，前面必须有调用符 &。
+  // 引号必须成对：两个路径都可能含空格；PowerShell 用单引号，避免 $ / 反引号展开。
   const prefix = t.ps ? '& ' : '';
   const readOnly = t.readOnly ? (process.platform === 'win32' ? "$env:KOM_READ_ONLY='1'; " : 'KOM_READ_ONLY=1 ') : '';
-  return `${readOnly}${prefix}"${process.execPath}" "${script}" boot --entry=${t.id} --format=${t.format}`;
+  return `${readOnly}${prefix}${quoteHookArg(process.execPath, t)} ${quoteHookArg(script, t)} boot --entry=${t.id} --format=${t.format}`;
 }
 
 // 入口名进命令：散场证据要能回答「哪个编辑器那一场」（--entry 放在 --hook 前，
 // 保持既有「命令形态以 --hook 结尾」的幂等特征）。
 function captureCommand(t) {
-  return `"${process.execPath}" "${path.join(SKILL_DIR, 'scripts', 'kom.mjs')}" capture --entry=${t.id} --hook`;
+  return `${quoteHookArg(process.execPath, t)} ${quoteHookArg(path.join(SKILL_DIR, 'scripts', 'kom.mjs'), t)} capture --entry=${t.id} --hook`;
 }
 
 function findKomHook(entry, re) {
@@ -276,8 +283,17 @@ function hookFileChange(target, before, after) {
   return { type: after === null ? 'file-delete' : 'file-write', target, before, after };
 }
 
+function jsonText(value, raw) {
+  const indent = raw?.match(/^[\t ]+(?=")/m)?.[0] || '  ';
+  const eol = raw?.includes('\r\n') ? '\r\n' : '\n';
+  return `${JSON.stringify(value, null, indent).replace(/\n/g, eol)}${eol}`;
+}
+
 function filesUnder(dir) {
-  if (!exists(dir)) return [];
+  let stat = null;
+  try { stat = fs.lstatSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  if (stat.isSymbolicLink()) throw userError(`妙手扩展包禁止符号链接：${dir}`);
+  if (!stat.isDirectory()) throw userError(`妙手扩展包路径不是目录：${dir}`);
   const out = [];
   const walk = current => {
     for (const row of fs.readdirSync(current, { withFileTypes: true })) {
@@ -315,7 +331,7 @@ function planMiaoshouInstall() {
       if (!safeMiaoshouRelative(old)) throw userError(`妙手扩展旧包路径不安全：${old.relativeLocation}`);
       const oldDir = path.join(installed, old.relativeLocation);
       for (const file of filesUnder(oldDir)) changes.push(hookFileChange(file, readForRewrite(file), null));
-      changes.push({ type: 'dir-delete', target: oldDir, before: '旧扩展包', after: '缺失' });
+      changes.push({ type: 'dir-delete', target: oldDir, before: '旧扩展包', after: '缺失', beforeStat: pathIdentity(oldDir) });
       removed++;
     }
     for (const [name, content] of Object.entries(files)) {
@@ -341,14 +357,14 @@ function planMiaoshouInstall() {
         },
       };
       rows = old ? registry.value.map(item => item === old ? row : item) : [...registry.value, row];
-      const after = `${JSON.stringify(rows, null, 2)}\n`;
+      const after = jsonText(rows, registry.raw);
       const file = path.join(installed, 'extensions.json');
       if (registry.raw !== after) changes.push(hookFileChange(file, registry.raw, after));
       primary ||= { file, before: registry.raw, after };
     }
     if (state.value.enabled[MIAOSHOU_EXTENSION_ID] !== true) {
-      const afterValue = { ...state.value, version: 1, enabled: { ...state.value.enabled, [MIAOSHOU_EXTENSION_ID]: true } };
-      const after = `${JSON.stringify(afterValue, null, 2)}\n`;
+      const afterValue = { ...state.value, ...(state.value.version == null ? { version: 1 } : {}), enabled: { ...state.value.enabled, [MIAOSHOU_EXTENSION_ID]: true } };
+      const after = jsonText(afterValue, state.raw);
       const file = path.join(root, 'state.json');
       changes.push(hookFileChange(file, state.raw, after));
       primary ||= { file, before: state.raw, after };
@@ -370,10 +386,10 @@ function planMiaoshouUninstall() {
       if (!safeMiaoshouRelative(row)) throw userError(`妙手扩展包路径不安全：${row.relativeLocation}`);
       const packageDir = path.join(root, 'installed', row.relativeLocation);
       for (const file of filesUnder(packageDir)) changes.push(hookFileChange(file, readForRewrite(file), null));
-      changes.push({ type: 'dir-delete', target: packageDir, before: '本地扩展包', after: '缺失' });
+      changes.push({ type: 'dir-delete', target: packageDir, before: '本地扩展包', after: '缺失', beforeStat: pathIdentity(packageDir) });
       const rows = registry.value.filter(item => item !== row);
       const file = path.join(root, 'installed', 'extensions.json');
-      const after = `${JSON.stringify(rows, null, 2)}\n`;
+      const after = jsonText(rows, registry.raw);
       if (registry.raw !== after) {
         changes.push(hookFileChange(file, registry.raw, after));
         primary ||= { file, before: registry.raw, after };
@@ -381,9 +397,9 @@ function planMiaoshouUninstall() {
       if (Object.prototype.hasOwnProperty.call(state.value.enabled, MIAOSHOU_EXTENSION_ID)) {
         const enabled = { ...state.value.enabled };
         delete enabled[MIAOSHOU_EXTENSION_ID];
-        const afterValue = { ...state.value, version: 1, enabled };
+        const afterValue = { ...state.value, ...(state.value.version == null ? { version: 1 } : {}), enabled };
         const file = path.join(root, 'state.json');
-        const after = `${JSON.stringify(afterValue, null, 2)}\n`;
+        const after = jsonText(afterValue, state.raw);
         changes.push(hookFileChange(file, state.raw, after));
         primary ||= { file, before: state.raw, after };
       }
@@ -403,12 +419,7 @@ function applyMiaoshouChanges(changes) {
   }
   const lock = lockForCommand(GLOBAL_HOME, 'hook miaoshou');
   try {
-    for (const change of changes) {
-      if (change.type === 'file-write') writeText(change.target, change.after);
-      else if (change.type === 'file-delete') fs.rmSync(change.target, { force: true });
-      else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
-      else throw userError(`未知妙手扩展变更：${change.type}`);
-    }
+    applyHostChanges(changes, { plans: ['miaoshou'], label: 'hook-miaoshou' });
   } finally {
     lock.release();
   }
@@ -596,9 +607,9 @@ function inspectEntry(entry, cmdRe = KOM_CMD_RE) {
     : findKomHook(entry, cmdRe);
   if (!cmd) return { state: 'none' };
   const quoted = [];
-  const quotedRe = /"([^"]+)"/g;
+  const quotedRe = /"([^"]+)"|'([^']+)'/g;
   let m;
-  while ((m = quotedRe.exec(cmd.command))) quoted.push(m[1]);
+  while ((m = quotedRe.exec(cmd.command))) quoted.push(m[1] ?? m[2]);
   // 只把脚本/可执行类引号项当路径：--note "稍后补" 这类参数不该被判死链
   const paths = quoted.filter(p => /\.(?:exe|cmd|mjs|js)$/i.test(p));
   if (!paths.length) return { state: 'unparsed', command: cmd.command };
@@ -780,7 +791,20 @@ function installOne(t) {
     info('生效条件：重启妙手并新开会话；不要修改 Desktop 内部 catdesk-session-hooks.json');
     return;
   }
-  if (plan.changed) writeText(plan.file, plan.after);
+  if (plan.changed) {
+    const lock = lockForCommand(GLOBAL_HOME, `hook install ${t.id}`);
+    try {
+      applyHostChanges([{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }],
+        { plans: [t.id], label: 'hook' });
+    } finally { lock.release(); }
+  }
+  if (!t.dsh) {
+    const check = inspectHookTarget(t, true);
+    if (check.start?.state !== 'ok') warn(`${t.name}：安装后回读校验未通过（${check.start?.state || 'unknown'}），请检查宿主命令解析`);
+  }
+  if (process.platform === 'win32' && !t.ps && /[%!]/.test(`${process.execPath} ${SKILL_DIR}`)) {
+    warn(`${t.name}：Node 或技能路径含 cmd 元字符 % / !，已保留双引号但无法保证 cmd 不展开；请改用不含元字符的路径`);
+  }
   const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
   const startDesc = t.hooksFile ? '无 matcher' : 'startup';
   ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${plan.file}`);
@@ -811,7 +835,13 @@ function uninstallOne(t) {
     else info(`${t.name}：没有 kom App Extension`);
     return;
   }
-  if (plan.changed) writeText(plan.file, plan.after);
+  if (plan.changed) {
+    const lock = lockForCommand(GLOBAL_HOME, `hook uninstall ${t.id}`);
+    try {
+      applyHostChanges([{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }],
+        { plans: [t.id], label: 'hook' });
+    } finally { lock.release(); }
+  }
   if (plan.removed) ok(`${t.name}：已移除 ${plan.removed} 条 kom hook（${plan.file} 里其余配置原样保留）`);
   else info(`${t.name}：没有 kom hook（未安装或已移除）`);
 }

@@ -156,9 +156,16 @@ function G104() {
 
   // ⑤ 可复用工作流模板：引用 action 并给 command
   const wf = read(path.join(root, 'templates', 'github', 'kom-memory-check.yml')) || '';
-  assertIncludes('D2 工作流模板引用 action', wf, 'keep-one-memory@v1');
+  assertIncludes('D2 工作流模板引用 action', wf, 'keep-one-memory@<sha>');
   assertIncludes('D2 工作流模板给 command', wf, 'command: doctor');
   assertIncludes('D2 工作流模板说明钉 SHA', wf, 'SHA');
+  assert('D2 工作流模板权限最小化', /permissions:\s*\n\s+contents:\s*read/.test(wf), wf);
+  assert('D2 工作流模板 actions 钉 commit SHA', !/uses: actions\/[^\n]+@v\d/.test(wf)
+    && /actions\/checkout@[0-9a-f]{40}/.test(wf) && /actions\/setup-node@[0-9a-f]{40}/.test(wf), wf);
+  const ci = read(path.join(root, '.github', 'workflows', 'ci.yml')) || '';
+  assert('D2 主 CI 权限最小化', /permissions:\s*\n\s+contents:\s*read/.test(ci), ci);
+  assert('D2 主 CI actions 钉 commit SHA', !/uses: actions\/[^\n]+@v\d/.test(ci)
+    && /actions\/checkout@[0-9a-f]{40}/.test(ci) && /actions\/setup-node@[0-9a-f]{40}/.test(ci), ci);
 
   // ⑥ README 两处文档地图都要能点到英文入口与 CI 模板
   assertIncludes('D2 README 链接英文入口', read(path.join(root, 'README.md')) || '', 'SKILL.en.md');

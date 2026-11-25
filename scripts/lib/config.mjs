@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, envError, exists, fail, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
+import { SKILL_DIR, envError, exists, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
@@ -32,12 +32,12 @@ let defaults = null;
 
 function assertMeta(key, meta) {
   const where = `config.defaults.json · ${key}`;
-  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fail(`${where} 必须是对象`);
-  if (!TYPES.has(meta.type)) fail(`${where} 的 type 非法（${meta.type}）：只支持 ${[...TYPES].join(' / ')}`);
-  if (!SCOPES.has(meta.scope)) fail(`${where} 的 scope 非法（${meta.scope}）：只支持 project / global`);
-  if (!meta.label || !String(meta.label).trim()) fail(`${where} 缺 label（kom config 列表要显示它）`);
-  if (!meta.why || !String(meta.why).trim()) fail(`${where} 缺 why（默认值必须有理由，否则调参无据可查）`);
-  if (!Object.prototype.hasOwnProperty.call(meta, 'value')) fail(`${where} 缺 value`);
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw userError(`${where} 必须是对象`);
+  if (!TYPES.has(meta.type)) throw userError(`${where} 的 type 非法（${meta.type}）：只支持 ${[...TYPES].join(' / ')}`);
+  if (!SCOPES.has(meta.scope)) throw userError(`${where} 的 scope 非法（${meta.scope}）：只支持 project / global`);
+  if (!meta.label || !String(meta.label).trim()) throw userError(`${where} 缺 label（kom config 列表要显示它）`);
+  if (!meta.why || !String(meta.why).trim()) throw userError(`${where} 缺 why（默认值必须有理由，否则调参无据可查）`);
+  if (!Object.prototype.hasOwnProperty.call(meta, 'value')) throw userError(`${where} 缺 value`);
   checkValue(key, meta, meta.value, 'config.defaults.json');
 }
 
@@ -46,19 +46,19 @@ function assertRelations(get) {
   const soft = get('budget.loopsKB');
   const hard = get('budget.loopsHardKB');
   if (hard < soft) {
-    fail(`参数矛盾：budget.loopsHardKB（${hard}）< budget.loopsKB（${soft}）。`
+    throw userError(`参数矛盾：budget.loopsHardKB（${hard}）< budget.loopsKB（${soft}）。`
       + '\n  硬预算必须先于软预算触发，否则会出现「没超预算却一直被 tidy 搬」');
   }
   const mergeDays = get('budget.logMergeDays');
   const minAge = get('budget.logMergeMinAgeDays');
   if (minAge > mergeDays) {
-    fail(`参数矛盾：budget.logMergeMinAgeDays（${minAge}）> budget.logMergeDays（${mergeDays}）。`
+    throw userError(`参数矛盾：budget.logMergeMinAgeDays（${minAge}）> budget.logMergeDays（${mergeDays}）。`
       + '\n  体积触发的最小年龄不能晚于按天合并的阈值');
   }
   const token = get('reflect.tokenMinFiles');
   const quoted = get('reflect.quotedMinFiles');
   if (quoted > token) {
-    fail(`参数矛盾：reflect.quotedMinFiles（${quoted}）> reflect.tokenMinFiles（${token}）。`
+    throw userError(`参数矛盾：reflect.quotedMinFiles（${quoted}）> reflect.tokenMinFiles（${token}）。`
       + '\n  「」是人工强调信号，门槛不应高于裸标识符');
   }
 }
@@ -96,14 +96,15 @@ const overrideCache = new Map(); // memDir -> { mtimeMs, size, data }
 // ---------- 降级账本（F2-b） ----------
 // 项目配置损坏（坏 JSON / 结构非法）是环境读失败、可降级：读取链内部回退默认值并把原因留存，
 // 由 recall / boot 在输出首行点名——降级不静默，用户改好文件重跑即恢复。
-// 未知键 / 跨项目参数是用户输入错误，不在此处降级（照常抛出，入口 exit 1）。
+// 未知键按向后兼容降级：忽略未知键但保留合法覆盖；坏 JSON / 结构非法才回退全部默认值。
+// 跨项目参数仍是用户输入错误，不在此处降级（照常抛出，入口 exit 1）。
 // 账本按 memDir 分槽：一次进程里只对当前项目给提示，不串项目。
 const degradeLedger = new Map();
 export function configDegradeNote(proj) {
-  const reason = degradeLedger.get(proj ? proj.memDir : '');
-  return reason
-    ? `# 降级提示：项目配置读取失败（${reason}）；本次按默认参数输出，修好该文件后重跑即恢复`
-    : null;
+  const entry = degradeLedger.get(proj ? proj.memDir : '');
+  if (!entry) return null;
+  const effect = entry.mode === 'unknown' ? '未知键已忽略，其余合法覆盖继续生效' : '本次按默认参数输出';
+  return `# 降级提示：项目配置读取失败（${entry.reason}）；${effect}，修好该文件后重跑即恢复`;
 }
 const oneLine = (e) => String((e && e.message) || e).replace(/\s+/g, ' ').trim();
 
@@ -122,11 +123,12 @@ function parseProjectConfig(file, proj) {
   const def = loadDefaults();
   const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
   const out = {};
+  const unknown = [];
   for (const [key, value] of Object.entries(doc)) {
     const meta = def.params[key];
     if (!meta) {
-      // 未知键是用户输入错误：不降级（按默认值继续会把「配置写错了」悄悄藏起来）
-      throw userError(`${file} 含未知参数 ${key}\n  可用参数：${legal.join('、')}`);
+      unknown.push(key);
+      continue;
     }
     if (meta.scope !== 'project') {
       throw userError(`${file} 含跨项目参数 ${key}（scope=global），项目配置不能覆盖它\n`
@@ -134,6 +136,14 @@ function parseProjectConfig(file, proj) {
     }
     checkValue(key, meta, value, file);
     out[key] = value;
+  }
+  if (unknown.length) {
+    degradeLedger.set(proj.memDir, {
+      mode: 'unknown',
+      reason: `${file}：含未知参数 ${unknown.join('、')}；可用参数：${legal.join('、')}`,
+    });
+  } else {
+    degradeLedger.delete(proj.memDir);
   }
   assertRelations(k => (Object.prototype.hasOwnProperty.call(out, k) ? out[k] : def.params[k].value));
   return out;
@@ -149,11 +159,10 @@ export function readOverrides(proj) {
   let data;
   try {
     data = parseProjectConfig(file, proj);
-    degradeLedger.delete(proj.memDir); // 配置恢复健康即清账，不把上次的提示留到下次
   } catch (e) {
     if (!isDegradable(e)) throw e;
     // 环境读失败且可降级：按默认值继续，原因留存由入口点名
-    degradeLedger.set(proj.memDir, `${file}：${oneLine(e)}`);
+    degradeLedger.set(proj.memDir, { mode: 'defaults', reason: `${file}：${oneLine(e)}` });
     data = {};
   }
   overrideCache.set(proj.memDir, { mtimeMs: st.mtimeMs, size: st.size, data });
@@ -262,23 +271,23 @@ function writeProjectDoc(proj, doc) {
 function parseCliValue(key, meta, raw) {
   const s = String(raw).trim();
   if (meta.type === 'int') {
-    if (!/^-?\d+$/.test(s)) fail(`参数 ${key} 要整数，收到「${s}」`);
+    if (!/^-?\d+$/.test(s)) throw userError(`参数 ${key} 要整数，收到「${s}」`);
     return Number(s);
   }
   if (meta.type === 'number') {
-    if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) fail(`参数 ${key} 要数字，收到「${s}」`);
+    if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(s)) throw userError(`参数 ${key} 要数字，收到「${s}」`);
     const n = Number(s);
-    if (!Number.isFinite(n)) fail(`参数 ${key} 要数字，收到「${s}」`);
+    if (!Number.isFinite(n)) throw userError(`参数 ${key} 要数字，收到「${s}」`);
     return n;
   }
   if (meta.type === 'bool') {
     if (s === 'true') return true;
     if (s === 'false') return false;
-    fail(`参数 ${key} 只认 true / false，收到「${s}」`);
+    throw userError(`参数 ${key} 只认 true / false，收到「${s}」`);
   }
   if (meta.type === 'string-list') {
     if (s.startsWith('[')) {
-      try { return JSON.parse(s); } catch { fail(`参数 ${key} 要 JSON 数组或逗号分隔字符串，收到「${s}」`); }
+      try { return JSON.parse(s); } catch { throw userError(`参数 ${key} 要 JSON 数组或逗号分隔字符串，收到「${s}」`); }
     }
     return s.split(',').map(x => x.trim()).filter(Boolean);
   }
@@ -288,10 +297,10 @@ function parseCliValue(key, meta, raw) {
 function assertBasis(basis, action) {
   const b = String(basis || '').trim();
   if (!b) {
-    fail(`${action} 必须带 --basis "<依据指标>"：没有依据的调参只是流水，不能回答「为什么改」\n`
+    throw userError(`${action} 必须带 --basis "<依据指标>"：没有依据的调参只是流水，不能回答「为什么改」\n`
       + '  例：--basis "近两周 reflect 候选 12→2，先收窄到 7 天试跑"');
   }
-  if (b.length < 4) fail(`--basis 太短（「${b}」）：写清依据的是哪条指标或哪次观察`);
+  if (b.length < 4) throw userError(`--basis 太短（「${b}」）：写清依据的是哪条指标或哪次观察`);
   return b;
 }
 
@@ -300,10 +309,10 @@ export function setParam(proj, key, rawValue, basis) {
   const meta = def.params[key];
   if (!meta) {
     const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
-    fail(`未知参数 ${key}\n  可调参数：${legal.join('、')}`);
+    throw userError(`未知参数 ${key}\n  可调参数：${legal.join('、')}`);
   }
   if (meta.scope !== 'project') {
-    fail(`参数 ${key} 是跨项目参数（scope=global），不能用项目配置覆盖\n`
+    throw userError(`参数 ${key} 是跨项目参数（scope=global），不能用项目配置覆盖\n`
       + '  跨项目阈值只认 config.defaults.json 单点：按项目改会让 A/B 结果不可比，也会让 --global 的结论失真');
   }
   const b = assertBasis(basis, 'kom config set');
@@ -323,10 +332,10 @@ export function unsetParam(proj, key, basis) {
   const meta = def.params[key];
   if (!meta) {
     const legal = Object.keys(def.params).filter(k => def.params[k].scope === 'project');
-    fail(`未知参数 ${key}\n  可调参数：${legal.join('、')}`);
+    throw userError(`未知参数 ${key}\n  可调参数：${legal.join('、')}`);
   }
   if (meta.scope !== 'project') {
-    fail(`参数 ${key} 是跨项目参数（scope=global），项目配置里本来就不该有它`);
+    throw userError(`参数 ${key} 是跨项目参数（scope=global），项目配置里本来就不该有它`);
   }
   const b = assertBasis(basis, 'kom config unset');
   const doc = rawProjectDoc(proj);
@@ -386,12 +395,12 @@ function fmtShort(v) {
 
 function resolveKey(def, raw) {
   const key = String(raw || '').trim();
-  if (!key) fail('给出参数名：kom config <参数名>（kom config 可列出全部）');
+  if (!key) throw userError('给出参数名：kom config <参数名>（kom config 可列出全部）');
   if (def.params[key]) return key;
   const hits = Object.keys(def.params).filter(k => k === key || k.endsWith(`.${key}`));
   if (hits.length === 1) return hits[0];
-  if (hits.length > 1) fail(`参数名 ${key} 有歧义：${hits.join('、')}（写完整名称）`);
-  fail(`未知参数 ${key}\n  运行 kom config 查看全部参数名`);
+  if (hits.length > 1) throw userError(`参数名 ${key} 有歧义：${hits.join('、')}（写完整名称）`);
+  throw userError(`未知参数 ${key}\n  运行 kom config 查看全部参数名`);
 }
 
 export function cmdConfig(args) {
@@ -419,7 +428,7 @@ export function cmdConfig(args) {
     // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
     assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
-    if (rest.length < 2) fail(`kom config set ${key} <值> --basis "<依据指标>"`);
+    if (rest.length < 2) throw userError(`kom config set ${key} <值> --basis "<依据指标>"`);
     const r = setParam(proj, key, rest[1], args.options.basis);
     ok(`${key}: ${fmtValue(r.old)} → ${fmtValue(r.value)}（写入 ${path.relative(process.cwd(), projectConfigPath(proj)) || projectConfigPath(proj)}）${freshVerNote(proj)}`);
     info(`依据已记账：${TUNING_FILE}`);

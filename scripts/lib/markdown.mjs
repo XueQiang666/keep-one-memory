@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 // （4 空格是代码块）。各模块的标题匹配一律作为 `sectionBounds(lines, /^##\s*<标题>/)` 的入参，
 // 边界判定只用本常量——模板格式微调时只有一个改动点，status 计数与瘦身转存不会各认一种。
 export const SECTION_BOUNDARY_RE = /^ {0,3}##(?!#)\s*/;
-export const SECTION_TITLE_RE = /^ {0,3}##(?!#)\s*(.*?)\s*$/;
+export const SECTION_TITLE_RE = /^ {0,3}##(?!#)[ \t]*(.*)$/;
 export const SUBSECTION_LINE_RE = /^###\s+/;
 export const ITEM_LINE_RE = NEXT_ITEM_RE;
 export const OPEN_CHECKBOX_RE = /^(?:-|\d+\.)\s*\[\s*\]/;
@@ -31,7 +31,13 @@ export function doneState(line) {
 // 分区标题文本（`## 下一步` → `下一步`）；非分区行返回 null
 export function sectionTitle(line) {
   const m = String(line).match(SECTION_TITLE_RE);
-  return m ? m[1].trim() : null;
+  return m ? m[1].trimEnd().replace(/[ \t]+#+$/, '').trimEnd() : null;
+}
+
+function parseHeading(raw) {
+  const text = String(raw).trimEnd().replace(/[ \t]+#+$/, '');
+  const m = text.match(/^ {0,3}(#{1,6})[ \t]+(.*)$/);
+  return m ? { level: m[1].length, title: m[2] } : null;
 }
 
 // 分区边界（## 标题定位）：head = 标题行，start = 正文首行，end = 下一个 ## 或文末。
@@ -146,9 +152,10 @@ export function searchUnits(markdown, { adr = false } = {}) {
     const codeIndent = fence?.indent ?? text.match(/^ */)[0].length;
     fence = fenceStep(fence, text, codeIndent);
     const code = wasFence || !!fence;
-    const heading = !code && text.match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const parsedHeading = !code ? parseHeading(text) : null;
+    const heading = parsedHeading;
     const list = !code && text.match(/^(\s*)(?:[-+*]|\d+[.)])\s+/);
-    return { no: i + 1, text, code, codeIndent, heading: heading ? { level: heading[1].length, title: heading[2], id: i + 1 } : null,
+    return { no: i + 1, text, code, codeIndent, heading: heading ? { level: heading.level, title: heading.title, id: i + 1 } : null,
       indent: list ? list[1].replace(/\t/g, '    ').length : null,
       table: false };
   });
@@ -284,8 +291,35 @@ export function supersedesTargets(unit) {
 // 归档幂等标记（内容哈希）：归档写完、主文件没写成（进程被杀 / rename 失败）后重跑时，
 // 同一批原文不再追加第二份；原文已在归档里，主文件照常清理。
 // 项目层 tidy 与全局层 tidy 共用同一标记形制（单点，防两处各写一种）。
-export function archiveMarker(text) {
-  return `<!-- kom-tidy:${createHash('md5').update(text, 'utf8').digest('hex').slice(0, 10)} -->`;
+export function archiveMarker(text, nonce = '') {
+  const normalized = String(text).replace(/\r\n?/g, '\n');
+  return `<!-- kom-tidy:${createHash('md5').update(normalized, 'utf8').digest('hex').slice(0, 10)}${nonce ? `-${nonce}` : ''} -->`;
+}
+
+export function archiveHasMarker(markdown, marker) {
+  return String(markdown || '').split(/\r?\n/).some(line => line.trim() === marker);
+}
+
+export function collapseBlankOutsideFences(text, eol = '\n') {
+  const lines = String(text || '').split(/\r?\n/);
+  const fenced = fenceStates(lines);
+  const out = [];
+  let blanks = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced[i]) {
+      out.push(lines[i]);
+      blanks = 0;
+      continue;
+    }
+    if (!lines[i].trim()) {
+      blanks++;
+      if (blanks <= 2) out.push(lines[i]);
+      continue;
+    }
+    blanks = 0;
+    out.push(lines[i]);
+  }
+  return out.join(eol);
 }
 
 // 机器标记块（`<!-- xxx:start -->` … `<!-- xxx:end -->`）在行数组中的边界；

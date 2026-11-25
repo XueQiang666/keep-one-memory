@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 
 import {
   EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, editorInstalled, envError, editorWriteSafeProblem,
-  exists, readForRewrite, readText, userError, writeText,
+  exists, readText, userError,
 } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { lockForCommand } from './lock.mjs';
@@ -21,6 +21,10 @@ import {
 } from './install.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
+import {
+  applyHostChange, assertHostChangesCurrent, createHostBackup, hostConflict,
+  rollbackHostChanges, verifyHostChange,
+} from './host-write.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_PLANS = 20;
@@ -268,97 +272,6 @@ export function getHostUninstallPlan(hostId) {
   return publicPlan(plan);
 }
 
-function backupDir() {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  return path.join(GLOBAL_HOME, 'local', 'console-backup', `${stamp}-${randomBytes(4).toString('hex')}`);
-}
-
-function createBackup(changes, plans) {
-  const dir = backupDir();
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const manifest = { createdAt: new Date().toISOString(), plans: plans.map(p => p.id), targets: [] };
-  let seq = 0;
-  for (const c of changes) {
-    if (c.type.startsWith('file')) {
-      const name = `${String(++seq).padStart(2, '0')}-${createHash('sha1').update(c.target).digest('hex').slice(0, 10)}-${path.basename(c.target)}`;
-      if (c.before !== null) writeText(path.join(dir, name), c.before);
-      manifest.targets.push({ type: c.type, target: c.target, backup: c.before === null ? null : name });
-    } else {
-      manifest.targets.push({ type: c.type, target: c.target, source: c.source || SKILL_DIR });
-    }
-  }
-  writeText(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  return { dir, manifest };
-}
-
-function applyChange(change) {
-  if (change.type === 'file-write') writeText(change.target, change.after);
-  else if (change.type === 'file-delete') fs.rmSync(change.target, { force: true });
-  else if (change.type === 'link-create') {
-    fs.mkdirSync(path.dirname(change.target), { recursive: true });
-    fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
-  } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
-  else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
-  else throw userError(`未知变更类型：${change.type}`);
-}
-
-function verifyChange(change) {
-  if (change.type === 'file-write') {
-    if (readForRewrite(change.target) !== change.after) throw new Error(`写入复核失败：${change.target}`);
-  } else if (change.type === 'file-delete') {
-    if (exists(change.target)) throw new Error(`删除复核失败：${change.target}`);
-  } else if (change.type === 'link-create') {
-    let real = null;
-    try { real = fs.realpathSync(change.target); } catch { /* 失效 */ }
-    if (!real || !samePath(real, change.source)) throw new Error(`链接复核失败：${change.target}`);
-  } else if (change.type === 'link-delete') {
-    try { fs.lstatSync(change.target); throw new Error(`链接删除复核失败：${change.target}`); }
-    catch (e) { if (e.code !== 'ENOENT') throw e; }
-  } else if (change.type === 'dir-delete') {
-    if (exists(change.target)) throw new Error(`目录删除复核失败：${change.target}`);
-  }
-}
-
-function assertChangesCurrent(changes) {
-  for (const change of changes) {
-    if (change.type === 'file-write' || change.type === 'file-delete') {
-      if (readForRewrite(change.target) !== change.before) {
-        throw httpError(409, `目标在预演后被外部修改，已拒绝应用：${change.target}`);
-      }
-      continue;
-    }
-    let current = null;
-    try { current = fs.lstatSync(change.target); } catch { /* 不存在 */ }
-    if (change.type === 'link-create' && current) {
-      throw httpError(409, `链接目标在预演后被外部创建，已拒绝应用：${change.target}`);
-    }
-    if ((change.type === 'link-delete' || change.type === 'dir-delete') && !current) {
-      throw httpError(409, `删除目标在预演后已被外部移除，已拒绝应用：${change.target}`);
-    }
-  }
-}
-
-function rollback(changes) {
-  for (const c of [...changes].reverse()) {
-    try {
-      if (c.type === 'file-write' || c.type === 'file-delete') {
-        if (c.before === null) fs.rmSync(c.target, { force: true });
-        else writeText(c.target, c.before);
-      } else if (c.type === 'link-create') fs.rmSync(c.target, { force: true });
-      else if (c.type === 'link-delete') {
-        fs.mkdirSync(path.dirname(c.target), { recursive: true });
-        fs.symlinkSync(c.source, c.target, process.platform === 'win32' ? 'junction' : 'dir');
-      } else if (c.type === 'dir-delete') fs.mkdirSync(c.target, { recursive: true });
-    } catch { /* 回滚失败由外层保留备份路径 */ }
-  }
-}
-
-function httpError(status, message) {
-  const e = new Error(message);
-  e.httpStatus = status;
-  return e;
-}
-
 export function applyConsolePlans(previews, opts = {}) {
   if (readOnlyMode()) throw userError('KOM_READ_ONLY=1：控制台只读模式不开放应用');
   if (!Array.isArray(previews) || !previews.length || previews.length > MAX_PLANS) {
@@ -376,8 +289,8 @@ export function applyConsolePlans(previews, opts = {}) {
     const targets = new Set();
     for (const preview of previews) {
       const plan = current.find(p => p.id === preview?.id);
-      if (!plan) throw httpError(409, `计划已失效，请重新扫描：${preview?.id || '未知'}`);
-      if (plan.hash !== preview.hash) throw httpError(409, `计划内容已变化，请重新预演：${plan.id}`);
+      if (!plan) throw hostConflict(409, `计划已失效，请重新扫描：${preview?.id || '未知'}`);
+      if (plan.hash !== preview.hash) throw hostConflict(409, `计划内容已变化，请重新预演：${plan.id}`);
       if (plan.blocked) throw userError(plan.blocked);
       if (!plan.changes.length) throw userError(`计划没有可应用变更：${plan.id}`);
       for (const c of plan.changes) {
@@ -388,14 +301,14 @@ export function applyConsolePlans(previews, opts = {}) {
       selected.push(plan);
     }
     changes = selected.flatMap(p => p.changes);
-    assertChangesCurrent(changes);
-    backup = createBackup(changes, selected);
+    assertHostChangesCurrent(changes);
+    backup = createHostBackup(changes, selected, 'console');
     writing = true;
-    for (const change of changes) applyChange(change);
-    for (const change of changes) verifyChange(change);
+    for (const change of changes) applyHostChange(change);
+    for (const change of changes) verifyHostChange(change);
     return { ok: true, backup: backup.dir, applied: selected.map(p => p.id) };
   } catch (e) {
-    if (writing) rollback(changes);
+    if (writing) rollbackHostChanges(changes);
     e.message = `${e.message}${writing ? `\n已尝试回滚；备份保留在：${backup?.dir || '未创建'}` : ''}`;
     throw e;
   } finally {
@@ -429,12 +342,12 @@ async function readBody(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw httpError(413, '请求体过大');
+    if (size > MAX_BODY) throw hostConflict(413, '请求体过大');
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw httpError(400, '请求体不是合法 JSON'); }
+  catch { throw hostConflict(400, '请求体不是合法 JSON'); }
 }
 
 function pageHtml(token, nonce) {
@@ -450,11 +363,13 @@ function pageHtml(token, nonce) {
 export function createConsoleServer(opts = {}) {
   const token = randomBytes(24).toString('hex');
   const force = !!opts.force;
+  let lastActivity = Date.now();
   const server = http.createServer(async (req, res) => {
+    lastActivity = Date.now();
     const port = server.address()?.port;
     if (!validHost(req, port)) return sendJson(res, 403, { error: 'Host 不被允许' });
-    const url = new URL(req.url || '/', `http://${req.headers.host}`);
     try {
+      const url = new URL(req.url || '/', `http://${req.headers.host}`);
       if (req.method === 'GET' && url.pathname === '/') {
         const nonce = randomBytes(18).toString('base64');
         const html = pageHtml(token, nonce);
@@ -490,9 +405,15 @@ export function createConsoleServer(opts = {}) {
       }
       sendJson(res, 404, { error: '没有这个接口' });
     } catch (e) {
-      sendJson(res, e.httpStatus || (e.komUser ? 400 : 500), { error: e.message });
+      sendJson(res, e.httpStatus || (e instanceof TypeError ? 400 : (e.komUser ? 400 : 500)), { error: e.message });
     }
   });
+  const idle = setInterval(() => {
+    if (Date.now() - lastActivity < 30 * 60 * 1000) return;
+    server.close(() => process.exit(0));
+  }, 60 * 1000);
+  idle.unref();
+  server.once('close', () => clearInterval(idle));
   server.on('clientError', (_err, socket) => { try { socket.destroy(); } catch { /* ignore */ } });
   return { server, token };
 }

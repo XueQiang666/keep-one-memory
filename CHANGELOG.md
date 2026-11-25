@@ -3,6 +3,19 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.84 — 2026-11-26
+
+### 修复：P1/P2 写侧、并发与边界项收口，架构债主要共享原语收敛
+
+- **写侧静默损坏**：reflect 重复检测对 ADR 按整节解析，机械废弃跳过 decisions；tidy 搬迁围栏跨块时整块保留；归档改为“pending marker + 唯一块标记”，同文二次转存仍入档、真实崩溃重跑不重复；焦点围栏原样归档；`--apply --words` 在写盘前预检 glossary。
+- **锁与宿主事务**：锁目录按用户隔离，stale 门闩在无活锁时接管，PID 复用与异主机锁可判 stale；新锁快速判活避免 Windows 锁竞争反复核对进程起点，门闩 sentinel 先验身份与时间，避免污染新门闩；lastver 锁内重读并短暂等待并发 boot；hooks / wire CLI 复用控制台的写前复核、备份、应用与回滚；目录删除复核预演身份并恢复文件树，根 junction 拒删，宿主 state version 与缩进/CRLF 保留。
+- **边界与兼容**：INDEX 关联层拒绝绝对路径和 `..`；控制台畸形 URL 返回 400 且空闲 30 分钟停服；未知配置键降级告警且保留合法覆盖、非法值仍拒收；标题解析改为线性实现；Windows UI 改走 explorer，release tag 走 `refs/tags/`，hook 路径支持 PowerShell 单引号并回读校验。
+- **P2 正确性与性能**：MEMVER 纳入不可读目录与符号链接目标；补日志后按会话只清理已归属的 flushed 证据并限制 recall 扫描窗；boot 无项目记忆时 SCENE 取事件目录；展示账字节裁剪保留最早未知区间，冷判定不再误报；同名目录参与跨项目聚类；非法日期统一返回 -1；hit 跨层路径加越界校验；重复值开关拒收；`--sec` 精确匹配；`--eval-file` 同时校验真实路径；batch `--force` 覆盖前备份。
+- **模板与 CI**：shell hook 固定 LF、失败可见；SessionEnd 模板与安装器同形；GitHub Actions 最小权限并将 actions 钉到 commit SHA；自测不再依赖真实主目录或手抄锁哈希。
+- **架构收敛**：新增 `jsonl.mjs` 统一八本观测账的 JSONL 读写；新增 `archive.mjs` 统一归档块与 pending；recall / boot 移除 tidy 写侧依赖，不再自动瘦身，机械整理只由显式 `kom tidy` 执行；usage 抽到独立模块；prefs / batch / config / reflect 停止在库层同步 `process.exit`，写命令降级错误不再以成功码掩盖。
+- **回归**：新增组 149–159，覆盖 S1 复审后的写侧、锁、宿主事务、边界、P2 与架构不变量；真实 kill 崩溃窗口、并发 boot、四进程 JSONL 追加与负向探针先红后绿。最终全量自测 3570 通过 / 0 失败，`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1。
+- **剩余架构债**：`reflect.mjs` 巨模块拆分与写者登记入口/模块双点收敛未在本批完成，保留为后续独立切片。
+
 ## 0.0.83 — 2026-11-25
 
 ### 安全：收口 S1-A 注入面与 S1-B 凭据扩散

@@ -225,9 +225,9 @@ function G16() {
     assertIncludes('pref 缺 --sec 提示现有节', r0.out, '沟通与协作');
     assert('pref 缺 --sec 条目落在其他偏好节',
       (read(prof) || '').includes('## 其他偏好') && (read(prof) || '').includes(`- ${TODAY} · 测试条目`), read(prof));
-    const r1 = approvedPref(['pref', '指令极简、授权度高', '--sec', '沟通', '--src', '自测'], s);
-    assert('pref 模糊匹配现有节退出码 0', r1.code === 0, r1.err);
-    assertIncludes('pref 回显落点与节名', r1.out, '→ 沟通');
+    const r1 = approvedPref(['pref', '指令极简、授权度高', '--sec', '沟通与协作', '--src', '自测'], s);
+    assert('pref 精确匹配现有节退出码 0', r1.code === 0, r1.err);
+    assertIncludes('pref 回显落点与节名', r1.out, '→ 沟通与协作');
     const md = read(prof);
     const entryLine = `- ${TODAY} · 指令极简、授权度高 · 出处：自测`;
     assert('pref 条目落在匹配节内且日期出处格式齐全',
@@ -546,6 +546,8 @@ function G23() {
     assert('batch new --force 覆盖重建', r2.code === 0, r2.err);
     const bf = fs.readdirSync(path.join(MEM(s), 'batches')).find(f => f.endsWith('-FB.md'));
     assertIncludes('--force 重建后是新骨架', read(path.join(MEM(s), 'batches', bf)), '# 批次：FB');
+    const backups = fs.readdirSync(path.join(MEM(s), 'local', 'batch-backup'));
+    assert('--force 覆盖前保留原批次备份', backups.length === 1 && read(path.join(MEM(s), 'local', 'batch-backup', backups[0])).includes('已关闭'), backups.join(','));
   }
 
   // ---------- 写侧 PID 在场检测 ----------
@@ -832,7 +834,7 @@ function G27() {
       /function batchTransition[\s\S]{0,500}?readTextOrThrow\(file\)/.test(src));
     assert('batch done 回滚文案不再默认已回滚', !/let rolledBack = true/.test(src));
     assert('MEMVER 不可读编入指纹', /UNREADABLE/.test(src));
-    assert('自动瘦身部分完成分支补登记写者', /自动瘦身部分完成[\s\S]{0,400}?markWriter\(proj, 'recall-tidy'\)/.test(src));
+    assert('recall 命令链不再包含自动瘦身入口', !/autoTidyAtRecall/.test(src));
   }
 
   {

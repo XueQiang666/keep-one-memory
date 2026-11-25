@@ -9,7 +9,7 @@
 
 | 文件 | 用途 | 安装位置 |
 |---|---|---|
-| `claude-code-session-end.json` | Claude Code 会话结束时跑 `kom capture` | 合并进 `~/.claude/settings.json`（或项目 `.claude/settings.json`） |
+| `claude-code-session-end.json` | Claude Code 会话结束时跑 `kom capture --entry=claude-code --hook` | 合并进 `~/.claude/settings.json`（或项目 `.claude/settings.json`） |
 | `git-post-commit.sh` | 每次提交后跑 `kom capture` | `<仓库>/.git/hooks/post-commit` |
 
 ## 安装步骤
@@ -17,7 +17,7 @@
 1. 把模板里的 `<skill目录>` 换成 keep-one-memory 技能目录的绝对路径（不含末尾斜杠）。
 2. Claude Code：把 JSON 里的 `hooks` 段合并进 settings，已有 `SessionEnd` 时追加，不要整段覆盖。
 3. git：`cp git-post-commit.sh .git/hooks/post-commit && chmod +x .git/hooks/post-commit`。
-   已有 `post-commit` 时，把最后一行 `node ... capture` 追加进去即可。
+   已有 `post-commit` 时，把 `node ... capture` 那段追加进去即可；找不到 node 或 capture 失败会写 stderr，但不会阻断提交。
 4. 验证：随便改一个 `.keep-memory/` 下的文件，跑一次会话结束 / 提交，然后 `ls .keep-memory/local/pending/`。
 
 ## Windows 说明

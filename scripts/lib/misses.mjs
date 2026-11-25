@@ -8,10 +8,11 @@
 // 自动行让位不双计。手写日志行仍是唯一自带 ground truth 的通道，本账不取代它。
 import path from 'node:path';
 
-import { daysBetween, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { daysBetween, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { normalize } from './normalize.mjs';
+import { readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 
 export const MISSES_FILE = 'local/reflect/misses.jsonl';
 
@@ -21,16 +22,7 @@ export function missesPath(proj) {
 
 // 读全部自动行（含超窗行——写侧去重要看全量，读侧按窗口过滤在消费端）；坏行跳过
 export function readMisses(proj) {
-  const raw = readText(missesPath(proj));
-  if (!raw) return [];
-  const out = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (o && o.q && o.date) out.push(o);
-  }
-  return out;
+  return readJsonl(missesPath(proj), { valid: o => o && !!o.q && !!o.date }).rows;
 }
 
 // 记一次零命中；返回是否真的落盘。
@@ -44,28 +36,25 @@ export function recordMiss(proj, q) {
   const date = todayStr();
   return observeLedgerWrite(proj, 'misses', () => {
     const p = missesPath(proj);
-    // 严格读取：append-only 文件读不到时不能当空文件覆盖（丢的是历史漏检）。
-    const prev = readForRewrite(p) || '';
-    for (const line of prev.split(/\r?\n/)) {
-      if (!line.trim()) continue;
+    const lines = readJsonlLines(p);
+    for (const line of lines) {
       let o;
       try { o = JSON.parse(line); } catch { continue; }
       if (o && o.date === date && o.q && normalize(o.q) === key) return false;
     }
-    const row = { date, q: query, src: 'search-zero' };
-    let next = `${prev}${JSON.stringify(row)}\n`;
+    lines.push(JSON.stringify({ date, q: query, src: 'search-zero' }));
     const maxBytes = cfgInt(proj, 'budget.missesKB') * 1024;
-    if (Buffer.byteLength(next, 'utf8') > maxBytes) {
-      // 轮转丢的是最老的自动行（P1 判据主要看近窗），裁剪口径与 presented 同型
+    if (Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8') > maxBytes) {
       const keepDays = cfgInt(proj, 'budget.missesKeepDays');
       const today = todayStr();
-      let lines = next.split('\n').filter(Boolean).filter(l => {
+      const kept = lines.filter(l => {
         try { const o = JSON.parse(l); return o && o.date && daysBetween(o.date, today) <= keepDays; } catch { return false; }
       });
-      while (lines.length > 1 && Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8') > maxBytes) lines = lines.slice(1);
-      next = `${lines.join('\n')}\n`;
+      while (kept.length > 1 && Buffer.byteLength(`${kept.join('\n')}\n`, 'utf8') > maxBytes) kept.shift();
+      writeJsonlLines(p, kept);
+    } else {
+      writeJsonlLines(p, lines);
     }
-    writeText(p, next);
     return true;
   }) === true;
 }

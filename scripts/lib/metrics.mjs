@@ -5,9 +5,10 @@
 // 只写 local/（不入 git、不入 MEMVER）。
 import path from 'node:path';
 
-import { daysBetween, nowStamp, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { daysBetween, nowStamp, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
+import { readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 
 export const METRICS_FILE = 'local/reflect/metrics.jsonl';
 // 保留行数是项目参数（budget.metricsLines）：每行 ≈120B，默认 5000 行 ≈600KB
@@ -21,43 +22,25 @@ export function appendMetric(proj, obj) {
   // 追加必须进尽力而为锁——主命令已持锁直接执行，抢不到按「本轮不记」跳过（附赠语义）。
   observeLedgerWrite(proj, 'metrics', () => {
     const p = metricsPath(proj);
-    const prev = readForRewrite(p) || '';
-    let next = `${prev}${JSON.stringify({ ts: nowStamp(), ...obj })}\n`;
-    const lines = next.split('\n').filter(Boolean);
+    const lines = readJsonlLines(p);
+    lines.push(JSON.stringify({ ts: nowStamp(), ...obj }));
     const maxLines = cfgInt(proj, 'budget.metricsLines');
-    if (lines.length > maxLines) next = `${lines.slice(-maxLines).join('\n')}\n`;
-    writeText(p, next);
+    writeJsonlLines(p, lines.slice(-maxLines));
   });
 }
 
 // 最近一条（可按 cmd 过滤）；坏行跳过
 export function lastMetric(proj, cmd) {
-  const raw = readText(metricsPath(proj));
-  if (!raw) return null;
-  const lines = raw.split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i].trim();
-    if (!l) continue;
-    let o;
-    try { o = JSON.parse(l); } catch { continue; }
-    if (!cmd || o.cmd === cmd) return o;
+  const rows = readJsonl(metricsPath(proj), { valid: o => o && typeof o === 'object' }).rows;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (!cmd || rows[i].cmd === cmd) return rows[i];
   }
   return null;
 }
 
 // 近 N 天（days <= 0 全量）
 export function readMetrics(proj, days = 30) {
-  const raw = readText(metricsPath(proj));
-  if (!raw) return [];
   const today = todayStr();
-  const out = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (!o || !o.ts) continue;
-    if (days > 0 && daysBetween(String(o.ts).slice(0, 10), today) > days) continue;
-    out.push(o);
-  }
-  return out;
+  return readJsonl(metricsPath(proj), { valid: o => o && typeof o === 'object' && !!o.ts }).rows
+    .filter(o => days <= 0 || daysBetween(String(o.ts).slice(0, 10), today) <= days);
 }

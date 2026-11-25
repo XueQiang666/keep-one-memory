@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.83
+version: 0.0.84
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -37,7 +37,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ```
 
 - **开场可由宿主保证**（`kom hook install`）：把 SessionStart 钩子写进编辑器配置，新会话由宿主跑
-  `kom boot`（与 recall 同一份清单、跳过瘦身、只落读侧指纹），不再依赖模型记得调 recall。
+  `kom boot`（与 recall 同一份只读清单、只落读侧指纹），不再依赖模型记得调 recall。
   WorkBuddy / WorkBuddy AI / Qoder / Qoder CN / Trae / Trae CN / Kimi Code 写 `--format=json`，CodeBuddy 写 `--format=plain`；多数宿主装完需重启（配置在启动时快照），Qoder CN 实测新开会话即生效。Trae 的全局配置是独立的 `hooks.json`，且官方六类事件里没有 SessionEnd——只能装开场，散场取证装不了；Windows 下 Trae 用 PowerShell 执行 hook，命令前带 `& ` 调用符。Kimi Code 是唯一的 TOML 宿主：hook 写 `~/.kimi-code/config.toml` 的 `[[hooks]]` 块，字段只认 `event` / `matcher` / `command` / `timeout`（多一个键会让它整个配置加载失败）。DSH 写当前 profile 的 `kom-hooks.json`，只装 SessionStart 并以 `KOM_READ_ONLY=1` 运行；安装前必须已有 `@deepseek-ai/dsh-hooks-claude-code` 插件并在 `cordis.patch.yml` 挂载，否则提示先安装 / 挂载且不写配置。
 - **美团妙手走 App Extension**：`kom hook install --target=miaoshou` 在每个账号的 `~/.meituan-catpaw/<scope>/app-extensions` 安装并启用 `kom.keep-one-memory`，通过 `chat.before` 注入记忆指令、`chat.after` 在可归属项目时落 `capture` 取证；不改 Desktop 内部 `catdesk-session-hooks.json`。当前妙手事件与 `getCurrentSession` 不提供项目 `cwd`：无 `cwd` 时 `chat.before` 注入项目内 `recall` / `log` 指令，`chat.after` 不伪造证据；只有宿主返回 `cwd` 时才自动执行 `boot` / `capture`。全局规则入口固定为 `~/.catpaw/AGENTS.md`，技能链接自动进入各账号 `skills/`；控制台可统一预演、备份应用与卸载。
 - **没有 hook 写入口的宿主靠指令文件**：`kom wire` 除各编辑器自有入口外，还会写跨工具通用入口 `~/.agents/AGENTS.md`（技能链接落 `~/.agents/skills`）。Kimi 桌面版这类宿主把品牌目录放在产品私有路径、每次启动重写配置，只有通用入口读得到。
@@ -57,22 +57,21 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 - **保护边界（best-effort）**：能拦住本机两进程同时写、读后被直接改、`tidy` 崩溃重跑；
   拦不住双会话双活且互相自续、云盘延迟落地、编辑器直接改后立即写、跨机器并发——
   这些靠 MEMVER + `git log -p` + 人工合并兜底，不承诺「必达」。
-- **只读模式**：`KOM_READ_ONLY=1` 关闭读命令的自动瘦身、last-read 写入与 `batch list` 自动认领；
+- **只读模式**：`KOM_READ_ONLY=1` 关闭 last-read 写入与 `batch list` 自动认领；
   `tidy` 降级为 `--dry-run`，`forget --dry-run` 可预览退册，其他写命令直接拒收。
 - **开场成本**：`boot` / `recall` / `status` 按最终渲染载荷计量，输出 `INJECT` 字节数与“必读文件 / 摘要 / 提醒 / 现场”分解；JSON 包装另计。超预算先压补充摘要与提醒，焦点、当前日志有效尾部与围栏不截断，省略显式报数并给 `kom search` 入口，仍超限则告警剩余项。接力棒 >6KB 时**摘要注入**（焦点 + 下一步前 12 条 + 现场，
   全文按需读，不再整文件注入）；近 1 日志 >8KB 只读文末 80 行；「下一步」超 12 条、
   INDEX「关联层:」声明的书侧/子项目接力棒以 RELATED 行一并列出；同仓库姊妹 worktree 以
   `SIBLING` 行给出分支 / 焦点 / MEMVER / 最后修改，另一工作区刚写过焦点另有“跨工作区在场”提示。
-- **加载即瘦身**：recall 顺手机械转存——完成态勾行、过期「接自焦点」快照（默认 >3 天）、
+- **瘦身显式执行**：`kom tidy` 机械转存——完成态勾行、过期「接自焦点」快照（默认 >3 天）、
   过期现场条目 → `open-loops-archive.md`；`[已废弃]` 决策整节 → `decisions-archive.md`；
   单日日志 >16KB 时「完成」分区早期条目 → `log/archive/`；>90 天或日报总量 >512KB 时按月
   合并 → `log/YYYY-MM.md`；接力棒超 14KB 硬预算时转出最旧的「下一步」（分区预算 8KB）与
   旧现场条目（2KB）。接力棒/决策归档只搬不删；日志按月合并后日报载体删除、原文保留在月报。
-  归档不进开场加载；待验收/待拍板留「待跟进」桩（14 天未处理
-  降级为索引行）。**只有确证有并行写者时才跳过**（本会话自己的 batch 流转与自动瘦身不算——
-  瘦身会登记写者，后续 focus/tidy 不会把自家刷新误判成并行写入）。本机并发写由临时目录写锁
-  串行化：项目层写命令与全局层 `pref`/`forget`/`wire`/`unwire` 抢不到锁直接拒写；登记册活跃时间与 run
-  登记中心抢不到锁只跳过（尽力为主命令让路）；recall 的自动瘦身抢不到锁只跳过瘦身。
+  归档不进开场加载；待验收/待拍板留「待跟进」桩（14 天未处理降级为索引行）。
+  `recall` / `boot` 不执行瘦身、不改共享记忆；本机并发写由临时目录写锁串行化：
+  项目层写命令与全局层 `pref`/`forget`/`wire`/`unwire` 抢不到锁直接拒写；登记册活跃时间与 run
+  登记中心抢不到锁只跳过（尽力为主命令让路）；`tidy --dry-run` 不抢锁。
 - 简报三句话：项目是什么 / 上次进展与下一步 / 已加载哪些偏好。
 - 记忆缺失（首次使用）先 `kom init --global` 和 `kom init`，首轮对话自然补全，禁止凭空编造
   用户偏好。读取顺序、跨机器例外、分支并发等细节见
@@ -173,7 +172,7 @@ node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层并向各
 node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针（--link 为已装编辑器建技能目录链接）；不建项目层
 node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针（已有层沿用；--dir 只接受 .keep-memory 或 docs/memory）
 node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
-node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（加载即瘦身）
+node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（不执行瘦身）
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量、观测账健康仪表）
 node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度；不写记忆层
 node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地部署控制台：SKILL/指针/hook 状态、宿主运行回执、差异预演、备份应用与卸载；仅监听 127.0.0.1，本期只管理 keep-one-memory
@@ -184,7 +183,7 @@ node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据
 node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"          # 撤销覆盖，回默认值
 node <skill目录>/scripts/kom.mjs improve        # 只读改进提案：汇总 metrics/候选/判噪/漏检/部署，出「证据→建议→验收→回滚」；每条必须带证据键，无证据不成文
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]   # 默认待审；pref --approve <编号> 仅交互终端
-node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
+node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 显式执行棒 + 决策 + 日志的机械瘦身
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）
 node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]  # --note/--open 互斥
 node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # 批次执行（一次一卡）

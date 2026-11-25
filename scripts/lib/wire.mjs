@@ -7,10 +7,11 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 
 import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
-import { lockForCommand } from './lock.mjs';
+import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
 import { approvedPrefHashes, ensurePrefBaseline, prefHash } from './prefs.mjs';
+import { applyHostChanges } from './host-write.mjs';
 
 // ---------- 指针块（wire）----------
 
@@ -215,28 +216,27 @@ export function wireGlobal(args = {}) {
   if (!exists(GLOBAL_HOME)) {
     warn(`全局记忆尚未初始化（${GLOBAL_HOME}），先跑 kom init --global；指针仍会写入`);
   }
-  const lines = pointerBlockLines();
   let wired = 0;
   const skipped = [];
   const broken = [];
+  const changes = [];
+  const planned = [];
   for (const e of loadEditorEntries()) {
     const installed = entryInstalled(e);
-    if (!exists(e.file)) {
-      if (!installed) {
-        skipped.push(e.name);
-        continue;
-      }
-      fs.mkdirSync(path.dirname(e.file), { recursive: true });
-      // 编辑器已装但还没有指令文件：创建一个，只含标题与指针块
-      upsertBlock(e.file, lines, e.header || `# ${path.basename(e.file)}`);
-      ok(`${e.name} 已创建 ${path.basename(e.file)} 并写入指针`);
-      wired++;
+    if (!exists(e.file) && !installed) {
+      skipped.push(e.name);
       continue;
     }
-    const st = upsertBlock(e.file, lines);
-    if (st === 'broken') { broken.push(e.name); continue; }
-    ok(`${e.name} 指针已${st === 'updated' ? '更新' : '写入'}：${e.file}`);
+    const plan = pointerWritePlan(e);
+    if (plan.state === 'broken') { broken.push(e.name); continue; }
     wired++;
+    planned.push({ name: e.name, file: e.file, state: plan.state, changed: plan.changed });
+    if (plan.changed) changes.push({ type: 'file-write', target: e.file, before: plan.before, after: plan.after });
+  }
+  if (changes.length) applyHostChanges(changes, { plans: planned.map(p => p.name), label: 'wire' });
+  for (const plan of planned) {
+    if (plan.state === 'created') ok(`${plan.name} 已创建 ${path.basename(plan.file)} 并写入指针`);
+    else ok(`${plan.name} 指针已${plan.state === 'updated' ? '更新' : '写入'}：${plan.file}`);
   }
   for (const name of skipped) info(`跳过 ${name}（未安装）`);
   if (broken.length) {
@@ -320,6 +320,7 @@ export function inspectPointerEntry(entry, installed = true) {
 }
 
 export function wireProjectAgents(root, memDir) {
+  if (!holdsLock(memDir)) lockForCommand(memDir, 'wire-project');
   const rel = path.relative(root, memDir).split(path.sep).join('/') || '.';
   const lines = [
     `- 项目记忆（开工先读）：\`${rel}/INDEX.md\`（定位 / 常用命令 / 术语）与 \`${rel}/open-loops.md\`（进度接力棒，接着上次干）。`,
@@ -369,7 +370,7 @@ export function ensureLocalIgnored(root, memDir) {
     ok(`已创建 .gitignore 并排除：${entries.join('、')}`);
     return;
   }
-  const cur = readText(gitignore) || '';
+  const cur = readForRewrite(gitignore) || '';
   const have = new Set(cur.split(/\r?\n/).map(l => l.trim()));
   const missing = entries.filter(e => !have.has(e));
   if (!missing.length) return;
@@ -385,7 +386,7 @@ export function ensureLocalIgnored(root, memDir) {
 export function ensureMemoryGitAttributes(root, memDir) {
   const file = path.join(memDir, '.gitattributes');
   const line = 'log/*.md merge=union';
-  const cur = readText(file);
+  const cur = readForRewrite(file);
   if (cur != null && cur.split(/\r?\n/).some(l => l.trim() === line)) return;
   if (cur == null) {
     writeText(file, `# kom：追加型日志在分支并发合并时机械 union（保双方行；行序交错由 agent 顺手理平），其余记忆文件冲突仍按 sync-guide「分支并发」人工对账\n${line}\n`);
@@ -436,11 +437,10 @@ export function removeBlock(file) {
 // kom unwire：卸载指针块（wire 的逆操作）。默认全局层；--project 卸项目层。
 // 只拆指针，不删记忆数据——数据在 KOM_HOME / .keep-memory，重新接入跑 wire / init
 export function cmdUnwire(args) {
-  // 与 wire 共用全局写锁：两者都读改写同一批编辑器指令文件，unwire 不能裸写（B-08）
-  lockForCommand(GLOBAL_HOME, 'unwire');
   if (args.flags.project) {
     const proj = findProject(CWD);
     if (!proj) throw envError('未找到项目记忆，没有可卸载的项目指针');
+    lockForCommand(proj.memDir, 'unwire --project');
     const file = path.join(proj.root, 'AGENTS.md');
     const st = removeBlock(file);
     if (st === 'deleted') ok(`已删除仅含指针的 ${path.basename(file)}（init 自动创建的）`);
@@ -451,6 +451,8 @@ export function cmdUnwire(args) {
     return;
   }
   assertEditorWriteSafe(args, 'unwire');
+  // 与 wire 共用全局写锁：两者都读改写同一批编辑器指令文件，unwire 不能裸写（B-08）
+  lockForCommand(GLOBAL_HOME, 'unwire');
   let touched = 0;
   let broken = 0;
   for (const e of loadEditorEntries()) {

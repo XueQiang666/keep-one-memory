@@ -10,7 +10,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const KOM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'kom.mjs');
 export const KOM_DIR_FOR_TEST = path.resolve(path.dirname(KOM), '..');
-export const ROOT = process.env.KOM_SELFTEST_ROOT || fs.mkdtempSync(path.join(os.tmpdir(), 'kom-selftest-'));
+export const ROOT = process.env.KOM_SELFTEST_GROUPS && process.env.KOM_SELFTEST_ROOT
+  ? path.resolve(process.env.KOM_SELFTEST_ROOT)
+  : fs.mkdtempSync(path.join(os.tmpdir(), 'kom-selftest-'));
+
+export function safeSelftestRoot(root) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const rel = path.relative(real(os.tmpdir()), real(root));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+    && path.basename(real(root)).startsWith('kom-selftest-');
+}
 export const stats = { pass: 0, fail: 0, failures: [], komCalls: 0, flaky: [] };
 const T0 = Date.now();
 export function elapsedSecs() { return (Date.now() - T0) / 1000; }

@@ -7,11 +7,11 @@
 // 本模块只搬不删且幂等（archiveMarker），两者共用 lockForCommand(GLOBAL_HOME)。
 import path from 'node:path';
 
-import { GLOBAL_HOME, eolOf, exists, info, ok, readForRewrite, todayStr, warn, writeText } from './base.mjs';
+import { GLOBAL_HOME, eolOf, exists, faultPoint, info, ok, readForRewrite, todayStr, warn, writeText } from './base.mjs';
 import { candidateKey, globalDismissPath, isDismissed, readDismissedAt } from './candidates.mjs';
 import { entryBody } from './entries.mjs';
 import { lockForCommand } from './lock.mjs';
-import { archiveMarker } from './markdown.mjs';
+import { appendArchiveBlock, archiveTransferId, clearArchivePending } from './archive.mjs';
 import { pairwisePairs } from './pairwise.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { grams } from './text-sim.mjs';
@@ -75,18 +75,20 @@ export function tidyGlobal(opts = {}) {
       const ap = path.join(GLOBAL_HOME, archiveName);
       if (!dryRun) {
         const archiveBody = movedLines.join(eol);
-        const prev = readForRewrite(ap);
-        if (!prev || !prev.includes(archiveBody)) {
-          const banner = [`# ${f} 归档`, '', `> 从 ${f} 轮转的 [已废弃] 条目（只搬不删；轮转日期 ${todayStr()}）。`, ''].join(eol);
-          const block = `${prev ? `${prev.replace(/\s*$/, '')}${eol}${eol}` : `${banner}${eol}`}`
-            + `## ${todayStr()} 全局废弃轮转（${movedLines.length} 条）${eol}${eol}`
-            + `${archiveMarker(archiveBody)}${eol}${archiveBody}${eol}`;
-          writeText(ap, block);
-        }
+        const ap = path.join(GLOBAL_HOME, archiveName);
+        const pendingPath = path.join(GLOBAL_HOME, 'local', 'tidy-pending.json');
+        const id = archiveTransferId(p, ap, archiveBody);
+        const banner = [`# ${f} 归档`, '', `> 从 ${f} 轮转的 [已废弃] 条目（只搬不删；轮转日期 ${todayStr()}）。`, ''].join(eol);
+        appendArchiveBlock({
+          sourcePath: p, archivePath: ap, archiveBody, pendingPath, banner,
+          header: `## ${todayStr()} 全局废弃轮转（${movedLines.length} 条）`,
+        });
         const keep = lines.filter((_, i) => !deprecatedIdx.includes(i));
         let rest = keep.join(eol);
         if (!rest.endsWith('\n')) rest += eol;
+        faultPoint('tidy-global-source');
         writeText(p, rest);
+        clearArchivePending(pendingPath, id);
       }
       report.moved += movedLines.length;
       if (!report.rotated) report.rotated = [];

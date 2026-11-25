@@ -4,7 +4,7 @@
 > 「当前焦点」只保留一行，由 `kom focus` / `kom log --focus` 机械维护；
 > 换焦点时把未完成的旧焦点挪到「下一步」。
 > 完成的事项勾掉（结论留在当日 log）；完成态勾行、过期「接自焦点」快照与过期现场条目
-> 由 `kom tidy` 自动转存 open-loops-archive.md（recall 加载时自动跑，--days 默认 3；只搬不删，仅指本归档文件）。
+> 由显式 `kom tidy` 转存 open-loops-archive.md（--days 默认 3；只搬不删，仅指本归档文件）。
 > 最后更新：{{DATE}}
 
 ## 当前焦点

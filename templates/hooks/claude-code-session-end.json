@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"<skill目录>/scripts/kom.mjs\" capture"
+            "command": "node \"<skill目录>/scripts/kom.mjs\" capture --entry=claude-code --hook"
           }
         ]
       }

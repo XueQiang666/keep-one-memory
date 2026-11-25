@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode, safeCommandToken } from './args.mjs';
-import { eolOf, escapeRe, envError, exists, fail, faultPoint, invariantError, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, escapeRe, envError, exists, faultPoint, invariantError, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, userError, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
@@ -44,14 +44,14 @@ function isBareBatchName(name) {
 
 function assertBatchFilename(name) {
   if (!isBareBatchName(name)) {
-    fail(`批次文件名必须是 batches/ 下的裸 .md 文件名（不含目录）：${name}`);
+    throw userError(`批次文件名必须是 batches/ 下的裸 .md 文件名（不含目录）：${name}`);
   }
 }
 
 function requireFocusReady(proj, action) {
   const notReady = setFocusReady(proj);
   if (notReady) {
-    fail(`${notReady}，未执行 ${action}（避免批次状态推进但焦点水位没变）；先恢复 open-loops.md 或重跑 kom init`);
+    throw userError(`${notReady}，未执行 ${action}（避免批次状态推进但焦点水位没变）；先恢复 open-loops.md 或重跑 kom init`);
   }
 }
 
@@ -65,8 +65,11 @@ export function batchCreate(proj, name, doc, force = false) {
   const filename = `${todayStr()}-${safe}.md`;
   const file = path.join(batchesDir(proj), filename);
   if (exists(file)) {
-    if (!force) fail(`批次文件已存在：${filename}（同名批次已 close 归档时，--force 覆盖重建）`);
-    warn(`覆盖已归档批次文件：${filename}`);
+    if (!force) throw userError(`批次文件已存在：${filename}（同名批次已 close 归档时，--force 覆盖重建）`);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backup = path.join(proj.memDir, 'local', 'batch-backup', `${stamp}-${filename}`);
+    writeText(backup, readTextOrThrow(file));
+    warn(`覆盖已归档批次文件：${filename}（原文件已备份到 ${path.relative(proj.root, backup)}）`);
   }
   writeText(file, batchSkeleton(name.trim(), doc || ''));
   setCurrentBatch(proj, filename);
@@ -222,7 +225,7 @@ function firstNextAction(proj) {
 }
 
 function assertCardId(id) {
-  if (!safeCommandToken(id)) fail('卡号必须是 1 至 128 个字符，且只含字母、数字、中文、下划线、点或短横线；首字符不能为短横线');
+  if (!safeCommandToken(id)) throw userError('卡号必须是 1 至 128 个字符，且只含字母、数字、中文、下划线、点或短横线；首字符不能为短横线');
 }
 
 function batchTransition(proj, b, sub, action) {
@@ -249,8 +252,8 @@ function batchTransition(proj, b, sub, action) {
 export function batchAddCard(proj, id, desc) {
   assertCardId(id);
   const b = loadBatch(proj);
-  if (!b) fail('没有进行中的批次，先 kom batch new <名称>');
-  if (b.cards.some(c => c.id === id)) fail(`卡号重复：${id}`);
+  if (!b) throw userError('没有进行中的批次，先 kom batch new <名称>');
+  if (b.cards.some(c => c.id === id)) throw userError(`卡号重复：${id}`);
   const d = oneline(desc);
   const closeIdx = b.lines.findIndex(l => l.trim() === '## 闭环残留');
   b.lines.splice(closeIdx === -1 ? b.lines.length : closeIdx, 0, `- [ ] ${id}${d ? ` ${d}` : ''}`);
@@ -260,9 +263,9 @@ export function batchAddCard(proj, id, desc) {
 // ---------- batch 子命令处理器（cmdBatch 只做锁/CAS 与分发）----------
 
 function batchSubNew(proj, args) {
-  if (loadBatch(proj)) fail('已有进行中的批次（kom batch list 查看），先 close 再开新批次');
+  if (loadBatch(proj)) throw userError('已有进行中的批次（kom batch list 查看），先 close 再开新批次');
   const name = args.positional[0];
-  if (!name || !name.trim()) fail('用法：kom batch new <名称> [--doc <权威文档>] [--force 覆盖同名已归档批次]');
+  if (!name || !name.trim()) throw userError('用法：kom batch new <名称> [--doc <权威文档>] [--force 覆盖同名已归档批次]');
   const filename = batchCreate(proj, name, args.options.doc, args.flags.force);
   ok(`批次已建立并设为当前：${filename}${freshVerNote(proj)}`);
   if (args.options.doc) info(`权威文档：${args.options.doc}`);
@@ -277,18 +280,18 @@ function batchSubNew(proj, args) {
 function batchSubAdopt(proj, args) {
   // 跨机器接力的显式路径：.current 缺失且多个批次自称在途时人工指定认领哪个
   const name = args.positional[0];
-  if (!name) fail('用法：kom batch adopt <批次文件名.md>（.current 缺失且多个批次自称在途时人工指定）');
+  if (!name) throw userError('用法：kom batch adopt <批次文件名.md>（.current 缺失且多个批次自称在途时人工指定）');
   assertBatchFilename(name);
   const curNow = readText(path.join(batchesDir(proj), '.current'));
   const curName = curNow ? curNow.trim() : '';
   const curValid = isBareBatchName(curName);
   if (curValid && exists(path.join(batchesDir(proj), curName))) {
-    fail(`已有当前批次 ${curName}（.current 有效），adopt 会把它静默清掉。`
+    throw userError(`已有当前批次 ${curName}（.current 有效），adopt 会把它静默清掉。`
       + 'adopt 只用于指针缺失/失效的接力场景；要换批次先 close 当前批次');
   }
   const file = path.join(batchesDir(proj), name);
-  if (!exists(file)) fail(`批次文件不存在：${name}（批次文件在 ${path.join(path.relative(proj.root, proj.memDir), 'batches')} 下）`);
-  if (!batchFileInFlight(file)) fail(`${name} 头部不是「状态：进行中」，已关闭的批次不可认领`);
+  if (!exists(file)) throw userError(`批次文件不存在：${name}（批次文件在 ${path.join(path.relative(proj.root, proj.memDir), 'batches')} 下）`);
+  if (!batchFileInFlight(file)) throw userError(`${name} 头部不是「状态：进行中」，已关闭的批次不可认领`);
   setCurrentBatch(proj, name);
   ok(`已认领当前批次：${name}`);
 }
@@ -296,7 +299,7 @@ function batchSubAdopt(proj, args) {
 function batchSubAdd(proj, b, args) {
   const id = args.positional[0];
   const desc = oneline(args.positional.slice(1).join(' '));
-  if (!id) fail('用法：kom batch add <卡号> <描述>');
+  if (!id) throw userError('用法：kom batch add <卡号> <描述>');
   batchAddCard(proj, id, desc);
   ok(`已加卡：${id}${desc ? ` ${desc}` : ''}${freshVerNote(proj)}`);
   noteVer(proj, 'write', 'batch add');
@@ -305,9 +308,9 @@ function batchSubAdd(proj, b, args) {
 
 function batchSubStart(proj, b, args) {
   const id = args.positional[0];
-  if (!id) fail('用法：kom batch start <卡号>');
+  if (!id) throw userError('用法：kom batch start <卡号>');
   const card = b.cards.find(c => c.id === id);
-  if (!card) fail(`找不到卡片：${id}`);
+  if (!card) throw userError(`找不到卡片：${id}`);
   const inFlight = b.cards.find(c => c.mark === '~');
   if (inFlight && inFlight.id === id) {
     // AF-2 自愈入口：start 是「先写卡、后写焦点」，两步之间被 kill 会留下卡在途、焦点没跟上。
@@ -321,8 +324,8 @@ function batchSubStart(proj, b, args) {
     ok(`${id} 已在途：已重推焦点水位（上次 start 可能中断在写卡与写焦点之间）${freshVerNote(proj)}`);
     return;
   }
-  if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
-  if (card.mark === 'x') fail(`${id} 已完成`);
+  if (inFlight) throw userError(`一次一卡：${inFlight.id} 仍在途，先 batch done ${inFlight.id}`);
+  if (card.mark === 'x') throw userError(`${id} 已完成`);
   requireFocusReady(proj, `batch start ${id}`);
   batchTransition(proj, b, 'start', () => {
     setCardMark(b, id, '~');
@@ -336,10 +339,10 @@ function batchSubStart(proj, b, args) {
 
 function batchSubDone(proj, b, args) {
   const id = args.positional[0];
-  if (!id) fail('用法：kom batch done <卡号> [--ver <版本>] [--residue "<残留>"]');
+  if (!id) throw userError('用法：kom batch done <卡号> [--ver <版本>] [--residue "<残留>"]');
   const card = b.cards.find(c => c.id === id);
-  if (!card) fail(`找不到卡片：${id}`);
-  if (card.mark !== '~') fail(`${id} 不在途（先 batch start ${id}）`);
+  if (!card) throw userError(`找不到卡片：${id}`);
+  if (card.mark !== '~') throw userError(`${id} 不在途（先 batch start ${id}）`);
   requireFocusReady(proj, `batch done ${id}`);
   let next;
   batchTransition(proj, b, 'done', () => {
@@ -365,7 +368,7 @@ function batchSubDone(proj, b, args) {
 function batchSubResidue(proj, b, args) {
   const id = args.positional[0];
   const text = oneline(args.positional.slice(1).join(' '));
-  if (!id) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
+  if (!id) throw userError('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
   if (args.flags.clear) {
     b.lines = b.lines.filter(l => !l.startsWith(`- ${id}：`));
     saveBatch(b);
@@ -377,7 +380,7 @@ function batchSubResidue(proj, b, args) {
     ok(`已清除 ${id} 的残留${freshVerNote(proj)}`);
     return;
   }
-  if (!text) fail('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
+  if (!text) throw userError('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
   addResidueLine(b, id, text);
   saveBatch(b);
   ok(`已记残留：${id} → ${text}${freshVerNote(proj)}`);
@@ -403,10 +406,10 @@ function batchSubList(b) {
 
 function batchSubClose(proj, b, args) {
   const inFlight = b.cards.find(c => c.mark === '~');
-  if (inFlight) fail(`一次一卡：${inFlight.id} 仍在途，先 done 或明确放弃`);
+  if (inFlight) throw userError(`一次一卡：${inFlight.id} 仍在途，先 done 或明确放弃`);
   const unchecked = b.cards.filter(c => c.mark === ' ');
   if (unchecked.length && !args.flags.force) {
-    fail(`还有 ${unchecked.length} 卡未完成（${unchecked.map(c => c.id).join(' ')}）；确认放弃加 --force`);
+    throw userError(`还有 ${unchecked.length} 卡未完成（${unchecked.map(c => c.id).join(' ')}）；确认放弃加 --force`);
   }
   requireFocusReady(proj, 'batch close');
   const residues = residueLines(b);
@@ -430,7 +433,7 @@ function batchSubClose(proj, b, args) {
 export function cmdBatch(args) {
   const proj = requireProject();
   const sub = args.positional.shift();
-  if (!sub) fail('用法：kom batch <new|add|start|done|residue|list|close> …');
+  if (!sub) throw userError('用法：kom batch <new|add|start|done|residue|list|close> …');
   assertSwitches(`batch ${sub}`, args, BATCH_SWITCHES[sub]);
   // list 名义只读，但 .current 缺失时自动认领会写点文件——有写副作用就进锁：
   // 抢到锁按既有自愈行为跑（跨机器接力入口不变），抢不到锁退化为纯只读（本轮不认领）。
@@ -456,7 +459,7 @@ export function cmdBatch(args) {
       info('只读模式：没有可列的当前批次（不自动认领 .current）');
       return;
     }
-    fail(sub === 'list'
+    throw userError(sub === 'list'
       ? '没有可列的当前批次（.current 缺失，或指向已关闭批次）：kom batch adopt <文件名> 认领在途批次'
       : '没有进行中的批次，先 kom batch new <名称>');
   }
@@ -468,7 +471,7 @@ export function cmdBatch(args) {
   if (sub === 'list') return batchSubList(b);
   if (sub === 'close') return batchSubClose(proj, b, args);
 
-  fail(`未知子命令：batch ${sub}`);
+  throw userError(`未知子命令：batch ${sub}`);
 }
 
 // ---------- 发布（release）—— 发布就是一个标准批次的实例 ----------
@@ -476,11 +479,11 @@ export function cmdBatch(args) {
 export function cmdRelease(args) {
   const proj = requireProject();
   const ver = oneline((args.positional[0] || '').trim());
-  if (!ver) fail('用法：kom release <版本号> [--if-ver <指纹>]（例：kom release 0.0.205）');
+  if (!ver) throw userError('用法：kom release <版本号> [--if-ver <指纹>]（例：kom release 0.0.205）');
   lockForCommand(proj.memDir, 'release');
   assertVersionForWrite(proj, args.options['if-ver']);
   const cur = loadBatch(proj);
-  if (cur) fail(`已有进行中的批次：${cur.name}（发布前先 batch close）`);
+  if (cur) throw userError(`已有进行中的批次：${cur.name}（发布前先 batch close）`);
   batchCreate(proj, `release-${ver}`, args.options.doc);
   for (const [id, desc] of [
     ['changelog', '整理变更日志（批次文件「变更」区已按 git log 预填）'],
@@ -489,7 +492,7 @@ export function cmdRelease(args) {
     ['writeback', '文档 / 排期 / 记忆回写（顺带清上一版残留）'],
   ]) batchAddCard(proj, id, desc);
   const lastTag = gitRun(proj.root, ['describe', '--tags', '--abbrev=0']);
-  const range = lastTag ? `${lastTag}..HEAD` : 'HEAD';
+  const range = lastTag ? `refs/tags/${lastTag}..HEAD` : 'HEAD';
   const out = gitRun(proj.root, ['log', range, '--format=- %h %s', '-n', '100']) || '';
   const b = loadBatch(proj);
   b.lines.push('', `## 变更（自 ${lastTag || '仓库起点'}）`, '', ...(out ? out.split('\n') : ['（无提交）']));
@@ -532,12 +535,12 @@ export function cmdDrift(args) {
   const proj = requireProject();
   // drift 是对账只读命令：不认领、不改写 .current——doc 取唯一在途批次即可
   const target = args.positional[0] || (loadBatch(proj, { readOnly: true }) || {}).doc;
-  if (!target) fail('用法：kom drift <文档路径>（或 batch new --doc 指定权威文档后省略参数）');
+  if (!target) throw userError('用法：kom drift <文档路径>（或 batch new --doc 指定权威文档后省略参数）');
   // --doc 允许带人类注释（如 "doc/排期.md §17"）：整串解析不到时回退第一个空白段
   let abs = path.resolve(proj.root, target);
   if (!exists(abs) && /\s/.test(target.trim())) abs = path.resolve(proj.root, target.trim().split(/\s+/)[0]);
   const text = readText(abs);
-  if (text == null) fail(`文档不存在：${abs}`);
+  if (text == null) throw userError(`文档不存在：${abs}`);
   const cards = [];
   for (const l of text.split(/\r?\n/)) {
     const m = l.match(/^\s*-\s*\[\s\]\s+(\S+)\s*(.*)$/);

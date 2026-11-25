@@ -4,9 +4,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { searchUnits, itemBlocks, sectionBounds } from '../lib/markdown.mjs';
+import { lockFileFor } from '../lib/lock.mjs';
 import { readTextOrThrow, writeText } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
 import {
@@ -52,12 +52,11 @@ function G42() {
   }
 }
 
-// ---------- 组 43：审计修复：init 记忆层继承 / recall 自动瘦身写者登记 ----------
+// ---------- 组 43：审计修复：init 记忆层继承 / recall 只读 ----------
 // S1：已有 docs/memory 的项目再跑 init，必须沿用原位置，不能另造 .keep-memory 把旧层遮蔽。
-// S2：recall 自动瘦身后的写者登记必须落盘，紧随其后的 focus/tidy 不得把自家刷新当并行写入；
-//     弱信号（本地可解释）只提示在途形态，且不再阻止瘦身。
+// S2：recall 不搬共享记忆、不登记写者；机械瘦身只由显式 tidy 执行。
 function G43() {
-  group('审计修复：init 记忆层继承 / recall 自动瘦身写者登记');
+  group('审计修复：init 记忆层继承 / recall 只读');
 
   // ---------- S1：docs/memory 层被再次 init 遮蔽 ----------
   {
@@ -129,38 +128,44 @@ function G43() {
     assert('外层接力棒未被写入', !(read(path.join(outerMem, 'open-loops.md')) || '').includes('CHILDFOCUS'));
   }
 
-  // ---------- S2：自动瘦身登记写者 → 后续 focus/tidy 不再误报 ----------
+  // ---------- S2：recall 零写入 → 显式 tidy 才执行瘦身 ----------
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
     const loops = path.join(MEM(s), 'open-loops.md');
-    write(loops, [
+    const baton = [
       '# 未竟事项', '',
       '> 最后更新：2026-01-01', '',
       '## 当前焦点', '', '- [ ] 执行 demo · A1 描述', '',
       '## 下一步', '', '- [x] 已完成事项', '',
       '## 悬而未决', '',
       '## 备注 / 现场状态', '', '- 现场无改动', '',
-    ].join('\n'));
+    ].join('\n');
+    write(loops, baton);
     const old = new Date(Date.now() - 20 * 60000);
     fs.utimesSync(loops, old, old);
+    const writerPath = path.join(MEM(s), '.kom-writer.json');
+    const arcPath = path.join(MEM(s), 'open-loops-archive.md');
 
     const rec = kom(['recall'], s);
-    assertIncludes('recall 自动瘦身已执行', rec.out, '自动瘦身');
-    assert('自动瘦身后写者登记已落盘', read(path.join(MEM(s), '.kom-writer.json')) !== null);
-    assert('recall 不把自家瘦身报成他人在场', !rec.out.includes('疑似有并行会话'), rec.out);
+    assert('recall 退出 0', rec.code === 0, rec.out + rec.err);
+    assert('recall 不改共享接力棒', read(loops) === baton);
+    assert('recall 不登记写者', read(writerPath) === null);
+    assert('recall 不建归档', read(arcPath) === null);
+    assert('recall 不宣称自动瘦身', !rec.out.includes('自动瘦身'), rec.out);
 
     const t = kom(['tidy'], s);
-    assert('自动瘦身后 tidy 不被拒', t.code === 0, t.out + t.err);
-    assert('自动瘦身后 tidy 不报疑似对撞', !(t.out + t.err).includes('疑有另一 kom 进程'), t.out + t.err);
+    assert('显式 tidy 退出 0', t.code === 0, t.out + t.err);
+    assert('显式 tidy 才转存完成项', !(read(loops) || '').includes('已完成事项'));
+    assert('显式 tidy 才建归档', read(arcPath) !== null);
 
     const f = kom(['focus', '后续焦点'], s);
-    assert('自动瘦身后手工 focus 不报并行告警', !(f.out + f.err).includes('并行告警'), f.out + f.err);
+    assert('tidy 后手工 focus 不报并行告警', !(f.out + f.err).includes('并行告警'), f.out + f.err);
     assertIncludes('弱信号只提示在途形态', f.out + f.err, '在途提示');
   }
 
-  // ---------- S2：弱信号（本地写者可解释）时 recall 仍照常瘦身 ----------
+  // ---------- S2：弱信号存在时 recall 仍保持只读 ----------
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
@@ -174,16 +179,14 @@ function G43() {
       '## 悬而未决', '',
       '## 备注 / 现场状态', '', '- 现场无改动', '',
     ].join('\n'));
-    const five = new Date(Date.now() - 5 * 60000);
-    fs.utimesSync(loops, five, five);
+    const before = read(loops);
     write(path.join(MEM(s), '.kom-writer.json'),
       JSON.stringify({ pid: 0, ts: Date.now(), cmd: 'batch' }));
 
     const rec = kom(['recall'], s);
-    assertIncludes('弱信号下 recall 仍自动瘦身', rec.out, '自动瘦身');
     assertIncludes('弱信号只报在途提示', rec.out, '在途提示');
     assert('弱信号不报他人在场', !rec.out.includes('疑似有并行会话'), rec.out);
-    assert('弱信号瘦身已生效', !(read(loops) || '').includes('已完成事项'), read(loops));
+    assert('弱信号下 recall 仍零写入', read(loops) === before);
   }
 }
 
@@ -280,8 +283,14 @@ function G44() {
         : `# 月报\n\nExample: # ${d} 工作日志\n`);
       const daily = path.join(dir, `${d}.md`);
       write(daily, body);
+      const monthBefore = read(month);
       const r = kom([entry], s);
       assert(`R-01 ${entry}/${existing} 成功`, r.code === 0, r.out + r.err);
+      if (entry === 'recall') {
+        assert(`R-01 recall/${existing} 不自动合并或删日报`, read(month) === monthBefore && fs.existsSync(daily));
+        assertIncludes(`R-01 recall/${existing} 新内容仍可检索`, kom(['search', 'ADDED_AFTER_MERGE'], s).out, '共 1 处命中');
+        continue;
+      }
       assert(`R-01 ${entry}/${existing} 全文已保存才删源`,
         (read(month) || '').includes(body.trimEnd()) && !fs.existsSync(daily), read(month));
       assertIncludes(`R-01 ${entry}/${existing} 新内容可检索`, kom(['search', 'ADDED_AFTER_MERGE'], s).out, '共 1 处命中');
@@ -442,7 +451,7 @@ function G45() {
     assert('写失败不残留临时文件', fs.readdirSync(dir).join(',') === 'blocker', fs.readdirSync(dir).join(','));
   }
 
-  // R-02：只让归档读取报错、写入仍可用，覆盖四类归档和两个命令入口。
+  // R-02：只让归档读取报错、写入仍可用；tidy 必须拒写，recall 保持只读。
   for (const kind of ['loops', 'decisions', 'daily', 'budget']) {
     for (const entry of ['tidy', 'recall']) {
       const s = sandbox();
@@ -479,10 +488,15 @@ function G45() {
         env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools, KOM_READ_ONLY: '0' },
       });
       const output = (r.stdout || '') + (r.stderr || '');
+      if (entry === 'recall') {
+        assert(`R-02 recall/${kind} 不读取或改写归档`, r.status === 0 && !output.includes('读取失败'), output);
+        assert(`R-02 recall/${kind} 保留历史与来源`, read(source) === body && read(archive) === old);
+        assertIncludes(`R-02 ${kind} recall 仍给清单`, output, 'PROJECT');
+        continue;
+      }
       assert(`R-02 ${entry}/${kind} 明确报读取失败`, output.includes('读取失败'), output);
       assert(`R-02 ${entry}/${kind} 保留历史与来源`, read(source) === body && read(archive) === old);
-      assert(`R-02 ${entry}/${kind} 退出码符合入口契约`, r.status === (entry === 'recall' ? 0 : 1), output);
-      if (entry === 'recall') assertIncludes(`R-02 ${kind} recall 仍给清单`, output, 'PROJECT');
+      assert(`R-02 ${entry}/${kind} 退出码符合入口契约`, r.status === 1, output);
     }
   }
 
@@ -512,17 +526,20 @@ function G45() {
     const arcPath = path.join(MEM(s), 'open-loops-archive.md');
     const item = '- [x] ROTATEKEY 待转存';
     write(loops, (read(loops) || '').replace('- <下次开工第一个动作>', item));
-    const lastverPath = path.join(MEM(s), '.kom-lastver.json');
-    const lastverBefore = read(lastverPath);
     kom(['tidy'], s);
     assert('首次归档写入原文', (read(arcPath) || '').includes('ROTATEKEY'));
-    // 模拟「归档已写、主文件没写」：把同一条目放回接力棒、并还原崩溃前的 last-read 基线
-    write(loops, (read(loops) || '').replace('## 下一步\n', `## 下一步\n\n${item}\n`));
-    if (lastverBefore == null) fs.rmSync(lastverPath, { force: true });
-    else write(lastverPath, lastverBefore);
-    kom(['tidy'], s);
-    assert('重跑后主文件仍被清理', !(read(loops) || '').includes('ROTATEKEY'));
-    assert('归档不重复追加', ((read(arcPath) || '').match(/ROTATEKEY/g) || []).length === 1);
+    // 真实 kill 在归档已写、主文件未写时；pending marker 保留，重跑只清理主文件
+    const crash = sandbox({ git: true });
+    kom(['init', '--global'], crash);
+    kom(['init'], crash);
+    const crashLoops = path.join(MEM(crash), 'open-loops.md');
+    const crashArc = path.join(MEM(crash), 'open-loops-archive.md');
+    write(crashLoops, (read(crashLoops) || '').replace('- <下次开工第一个动作>', item));
+    const killed = kom(['tidy'], crash, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'tidy-loops-source' } });
+    assert('归档崩溃 kill 发生在主文件写入前', killed.code !== 0 && read(crashLoops)?.includes('ROTATEKEY') && read(crashArc)?.includes('ROTATEKEY'), killed.out + killed.err);
+    kom(['tidy'], crash);
+    assert('重跑后主文件仍被清理', !(read(crashLoops) || '').includes('ROTATEKEY'));
+    assert('归档不重复追加', ((read(crashArc) || '').match(/ROTATEKEY/g) || []).length === 1);
   }
 
   // 机械状态写失败只降级：last-read 目标被目录占住时 recall 仍应成功
@@ -724,14 +741,8 @@ function G48() {
   group('架构 A4：跨进程写锁');
 
   const libSource = (f) => read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', f)) || '';
-  const lockFileFor = (keyPath) => {
-    let abs = path.resolve(keyPath);
-    if (process.platform === 'win32') abs = abs.toLowerCase();
-    const id = createHash('md5').update(abs).digest('hex').slice(0, 12);
-    return path.join(os.tmpdir(), 'kom-locks', `kom-${id}.lock`);
-  };
 
-  // 持锁：focus / tidy / batch 拒写；recall 只跳过瘦身；dry-run 不抢锁
+  // 持锁：focus / tidy / batch 拒写；recall 保持只读；dry-run 不抢锁
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
@@ -752,8 +763,9 @@ function G48() {
     assert('持锁时 batch 拒写', b.code === 1, b.out + b.err);
 
     const rec = kom(['recall'], s);
-    assert('持锁时 recall 仍成功（只跳过瘦身）', rec.code === 0, rec.out + rec.err);
-    assertIncludes('recall 点名跳过原因', rec.out, '自动瘦身跳过');
+    assert('持锁时 recall 仍成功且保持只读', rec.code === 0, rec.out + rec.err);
+    assert('recall 不尝试自动瘦身', !rec.out.includes('自动瘦身跳过'), rec.out);
+    assert('持锁时 recall 不创建写者登记', read(path.join(MEM(s), '.kom-writer.json')) === null);
 
     fs.rmSync(lock, { force: true });
     const ok = kom(['focus', '解锁后写焦点'], s);
@@ -761,7 +773,7 @@ function G48() {
     assert('命令正常退出后锁已释放', !fs.existsSync(lock));
   }
 
-  // D-02：自动瘦身写失败只降级，recall 仍出清单，锁必须释放
+  // D-02：显式 tidy 写失败只降级；recall 始终只读，失败清理后 tidy 可恢复
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
@@ -770,18 +782,22 @@ function G48() {
     let body = `# ${TODAY} 工作日志\n\n## 完成\n\n`;
     for (let i = 1; i <= 40; i++) body += `- 09:00 SKIPLOG${pad2(i)} ${'流水'.repeat(150)}\n`;
     write(logFile, body);
+    const before = read(logFile);
     const arcPath = path.join(MEM(s), 'log', 'archive', `${TODAY}.md`);
     fs.mkdirSync(arcPath, { recursive: true }); // 归档路径被目录占住 → 写失败
     const lock = lockFileFor(MEM(s));
-    const r = kom(['recall'], s);
-    assert('自动瘦身写失败 recall 仍成功', r.code === 0, r.out + r.err);
-    assertIncludes('自动瘦身写失败有降级提示', r.out, '自动瘦身部分完成');
-    assertIncludes('recall 仍输出项目根', r.out, 'project_root');
-    assert('写失败降级后锁已释放', !fs.existsSync(lock));
+    const rec = kom(['recall'], s);
+    assert('归档不可写时 recall 仍只读成功', rec.code === 0, rec.out + rec.err);
+    assert('recall 不改主日志', read(logFile) === before);
+    assertIncludes('recall 仍输出项目根', rec.out, 'project_root');
+    assert('recall 不抢写锁', !fs.existsSync(lock));
+    const failed = kom(['tidy'], s);
+    assert('显式 tidy 归档失败退出非 0', failed.code !== 0, failed.out + failed.err);
+    assert('tidy 失败后锁已释放', !fs.existsSync(lock));
     fs.rmSync(arcPath, { recursive: true, force: true });
-    const r2 = kom(['recall'], s);
-    assert('移除失败条件后自动瘦身恢复', !/自动瘦身(跳过|部分完成)/.test(r2.out), r2.out);
-    assertIncludes('恢复后日志瘦身执行', r2.out, '日志瘦身');
+    const r2 = kom(['tidy'], s);
+    assert('移除失败条件后 tidy 恢复', r2.code === 0, r2.out + r2.err);
+    assertIncludes('恢复后日志瘦身执行', r2.out, '日志单日超限');
   }
 
   // 陈旧锁（坏档 + 超时）可接管，接管后正常释放

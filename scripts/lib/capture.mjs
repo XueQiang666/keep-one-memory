@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
+import { DAY_MS, exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
@@ -26,6 +26,7 @@ import {
   sessionDays,
   sessionDir,
   slugOf,
+  SESSION_WINDOW_DAYS,
   staleDayCount,
   writeRecord,
 } from './pending.mjs';
@@ -277,7 +278,8 @@ export function pendingNote(proj) {
 export function unclosedNote(proj) {
   if (!proj || wrapupDismissed(proj)) return null;
   const today = todayStr();
-  const days = [...sessionDays(proj)].sort().reverse();
+  const cutoff = todayStr(new Date(Date.now() - SESSION_WINDOW_DAYS * DAY_MS));
+  const days = [...sessionDays(proj)].filter(day => day >= cutoff).sort().reverse();
   for (const day of days) {
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
     const logM = exists(logPath) ? fs.statSync(logPath).mtimeMs : 0;
@@ -290,7 +292,7 @@ export function unclosedNote(proj) {
     return `上次会话未收尾：${day} 的${who}散场取证之后没有当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
   }
   // 旧形态回退：与改版前完全一致，只读不迁
-  for (const day of legacyDays(proj).sort().reverse()) {
+  for (const day of legacyDays(proj).filter(day => day >= cutoff).sort().reverse()) {
     const p = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
     if (!p || p.unflushed !== true) continue;
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
@@ -300,4 +302,29 @@ export function unclosedNote(proj) {
     return `上次会话未收尾：${day} 的散场取证之后没有当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
   }
   return null;
+}
+
+// 日志已补写的散场证据不再有提醒价值；只在写日志时清理，recall 保持只读。
+export function cleanupFlushedPending(proj) {
+  for (const day of sessionDays(proj)) {
+    const logPath = path.join(proj.memDir, 'log', `${day}.md`);
+    if (!exists(logPath)) continue;
+    const logM = fs.statSync(logPath).mtimeMs;
+    const records = readDayRecords(proj, day);
+    const verdicts = judgeDay(records, logM);
+    for (const verdict of verdicts) {
+      if (verdict.verdict !== 'flushed') continue;
+      const file = recordPath(proj, day, verdict.record.session);
+      if (file) { try { fs.rmSync(file, { force: true }); } catch { /* 保留证据，下一次再清理 */ } }
+    }
+    if (records.length && !readDayRecords(proj, day).length) dropDayRecords(proj, day);
+  }
+  for (const day of legacyDays(proj)) {
+    const logPath = path.join(proj.memDir, 'log', `${day}.md`);
+    if (!exists(logPath)) continue;
+    const p = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
+    if (p && p.unflushed === false && fs.statSync(logPath).mtimeMs >= (Number(p.lastAt) || 0)) {
+      try { fs.rmSync(legacyPath(proj, day), { force: true }); } catch { /* 清理失败不阻塞日志 */ }
+    }
+  }
 }

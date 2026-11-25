@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { ROOT, assert, elapsedSecs, restore, snapshot, stats, tailText } from './selftest-harness.mjs';
+import { ROOT, assert, elapsedSecs, restore, safeSelftestRoot, snapshot, stats, tailText } from './selftest-harness.mjs';
 import { GROUPS } from './selftest-groups.mjs';
 
 // 组号是并行分片与 KOM_SELFTEST_GROUPS 的唯一定位符：注册表在 selftest-groups.mjs（按 n 排序）。
@@ -92,7 +92,11 @@ function printSummary(extra) {
     // flaky 现场必须保留（否则「首跑失败」的证据随沙箱消失）；KOM_SELFTEST_KEEP=1 保留全部
     const keep = process.env.KOM_SELFTEST_KEEP === '1' || stats.flaky.length > 0;
     if (!keep) {
-      try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+      if (safeSelftestRoot(ROOT)) {
+        try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+      } else {
+        console.error(`! 拒绝删除非自测沙箱：${ROOT}`);
+      }
     } else if (stats.flaky.length) {
       console.log(`flaky 现场保留：${ROOT}（排查完可删）`);
     }

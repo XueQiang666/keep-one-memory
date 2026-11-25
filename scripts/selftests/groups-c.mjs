@@ -77,8 +77,9 @@ function G28() {
       fs.mkdirSync(gate);
       const gateOld = new Date(Date.now()-LOCK_STALE_MS*2);
       fs.utimesSync(gate,gateOld,gateOld);
-      console.log('GATE_FAIL_CLOSED', !tryAcquireLock(key,'orphan-gate').ok && fs.existsSync(gate));
-      fs.rmdirSync(gate);
+      const gateResult = tryAcquireLock(key,'orphan-gate');
+      console.log('GATE_TAKEN_OVER', gateResult.ok && !fs.existsSync(gate));
+      if (gateResult.ok) gateResult.handle.release();
       const originalWrite = fs.writeFileSync;
       fs.writeFileSync = (...args) => {
         if (typeof args[0] === 'number') throw new Error('锁记录注入写失败');
@@ -96,7 +97,7 @@ function G28() {
     assertIncludes('R08 六个真实进程争抢无重叠', r.stdout, 'MULTIPROCESS_SAFE true');
     assertIncludes('R08 竞争后仍能取得并释放锁', r.stdout, 'RECOVERED true');
     assertIncludes('R08 丢失身份不能走可重入旁路', r.stdout, 'LOST_NOT_REENTRANT true');
-    assertIncludes('R08 陈旧门闩不按年龄放行', r.stdout, 'GATE_FAIL_CLOSED true');
+    assertIncludes('R08 陈旧无锁门闩自动接管', r.stdout, 'GATE_TAKEN_OVER true');
     assertIncludes('R08 锁记录写失败清理后可重试', r.stdout, 'LOCK_WRITE_RECOVERY true');
   }
 
@@ -726,15 +727,20 @@ function G31() {
   // ---------- tidy：接力棒自动瘦身 ----------
 }
 
-// ---------- 组 32：tidy：接力棒自动瘦身（加载即保底） ----------
+// ---------- 组 32：tidy：接力棒机械瘦身 ----------
 function G32() {
-  group('tidy：接力棒自动瘦身（加载即保底）');
+  group('tidy：接力棒机械瘦身');
 
   {
     const s = tidySandbox(TIDY_BATON);
     const loops = () => read(path.join(MEM(s), 'open-loops.md')) || '';
-    const r = kom(['recall'], s);
-    assertIncludes('recall 自动瘦身回显（7 行含 2 条缩进子行）', r.out, '自动瘦身：转出 7 条');
+    const before = read(path.join(MEM(s), 'open-loops.md'));
+    const rec = kom(['recall'], s);
+    assert('recall 退出 0', rec.code === 0, rec.out + rec.err);
+    assert('recall 不转存接力棒', loops() === before);
+    assert('recall 不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
+    const r = kom(['tidy'], s);
+    assertIncludes('显式 tidy 回显（7 行含 2 条缩进子行）', r.out, '接力棒瘦身：转出 7 条');
     assertIncludes('回显含留桩提示', r.out, '待跟进」桩');
     // 转出
     assert('过期快照转出', !loops().includes('很久以前的快照'));
@@ -761,12 +767,12 @@ function G32() {
     assertIncludes('归档含现场条目', arc, '旧现场应转存');
     assertIncludes('归档保留桩条目全文', arc, '截图四张');
     assertIncludes('归档头标注只搬不删', arc, '原文永不删');
-    assertIncludes('归档记本次转出分类', arc, 'recall（转出 7 条');
+    assertIncludes('归档记本次转出分类', arc, 'tidy（转出 7 条');
     // 最后更新机械维护
     assert('最后更新随瘦身刷新', loops().includes(`最后更新：${TODAY}`) && !loops().includes('2026-01-01'));
-    // 幂等：再 recall 无可转存、归档不重复追加
-    const r2 = kom(['recall'], s);
-    assert('二次 recall 无可转存', !r2.out.includes('自动瘦身'));
+    // 幂等：再 tidy 无可转存、归档不重复追加
+    const r2 = kom(['tidy'], s);
+    assert('二次 tidy 无可转存', !r2.out.includes('自动瘦身'));
     assert('归档不重复追加', (arc.match(/很久以前的快照/g) || []).length === 1);
   }
 
@@ -953,9 +959,14 @@ function G33() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n### 旧选择 [已废弃]\n- 决定：旧\n');
+    const before = read(path.join(MEM(s), 'decisions.md'));
     const r = kom(['recall'], s);
-    assertIncludes('recall 自动轮转决策废弃节', r.out, '决策轮转：1 条 [已废弃] 整节');
-    assert('recall 后主文件已无废弃节', !read(path.join(MEM(s), 'decisions.md')).includes('[已废弃]'));
+    assert('recall 不轮转决策废弃节', !r.out.includes('决策轮转：'));
+    assert('recall 后主文件仍保留废弃节', read(path.join(MEM(s), 'decisions.md')) === before);
+    assert('recall 不建决策归档', read(path.join(MEM(s), 'decisions-archive.md')) === null);
+    const t = kom(['tidy'], s);
+    assertIncludes('显式 tidy 轮转决策废弃节', t.out, '决策轮转：1 条 [已废弃] 整节');
+    assert('tidy 后主文件已无废弃节', !read(path.join(MEM(s), 'decisions.md')).includes('[已废弃]'));
   }
 
   {

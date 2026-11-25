@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { CWD, GLOBAL_HOME, WRITE_EPOCH, envError, exists, invariantError, pidAlive, readText, todayStr, warn, writeTextQuiet } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { gitBranch, gitRun } from './git.mjs';
-import { tryAcquireLock } from './lock.mjs';
+import { tryAcquireLock, withBestEffortLock } from './lock.mjs';
 import { firstOpenItem } from './markdown.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { findProject, samePath } from './project.mjs';
@@ -39,11 +39,18 @@ export function memVersion(proj, { fresh = false } = {}) {
   // 不可读文件不能从指纹里静默消失（Q1-02）：否则外部改动后 cur.ver 不变、assertVersion 放行。
   // 处理：把「不可读」本身编进指纹（可读性变化 → 指纹变化），并把清单带出去供写前拒写与回显。
   const unreadable = [];
+  const links = [];
   let files = 0, bytes = 0;
   const skipRootFiles = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE]);
   const walk = (dir, rel) => {
     let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch {
+      const label = rel || '.';
+      unreadable.push(label);
+      hash.update(`${label}|UNREADABLE_DIR\n`);
+      return;
+    }
     // 按名排序：readdir 顺序无保证（NTFS 通常有序但不可依赖），
     // 同内容不同创建顺序的目录必须得到同一指纹，云盘重落地后才不误报并行写入
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -55,7 +62,16 @@ export function memVersion(proj, { fresh = false } = {}) {
       const p = path.join(dir, e.name);
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(p, r);
-      else if (e.isFile()) {
+      else if (e.isSymbolicLink()) {
+        try {
+          const target = fs.readlinkSync(p);
+          links.push(r);
+          hash.update(`${r}|LINK:${target}\n`);
+        } catch {
+          unreadable.push(r);
+          hash.update(`${r}|UNREADABLE_LINK\n`);
+        }
+      } else if (e.isFile()) {
         const content = readText(p);
         if (content == null) {
           if (fs.existsSync(p)) { unreadable.push(r); hash.update(`${r}|UNREADABLE\n`); }
@@ -72,12 +88,12 @@ export function memVersion(proj, { fresh = false } = {}) {
     }
   };
   walk(proj.memDir, '');
-  let value = { ver: '-', latest: '（空）', unreadable, files, bytes };
-  if (latestMs) {
+  let value = { ver: '-', latest: '（空）', unreadable, links, files, bytes };
+  if (latestMs || unreadable.length || links.length) {
     const d = new Date(latestMs);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    const latest = todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`;
-    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable, files, bytes };
+    const latest = latestMs ? (todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`) : '（不可读）';
+    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable, links, files, bytes };
   }
   memCache.set(cacheKey, { epoch: WRITE_EPOCH, value });
   return value;
@@ -170,51 +186,53 @@ export function noteVer(proj, kind, cmd, extra = {}) {
     const mv = memVersion(proj);
     if (mv.ver === '-') return;
     const ts = Date.now();
-    const prev = readLastVerInfo(proj);
-    const rec = { ver: mv.ver, ts, pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() };
-    // 读侧时间单独记：写命令会覆盖整份 lastver（单槽），读侧活跃度不能跟着被刷掉。
-    // 三种来源：新档直接带；旧档最后一次事件是开场读 → 用那次的 ts；其余旧档 → 未知（null）。
-    // 「未知」必须原样传下去：把「不知道」当成「没读过」会当场冤枉老用户。
-    const channelRead = kind === 'read' && CHANNEL_READ_CMDS.includes(cmd);
-    if (channelRead) {
-      rec.fmt = 2;
-      rec.readTs = ts;
-      rec.readCmd = cmd;
-    } else if (prev && prev.fmt === 2) {
-      rec.fmt = 2;
-      rec.readTs = prev.readTs;
-      rec.readCmd = prev.readCmd;
-    } else if (prev && CHANNEL_READ_CMDS.includes(prev.cmd)) {
-      rec.fmt = 2;
-      rec.readTs = Number(prev.ts) || 0;
-      rec.readCmd = prev.cmd;
-    } else {
-      rec.fmt = 2;
-      rec.readTs = prev ? null : 0; // 无档 = 确认没跑过开场读；旧档被写覆盖 = 不知道
-      rec.readCmd = null;
-    }
-    // 本场开场时间只认 boot：recall 可能在任何时候跑，不能当作会话起点
-    const prevBoot = prev && Object.prototype.hasOwnProperty.call(prev, 'bootTs') ? prev.bootTs : null;
-    const boots = prev ? { ...prev.boots } : {};
-    const bootEntries = prev ? { ...prev.bootEntries } : {};
-    if (kind === 'read' && cmd === 'boot') {
-      rec.bootTs = ts;
-      // 带 session_id 的 boot 额外记一条按会话的开场：bootTs 单槽会被后开场的宿主覆盖（CR-5）。
-      const sid = String(extra.session || '').trim();
-      if (sid) {
-        boots[sid] = ts;
-        bootEntries[sid] = String(extra.entry || '').trim() || 'unknown';
-        const oldest = Object.keys(boots).sort((a, b) => boots[a] - boots[b]);
-        while (oldest.length > BOOTS_CAP) {
-          const old = oldest.shift();
-          delete boots[old];
-          delete bootEntries[old];
-        }
+    withBestEffortLock(proj.memDir, 'lastver', () => {
+      const prev = readLastVerInfo(proj);
+      const rec = { ver: mv.ver, ts, pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() };
+      // 读侧时间单独记：写命令会覆盖整份 lastver（单槽），读侧活跃度不能跟着被刷掉。
+      // 三种来源：新档直接带；旧档最后一次事件是开场读 → 用那次的 ts；其余旧档 → 未知（null）。
+      // 「未知」必须原样传下去：把「不知道」当成「没读过」会当场冤枉老用户。
+      const channelRead = kind === 'read' && CHANNEL_READ_CMDS.includes(cmd);
+      if (channelRead) {
+        rec.fmt = 2;
+        rec.readTs = ts;
+        rec.readCmd = cmd;
+      } else if (prev && prev.fmt === 2) {
+        rec.fmt = 2;
+        rec.readTs = prev.readTs;
+        rec.readCmd = prev.readCmd;
+      } else if (prev && CHANNEL_READ_CMDS.includes(prev.cmd)) {
+        rec.fmt = 2;
+        rec.readTs = Number(prev.ts) || 0;
+        rec.readCmd = prev.cmd;
+      } else {
+        rec.fmt = 2;
+        rec.readTs = prev ? null : 0; // 无档 = 确认没跑过开场读；旧档被写覆盖 = 不知道
+        rec.readCmd = null;
       }
-    } else if (prevBoot != null) rec.bootTs = prevBoot;
-    if (Object.keys(boots).length) rec.boots = boots;
-    if (Object.keys(bootEntries).length) rec.bootEntries = bootEntries;
-    writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
+      // 本场开场时间只认 boot：recall 可能在任何时候跑，不能当作会话起点
+      const prevBoot = prev && Object.prototype.hasOwnProperty.call(prev, 'bootTs') ? prev.bootTs : null;
+      const boots = prev ? { ...prev.boots } : {};
+      const bootEntries = prev ? { ...prev.bootEntries } : {};
+      if (kind === 'read' && cmd === 'boot') {
+        rec.bootTs = ts;
+        // 带 session_id 的 boot 额外记一条按会话的开场：bootTs 单槽会被后开场的宿主覆盖（CR-5）。
+        const sid = String(extra.session || '').trim();
+        if (sid) {
+          boots[sid] = ts;
+          bootEntries[sid] = String(extra.entry || '').trim() || 'unknown';
+          const oldest = Object.keys(boots).sort((a, b) => boots[a] - boots[b]);
+          while (oldest.length > BOOTS_CAP) {
+            const old = oldest.shift();
+            delete boots[old];
+            delete bootEntries[old];
+          }
+        }
+      } else if (prevBoot != null) rec.bootTs = prevBoot;
+      if (Object.keys(boots).length) rec.boots = boots;
+      if (Object.keys(bootEntries).length) rec.bootEntries = bootEntries;
+      writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
+    }, { waitMs: 3000 });
   } catch { /* ignore */ }
 }
 
@@ -288,10 +306,9 @@ export function crossWorktreeActivity(proj) {
 // 局部文件保留（无 git / 全局层不可写时兜底）；同仓库另存一条到全局 run 登记中心，
 // 让别的 worktree 的 recall 看得见「那边刚写过焦点」。
 // 写者类型（单点判定）：wrapup 的断链判据只认 memory。
-// recall-tidy 是读取的副作用、config 是只改配置——都不算「干过活没记」。
+// config 只改配置，不算「干过活没记」。
 export function writerKind(cmd) {
   const c = String(cmd || '');
-  if (c === 'recall-tidy') return 'recall-tidy';
   if (/^config/.test(c)) return 'config';
   return 'memory';
 }

@@ -359,7 +359,8 @@ export function nowStamp(d = new Date()) {
   return `${todayStr(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 export function daysBetween(a, b) {
-  return Math.round((new Date(b) - new Date(a)) / DAY_MS);
+  const days = Math.round((new Date(b) - new Date(a)) / DAY_MS);
+  return Number.isFinite(days) ? days : -1;
 }
 // 行尾风格：读改写时沿用原文件（CRLF 文件不被整篇改成 LF），新建文件用 LF
 export function eolOf(text) {

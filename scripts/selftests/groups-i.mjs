@@ -213,6 +213,8 @@ function loadFixture(s, fp) {
   }
   fs.rmSync(path.join(MEM(s), 'log'), { recursive: true, force: true });
   fs.cpSync(fp.memory, MEM(s), { recursive: true });
+  fs.mkdirSync(path.join(MEM(s), 'local', 'reflect'), { recursive: true });
+  fs.copyFileSync(fp.queries, path.join(MEM(s), 'local', 'reflect', 'eval-queries.json'));
 }
 
 function lastEvalRow(s) {
@@ -276,7 +278,7 @@ function G81() {
   {
     const s = sandbox({ git: false });
     loadFixture(s, fp);
-    const r = kom(['reflect', '--eval', '--eval-file', fp.queries], s);
+    const r = kom(['reflect', '--eval', '--eval-file', 'local/reflect/eval-queries.json'], s);
     assert('M8 fixture eval 退出 0', r.code === 0, `exit=${r.code} ${r.err.slice(0, 150)}`);
     const row = lastEvalRow(s);
     const last = (read(fp.history) || '').split('\n').filter(Boolean)
@@ -297,7 +299,8 @@ function G81() {
     const gl = read(path.join(MEM(s), 'glossary.md')).split('\n')
       .filter(l => !l.includes('灰度闸'));
     write(path.join(MEM(s), 'glossary.md'), gl.join('\n'));
-    kom(['reflect', '--eval', '--eval-file', fp.queries], s);
+    kom(['memver'], s);
+    kom(['reflect', '--eval', '--eval-file', 'local/reflect/eval-queries.json'], s);
     const row = lastEvalRow(s);
     const last = (read(fp.history) || '').split('\n').filter(Boolean)
       .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).pop();
@@ -314,9 +317,9 @@ function G81() {
     // 把第一条 expect 改成不存在的文件：分数必须下降
     const q = JSON.parse(read(fp.queries) || '');
     q.cases[0].expect = 'no-such-file.md';
-    const broken = path.join(s.dir, 'broken-queries.json');
+    const broken = path.join(MEM(s), 'local', 'reflect', 'broken-queries.json');
     write(broken, `${JSON.stringify(q, null, 2)}\n`);
-    kom(['reflect', '--eval', '--eval-file', broken], s);
+    kom(['reflect', '--eval', '--eval-file', 'local/reflect/broken-queries.json'], s);
     const row = lastEvalRow(s);
     const last = (read(fp.history) || '').split('\n').filter(Boolean)
       .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).pop();

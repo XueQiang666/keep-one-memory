@@ -228,7 +228,7 @@ export function cmdInstall(args) {
     info('将向已安装编辑器的全局指令文件写入指针（kom wire）');
   } else {
     // 一键安装有自己的「下一步」清单，这里关掉 init 的 hook 提议，避免同一段建议出现两次
-    cmdInit({ flags: { global: true, 'no-hook': true }, options: {} });
+    cmdInit({ flags: { global: true, 'no-hook': true, ...(args.flags.force ? { force: true } : {}) }, options: {} });
   }
 
   // 3) 可选：技能目录链接（--link）
