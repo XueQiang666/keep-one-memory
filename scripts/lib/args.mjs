@@ -22,7 +22,7 @@ export const CMD_SWITCHES = {
   install: { options: [], flags: ['link', 'dry-run', 'force'] },
   wire:    { options: [], flags: ['force'] },
   unwire:  { options: [], flags: ['project', 'force'] },
-  forget:  { options: ['dir'], flags: ['force'] },
+  forget:  { options: ['dir'], flags: ['force', 'dry-run'] },
   recall:  { options: [], flags: [] },
   boot:    { options: ['format', 'cwd', 'entry'], flags: [] },
   hook:    { options: ['target'], flags: [] },

@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 批二 RT-1/RT-5/RT-3 ✅(0.0.78/0.0.79，未提交) → 下一步 RT-6 或批四等用户令；commit / push 分别等令（详见 docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md §三/§四）（2026-11-25）
+- [ ] 批一至批三 ✅(RT-6 0.0.80，未提交) → 批四 R1/ARCH-1/ARCH-2 等用户令（详见 docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md §四）（2026-11-25）
 
 ## 下一步
 - [ ] 确认新会话 SessionStart 注入是否生效；Qoder CN 已验证，其余宿主待实机核对。
@@ -33,7 +33,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.79；HEAD 8cef36b、远端已同步（ahead 0）；工作树未提交：批二 RT-1/RT-5/RT-3 代码、0.0.78/0.0.79 版本与 CHANGELOG、排期卡、质量闸与记忆文件；commit / push 等用户令。hook status 11 个宿主配置已装（Trae / DSH 无 SessionEnd）
+- 版本 0.0.80；HEAD d9ea4cd（批二已提交），master 领先 origin/master 1 笔，未推送；工作树未提交：批三 RT-6 代码、0.0.80 版本与 CHANGELOG、排期卡、质量闸与记忆文件；RT-6 commit / push 分别等用户令。hook status 11 个宿主配置已装（Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：现有宿主 hook 命令仍是旧版（无 `--entry`），因此 `doctor` 显示“已配置、未验证”；需用户令后重装对应 hook 才会写 `bootEntries`，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）；原配置备份在 `.keep-memory/local/hook-backup/`（gitignored）

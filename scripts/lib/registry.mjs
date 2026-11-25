@@ -8,9 +8,7 @@ import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
 import { findProject, samePath } from './project.mjs';
-
-// 登记册表格行判定（登记与退册共用，逐字同源）：以 | 开头、不是 |---| 分隔行、不是 HTML 注释行
-const isRow = (l) => /^\s*\|/.test(l) && !/^\|[\s:|-]+\|\s*$/.test(l) && !l.includes('<!--');
+import { inspectRegistry, isRow } from './registry-read.mjs';
 
 // 单元格消毒：竖线会劈列（GFM 表格按裸 | 分列），定位语等自由文本里的 | 必须换成近形字符 ¦。
 // 与 reflect.mjs 缺词登记的管道消毒同一先例；不转义 \| 是因为解析侧 split('|') 不认转义，
@@ -154,16 +152,11 @@ export function cmdForget(args) {
   const raw = args.options.dir;
   let root;
   if (raw) {
-    // --dir 语义 = 项目根路径（按项目名匹配登记行，目录可以已不存在）。
-    // 兼容直接指向记忆层目录的写法（<root>/.keep-memory、<root>/docs/memory）——
-    // 否则用户照着 init --dir 的记忆目录来退册，会去找名叫「.keep-memory」的登记行而空手而归。
     root = path.resolve(raw);
     const base = path.basename(root);
     if (base === '.keep-memory') root = path.dirname(root);
     else if (base === 'memory' && path.basename(path.dirname(root)) === 'docs') root = path.dirname(path.dirname(root));
   } else {
-    // 只认真正的项目根：不在项目里就拒绝，绝不拿当前目录名去匹配登记册。
-    // 否则在任意同名目录误跑 forget 会退掉真实项目的登记行（B-03）。
     const found = findProject(CWD);
     if (!found) {
       throw envError('当前目录不是项目（未找到记忆层）；按名退册请用 kom forget --dir <项目根或记忆层目录>');
@@ -172,44 +165,67 @@ export function cmdForget(args) {
   }
   const name = path.basename(root);
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
-  if (!readForRewrite(registerPath)) throw envError(`全局登记册不存在：${registerPath}（先 kom init --global）`);
-  // 退册是读-过滤-写：全局层共享文件，必须持锁（fail 的退出钩子会兜底释放）
-  lockForCommand(GLOBAL_HOME, 'forget');
-  const md = readForRewrite(registerPath) || '';
-  const lines = md.split(/\r?\n/);
-  const eol = eolOf(md); // 行尾契约（F-06）
-  const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
-  if (!block) {
-    info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
-    return;
-  }
-  const mStart = block.start;
-  const mEnd = block.end;
-  const match = (l, i) => isRow(l) && (l.split('|')[1] || '').trim() === name;
-  let kept;
-  let removed;
-  if (args.flags.force) {
-    kept = lines.filter((l, i) => !match(l, i));
-    removed = lines.length - kept.length;
-  } else {
-    kept = lines.filter((l, i) => !(i > mStart && i < mEnd && match(l, i)));
-    removed = lines.length - kept.length;
-    if (!removed) {
-      const outside = lines.filter((l, i) => (i <= mStart || i >= mEnd) && match(l, i)).length;
-      if (outside) {
-        warn(`「${name}」的 ${outside} 行登记在标记块外（旧格式残留或手工登记，机器默认不碰）`);
-        info(`确认连同块外行一并退册：kom forget --force${raw ? ` --dir ${raw}` : ''}`);
-        return;
-      }
+  const md = readForRewrite(registerPath);
+  if (!md) throw envError(`全局登记册不存在：${registerPath}（先 kom init --global）`);
+  const life = inspectRegistry(md);
+  const targets = life.rows.filter(r => r.name === name);
+  const inside = targets.filter(r => r.inside);
+  const outside = targets.filter(r => !r.inside);
+  const force = !!args.flags.force;
+  const dryRun = !!args.flags['dry-run'];
+  const suffix = `${raw ? ` --dir ${raw}` : ''}${force ? ' --force' : ''}`;
+  const label = { active: '活跃', uninitialized: '存在未初始化', missing: '路径缺失', archived: '已归档' };
+
+  if (dryRun) {
+    info(`# 退册预演（不写盘）：${name}`);
+    if (!targets.length) {
       info(`登记册中没有「${name}」的登记行（${root}）`);
       return;
     }
-  }
-  if (!removed) {
-    info(`登记册中没有「${name}」的登记行（${root}）`);
+    if (!life.hasBlock) warn('登记册没有机器标记块；实际退册会拒绝，请先手工修复标记块。');
+    info(`块内 ${inside.length} 行 · 块外 ${outside.length} 行${outside.length && !force ? '（默认保留）' : ''}`);
+    for (const r of targets) {
+      info(`  L${r.line} [${r.inside ? '块内' : '块外'}] ${r.name} · ${label[r.status]} · ${r.root}`);
+    }
+    const removable = life.hasBlock ? (force ? targets.length : inside.length) : 0;
+    info(`将移除 ${removable} 行${force && outside.length && life.hasBlock ? '（含块外）' : ''}`);
+    if (outside.length && !force) info(`块外行默认保留；确认一并移除：kom forget --force${raw ? ` --dir ${raw}` : ''}`);
+    info(life.hasBlock
+      ? `确认执行：kom forget${suffix}`
+      : '确认执行：先手工恢复 projects:start / projects:end 标记块，再重跑 kom forget --dry-run');
     return;
   }
-  writeText(registerPath, kept.join(eol));
-  ok(`已从全局登记册退册：${name}（移除 ${removed} 行${args.flags.force ? '，含标记块外' : ''}）`);
+
+  if (!life.hasBlock) {
+    info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
+    return;
+  }
+  lockForCommand(GLOBAL_HOME, 'forget');
+  const current = readForRewrite(registerPath) || '';
+  const currentLife = inspectRegistry(current);
+  if (!currentLife.hasBlock) {
+    info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
+    return;
+  }
+  const currentTargets = currentLife.rows.filter(r => r.name === name);
+  const currentInside = currentTargets.filter(r => r.inside);
+  const currentOutside = currentTargets.filter(r => !r.inside);
+  const remove = new Set(currentTargets.filter(r => force || r.inside).map(r => r.line - 1));
+  if (!remove.size) {
+    if (currentOutside.length) {
+      warn(`「${name}」的 ${currentOutside.length} 行登记在标记块外（旧格式残留或手工登记，机器默认不碰）`);
+      info(`确认连同块外行一并退册：kom forget --force${raw ? ` --dir ${raw}` : ''}`);
+    } else {
+      info(`登记册中没有「${name}」的登记行（${root}）`);
+    }
+    return;
+  }
+  const lines = current.split(/\r?\n/);
+  const kept = lines.filter((_, i) => !remove.has(i));
+  writeText(registerPath, kept.join(eolOf(current)));
+  ok(`已从全局登记册退册：${name}（移除 ${remove.size} 行${force ? '，含标记块外' : ''}）`);
+  if (!force && currentOutside.length) {
+    warn(`块外 ${currentOutside.length} 行仍保留；确认一并退册：kom forget --force${raw ? ` --dir ${raw}` : ''}`);
+  }
   info('项目记忆与 AGENTS.md 指针未动；彻底退出可再跑 kom unwire --project（记忆数据仍保留）');
 }

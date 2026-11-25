@@ -298,6 +298,7 @@ function G57() {
     kom(['init'], s);
     const p2 = path.join(s.dir, 'proj2');
     fs.mkdirSync(path.join(p2, '.keep-memory'), { recursive: true });
+    write(path.join(p2, '.keep-memory', 'INDEX.md'), '# 项目索引\n');
     write(path.join(p2, '.keep-memory', 'conventions.md'),
       '# 约定\n\n- 2026-10-01 · 记忆层改完要提交入库，只留在本机等于没写，换机器就读不到\n');
     write(path.join(MEM(s), 'conventions.md'),

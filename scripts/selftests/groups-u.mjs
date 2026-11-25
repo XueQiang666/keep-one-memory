@@ -28,7 +28,8 @@ function G117() {
     injection: ['limits'],
     health: ['base', 'config', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
-    search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'tokenize'],
+    'registry-read': ['base', 'markdown'],
+    search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
     improve: ['base', 'config', 'doctor', 'health', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     bloat: ['base', 'lock', 'project', 'search'],
@@ -36,7 +37,7 @@ function G117() {
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
     drift: ['base', 'batch-state', 'config', 'markdown', 'reflect-read'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
-    cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'search', 'text-sim'],
+    cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'project', 'registry-read', 'text-sim'],
     hits: ['base', 'engine', 'health', 'markdown', 'paths', 'project', 'search'],
     // 观测账本落盘（engine/hits）要进尽力而为锁（E1/E2）——写侧依赖显式登记，不再靠「表外不问」
     engine: ['base', 'health'],
@@ -84,6 +85,8 @@ function G117() {
   assert('improve/bench 走只读面而非 reflect 写侧',
     !/from\s+['"]\.\/reflect\.mjs['"]/.test(libSource('improve.mjs'))
     && !/from\s+['"]\.\/reflect\.mjs['"]/.test(libSource('bench.mjs')));
+  const rowDefs = all.filter(f => /\b(?:export\s+)?const\s+isRow\s*=/.test(libSource(f)));
+  assert('登记册行判定保持单点', rowDefs.length === 1 && rowDefs[0] === 'registry-read.mjs', rowDefs.join('、'));
 }
 
 // ---------- 组 118：规模护栏——两两内核压测与超限降级（CR-7 / F-26）----------

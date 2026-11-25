@@ -8,7 +8,7 @@
 //   node <skill目录>/scripts/kom.mjs wire [--force]       （重）写全局记忆指针到各编辑器指令文件
 //                                                         （KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写——防测试环境变量写坏真实指针；--force 确认）
 //   node <skill目录>/scripts/kom.mjs unwire [--project]   卸载指针块（默认全局层；只拆指针不删数据）
-//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] 从全局登记册退册（默认仅当前项目；非项目目录拒收）
+//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] [--dry-run] 从全局登记册退册（默认仅当前项目；--dry-run 只预览块内/块外行）
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集瘦身）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
@@ -177,7 +177,8 @@ function usage() {
                              KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；
                              内联 profile「沟通与协作」前 5 条进指针块（指针死链时偏好仍必达）
   kom unwire [--project]     卸载指针块（默认全局层）：只拆指针不删记忆数据，重新接入跑 wire / init
-  kom forget [--dir <路径>]   从全局登记册退册（默认仅当前项目，按项目名匹配块内行；非项目目录拒收）
+  kom forget [--dir <路径>] [--dry-run]  从全局登记册退册（默认仅当前项目，按项目名匹配块内行；非项目目录拒收）
+                             --dry-run 同时预览块内/块外匹配行与生命周期状态，不写盘
                              --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
   kom recall                 开场应读文件清单（必读集已瘦身：全局偏好 + INDEX/接力棒 + 近 1 日志，
@@ -351,8 +352,9 @@ if (cmd && readOnlyMode()) {
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
+  else if (cmd === 'forget' && args.flags['dry-run']) { /* 退册预演只读 */ }
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / config 查看 / batch list / tidy --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / config 查看 / batch list / tidy --dry-run / forget --dry-run；写命令已被拒收');
   }
 }
 

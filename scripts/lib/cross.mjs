@@ -12,7 +12,8 @@ import { entryBody } from './entries.mjs';
 import { fenceStates } from './markdown.mjs';
 import { pairwiseClusters } from './pairwise.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
-import { registryRows } from './search.mjs';
+import { samePath } from './project.mjs';
+import { inspectRegistry } from './registry-read.mjs';
 import { grams, jaccard } from './text-sim.mjs';
 import { cfgInt, cfgNum } from './config.mjs';
 
@@ -68,28 +69,30 @@ export function pairwiseMaxEntries(proj = null) {
   return cfgInt(proj, 'cross.pairwiseMaxEntries');
 }
 
-// 返回 { patterns: [{ projects, sample, members }], scanned: { projects, entries, truncated } }
+// 返回 { patterns: [{ projects, sample, members }], scanned: { projects, entries, truncated }, registry }
 export function findCrossProjectPatterns(proj = null) {
-  const rows = registryRows();
+  const registry = inspectRegistry(readText(path.join(GLOBAL_HOME, 'projects.md')));
+  const rows = registry.rows.filter(r => r.inside && r.status === 'active');
   const scanned = { projects: 0, entries: 0, truncated: 0 };
-  if (rows.length < 2) return { patterns: [], scanned };
-  const entries = [];
-  const seen = new Set();
+  const uniqueRows = [];
   for (const r of rows) {
-    if (seen.has(r.root)) continue; // 同一项目可能多行登记（worktree 除外）
-    seen.add(r.root);
+    if (!uniqueRows.some(item => samePath(item.root, r.root))) uniqueRows.push(r);
+  }
+  scanned.projects = uniqueRows.length;
+  if (uniqueRows.length < 2) return { patterns: [], scanned, registry };
+  const entries = [];
+  for (const r of uniqueRows) {
     const memDir = path.join(r.root, r.mem);
     appendEntries(entries, r.name, memDir, 'conventions.md', false);
     appendEntries(entries, r.name, memDir, 'decisions.md', true);
   }
-  scanned.projects = seen.size;
   scanned.entries = entries.length;
   const cap = pairwiseMaxEntries(proj);
   if (entries.length > cap) {
     scanned.truncated = entries.length - cap;
     entries.length = cap;
   }
-  if (entries.length < 2) return { patterns: [], scanned };
+  if (entries.length < 2) return { patterns: [], scanned, registry };
 
   // 并查集：两两比较建边，连通分量即「同一模式」（内核单点在 pairwise.mjs）
   const clusters = pairwiseClusters(entries.map(e => e.grams), entries.map(e => e.project), crossSimMin());
@@ -112,5 +115,5 @@ export function findCrossProjectPatterns(proj = null) {
     if (isDismissed(dismissed, key)) continue;
     result.push({ key, projects, sample, members });
   }
-  return { patterns: result.sort((a, b) => b.projects.length - a.projects.length || b.members.length - a.members.length), scanned };
+  return { patterns: result.sort((a, b) => b.projects.length - a.projects.length || b.members.length - a.members.length), scanned, registry };
 }

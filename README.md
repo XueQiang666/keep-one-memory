@@ -98,11 +98,11 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `init --global` / `init` | 初始化全局层 / 项目层，写编辑器与仓库指针；结尾提示装 SessionStart 钩子（`--no-hook` 静默） |
 | `install [--link] [--dry-run]` | 一键接入：预检 + 全局层 + 指针；`--link` 为已装编辑器建技能目录链接（不覆盖已有路径） |
 | `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
-| `forget [--dir <路径>]` | 从全局登记册退册（只退册不删记忆数据） |
+| `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
 | `boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]` | hook 专用开场：与 recall 同一份清单、跳过瘦身、只落读侧指纹；`--entry` 供宿主运行回执归属，宿主跑的就是它 |
 | `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；加载即自动瘦身 |
-| `status` / `memver` / `doctor` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`doctor --team` 只看团队协作卫生（个人层误入库、本机状态文件、冲突标记、owners） |
+| `status` / `memver` / `doctor` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生（个人层误入库、本机状态文件、冲突标记、owners） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |
 | `search <关键词…> [--all] [--scope <类别>] [--since/--until <日期>] [--as-of <日期>]` | 跨全局层、项目层、日志、归档与批次卡检索，可按时间过滤或回到指定日期；条目可写 `@起..止` 有效期（过期仍返回、标注并降权） |
 | `reflect [--apply] [--words] [--eval]` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 查询集回归，判噪留痕 |

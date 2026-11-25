@@ -612,7 +612,9 @@ function G46() {
     && /for \(const rel of MEM_DIR_RELS\)/.test(libSource('project.mjs')), 'findProject 未用 MEM_DIR_RELS');
   assert('findOrphanMemDir 使用 MEM_DIR_RELS', /for \(const rel of MEM_DIR_RELS\)/.test(libSource('project.mjs')));
   assert('recall 使用 MEM_DIR_RELS', /MEM_DIR_RELS/.test(libSource('recall.mjs')));
-  assert('registry isRow 只有一处定义', (libSource('registry.mjs').match(/const isRow =/g) || []).length === 1);
+  const rowDefs = files.filter(f => /\b(?:export\s+)?const\s+isRow\s*=/.test(libSource(f)));
+  assert('registry isRow 只有一处定义', rowDefs.length === 1 && rowDefs[0] === 'registry-read.mjs', rowDefs.join('、'));
+  assert('registry 复用共享 isRow', /import\s*\{[^}]*\bisRow\b[^}]*\}\s*from\s*['"]\.\/registry-read\.mjs['"]/.test(libSource('registry.mjs')));
   assert('samePath 大小写不敏感（Windows）', process.platform !== 'win32' || samePath('C:\\Temp\\A', 'c:\\temp\\a'));
 
   // 分层方向锁：读侧不反向依赖写侧命令层，机械瘦身不依赖读侧

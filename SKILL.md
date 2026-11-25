@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.79
+version: 0.0.80
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -57,7 +57,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
   拦不住双会话双活且互相自续、云盘延迟落地、编辑器直接改后立即写、跨机器并发——
   这些靠 MEMVER + `git log -p` + 人工合并兜底，不承诺「必达」。
 - **只读模式**：`KOM_READ_ONLY=1` 关闭读命令的自动瘦身、last-read 写入与 `batch list` 自动认领；
-  `tidy` 降级为 `--dry-run`，其他写命令直接拒收。
+  `tidy` 降级为 `--dry-run`，`forget --dry-run` 可预览退册，其他写命令直接拒收。
 - **开场成本**：`boot` / `recall` / `status` 按最终渲染载荷计量，输出 `INJECT` 字节数与“必读文件 / 摘要 / 提醒 / 现场”分解；JSON 包装另计。超预算先压补充摘要与提醒，焦点、当前日志有效尾部与围栏不截断，省略显式报数并给 `kom search` 入口，仍超限则告警剩余项。接力棒 >6KB 时**摘要注入**（焦点 + 下一步前 12 条 + 现场，
   全文按需读，不再整文件注入）；近 1 日志 >8KB 只读文末 80 行；「下一步」超 12 条、
   INDEX「关联层:」声明的书侧/子项目接力棒以 RELATED 行一并列出；同仓库姊妹 worktree 以

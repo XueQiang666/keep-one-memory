@@ -755,14 +755,20 @@ export function cmdStatus(args = {}) {
   // 跨项目模式自动发现（L1）：不等 [待提升] 手工标记，主动扫已登记项目的条目簇。
   // 语义门槛（够不够第 3 次复现、该不该提升）仍是 agent 判断——这里只保证「候选不靠谁想起来」。
   if (args.flags && args.flags.cross) {
-    const { patterns, scanned } = findCrossProjectPatterns(proj);
+    const { patterns, scanned, registry } = findCrossProjectPatterns(proj);
+    info(`登记册生命周期：活跃 ${registry.active} · 存在未初始化 ${registry.uninitialized} · 路径缺失 ${registry.missing} · 已归档 ${registry.archived}`);
+    const missing = registry.rows.filter(r => r.status === 'missing');
+    if (missing.length) info(`路径缺失：${missing.slice(0, 20).map(r => r.name).join('、')}${missing.length > 20 ? `…其余 ${missing.length - 20} 个` : ''}（不参与跨项目分母；可用 kom forget --dir <路径> --dry-run 预览）`);
+    const uninitialized = registry.rows.filter(r => r.status === 'uninitialized');
+    if (uninitialized.length) info(`存在未初始化：${uninitialized.slice(0, 20).map(r => r.name).join('、')}${uninitialized.length > 20 ? `…其余 ${uninitialized.length - 20} 个` : ''}`);
+    if (registry.outside) info(`块外登记 ${registry.outside} 行（默认不参与跨项目扫描；kom forget --dry-run 会一并预览）`);
     if (scanned.truncated) {
       warn(`跨项目聚类已截断 ${scanned.truncated} 条（上限 ${pairwiseMaxEntries(proj)}）：只比较前 ${scanned.entries} 条；调大 kom config set cross.pairwiseMaxEntries <n> --basis "<依据>"`);
     }
     if (!patterns.length) {
       info(`跨项目模式候选：无（已扫描 ${scanned.projects} 个项目 / ${scanned.entries} 条条目，未发现 ≥${crossSimMin()} 相似度的跨项目模式）`);
     } else {
-      warn(`跨项目模式候选 ${patterns.length} 组（同一模式 ≥2 项目出现；已扫 ${scanned.projects} 个项目 / ${scanned.entries} 条）：复现够数就 kom pref 提升并摘标`);
+      warn(`跨项目模式候选 ${patterns.length} 组（同一模式 ≥2 项目出现；已扫描 ${scanned.projects} 个项目 / ${scanned.entries} 条）：复现够数就 kom pref 提升并摘标`);
       patterns.slice(0, 5).forEach((p, i) => {
         info(`  ${i + 1}. ${p.projects.join(' / ')}：「${p.sample.length > 60 ? `${p.sample.slice(0, 60)}…` : p.sample}」`);
         for (const m of p.members.slice(0, 4)) info(`     ${m.project}/${m.file}:${m.line}`);

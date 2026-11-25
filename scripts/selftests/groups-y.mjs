@@ -225,4 +225,81 @@ function G141() {
   assertIncludes('RT-3 doctor 点名 DSH 只读状态', doctorDsh.out, 'DSH 运行回执：只读，运行证据不可写');
 }
 
-export const groups = [{ n: 140, fn: G140 }, { n: 141, fn: G141 }];
+function G142() {
+  group('RT-6 登记册生命周期：分母只算活跃，退册先预览');
+
+  const s = base();
+  const p2 = path.join(s.dir, 'active-two');
+  const missing = path.join(s.dir, 'missing-project');
+  const uninit = path.join(s.dir, 'uninitialized-project');
+  const archived = path.join(s.dir, 'archived-project');
+  const outside = path.join(s.dir, 'outside-missing-project');
+  const sameRule = '- 2026-11-25 · 记忆层改完必须提交入库，只留在本机等于没写，换机器就读不到';
+  for (const root of [p2, archived]) {
+    fs.mkdirSync(path.join(root, '.keep-memory'), { recursive: true });
+    write(path.join(root, '.keep-memory', 'INDEX.md'), '# 项目索引\n');
+    write(path.join(root, '.keep-memory', 'conventions.md'), `# 约定\n\n${sameRule}\n`);
+  }
+  fs.mkdirSync(uninit, { recursive: true });
+  write(path.join(MEM(s), 'conventions.md'), `# 约定\n\n${sameRule}\n`);
+  const row = (name, root, pitch = '-') => `| ${name} | ${root} | - | .keep-memory | ${pitch} | ${TODAY} |`;
+  const doc = (inside, out = []) => '# 项目登记\n\n| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 |\n|---|---|---|---|---|---|\n'
+    + '<!-- keep-one-memory:projects:start -->\n' + inside.join('\n') + '\n<!-- keep-one-memory:projects:end -->\n'
+    + (out.length ? `${out.join('\n')}\n` : '');
+  const reg = path.join(s.home, 'projects.md');
+  write(reg, doc([
+    row(path.basename(p2), p2), row(path.basename(s.proj), s.proj), row('missing-project', missing),
+    row('uninitialized-project', uninit), row('archived-project', archived, '[已归档]'),
+  ], [row('outside-missing-project', outside)]));
+
+  const cross = kom(['status', '--cross'], s);
+  assert('RT-6 status --cross 报四态生命周期计数', cross.code === 0
+    && cross.out.includes('活跃 2 · 存在未初始化 1 · 路径缺失 2 · 已归档 1'), cross.out + cross.err);
+  assertIncludes('RT-6 缺失名单同时含块内与块外', cross.out, 'missing-project、outside-missing-project');
+  assertIncludes('RT-6 跨项目分母只算活跃项目', cross.out, '已扫描 2 个项目');
+  assertIncludes('RT-6 活跃项目仍正常产生跨项目候选', cross.out, '跨项目模式候选 1 组');
+
+  write(reg, doc([
+    row(path.basename(s.proj), s.proj), row('missing-project', missing),
+    row('uninitialized-project', uninit), row('archived-project', archived, '[已归档]'),
+  ]));
+  const one = kom(['status', '--cross'], s);
+  assertIncludes('RT-6 只有一个活跃项目时分母为 1', one.out, '已扫描 1 个项目');
+  assertIncludes('RT-6 缺失/未初始化/归档不制造跨项目候选', one.out, '跨项目模式候选：无');
+
+  const forgetDoc = doc([row(path.basename(s.proj), s.proj)], [row(path.basename(s.proj), path.join(s.dir, 'other-proj'))]);
+  write(reg, forgetDoc);
+  const before = read(reg);
+  const preview = kom(['forget', '--dry-run', '--dir', s.proj], s);
+  assert('RT-6 forget --dry-run 退出 0 且不写盘', preview.code === 0 && read(reg) === before, preview.out + preview.err);
+  assertIncludes('RT-6 预览同时报块内与块外', preview.out, '块内 1 行');
+  assertIncludes('RT-6 预览点名块外行', preview.out, '块外 1 行');
+  assertIncludes('RT-6 预览给显式确认命令', preview.out, '确认执行：kom forget');
+  assertIncludes('RT-6 默认预览直接给块外 --force 指引', preview.out, 'kom forget --force');
+
+  const forcePreview = kom(['forget', '--dry-run', '--force', '--dir', s.proj], s);
+  assertIncludes('RT-6 --force 预览包含块外行', forcePreview.out, '将移除 2 行');
+  assert('RT-6 --force 预览也不写盘', read(reg) === before, '');
+  const ro = kom(['forget', '--dry-run', '--dir', s.proj], s, { env: { KOM_READ_ONLY: '1' } });
+  assert('RT-6 只读模式允许退册预演', ro.code === 0, ro.out + ro.err);
+
+  const actual = kom(['forget', '--dir', s.proj], s);
+  assert('RT-6 实际退册移除块内行', actual.code === 0 && !read(reg).includes(`| ${path.basename(s.proj)} | ${s.proj} |`), actual.out + actual.err);
+  assertIncludes('RT-6 默认退册显式提示块外行仍保留', actual.out, '块外');
+  assert('RT-6 退册不删项目记忆数据', fs.existsSync(path.join(MEM(s), 'INDEX.md')), '');
+
+  write(reg, forgetDoc);
+  const forced = kom(['forget', '--force', '--dir', s.proj], s);
+  assert('RT-6 --force 实际退册一并移除块外行', forced.code === 0
+    && !read(reg).split('\n').some(l => l.startsWith(`| ${path.basename(s.proj)} |`)), forced.out + forced.err);
+
+  const noBlockDoc = '# 项目登记\n\n| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 |\n|---|---|---|---|---|---|\n'
+    + `${row(path.basename(s.proj), s.proj)}\n`;
+  write(reg, noBlockDoc);
+  const noBlock = kom(['forget', '--dry-run', '--force', '--dir', s.proj], s);
+  assertIncludes('RT-6 无标记块预演明示实际会拒绝', noBlock.out, '实际退册会拒绝');
+  assertIncludes('RT-6 无标记块预演不伪造移除数', noBlock.out, '将移除 0 行');
+  assert('RT-6 无标记块预演不写盘', read(reg) === noBlockDoc, '');
+}
+
+export const groups = [{ n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }];

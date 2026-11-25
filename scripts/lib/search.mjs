@@ -10,13 +10,16 @@ import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
 import { recordMiss } from './misses.mjs';
 import { recordPresented } from './presented.mjs';
-import { fenceStates, glossaryTerms, markerBlock, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
+import { fenceStates, glossaryTerms, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { normalize } from './normalize.mjs';
 import { tokenize } from './tokenize.mjs';
 import { bm25Score, buildIndex } from './bm25.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { findProject, memRelPrefix, samePath } from './project.mjs';
+import { registryRows } from './registry-read.mjs';
+
+export { registryRows };
 
 // ---------- 检索（search）—— 跨层找「记忆里写过什么」，替代全目录盲 grep ----------
 
@@ -167,24 +170,6 @@ export function relatedLayers(proj) {
       if ((exists(path.join(dir, 'open-loops.md')) || exists(path.join(dir, 'INDEX.md')))
         && !out.some(x => samePath(x, dir))) out.push(dir);
     }
-  }
-  return out;
-}
-
-// projects.md 登记表标记块内的数据行（--all 跨项目检索用）：块外人手写行不参与（与登记/退册同一契约）
-export function registryRows() {
-  const md = readText(path.join(GLOBAL_HOME, 'projects.md'));
-  if (!md) return [];
-  const lines = md.split(/\r?\n/);
-  const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
-  if (!block) return [];
-  const out = [];
-  for (let i = block.start + 1; i < block.end; i++) {
-    if (!/^\s*\|/.test(lines[i]) || /^\|[\s:|-]+\|\s*$/.test(lines[i])) continue;
-    const cells = lines[i].split('|');
-    const root = (cells[2] || '').trim();
-    if (!root) continue;
-    out.push({ name: (cells[1] || '').trim(), root, mem: (cells[4] || '').trim() || '.keep-memory' });
   }
   return out;
 }
