@@ -22,6 +22,7 @@ import { touchActivity } from './registry.mjs';
 import { appendLog } from './loops.mjs';
 import { appendMetric, readMetrics } from './metrics.mjs';
 import { cfgInt } from './config.mjs';
+import { safeCommandToken } from './args.mjs';
 import { scanEntryLifecycle, formatLifecycleSection, cmdCold } from './lifecycle.mjs';
 import { scanAssertions, formatAssertReport, cmdAssert } from './assertions.mjs';
 // AF-1 / CR-6：纯读面单点在 reflect-read.mjs（依赖面窄）与 reflect-read-extra.mjs（检测器，依赖 learned）。
@@ -871,8 +872,7 @@ function crossDismissLines(cross) {
   for (const r of rows.slice(0, 10)) {
     const src = r.sources.map(s => `${s.name}${s.date ? ` ${s.date}` : ''}`).join('、');
     out.push(`  - ${r.term}（${r.count} 个项目：${src}）`);
-    const arg = /\s/.test(r.term) ? `"${r.term}"` : r.term;
-    out.push(`    确认噪声：kom reflect --learn ${arg} --reason "<为什么是噪声>"`);
+    out.push(`    确认噪声：${safeCommandToken(r.term) ? `kom reflect --learn ${r.term} --reason "<为什么是噪声>"` : '需人工核对，不生成命令'}`);
   }
   if (rows.length > 10) out.push(`  …另有 ${rows.length - 10} 个未逐条列出`);
   if (learnedCount) out.push(`已学停用词 ${learnedCount} 个（kom reflect --list-learned 查看；--unlearn <词> 撤销）`);

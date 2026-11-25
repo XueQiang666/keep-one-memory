@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import {
-  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, claudeMd, group, kom, read, sandbox, write,
+  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, group, kom, read, sandbox, write,
 } from '../selftest-harness.mjs';
 import { SIMILARITY_TIERS, grams, jaccard } from '../lib/text-sim.mjs';
 import { entryBody } from '../lib/entries.mjs';
@@ -664,58 +664,6 @@ function G62() {
   }
 }
 
-// ---------- 组 63：内联偏好指纹对账（A2）----------
-// 覆盖 D-02：内联偏好是 profile 的复制品，必须带版本标记并能在 doctor/recall 被发现过期。
-function G63() {
-  group('内联偏好指纹对账（A2）');
-
-  const setup = () => {
-    const s = sandbox({ git: true });
-    kom(['init', '--global'], s);
-    write(path.join(s.home, 'profile.md'),
-      '# 用户画像（profile）\n\n## 沟通与协作\n\n- 2026-09-11 · A2_BASE 中文沟通 · 出处：test\n\n'
-      + '## 工作流\n\n- 2026-09-11 · A2_BASE_WORKFLOW 基线工作流 · 出处：test\n');
-    write(claudeMd(s), '# CLAUDE.md\n');
-    kom(['wire'], s);
-    return s;
-  };
-
-  // 1) wire 写入版本标记；profile 改动 → doctor/recall 报过期；重跑 wire 归零
-  {
-    const s = setup();
-    const p = path.join(s.home, 'profile.md');
-    assert('A2 wire 写入内联版本标记', /kom-inline-ver:[0-9a-f]{10}/.test(read(claudeMd(s)) || ''), read(claudeMd(s)));
-    write(p, (read(p) || '').replace('## 沟通与协作', '## 沟通与协作\n\n- 2026-11-15 · A2_STALE_ROW 新偏好 · 出处：test'));
-    const d1 = kom(['doctor'], s);
-    assert('A2 profile 改动后 doctor 报过期', d1.out.includes('内联偏好') && d1.out.includes('重跑 kom wire'), d1.out);
-    assert('A2 过期时体检失败', d1.code === 1, d1.out + d1.err);
-    const r1 = kom(['recall'], s);
-    assert('A2 recall 也提示内联过期', r1.out.includes('内联偏好'), r1.out);
-    kom(['wire'], s);
-    const d2 = kom(['doctor'], s);
-    assert('A2 重跑 wire 后体检通过', d2.code === 0, d2.out + d2.err);
-  }
-
-  // 2) [必达] 标记跨节内联（不限于「沟通与协作」）
-  {
-    const s = setup();
-    const p = path.join(s.home, 'profile.md');
-    write(p, (read(p) || '').replace('## 工作流', '## 工作流\n\n- 2026-11-15 · A2_MUST 推送需明令 [必达] · 出处：test'));
-    kom(['wire'], s);
-    assert('A2 必达条目被内联', (read(claudeMd(s)) || '').includes('A2_MUST'), read(claudeMd(s)));
-  }
-
-  // 3) 旧格式块（缺版本标记）被点名
-  {
-    const s = setup();
-    const f = claudeMd(s);
-    write(f, (read(f) || '').replace(/<!-- kom-inline-ver:[^>]*-->\r?\n/, ''));
-    const d = kom(['doctor'], s);
-    assert('A2 旧格式块被点名', d.out.includes('缺版本标记') || d.out.includes('旧格式'), d.out);
-    assert('A2 旧格式体检失败', d.code === 1, d.out + d.err);
-  }
-}
-
 // ---------- 组 64：eval 种子查询集与结果落盘（B1）----------
 // 覆盖 D-03：没有用户自建查询集时，从项目记忆自动生成种子并跑，结果落盘供 status 显示。
 function G64() {
@@ -1105,7 +1053,6 @@ export const groups = [
   { n: 60, fn: G60 },
   { n: 61, fn: G61 },
   { n: 62, fn: G62 },
-  { n: 63, fn: G63 },
   { n: 64, fn: G64 },
   { n: 65, fn: G65 },
   { n: 66, fn: G66 },

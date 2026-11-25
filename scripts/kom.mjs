@@ -21,14 +21,15 @@
 //   node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（写调参账本）
 //   node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"         撤销覆盖，回默认值
 //   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
-//                                                         全局层沉淀跨项目偏好（只追加；停滞 14 天 recall/status 提醒，--stale-ok 不落条目只消音 30 天）
+//                                                         全局层沉淀跨项目偏好：默认进入 local 待审队列；批准走 kom pref --approve <编号>（仅交互终端）
+//                                                         停滞 14 天提醒，--stale-ok 不落条目只消音 30 天
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
 //   node <skill目录>/scripts/kom.mjs log "摘要" [--note|--open] [--focus "一句话"] [--if-ver <指纹>]
 //   node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …
 //   node <skill目录>/scripts/kom.mjs release <版本号>       发布批次（标准卡 + 预填变更）
 //   node <skill目录>/scripts/kom.mjs drift [<文档>]          卡片勾选态 vs git 提交对账
 //   node <skill目录>/scripts/kom.mjs harvest [--days <N>]    采集既有指令文件 + git 近史为记忆种子（候选区）
-//   node <skill目录>/scripts/kom.mjs doctor               部署与健康体检（拷贝新鲜度/指针版本/候选区/gitignore）
+//   node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials]  部署与健康体检；--team 只看团队卫生；--fix-credentials 脱敏存量登记册（只读模式拒收）
 // 环境变量：
 //   KOM_HOME        全局记忆位置（默认 ~/.keep-one-memory，可指向云盘目录）
 //   KOM_TOOLS_HOME  编辑器配置根（默认用户主目录，仅供测试覆盖）
@@ -239,11 +240,11 @@ function usage() {
                              提案 0 条时逐条交代证据量与门槛（零提案 ≠ 零扫描）。只落 metrics，
                              不改写任何记忆；KOM_READ_ONLY=1 拒收（与 --eval 同类）
   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
-                             全局层沉淀跨项目偏好/习惯/工具约定（只追加不改删；--style 落
-                             coding-style、--tool 落 toolchain、缺省 profile）
-                             --sec 可选：省略时落「其他偏好」节并回显现有节名供归类；
-                             给了则模糊匹配现有标题、无匹配自动建节；同文条目拒绝重复
-                             全局层 14 天未进新条目时 recall/status 提醒（写入自灭；
+                             全局层沉淀跨项目偏好/习惯/工具约定：默认进入 local 待审队列，
+                             返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 后才写入
+                             --style 落 coding-style、--tool 落 toolchain、缺省 profile；
+                             --sec 可选，省略时落「其他偏好」节并回显现有节名；同文条目拒绝重复
+                             全局层 14 天未进新条目时 recall/status 提醒（批准写入自灭；
                              --stale-ok 不落条目，消音 30 天）
   kom tidy [--days <N>] [--dry-run]
                              接力棒自动瘦身：完成态勾行 / 过期「接自焦点」快照 / 过期现场条目
@@ -323,10 +324,13 @@ function usage() {
                              只监听 127.0.0.1，页面/API 带本机令牌、Host/Origin 校验与 CSP；
                              修复与卸载先出差异计划，确认后加锁、备份、原子写入并复核；
                              不支持任意第三方 SKILL 或用户自定义 hook 编辑；KOM_READ_ONLY=1 拒收
-  kom doctor [--team]
-                             部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行
+  kom doctor [--team|--fix-credentials]
+                             部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行、
+                             全局登记册 remote 凭据扫描（只列位置，不回显原文）
                              --team 只看团队协作卫生：local/ 是否被误入库、本机状态文件是否进库、
                              记忆层有无冲突标记、owners.md 是否可解析
+                             --fix-credentials 脱敏存量登记册；同时应轮换已暴露 token 或改用 credential helper；
+                             KOM_READ_ONLY=1 拒收该修复开关
   kom merge [--json]
                              记忆层冲突报告（只读，不自动合并）：逐文件列出冲突块，按条目判定
                              「并列新增 / 同键改写 / 条目重叠 / 一方删除」，带 owners 归属
@@ -350,6 +354,7 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 // 写沙箱受限的环境里，只读是它们唯一能注入的形态（代价：不写 lastver）。
 const READ_ONLY_ALLOWED = new Set(['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge']);
 if (cmd && readOnlyMode()) {
+  if (cmd === 'doctor' && args.flags['fix-credentials']) fail('KOM_READ_ONLY=1：doctor --fix-credentials 会写全局登记册，已被拒收');
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
@@ -377,7 +382,7 @@ try {
     case 'reflect': cmdReflect(args); break;
     case 'config': cmdConfig(args); break;
     case 'improve': cmdImprove(args); break;
-    case 'pref': cmdPref(args.positional.join(' '), args); break;
+    case 'pref': await cmdPref(args.positional.join(' '), args); break;
     case 'tidy': cmdTidy(args); break;
     case 'focus': cmdFocus(args.positional.join(' '), args); break;
     case 'log': cmdLog(args.positional.join(' '), args); break;

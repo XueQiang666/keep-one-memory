@@ -11,7 +11,7 @@ import { readTextOrThrow, writeText } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
-  sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
+  sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
   editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
 } from '../selftest-harness.mjs';
 
@@ -403,7 +403,7 @@ function G45() {
       kom(['init', '--global'], s);
       const p = path.join(s.home, 'profile.md');
       fs.chmodSync(p, 0o600);
-      const r = kom(['pref', '权限保持测试'], s);
+      const r = approvedPref(['pref', '权限保持测试'], s);
       assert('覆盖写成功', r.code === 0, r.err);
       assert('覆盖写保留 0600', (fs.statSync(p).mode & 0o777) === 0o600, (fs.statSync(p).mode & 0o777).toString(8));
     }
@@ -422,7 +422,7 @@ function G45() {
     const target = path.join(s.home, 'profile.md');
     fs.rmSync(target);
     fs.mkdirSync(target);
-    const r = kom(['pref', '原子写失败测试'], s);
+    const r = approvedPref(['pref', '原子写失败测试'], s);
     assert('读失败退出码 1', r.code === 1, r.out + r.err);
     assertIncludes('读失败给中文原因', r.out + r.err, '读取失败');
     assert('读失败不吐英文堆栈', !(r.out + r.err).includes('at Object.'), r.err);
@@ -820,7 +820,7 @@ function G48() {
     const lock = lockFileFor(s.home);
     write(lock, JSON.stringify({ pid: process.pid, ts: Date.now(), cmd: 'hold-global' }));
 
-    const p = kom(['pref', '持全局锁时的新偏好'], s);
+    const p = approvedPref(['pref', '持全局锁时的新偏好'], s);
     assert('持全局锁时 pref 拒写', p.code === 1, p.out + p.err);
     assertIncludes('pref 拒写点名持锁进程', p.out + p.err, 'PID');
 
@@ -840,7 +840,7 @@ function G48() {
       (read(path.join(MEM(s), 'open-loops.md')) || '').includes('全局锁被占时的焦点'));
 
     fs.rmSync(lock, { force: true });
-    assert('解锁后 pref 放行', kom(['pref', '解锁后的新偏好'], s).code === 0);
+    assert('解锁后 pref 放行', approvedPref(['pref', '解锁后的新偏好'], s).code === 0);
     assert('全局锁正常退出后已释放', !fs.existsSync(lock));
   }
 

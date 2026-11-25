@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BATCH_SWITCHES, assertSwitches, readOnlyMode } from './args.mjs';
+import { BATCH_SWITCHES, assertSwitches, readOnlyMode, safeCommandToken } from './args.mjs';
 import { eolOf, escapeRe, envError, exists, fail, faultPoint, invariantError, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from './batch-state.mjs';
 import { gitRun } from './git.mjs';
@@ -222,7 +222,7 @@ function firstNextAction(proj) {
 }
 
 function assertCardId(id) {
-  if (typeof id !== 'string' || !/^\S+$/.test(id)) fail('卡号必须是非空且不含空白的单个 token');
+  if (!safeCommandToken(id)) fail('卡号必须是 1 至 128 个字符，且只含字母、数字、中文、下划线、点或短横线；首字符不能为短横线');
 }
 
 function batchTransition(proj, b, sub, action) {

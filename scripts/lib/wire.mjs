@@ -10,6 +10,7 @@ import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, 
 import { lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
+import { approvedPrefHashes, ensurePrefBaseline, prefHash } from './prefs.mjs';
 
 // ---------- 指针块（wire）----------
 
@@ -110,10 +111,12 @@ export const INLINE_TOTAL_MAX = 5;
 export function profileInlinePrefs() {
   const md = readText(path.join(GLOBAL_HOME, 'profile.md'));
   if (!md) return [];
+  const allowed = approvedPrefHashes('profile.md');
   const lines = stripComments(md).split(/\r?\n/);
   const out = [];
   const seen = new Set();
   const push = (t) => {
+    if (!allowed.has(prefHash(t))) return;
     const cleaned = t.replace(/^- /, '').replace(/`/g, '').replace(/\s+/g, ' ').trim();
     if (!cleaned || seen.has(cleaned)) return;
     seen.add(cleaned);
@@ -203,6 +206,7 @@ export function wireGlobal(args = {}) {
   assertEditorWriteSafe(args, 'wire');
   // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
   lockForCommand(GLOBAL_HOME, 'wire');
+  ensurePrefBaseline();
   if (process.env.KOM_HOME) {
     const targets = loadEditorEntries().filter(e => exists(e.file) || entryInstalled(e)).map(e => e.file);
     info(`KOM_HOME 已显式指定：${GLOBAL_HOME}（默认 ${path.join(os.homedir(), '.keep-one-memory')}）`);

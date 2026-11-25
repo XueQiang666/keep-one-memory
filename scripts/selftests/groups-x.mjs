@@ -823,11 +823,11 @@ function G139() {
   let json = null;
   try { json = JSON.parse(boot.out); } catch { /* 断言里报 */ }
   const context = json?.hookSpecificOutput?.additionalContext || '';
-  const metric = context.match(/INJECT  实际载荷 (\d+)B \/ 预算 (\d+)B · 必读文件 (\d+)B · 摘要 (\d+)B · 提醒 (\d+)B · 现场 (\d+)B · 最大 (\S+) (\d+)B/);
+  const metric = context.match(/INJECT  实际载荷 (\d+)B \/ 预算 (\d+)B · 必读文件 (\d+)B · 摘要 (\d+)B · 提醒 (\d+)B · 现场 (\d+)B · 数据 (\d+)B · 最大 (\S+) (\d+)B/);
   assert('RT-1 负向探针：旧实现未按实际载荷截断', boot.code === 0 && Buffer.byteLength(context, 'utf8') <= 3 * 1024,
     `实际 ${Buffer.byteLength(context, 'utf8')}B：${context.slice(-500)}${boot.err}`);
   assert('RT-1 仪表字节等于 additionalContext 实际字节', !!metric && Number(metric[1]) === Buffer.byteLength(context, 'utf8'), context.slice(-500));
-  assert('RT-1 四类分解加和等于总载荷', !!metric && [3, 4, 5, 6].reduce((n, i) => n + Number(metric[i]), 0) === Number(metric[1]), context.slice(-500));
+  assert('RT-1 五类分解加和等于总载荷', !!metric && [3, 4, 5, 6, 7].reduce((n, i) => n + Number(metric[i]), 0) === Number(metric[1]), context.slice(-500));
   assert('RT-1 JSON 包装字节单列且不混入预算', !!json?.injection && json.injection.payloadBytes === Buffer.byteLength(context, 'utf8')
     && json.injection.wrapperBytes === Buffer.byteLength(boot.out, 'utf8') - Buffer.byteLength(context, 'utf8'), boot.out.slice(-300));
   assertIncludes('RT-1 超限压缩显式报省略数', context, '已省略');

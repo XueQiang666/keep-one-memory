@@ -652,6 +652,7 @@ function G31() {
     kom(['init', '--global'], s);
     const pref = "- 2026-11-13 · 保留 $& 与 $' 的字面值";
     write(path.join(s.home, 'profile.md'), `# 用户\n\n## 沟通与协作\n\n${pref}\n`);
+    fs.rmSync(path.join(s.home, 'pref-baseline.json'), { force: true });
     kom(['wire'], s);
     const file = claudeMd(s);
     const first = read(file);

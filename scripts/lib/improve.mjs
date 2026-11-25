@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, TOOLS_HOME, todayStr } from './base.mjs';
+import { SKILL_DIR, TOOLS_HOME, safeCommandToken, todayStr } from './base.mjs';
 import { cfgInt, readTuning } from './config.mjs';
 import { appendMetric, readMetrics } from './metrics.mjs';
 import { crossDismissCandidates } from './learned.mjs';
@@ -109,9 +109,13 @@ const ruleLearned = (ev) => ev.crossRows.slice(0, 2).map(r => ({
   id: 'IMP-LEARNED',
   title: `跨项目判噪回流：确认学习停用词「${r.term}」`,
   evidence: `跨项目判噪回流 term=${r.term}（${r.count} 个项目判噪：${(r.sources || []).map(s => s.name).join('、')}）`,
-  action: `kom reflect --learn ${r.term} --reason "<为什么是噪声>"——一次学习，所有项目不再提名`,
+  action: safeCommandToken(r.term)
+    ? `kom reflect --learn ${r.term} --reason "<为什么是噪声>"——一次学习，所有项目不再提名`
+    : '候选词含不安全字符，需人工核对后再决定是否学习，不生成命令',
   accept: `下次 kom reflect --global 不再列出 term=${r.term}`,
-  rollback: `kom reflect --unlearn ${r.term}（账本留痕，可撤销）`,
+  rollback: safeCommandToken(r.term)
+    ? `kom reflect --unlearn ${r.term}（账本留痕，可撤销）`
+    : '不生成撤销命令；如需撤销请人工核对候选词',
 }));
 
 const ruleDup = (ev) => ev.dups.slice(0, 3).map(g => ({

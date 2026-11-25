@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
-  sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
+  sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
   editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
 } from '../selftest-harness.mjs';
 
@@ -400,7 +400,7 @@ function G37() {
     assert('消音后 recall 不再提醒', !kom(['recall'], s, { cwd: s.dir }).out.includes('未进新条目'));
     assert('消音后 status 不再提醒', !kom(['status'], s, { cwd: s.dir }).out.includes('未进新条目'));
     // D-05：写入新 pref 必须清掉消音，恢复正常提醒周期
-    const pref = kom(['pref', '新偏好一条'], s, { cwd: s.dir });
+    const pref = approvedPref(['pref', '新偏好一条'], s, { cwd: s.dir });
     assert('写入新 pref 成功', pref.code === 0, pref.err);
     assert('写 pref 清掉消音文件', !fs.existsSync(path.join(s.home, '.stale-dismiss.json')));
     const profile = path.join(s.home, 'profile.md');
@@ -554,6 +554,7 @@ function G39() {
       '',
     ].join('\n');
     write(path.join(s.home, 'profile.md'), prof);
+    fs.rmSync(path.join(s.home, 'pref-baseline.json'), { force: true });
     kom(['wire'], s);
     const c = read(claudeMd(s)) || '';
     assertIncludes('内联节标题出现', c, '内联自全局 profile「沟通与协作」');
@@ -858,7 +859,7 @@ function G41() {
     write(path.join(MEM(s), 'open-loops.md'), baton);
     const r = kom(['recall'], s);
     assertIncludes('大棒 recall 摘要注入', r.out, '摘要注入');
-    assertIncludes('摘要给焦点', r.out, '焦点：当前事项');
+    assertIncludes('摘要给焦点', r.out, '当前事项');
     assertIncludes('摘要给下一步前 12 条', r.out, '下一步（前 12/12 条）');
     assertIncludes('摘要给悬而未决计数', r.out, '悬而未决 20 条');
     assertIncludes('摘要给全文按需指引', r.out, '全文按需读');

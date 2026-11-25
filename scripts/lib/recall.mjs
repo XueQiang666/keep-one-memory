@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
-import { readOnlyMode } from './args.mjs';
+import { readOnlyMode, safeCommandToken } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
@@ -32,7 +32,7 @@ import { collectDrift, formatDriftHead, formatDriftItem } from './drift.mjs';
 import { coldFiles } from './hits.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { autoTidyAtRecall, decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './tidy.mjs';
-import { PART_NAMES, fitInjectionBudget } from './injection.mjs';
+import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 
 // ---------- recall ----------
@@ -120,7 +120,7 @@ export function batonDigest(proj) {
       .filter(l => l && !QUOTE_LINE_RE.test(l) && ITEM_LINE_RE.test(l))
       .map(l => clipLine(l.replace(/^(?:-|\d+\.)\s*\[(?: |x|~)\]\s*/, ''), 160))
     : [];
-  out.push(`  焦点：${focus.length ? focus.join(' / ') : '（空）'}`);
+  out.push(`  焦点：${memoryData(focus.length ? focus.join(' / ') : '（空）')}`);
 
   const nextSec = sectionBounds(lines, /^##\s*下一步/);
   const nextAll = nextSec
@@ -129,7 +129,7 @@ export function batonDigest(proj) {
   if (nextAll.length) {
     const digestNext = cfgInt(proj, 'budget.nextInjectItems');
     out.push(`  下一步（前 ${Math.min(nextAll.length, digestNext)}/${nextAll.length} 条）：`);
-    for (const l of nextAll.slice(0, digestNext)) out.push(`    ${clipLine(l, BATON_DIGEST_CLIP)}`);
+    for (const l of nextAll.slice(0, digestNext)) out.push(`    ${memoryData(clipLine(l, BATON_DIGEST_CLIP))}`);
     if (nextAll.length > digestNext) out.push(`    …其余 ${nextAll.length - digestNext} 条与全文见同路径`);
   } else {
     out.push('  下一步：（空）');
@@ -145,7 +145,7 @@ export function batonDigest(proj) {
       .filter(l => l && ITEM_LINE_RE.test(l)).slice(-1)[0]
     : '';
   const debug = lines.some(l => /^###\s*调试现场/.test(l.trim()));
-  out.push(`  其余：悬而未决 ${pending} 条${scene ? ` · 现场 ${clipLine(scene, 160)}` : ''}${debug ? ' · 有调试现场块（按需读全文）' : ''}`);
+  out.push(`  其余：悬而未决 ${pending} 条${scene ? ` · 现场 ${memoryData(clipLine(scene, 160))}` : ''}${debug ? ' · 有调试现场块（按需读全文）' : ''}`);
   out.push('# 以上为摘要：细节与旧账读全文（同路径），通常开场不必读');
   return out.join('\n');
 }
@@ -170,10 +170,16 @@ function batchHalfState(proj) {
   if (!gap) return null;
   if (gap.kind === 'exec-stale') {
     const done = gap.mark === 'x' ? '完成' : '不在途';
+    if (!safeCommandToken(gap.id) || (gap.next && !safeCommandToken(gap.next))) {
+      return `批次半状态：焦点还写着「执行 ${gap.id}」，但卡 ${gap.id} 已${done}——检测到不安全卡号，需人工核对后再恢复，不生成命令`;
+    }
     const fix = gap.next
       ? `继续就跑 kom batch start ${gap.next}（会重推水位）`
       : '收尾就跑 kom batch close（会重推水位）';
     return `批次半状态：焦点还写着「执行 ${gap.id}」，但卡 ${gap.id} 已${done}——卡态已落盘、水位没跟上（两次写之间被中断）；${fix}`;
+  }
+  if (!safeCommandToken(gap.id) || !safeCommandToken(gap.prev)) {
+    return `批次半状态：卡 ${gap.id} 已在途，但焦点水位含不安全卡号，需人工核对后再恢复，不生成命令`;
   }
   return `批次半状态：卡 ${gap.id} 已在途，但焦点还停在「${gap.prev} ✅ → 下一步 ${gap.id}」——start 的卡态已落盘、水位没跟上；跑 kom batch start ${gap.id} 幂等补水位`;
 }
@@ -252,7 +258,7 @@ function renderRecall(opts) {
   if (fresh && !staleDismissed()) {
     const gap = daysBetween(fresh.date, todayStr());
     if (gap > PREF_STALE_DAYS) {
-      console.log(`# 全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：近期若有跨项目复现的偏好/环境知识，kom pref "<结论>" 落账；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
+      console.log(`# 全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：近期若有跨项目复现的偏好/环境知识，kom pref "<结论>" 进入待审队列；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
     }
   }
   if (proj) {
@@ -304,11 +310,11 @@ function renderRecall(opts) {
         if (!m) continue;
         if (sec === 'done' && taken < 2) {
           const text = m[1].length > 60 ? `${m[1].slice(0, 60)}…` : m[1];
-          weekRows.push(`SUMMARY ${day} · ${text}`);
+          weekRows.push(`SUMMARY ${memoryData(`${day} · ${text}`)}`);
           taken++;
         } else if (sec === 'lesson' && lessons < 1) {
           const text = m[1].length > 70 ? `${m[1].slice(0, 70)}…` : m[1];
-          weekRows.push(`LESSON ${day} · ${text}`);
+          weekRows.push(`LESSON ${memoryData(`${day} · ${text}`)}`);
           lessons++;
         }
       }
@@ -320,12 +326,12 @@ function renderRecall(opts) {
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
     const wrap = wrapupNote(proj);
-    if (wrap) console.log(`# ${wrap}`);
+    if (wrap) console.log(`# ${memoryData(wrap)}`);
     const pend = pendingNote(proj);
-    if (pend) console.log(`# ${pend}`);
+    if (pend) console.log(`# ${memoryData(pend)}`);
     // 散场取证：上一场会话结束时记了「没写日志」——下一次开场一定看得见
     const unclosed = unclosedNote(proj);
-    if (unclosed) console.log(`# ${unclosed}`);
+    if (unclosed) console.log(`# ${memoryData(unclosed)}`);
     const ns = loopsStats(proj);
     const nextCap = nextInjectCap(proj);
     if (!dig && ns && ns.next > nextCap) {
@@ -333,14 +339,14 @@ function renderRecall(opts) {
     }
     for (const d of relatedLayers(proj)) {
       const lp = path.join(d, 'open-loops.md');
-      if (exists(lp)) console.log(`RELATED ${lp}`);
+      if (exists(lp)) console.log(`RELATED ${memoryData(lp)}`);
     }
     // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次。
     // 先给「上次跑成什么样」（M0-c），再按新信号决定要不要催（M0-d）——只看日期会催空跑。
     const rsLine = formatReflectSummary(reflectLastSummary(proj));
-    if (rsLine) console.log(`# ${rsLine}`);
+    if (rsLine) console.log(`# ${memoryData(rsLine)}`);
     const rr = reflectReminder(proj);
-    if (rr) console.log(`# ${rr}`);
+    if (rr) console.log(`# ${memoryData(rr)}`);
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
     console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
@@ -365,17 +371,17 @@ function renderRecall(opts) {
   const scene = gitScene(proj?.root ?? CWD,
     proj ? path.relative(proj.root, proj.memDir).split(path.sep).join('/') || null : null);
   if (scene && scene.unavailable) {
-    console.log(`# 现场不可用：${scene.reason}——SCENE / 跨机器声明 / 水位对账不可用，仅 MEMVER 指纹可用`);
+    console.log(`# 现场不可用：${memoryData(scene.reason)}——SCENE / 跨机器声明 / 水位对账不可用，仅 MEMVER 指纹可用`);
   } else if (scene) {
     const tail = scene.excluded ? `（另有记忆层改动 ${scene.excluded} 项，kom 写盘不计现场）` : '';
     const unpushed = scene.unpushed > 0 ? ` · 未推 ${scene.unpushed} 笔` : '';
-    console.log(`SCENE  branch=${scene.branch} · 未提交变更 ${scene.uncommitted} 个文件${unpushed}${tail} · 最后提交 ${scene.last}`);
+    console.log(`SCENE  ${memoryData(`branch=${scene.branch} · 未提交变更 ${scene.uncommitted} 个文件${unpushed}${tail} · 最后提交 ${scene.last}`)}`);
     if (scene.uncommitted > 0) {
       console.log('# 现场纪律：open-loops/log 未提到的未提交改动 = 接力棒可能过期，以现场为准，先向用户确认差异再动工');
     } else {
       const decl = sceneDeclaration(proj);
       if (decl) {
-        console.log(`# 跨机器声明：${decl.text}`);
+        console.log(`# 跨机器声明：${memoryData(decl.text)}`);
         console.log(decl.type === 'remote'
           ? '# 现场干净 ≠ 没有在途工作：未提交改动已推远程 → 先 git fetch 并核对声明中的分支/提交，勿重做'
           : '# 现场干净 ≠ 没有在途工作：未提交改动在另一台机器 → 本机勿动相关代码，先同步或等那台机器推送');
@@ -394,7 +400,7 @@ function renderRecall(opts) {
       // lastver 缺 branch（旧版文件）时静默跳过，老项目升级无感
       const lastBranch = readLastBranch(proj);
       if (scene.branch && scene.branch !== '-' && lastBranch && scene.branch !== lastBranch) {
-        console.log(`# 分支切换：上次读取在 ${lastBranch}，当前 ${scene.branch}——记忆层内容随 git 检出变化，非并行写入`);
+        console.log(`# 分支切换：${memoryData(`上次读取在 ${lastBranch}，当前 ${scene.branch}`)}——记忆层内容随 git 检出变化，非并行写入`);
         console.log('# 上面刚重读过（写入基线已刷新）；两条分支的接力棒各自演化，合并时按 sync-guide「分支并发」对账');
       }
       // 姊妹工作区：git worktree 并发开发时，另一条记忆轨在做什么要能看见——
@@ -402,27 +408,27 @@ function renderRecall(opts) {
       const sibs = siblingDigests(proj);
       if (sibs.length) {
         console.log(`# 分支并发提示：同仓库另有 ${sibs.length} 个工作区（各自独立记忆轨）`);
-        for (const w of sibs) console.log(`SIBLING ${w.dir} branch=${w.branch} · ${w.text}`);
+        for (const w of sibs) console.log(`SIBLING ${memoryData(`${w.dir} branch=${w.branch} · ${w.text}`)}`);
         console.log('# 以上是那边记忆轨的现状（只读）：焦点/MEMVER 不同 = 两边分开推进；合并前按 sync-guide「分支并发」收口');
       }
       for (const e of crossWorktreeActivity(proj)) {
         const mins = Math.max(1, Math.round((Date.now() - e.ts) / 60000));
-        console.log(`# 跨工作区在场：${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`);
+        console.log(`# 跨工作区在场：${memoryData(`${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`)}`);
         console.log('# 另一个工作区的会话与这条记忆轨互不可见：动手前先与用户确认分工，勿抢焦点、勿重做同一段工作');
       }
     }
     if (par) {
       if (par.strong) {
-        console.log(`# 并行提示：接力棒 ${par.mins} 分钟前被刷新，焦点仍是「${susShort(par.text)}」在途形态`);
+        console.log(`# 并行提示：${memoryData(`接力棒 ${par.mins} 分钟前被刷新，焦点仍是「${susShort(par.text)}」在途形态`)}`);
         console.log('# 疑似有并行会话在此项目工作：动手前先与用户确认，勿抢焦点、勿重做同一段工作');
       } else {
         // 弱信号：本地写者登记能解释这次刷新（多半是本会话自己的 batch 流转）——不是他人在场
-        console.log(`# 在途提示：焦点是「${susShort(par.text)}」在途形态（本地写者登记可解释，非他人在场）`);
+        console.log(`# 在途提示：${memoryData(`焦点是「${susShort(par.text)}」在途形态（本地写者登记可解释，非他人在场）`)}`);
       }
     }
     // 半状态对账：卡态与焦点水位脱节（崩溃窗口）在开场就点名，别让它拖到下次 batch 操作才发现
     const half = batchHalfState(proj);
-    if (half) console.log(`# ${half}`);
+    if (half) console.log(`# ${memoryData(half)}`);
     if (!ro && !opts.renderOnly) noteVer(proj, 'read', opts.boot ? 'boot' : 'recall', opts.boot ? { session: opts.session, entry: opts.entry } : {}); // 读侧落指纹：此后写命令的缺省对账以此为基线（瘦身后取值）
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
@@ -502,7 +508,7 @@ export function cmdStatus(args = {}) {
     if (fresh && !staleDismissed()) {
       const gap = daysBetween(fresh.date, today);
       if (gap > PREF_STALE_DAYS) {
-        warn(`全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：跨项目复现的偏好/环境知识用 kom pref 落账；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
+        warn(`全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：跨项目复现的偏好/环境知识用 kom pref 进入待审队列；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
       }
     }
     const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
@@ -673,7 +679,7 @@ export function cmdStatus(args = {}) {
   if (injection) {
     const p = injection.parts;
     info(`实际注入载荷 ${injection.bytes}B（${(injection.bytes / 1024).toFixed(1)}KB）/ 软预算 ${Math.round(injection.budgetBytes / 1024)}KB`
-      + ` · 必读文件 ${p.required}B · 摘要 ${p.summary}B · 提醒 ${p.reminders}B · 现场 ${p.scene}B`
+      + ` · 必读文件 ${p.required}B · 摘要 ${p.summary}B · 提醒 ${p.reminders}B · 现场 ${p.scene}B · 数据 ${p.data}B`
       + ` · 最大 ${PART_NAMES[injection.top[0]]} ${injection.top[1]}B`);
     if (injection.over) warn(`实际注入载荷超软预算 ${injection.bytes - injection.budgetBytes}B：补充摘要与提醒已压到下限，剩余必读文件 / 现场保留不截断`);
   }
@@ -742,8 +748,8 @@ export function cmdStatus(args = {}) {
     });
   }
   if (promo.length) {
-    warn(`提升队列 ${promo.length} 条（[待提升]）：复现够数就 kom pref "<结论>" 提升进全局层并摘标`);
-    for (const l of promo.slice(0, 5)) info(l.length > 110 ? `${l.slice(0, 110)}…` : l);
+    warn(`提升队列 ${promo.length} 条（[待提升]）：复现够数后用 kom pref "<结论>" 进入待审队列，再由本人在交互终端批准`);
+    for (const l of promo.slice(0, 5)) info(memoryData(l.length > 110 ? `${l.slice(0, 110)}…` : l));
     if (promo.length > 5) info(`…其余 ${promo.length - 5} 条见标记处`);
   }
 
@@ -778,7 +784,7 @@ export function cmdStatus(args = {}) {
       patterns.slice(0, 5).forEach((p, i) => {
         info(`  ${i + 1}. ${p.projects.join(' / ')}：「${p.sample.length > 60 ? `${p.sample.slice(0, 60)}…` : p.sample}」`);
         for (const m of p.members.slice(0, 4)) info(`     ${m.project}/${m.file}:${m.line}`);
-        info(`     key ${p.key}（否决：kom reflect --dismiss ${p.key} --reason "<原因>"）`);
+        info(`     key ${memoryData(p.key)}（否决：${safeCommandToken(p.key) ? `kom reflect --dismiss ${p.key} --reason "<原因>"` : '需人工核对，不生成命令'}）`);
       });
       if (patterns.length > 5) info(`  …其余 ${patterns.length - 5} 组未逐条列出`);
     }
@@ -800,12 +806,12 @@ export function cmdStatus(args = {}) {
   const curName = readText(path.join(bDir, '.current'))?.trim() || '';
   const liars = inFlight.filter(f => f !== curName);
   if (!curName && liars.length > 1) {
-    warn(`有 ${liars.length} 个批次文件自称「进行中」（${liars.join('、')}）：确认唯一在途后 kom batch adopt <文件名>，其余把头部改为已关闭`);
+    warn(`有 ${liars.length} 个批次文件自称「进行中」（${memoryData(liars.join('、'))}）：确认唯一在途后 kom batch adopt <文件名>，其余把头部改为已关闭`);
   } else if (!curName && liars.length === 1) {
-    info(`进行中批次 ${liars[0]} 待认领（.current 缺失，跨机器 clone 后常见）：跑任意 kom batch 子命令会自动认领`);
+    info(`进行中批次 ${memoryData(liars[0])} 待认领（.current 缺失，跨机器 clone 后常见）：跑 kom batch list 会自动认领`);
   } else if (curName && liars.length) {
-    info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：多为旧版 close 未落笔的存档，把头部改为「已关闭」可消除提示`);
+    info(`批次文件 ${memoryData(liars.join('、'))} 自称「进行中」但不是当前批次（.current=${memoryData(curName)}）：多为旧版 close 未落笔的存档，把头部改为「已关闭」可消除提示`);
   }
   const half = curName ? batchHalfState(proj) : null;
-  if (half) warn(half);
+  if (half) warn(memoryData(half));
 }

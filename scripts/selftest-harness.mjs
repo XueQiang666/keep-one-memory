@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const KOM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'kom.mjs');
 export const KOM_DIR_FOR_TEST = path.resolve(path.dirname(KOM), '..');
@@ -147,6 +147,25 @@ export function kom(args, s, opts = {}) {
   if (r.error) errParts.push(`[spawn 失败] ${r.error.code || ''} ${r.error.message}`);
   if (r.signal) errParts.push(`[被信号终止] ${r.signal}`);
   return { code: r.status, out: r.stdout ?? '', err: errParts.filter(Boolean).join('\n') };
+}
+
+export function approvedPref(args, s, opts = {}) {
+  const queued = kom(args, s, opts);
+  if (queued.code !== 0 || args.includes('--stale-ok')) return queued;
+  const id = queued.out.match(/待审队列：([a-f0-9]{12})/)?.[1];
+  if (!id) return { ...queued, code: 1, err: `${queued.err}\n未拿到待审编号` };
+  const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'prefs.mjs')).href;
+  const code = `Object.defineProperty(process.stdin, 'isTTY', { value: true });`
+    + `Object.defineProperty(process.stdout, 'isTTY', { value: true });`
+    + `const { cmdPref } = await import(${JSON.stringify(moduleUrl)});`
+    + `await cmdPref('', { flags: {}, options: { approve: ${JSON.stringify(id)} } });`;
+  const approved = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: opts.cwd ?? s.proj,
+    input: `approve ${id}\n`,
+    encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: opts.home ?? s.home, KOM_TOOLS_HOME: opts.tools ?? s.tools },
+  });
+  return approved.status === 0 ? { ...queued, out: `${queued.out}${approved.stdout}` } : { ...queued, code: approved.status, err: approved.stderr || queued.err };
 }
 
 export const MEM = (s) => path.join(s.proj, '.keep-memory');

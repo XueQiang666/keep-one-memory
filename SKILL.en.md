@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.82
+version: 0.0.83
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -91,7 +91,7 @@ detect project root → node <skill-dir>/scripts/kom.mjs recall → read what it
 
 Two kinds of content, two ways to write them (details in [references/capture-rules.md](references/capture-rules.md)):
 
-- **Preferences / knowledge** (style, terminology, decisions, conventions): note them, flush at natural pauses; when unsure ask once or mark `[unconfirmed]` without interrupting the task. Global layer goes through `kom pref "<conclusion>" [--sec <section>]` (`--style` / `--tool` route it; `--sec` may be omitted and lands in "other preferences"); date and source are filled automatically, duplicates are detected. Machine/environment knowledge goes straight into global toolchain.
+- **Preferences / knowledge** (style, terminology, decisions, conventions): note them, flush at natural pauses; when unsure ask once or mark `[unconfirmed]` without interrupting the task. Global layer goes through `kom pref "<conclusion>" [--sec <section>]` (`--style` / `--tool` route it; `--sec` may be omitted and lands in "other preferences"). The command only queues a local pending record by default; a human must run `kom pref --approve <id>` in an interactive terminal before the global file is written. Date and source are filled automatically, duplicates are detected. Machine/environment knowledge goes straight into global toolchain.
 - **Progress** (current focus, problem being investigated): **write before, not after** — a session can die at any moment and the next one must continue. Five refresh moments (takeover / delivery unit / change of direction / blocked investigation / long session) are in capture-rules. Focus carries a watermark: `last completed unit ✅(version, open residue) → next …（see authoritative doc）`.
 - Mechanical fallback: `kom log "…" --focus "currently doing…"` or `kom focus "…"`; a progress log without `--focus` warns. Global preferences with no new entry for 14 days get one reminder in recall/status (self-clearing on write; `--stale-ok` silences it for 30 days).
 - End-of-session fallback: `kom hook install` also writes a SessionEnd hook running `kom capture --hook` (local evidence only, never writes a log). When a session ends without a log entry, the next opening (`kom boot` / `kom recall`) says "the last session was not wrapped up"; writing the log clears it. Without hooks, run `kom capture` manually at FLUSH.
@@ -100,7 +100,7 @@ Two kinds of content, two ways to write them (details in [references/capture-rul
 
 1. Update `open-loops.md`: current state, next step, open questions, debugging scene (the key to resuming in another editor). End the focus line with an **evidence pointer**: `→ evidence: docs/plan/xxx.md §2 / log/2026-11-20.md 21:24 / commit 91767b0` — the next session goes straight to where the judgement was made instead of guessing keywords (and re-walking the whole path when the guess fails).
 2. Append/update today's `log`: summary and conclusions, no process dump — but **keep the path**: non-trivial exploration records "what was tried → what died → why we switched", under the `结论 / 踩坑` section (recall injects the first one of each day). A result-only flush tells the next session what happened but not why, so it walks the same road again. Name the memory you relied on ("per the X rule in decisions.md") — that sentence is both the basis for usedAuto and the task-class source for eval; without it both signals stay empty forever. Conclusions that involved a trade-off **must land in `decisions.md`** (with aliases), not only in the log: logs are read by date, decisions are searchable.
-3. Cross-project habits follow capture-rules' "promotion" path: mark `[promote]` in the project layer (status lists the queue mechanically), and after it shows up in a 3rd project run `kom pref` globally and remove the mark by hand. Host memory keeps only one line: a kom pointer + one-sentence summary (iron rule 8); the body always lives in the kom layer — two copies always drift.
+3. Cross-project habits follow capture-rules' "promotion" path: mark `[promote]` in the project layer (status lists the queue mechanically), and after it shows up in a 3rd project run `kom pref` to queue it; a human approves it in an interactive terminal before the mark is removed by hand. Host memory keeps only one line: a kom pointer + one-sentence summary (iron rule 8); the body always lives in the kom layer — two copies always drift.
 4. Remind the user: project memory syncs with git; the global layer depends on a cloud drive/repository (see sync-guide).
 
 ## Output standards
@@ -162,7 +162,7 @@ node <skill-dir>/scripts/kom.mjs config [list|<param>]  # current values and sou
 node <skill-dir>/scripts/kom.mjs config set <param> <value> --basis "<metric>"  # project params only; every change recorded
 node <skill-dir>/scripts/kom.mjs config unset <param> --basis "<reason>"        # drop the override, back to default
 node <skill-dir>/scripts/kom.mjs improve        # read-only proposals from metrics/candidates/dismissals/misses/deployment: evidence → proposal → acceptance → rollback; no evidence key, no proposal
-node <skill-dir>/scripts/kom.mjs pref "<conclusion>" [--sec <section>] [--src <source>] [--style|--tool]
+node <skill-dir>/scripts/kom.mjs pref "<conclusion>" [--sec <section>] [--src <source>] [--style|--tool]   # queues by default; approve with pref --approve <id> in an interactive terminal
 node <skill-dir>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # mechanical tidy of baton + decisions + logs (recall runs it)
 node <skill-dir>/scripts/kom.mjs focus "one line" [--if-ver <fp>]   # refresh open-loops focus only (fails without a baton)
 node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive
@@ -173,7 +173,7 @@ node <skill-dir>/scripts/kom.mjs harvest [--days <N>]  # collect instruction fil
 node <skill-dir>/scripts/kom.mjs capture [--drop [date]]  # end-of-session fallback: today's traces into local/pending (not committed); --drop removes
 node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails
 node <skill-dir>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 candidate-bloat benchmark: strict AND vs option A candidate counts and BM25 tail degradation (A hitting the cap is the kill criterion)
-node <skill-dir>/scripts/kom.mjs doctor [--team]   # deployment + health check; --team = team hygiene only (tracked local/, host state files, conflict markers, owners)
+node <skill-dir>/scripts/kom.mjs doctor [--team|--fix-credentials]   # deployment + health check; --team = team hygiene only; --fix-credentials sanitizes stored remotes (rejected in read-only mode)
 node <skill-dir>/scripts/kom.mjs merge [--json]    # memory-layer conflict report (read-only, never auto-merges): append / rewrite / overlap / deletion + owners
 ```
 

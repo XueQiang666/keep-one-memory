@@ -14,6 +14,44 @@ export const GLOBAL_HOME = process.env.KOM_HOME
   : path.join(os.homedir(), '.keep-one-memory');
 export const TOOLS_HOME = process.env.KOM_TOOLS_HOME ? path.resolve(process.env.KOM_TOOLS_HOME) : os.homedir();
 export const GLOBAL_FILES = ['profile.md', 'coding-style.md', 'toolchain.md', 'projects.md'];
+
+const SAFE_COMMAND_TOKEN_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$/u;
+
+export function safeCommandToken(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 128
+    && SAFE_COMMAND_TOKEN_RE.test(value);
+}
+
+export function remoteHasCredentials(remote) {
+  const value = String(remote || '').trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      return !!(url.username || url.password);
+    } catch {
+      return /^[a-z][a-z0-9+.-]*:\/\/[^/\s@]+@/i.test(value);
+    }
+  }
+  return /^[^/@\s]+@(?:\[[^\]]+\]|[^/:\s]+):.+/.test(value);
+}
+
+export function sanitizeGitRemote(remote) {
+  const value = String(remote || '').trim();
+  if (!value) return '-';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      url.username = '';
+      url.password = '';
+      url.search = '';
+      url.hash = '';
+      return url.toString();
+    } catch {
+      return value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/i, '$1');
+    }
+  }
+  return value.replace(/^[^/@\s]+@((?:\[[^\]]+\]|[^/:\s]+):.+)$/, '$1');
+}
 // 一天的毫秒数：日期差/保留期计算统一定义，避免 86400000 散落各模块
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const PROJECT_FILES = ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md'];

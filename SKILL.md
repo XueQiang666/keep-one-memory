@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.82
+version: 0.0.83
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -83,9 +83,8 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 两类内容两种写法（细则见 [references/capture-rules.md](references/capture-rules.md)）：
 
 - **偏好/知识类**（风格、术语、决策、约定）：识别后挂账，自然停顿点批量落盘；低置信先问
-  一句或标 `[待确认]`，不打断任务。全局层走 `kom pref "<结论>" [--sec <节名>]`
-  （`--style` / `--tool` 分流；`--sec` 可省略，省略时落「其他偏好」节）；日期与出处自动补、
-  同文查重。机器/环境级知识直接进全局 toolchain。
+  一句或标 `[待确认]`。全局层走 `kom pref`（`--style` / `--tool` 分流，`--sec` 可选）；默认进入本地待审队列，
+  本人在交互终端执行 `kom pref --approve <编号>` 后才写入。日期出处自动补、同文查重；环境知识进 toolchain。
 - **进度类**（当前焦点、正在排查的问题）：**写前不写后**——会话随时可能猝死，必须接得上；
   五个刷新时机（接手 / 交付单元 / 转向 / 阻塞排查 / 会话过长）见 capture-rules。焦点带水位：
   `最后完成单元 ✅(版本，闭环残留) → 下一步 …（详见权威文档）`。
@@ -107,8 +106,8 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
    判定依据和 eval 的任务类题源，不点名则两份信号都永远为空。
    有取舍的结论**必须落 `decisions.md`**（带别名），不能只写在 log 里：log 按日期翻，decisions 可检索。
 3. 跨项目可复用的新习惯按 capture-rules 的"提升"规则进全局层：项目层先标 `[待提升]`
-   （status 机械列出队列），第 3 个项目复现后 `kom pref` 落全局并手工摘标。宿主记忆只留一行
-   kom 指针 + 一句话摘要（铁律 8），正文一律进 kom 层——双份维护必然漂移。
+   （status 列出队列），第 3 个项目复现后 `kom pref` 进入待审队列，本人交互批准后再手工摘标。
+   宿主记忆只留 kom 指针与一句话摘要（铁律 8）。
 4. 提醒用户：项目记忆随 git 提交同步；全局层依赖云盘/仓库（见 sync-guide）。
 
 ## 输出标准
@@ -184,7 +183,7 @@ node <skill目录>/scripts/kom.mjs config [list|<参数名>]  # 参数现值与�
 node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"  # 只覆盖项目参数；每次调参记账
 node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"          # 撤销覆盖，回默认值
 node <skill目录>/scripts/kom.mjs improve        # 只读改进提案：汇总 metrics/候选/判噪/漏检/部署，出「证据→建议→验收→回滚」；每条必须带证据键，无证据不成文
-node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
+node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]   # 默认待审；pref --approve <编号> 仅交互终端
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 棒 + 决策 + 日志的机械瘦身（recall 自动跑）
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）
 node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]  # --note/--open 互斥
@@ -195,7 +194,7 @@ node <skill目录>/scripts/kom.mjs harvest [--days <N>]  # 采集既有指令文
 node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库），--drop 删除
 node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：沙箱装载语料算 R@5/MRR@5，负例占比 <20% 直接失败
 node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 候选膨胀压测：严格 AND vs 方案 A 的候选数与 BM25 尾部降级（A 撞降级即出局判据）
-node <skill目录>/scripts/kom.mjs doctor [--team]   # 部署与健康体检；--team 只看团队协作卫生（local/ 误入库、本机状态文件、冲突标记、owners）
+node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials]   # 体检；--team 团队卫生；--fix-credentials 脱敏存量 remote（只读拒收）
 node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读，不自动合并）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
 ```
 

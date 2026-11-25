@@ -2,6 +2,8 @@
 
 import fs from 'node:fs';
 
+import { safeCommandToken } from './args.mjs';
+
 // 只认前十行引用头；缺失、重复和未知状态都不能当成已关闭。
 export function parseBatchState(lines) {
   const states = [];
@@ -41,7 +43,8 @@ export function parseCards(lines) {
     if (!m) continue;
     const body = m[2];
     const sp = body.search(/\s/);
-    cards.push({ mark: m[1], id: sp === -1 ? body : body.slice(0, sp),
+    const id = sp === -1 ? body : body.slice(0, sp);
+    cards.push({ mark: m[1], id, safe: safeCommandToken(id),
       desc: sp === -1 ? '' : body.slice(sp + 1).trim() });
   }
   return cards;

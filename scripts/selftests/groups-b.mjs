@@ -12,7 +12,7 @@ import { LOCK_STALE_MS, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
 import { removeBlock, upsertBlock } from '../lib/wire.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
-  sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
+  sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
   editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
 } from '../selftest-harness.mjs';
 
@@ -217,15 +217,15 @@ function G16() {
     kom(['init'], s);
     const prof = path.join(s.home, 'profile.md');
 
-    assert('pref 缺结论拒收退出码 1', kom(['pref'], s).code === 1);
+    assert('pref 缺结论拒收退出码 1', approvedPref(['pref'], s).code === 1);
     // 缺 --sec 不再拒收（文档与用法都把它写成可选）：落「其他偏好」中性节，并回显现有节供归类
-    const r0 = kom(['pref', '测试条目'], s);
+    const r0 = approvedPref(['pref', '测试条目'], s);
     assert('pref 缺 --sec 落「其他偏好」节退出码 0', r0.code === 0, r0.err);
     assertIncludes('pref 缺 --sec 回显落点', r0.out, '其他偏好');
     assertIncludes('pref 缺 --sec 提示现有节', r0.out, '沟通与协作');
     assert('pref 缺 --sec 条目落在其他偏好节',
       (read(prof) || '').includes('## 其他偏好') && (read(prof) || '').includes(`- ${TODAY} · 测试条目`), read(prof));
-    const r1 = kom(['pref', '指令极简、授权度高', '--sec', '沟通', '--src', '自测'], s);
+    const r1 = approvedPref(['pref', '指令极简、授权度高', '--sec', '沟通', '--src', '自测'], s);
     assert('pref 模糊匹配现有节退出码 0', r1.code === 0, r1.err);
     assertIncludes('pref 回显落点与节名', r1.out, '→ 沟通');
     const md = read(prof);
@@ -233,12 +233,12 @@ function G16() {
     assert('pref 条目落在匹配节内且日期出处格式齐全',
       md.indexOf('## 沟通与协作') !== -1 && md.indexOf(entryLine) > md.indexOf('## 沟通与协作') && md.indexOf(entryLine) < md.indexOf('## 工作方式'), md);
 
-    const r2 = kom(['pref', '指令极简、授权度高', '--sec', '工作方式'], s);
+    const r2 = approvedPref(['pref', '指令极简、授权度高', '--sec', '工作方式'], s);
     assert('pref 同文查重拒绝（出处不同也算同文）', r2.code === 1, r2.out + r2.err);
     assertIncludes('pref 查重报出旧条目位置', r2.err + r2.out, '第 ');
     assert('pref 拒绝后文件未追加第二条', read(prof).split('指令极简、授权度高').length === 2, read(prof));
 
-    const r3 = kom(['pref', '搜索用 ripgrep', '--sec', '常用命令', '--tool'], s);
+    const r3 = approvedPref(['pref', '搜索用 ripgrep', '--sec', '常用命令', '--tool'], s);
     const tc = read(path.join(s.home, 'toolchain.md'));
     assert('pref --tool 落 toolchain 且无匹配自动建节', r3.code === 0 && tc.includes('## 常用命令') && tc.includes(`- ${TODAY} · 搜索用 ripgrep`), r3.err + tc);
     {
@@ -249,14 +249,14 @@ function G16() {
         tc.indexOf(`- ${TODAY} · 搜索用 ripgrep`) < tc.indexOf('<!--', secStart) && tc.indexOf('<!--', secStart) < secEnd, tc);
     }
 
-    assert('pref --style 落 coding-style', kom(['pref', '偏好小步快跑', '--sec', '工作方式', '--style'], s).code === 0
+    assert('pref --style 落 coding-style', approvedPref(['pref', '偏好小步快跑', '--sec', '工作方式', '--style'], s).code === 0
       && (read(path.join(s.home, 'coding-style.md')) || '').includes('偏好小步快跑'));
-    assert('pref --style 与 --tool 互斥拒收', kom(['pref', 'X', '--sec', 'A', '--style', '--tool'], s).code === 1);
-    assert('pref 未知开关照拒', kom(['pref', 'X', '--sec', 'A', '--bogus'], s).code === 1);
-    assert('pref --sec 缺值拒收', kom(['pref', 'X', '--sec'], s).code === 1);
-    assert('pref 无项目层也可用（全局命令）', kom(['pref', '条目C', '--sec', '技术倾向'], s, { cwd: s.home }).code === 0);
+    assert('pref --style 与 --tool 互斥拒收', approvedPref(['pref', 'X', '--sec', 'A', '--style', '--tool'], s).code === 1);
+    assert('pref 未知开关照拒', approvedPref(['pref', 'X', '--sec', 'A', '--bogus'], s).code === 1);
+    assert('pref --sec 缺值拒收', approvedPref(['pref', 'X', '--sec'], s).code === 1);
+    assert('pref 无项目层也可用（全局命令）', approvedPref(['pref', '条目C', '--sec', '技术倾向'], s, { cwd: s.home }).code === 0);
     assert('pref 多行结论单行化', (() => {
-      kom(['pref', '第一行\n第二行', '--sec', '工作方式'], s);
+      approvedPref(['pref', '第一行\n第二行', '--sec', '工作方式'], s);
       return (read(prof) || '').includes('第一行 第二行');
     })());
   }
@@ -269,7 +269,7 @@ function G16() {
     const prof = path.join(s.home, 'profile.md');
     fs.rmSync(prof);
     fs.mkdirSync(prof);
-    const r = kom(['pref', '不可覆盖', '--sec', '工作方式'], s);
+    const r = approvedPref(['pref', '不可覆盖', '--sec', '工作方式'], s);
     assert('pref 目标不可读时退出码 1', r.code === 1, r.out + r.err);
     assert('pref 目标不可读时未被替换', fs.statSync(prof).isDirectory());
   }
@@ -296,7 +296,7 @@ function G16() {
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(15)} · 边界十五天 · 出处：init\n`);
     assert('status 15 天提醒', kom(['status'], s).out.includes('全局偏好层'));
 
-    kom(['pref', '今日新条目验证自灭', '--sec', '环境'], s);
+    approvedPref(['pref', '今日新条目验证自灭', '--sec', '环境'], s);
     assert('pref 写入后停滞提醒自灭', !kom(['status'], s).out.includes('全局偏好层'));
 
     const s2 = sandbox();
@@ -934,7 +934,7 @@ function G27() {
     kom(['init'], s);
     const prof = path.join(s.home, 'profile.md');
     write(prof, (read(prof) || '').replace(/\r?\n/g, '\r\n'));
-    kom(['pref', 'CRLF 偏好保持', '--sec', '沟通', '--src', '自测'], s);
+    approvedPref(['pref', 'CRLF 偏好保持', '--sec', '沟通', '--src', '自测'], s);
     const prof2 = read(prof) || '';
     assert('Q3-03 pref 保持 CRLF', prof2.includes('\r\n') && !/[^\r]\n/.test(prof2), JSON.stringify(prof2.slice(-100)));
 

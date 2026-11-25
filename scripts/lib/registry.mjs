@@ -3,12 +3,12 @@
 
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, eolOf, envError, info, isPlaceholderLine, ok, readForRewrite, readText, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, eolOf, envError, info, isPlaceholderLine, ok, readForRewrite, readText, sanitizeGitRemote, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
 import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
 import { findProject, samePath } from './project.mjs';
-import { inspectRegistry, isRow } from './registry-read.mjs';
+import { inspectRegistry, isRow, sanitizeProjectsRegistry } from './registry-read.mjs';
 
 // 单元格消毒：竖线会劈列（GFM 表格按裸 | 分列），定位语等自由文本里的 | 必须换成近形字符 ¦。
 // 与 reflect.mjs 缺词登记的管道消毒同一先例；不转义 \| 是因为解析侧 split('|') 不认转义，
@@ -29,7 +29,7 @@ export function registerProject(root, memDir) {
   if (!holdsLock(GLOBAL_HOME)) lockForCommand(GLOBAL_HOME, 'register-project');
   const name = path.basename(root);
   const relMem = path.relative(root, memDir).split(path.sep).join('/');
-  const remote = getGitRemote(root) || '-';
+  const remote = sanitizeGitRemote(getGitRemote(root));
   // 尝试从 INDEX.md 提取一句话定位
   let pitch = '-';
   const idx = stripComments(readText(path.join(memDir, 'INDEX.md')) || '');
@@ -139,6 +139,17 @@ export function touchActivity(proj) {
   } finally {
     got.handle.release();
   }
+}
+
+export function sanitizeRegisteredRemotes() {
+  const file = path.join(GLOBAL_HOME, 'projects.md');
+  lockForCommand(GLOBAL_HOME, 'doctor --fix-credentials');
+  const before = readForRewrite(file);
+  if (!before) return 0;
+  const after = sanitizeProjectsRegistry(before);
+  if (after === before) return 0;
+  writeText(file, after);
+  return inspectRegistry(before).rows.filter(r => r.credentialLeak).length;
 }
 
 // ---------- 退册（forget）—— init 自动登记的逆操作 ----------

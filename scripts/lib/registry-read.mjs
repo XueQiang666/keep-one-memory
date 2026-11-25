@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { GLOBAL_HOME, readText } from './base.mjs';
+import { GLOBAL_HOME, readText, remoteHasCredentials, sanitizeGitRemote } from './base.mjs';
 import { markerBlock } from './markdown.mjs';
 
 // 登记、退册与生命周期读取共用同一行判定；分隔行、表头与 HTML 注释不算数据。
@@ -17,9 +17,11 @@ function parseRegistry(md) {
     const name = (cells[1] || '').trim();
     const root = (cells[2] || '').trim();
     if (!name || !root || name === '项目') continue;
+    const remoteRaw = (cells[3] || '').trim();
     rows.push({
       name, root,
-      remote: (cells[3] || '').trim(),
+      remote: sanitizeGitRemote(remoteRaw),
+      credentialLeak: remoteHasCredentials(remoteRaw),
       mem: (cells[4] || '').trim() || '.keep-memory',
       pitch: (cells[5] || '').trim(),
       activity: (cells[6] || '').trim(),
@@ -59,4 +61,15 @@ export function inspectRegistry(md) {
     outside: rows.filter(r => !r.inside).length,
     hasBlock: !!parsed.block,
   };
+}
+
+export function sanitizeProjectsRegistry(md) {
+  const lines = String(md || '').split(/\r?\n/);
+  return lines.map((line) => {
+    if (!isRow(line)) return line;
+    const cells = line.split('|');
+    if ((cells[1] || '').trim() === '项目') return line;
+    cells[3] = ` ${sanitizeGitRemote((cells[3] || '').trim())} `;
+    return cells.join('|');
+  }).join('\n');
 }

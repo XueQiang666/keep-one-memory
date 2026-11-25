@@ -3,10 +3,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { createHash, randomBytes } from 'node:crypto';
+import { createInterface } from 'node:readline/promises';
 
-import { GLOBAL_HOME, eolOf, exists, fail, info, ok, oneline, readText, readTextOrThrow, todayStr, writeText } from './base.mjs';
-import { lockForCommand } from './lock.mjs';
-import { sectionTitle } from './markdown.mjs';
+import { CWD, GLOBAL_HOME, eolOf, exists, fail, info, ok, oneline, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { holdsLock, lockForCommand } from './lock.mjs';
+import { findProject } from './project.mjs';
 import { STALE_DISMISS_DAYS, STALE_DISMISS_FILE } from './stale.mjs';
 
 // ---------- pref（全局层沉淀）----------
@@ -30,77 +33,197 @@ export function prefClaimOf(line) {
   return m ? m[1].replace(/\s*·\s*出处：.*$/, '').trim() : null;
 }
 
-// 全局层写契约（与 global-tidy.mjs 同源，改一侧必须对另一侧）：pref 只追加、不改不删；
-// 机械轮转由 tidy --global 负责（只搬不删、幂等），两者共用 lockForCommand(GLOBAL_HOME)。
-// 推翻标 [已废弃]、语义合并仍是 agent 直接编辑。
-// 全局层刻意不做 MEMVER/last-read 对账（写频数周级，云盘冲突副本人工合并，见 sync-guide）。
-export function cmdPref(text, args) {
-  text = (text || '').trim();
-  // 消音出口：不落条目、只落状态点文件——「确无新增」的会话不再被同一句提醒天天敲门
-  if (args.flags['stale-ok']) {
-    if (text) fail('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
-    if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
-    // 全局层是跨项目共享状态：读改写必须在锁内（同机多项目并发时不再互相覆盖）
-    lockForCommand(GLOBAL_HOME, 'pref --stale-ok');
-    writeText(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'pref --stale-ok' }));
-    ok(`全局偏好层停滞提醒已消音 ${STALE_DISMISS_DAYS} 天（写入新 pref 自然恢复提醒周期）`);
-    return;
-  }
-  if (!text) fail('用法：kom pref "<结论>" [--src <出处>] [--sec <节名>] [--style|--tool]\n'
-    + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）');
-  if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
-  const file = prefTarget(args);
-  // 查重 + 追加是读改写：全局层无项目层那样的天然单写者，必须在锁内串行化
-  lockForCommand(GLOBAL_HOME, 'pref');
+const PREF_QUEUE_FILE = () => path.join(GLOBAL_HOME, 'local', 'pref-pending.jsonl');
+const PREF_APPROVALS_FILE = () => path.join(GLOBAL_HOME, 'local', 'pref-approvals.jsonl');
+const PREF_BASELINE_FILE = () => path.join(GLOBAL_HOME, 'pref-baseline.json');
+
+function hostId() {
+  return `${os.hostname()}:${os.userInfo().username}`;
+}
+
+export function prefHash(line) {
+  return createHash('sha256').update(String(line).trim(), 'utf8').digest('hex');
+}
+
+function readRecords(file) {
+  const raw = readForRewrite(file);
+  if (!raw) return [];
+  return raw.split(/\r?\n/).filter(l => l.trim()).map((l) => {
+    try { return JSON.parse(l); } catch { return null; }
+  }).filter(Boolean);
+}
+
+function writeRecords(file, rows) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeText(file, rows.length ? `${rows.map(r => JSON.stringify(r)).join('\n')}\n` : '');
+}
+
+function prefSection(args) {
+  const raw = args.options.sec;
+  if (raw != null && /[\r\n]/.test(raw)) fail('--sec 不能包含换行');
+  const sec = oneline(raw || '').trim();
+  if (sec.length > 80) fail('--sec 不能超过 80 个字符');
+  return sec || '其他偏好';
+}
+
+function prefEntry(text, src) {
+  const claim = oneline(text);
+  const source = oneline(src || '');
+  return `- ${todayStr()} · ${claim}${source ? ` · 出处：${source}` : ''}`;
+}
+
+function appendPrefEntry(file, entry, targetSec) {
   const p = path.join(GLOBAL_HOME, file);
-  const sec = (args.options.sec || '').trim();
-  // 读改写用严格读取：文件存在但不可读时拒绝覆盖（B-05）
-  const raw = readTextOrThrow(p) || '';
+  const raw = readForRewrite(p) || '';
   const eol = eolOf(raw);
   const lines = raw.split(/\r?\n/);
-  // --sec 省略时落「其他偏好」节：文档与用法都把它写成可选，代码强制必填会让
-  // agent 按速查表调用必然失败。归类仍是 agent 的语义判断——落到中性节即可，
-  // 需要归到具体节时补 --sec（同文查重、日期格式等机械行为一律不变）。
-  const DEFAULT_SEC = '其他偏好';
-  const targetSec = sec || DEFAULT_SEC;
-  if (!sec) {
-    const secs = lines.filter(l => l.startsWith('## ')).map(l => sectionTitle(l)).filter(Boolean);
-    info(`未指定 --sec：本次落「${DEFAULT_SEC}」节（${file} 现有节：${secs.length ? secs.join(' / ') : '（无）'}）`);
-  }
-  const claim = oneline(text);
+  const claim = prefClaimOf(entry);
   const dupIdx = lines.findIndex(l => prefClaimOf(l) === claim);
   if (dupIdx !== -1) fail(`已有同文条目（${file} 第 ${dupIdx + 1} 行）：${lines[dupIdx].trim()}\n`
-    + '  kom pref 只追加不合并；要补充证据请直接编辑该条目（沿用「第 N 个项目复现」的并条写法）');
-  const src = (args.options.src || '').trim();
-  const entry = `- ${todayStr()} · ${claim}${src ? ` · 出处：${oneline(src)}` : ''}`;
+    + '  kom pref 只追加不合并；要补充证据请直接编辑该条目');
   const hi = lines.findIndex(l => l.startsWith('## ') && l.slice(3).toLowerCase().includes(targetSec.toLowerCase()));
   if (hi === -1) {
     while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
     lines.push('', `## ${targetSec}`, '', entry);
   } else {
-    // 追加位置：内容在上、模板注释（例：…）脚手架在下——节内有 HTML 注释先插到注释前，
-    // 否则接在节内最后一个非空行后（旧条目在前，按时间自然序）；空节补齐标题后的空行
     let j = hi + 1;
     while (j < lines.length && !lines[j].startsWith('## ')) j++;
     let ins = null;
     for (let t = hi + 1; t < j; t++) {
       if (lines[t].trimStart().startsWith('<!--')) { ins = t; break; }
     }
-    if (ins !== null) {
+    if (ins != null) {
       lines.splice(ins, 0, entry, '');
     } else {
       let k = j - 1;
-      while (k > hi && lines[k].trim() === '') k--;
+      while (k > hi && !lines[k].trim()) k--;
       lines.splice(k + 1, 0, entry);
       if (k === hi && lines[hi + 1] !== '') lines.splice(hi + 1, 0, '');
     }
   }
   writeText(p, lines.join(eol) + eol);
-  // 写入新 pref = 偏好层确实有新增：清掉停滞消音，恢复正常的 14 天提醒周期。
-  // 消音文件只是机械状态，清不掉不应让已成功的偏好写入失败。
+}
+
+function clearStaleDismiss() {
   try { fs.rmSync(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), { force: true }); } catch { /* ignore */ }
-  ok(`已记入 ${p} → ${targetSec}`);
+}
+
+function queuePref(text, args) {
+  if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+  const file = prefTarget(args);
+  const sec = prefSection(args);
+  const src = oneline(args.options.src || '');
+  const claim = oneline(text);
+  const source = findProject(CWD);
+  lockForCommand(GLOBAL_HOME, 'pref queue');
+  const raw = readForRewrite(path.join(GLOBAL_HOME, file)) || '';
+  const rawLines = raw.split(/\r?\n/);
+  const dupIdx = rawLines.findIndex(l => prefClaimOf(l) === claim);
+  if (dupIdx !== -1) fail(`已有同文条目（${file} 第 ${dupIdx + 1} 行）：${rawLines[dupIdx].trim()}\n`
+    + '  kom pref 只追加不合并；要补充证据请直接编辑该条目');
+  const secs = raw.split(/\r?\n/).filter(l => l.startsWith('## ')).map(l => l.slice(3).trim()).filter(Boolean);
+  info(`目标：${file} → ${sec}（现有节：${secs.length ? secs.join(' / ') : '（无）'}）`);
+  const queueFile = PREF_QUEUE_FILE();
+  const rows = readRecords(queueFile);
+  if (rows.some(r => r.file === file && r.claim === claim && r.sec === sec && r.src === src)) {
+    fail('同一偏好已在待审队列中');
+  }
+  const id = randomBytes(6).toString('hex');
+  const entry = prefEntry(claim, src);
+  const record = {
+    id, file, claim, sec, src, entry, entryHash: prefHash(entry),
+    sourceProject: source ? source.root : '-',
+    createdAt: new Date().toISOString(),
+    host: hostId(),
+  };
+  writeRecords(queueFile, [...rows, record]);
+  ok(`偏好已进入待审队列：${id}`);
+  info(`来源项目：${record.sourceProject}`);
+  info(`条目：${claim}`);
+  info(`批准：kom pref --approve ${id}（仅交互终端可用）`);
+}
+
+async function approvePref(id) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    fail('偏好批准必须在交互终端执行；agent 或非交互环境不得代批');
+  }
+  if (!/^[a-f0-9]{12}$/.test(id)) fail('待审编号必须是 12 位小写十六进制');
+  const queueFile = PREF_QUEUE_FILE();
+  const pending = readRecords(queueFile).find(r => r.id === id);
+  if (!pending) fail(`待审队列不存在编号 ${id}`);
+  process.stdout.write(`\n待批准全局偏好\n  来源项目：${pending.sourceProject}\n  目标文件：${pending.file}\n  分类：${pending.sec}\n  原文：${pending.claim}${pending.src ? `\n  出处：${pending.src}` : ''}\n`);
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let answer = '';
+  try { answer = (await rl.question(`输入 approve ${id} 确认：`)).trim(); }
+  finally { rl.close(); }
+  if (answer !== `approve ${id}`) fail('批准口令不匹配，未写入全局偏好');
+
+  lockForCommand(GLOBAL_HOME, 'pref approve');
+  const rows = readRecords(queueFile);
+  const current = rows.find(r => r.id === id);
+  if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) fail('待审条目在确认期间已变化，请重新查看');
+  const entry = current.entry;
+  appendPrefEntry(current.file, entry, current.sec);
+  writeRecords(PREF_APPROVALS_FILE(), [...readRecords(PREF_APPROVALS_FILE()), {
+    id, file: current.file, hash: prefHash(entry), host: hostId(),
+    approvedAt: new Date().toISOString(), sourceProject: current.sourceProject,
+  }]);
+  writeRecords(queueFile, rows.filter(r => r.id !== id));
+  clearStaleDismiss();
+  ok(`已批准并记入 ${current.file} → ${current.sec}`);
   info(`条目：${entry}`);
+}
+
+export function ensurePrefBaseline() {
+  const file = PREF_BASELINE_FILE();
+  if (exists(file)) return;
+  const locked = holdsLock(GLOBAL_HOME);
+  if (!locked) lockForCommand(GLOBAL_HOME, 'pref baseline');
+  if (exists(file)) return;
+  const hashes = {};
+  for (const name of GLOBAL_CONTENT_FILES) {
+    const md = readForRewrite(path.join(GLOBAL_HOME, name)) || '';
+    hashes[name] = md.split(/\r?\n/).map(l => l.trim())
+      .filter(l => /^- \d{4}-\d{2}-\d{2} · /.test(l)).map(prefHash);
+  }
+  writeText(file, `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), host: hostId(), hashes }, null, 2)}\n`);
+}
+
+export function approvedPrefHashes(file) {
+  const out = new Set();
+  try {
+    const baseline = JSON.parse(readText(PREF_BASELINE_FILE()) || 'null');
+    if (baseline?.version === 1) for (const hash of baseline.hashes?.[file] || []) out.add(hash);
+  } catch { /* 坏基线按零批准处理，不扩大内联面 */ }
+  const raw = readText(PREF_APPROVALS_FILE());
+  for (const line of (raw || '').split(/\r?\n/).filter(l => l.trim())) {
+    try {
+      const row = JSON.parse(line);
+      if (row.file === file && row.host === hostId()) out.add(row.hash);
+    } catch { /* 坏回执不扩大内联面 */ }
+  }
+  return out;
+}
+
+export async function cmdPref(text, args) {
+  text = (text || '').trim();
+  if (args.flags['stale-ok']) {
+    if (text || args.options.approve) fail('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
+    if (!exists(GLOBAL_HOME)) fail(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+    lockForCommand(GLOBAL_HOME, 'pref --stale-ok');
+    writeText(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'pref --stale-ok' }));
+    ok(`全局偏好层停滞提醒已消音 ${STALE_DISMISS_DAYS} 天（写入新 pref 自然恢复提醒周期）`);
+    return;
+  }
+  if (args.options.approve) {
+    if (text) fail('--approve 不能同时带偏好正文');
+    await approvePref(String(args.options.approve));
+    return;
+  }
+  if (!text) fail('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
+    + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）\n'
+    + '  批准：kom pref --approve <编号>（仅交互终端）');
+  queuePref(text, args);
 }
 
 // 全局层新鲜度按内容日期（条目行 `- YYYY-MM-DD ·`）取最大值，不用 mtime——
@@ -111,7 +234,8 @@ export function globalFreshness() {
     const md = readText(path.join(GLOBAL_HOME, f));
     if (!md) continue;
     for (const m of md.matchAll(/^- (\d{4}-\d{2}-\d{2}) ·/gm)) {
-      if (!newest || m[1] > newest.date) newest = { date: m[1], f };
+      const date = m[1];
+      if (!newest || date > newest.date) newest = { date, f };
     }
   }
   return newest;

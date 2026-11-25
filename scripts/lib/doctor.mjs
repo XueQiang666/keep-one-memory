@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, todayStr, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -16,6 +16,8 @@ import { collectDrift, formatDriftItem } from './drift.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { HOOK_TARGETS, inspectHookTarget, presentTargets } from './hooks.mjs';
 import { runtimeForEntry } from './receipts.mjs';
+import { inspectRegistry } from './registry-read.mjs';
+import { sanitizeRegisteredRemotes } from './registry.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -161,11 +163,21 @@ export function dirManifest(root) {
 }
 
 export function cmdDoctor(args = {}) {
+  if (args.flags && args.flags.team && args.flags['fix-credentials']) {
+    throw userError('--team 与 --fix-credentials 不能同时使用：前者只读，后者写全局登记册');
+  }
   // 团队面独立成一条体检线：它只看 git 协作卫生（个人层入库 / 点文件 / 冲突 / owners），
   // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
   if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
   let issues = 0;
   const bad = (m) => { warn(m); issues++; };
+  if (args.flags && args.flags['fix-credentials']) {
+    if (!exists(GLOBAL_HOME)) bad(`全局记忆不存在（${GLOBAL_HOME}），无法修复 remote 凭据`);
+    else {
+      const fixed = sanitizeRegisteredRemotes();
+      ok(fixed ? `已脱敏全局登记册 ${fixed} 行 remote 凭据` : '全局登记册无需脱敏');
+    }
+  }
   console.log('kom doctor — 部署与健康体检');
 
   // 1) 部署新鲜度：junction 即时生效；普通拷贝整目录逐文件比对，过期即报（「写了但没生效」类事故的探测器）
@@ -298,7 +310,7 @@ export function cmdDoctor(args = {}) {
       ? `${pr.editor}：内联偏好已过期（块内版本与当前 profile 不一致）→ 重跑 kom wire`
       : pr.kind === 'legacy'
         ? `${pr.editor}：内联偏好块缺版本标记（旧格式）→ 重跑 kom wire`
-        : `${pr.editor}：profile 已无可内联项但块内仍有旧内联 → 重跑 kom wire`);
+        : `${pr.editor}：内联偏好有多余旧条目（profile 已无可内联项但块内仍有旧内联）→ 重跑 kom wire`);
   }
 
   // 3) 全局层
@@ -311,6 +323,15 @@ export function cmdDoctor(args = {}) {
     const ej = readText(path.join(GLOBAL_HOME, 'editors.json'));
     if (ej != null) {
       try { JSON.parse(ej); ok('editors.json 可解析'); } catch (e) { bad(`editors.json 解析失败：${e.message}`); }
+    }
+    const registry = inspectRegistry();
+    const leaks = registry.rows.filter(r => r.credentialLeak);
+    if (leaks.length) {
+      bad(`全局登记册有 ${leaks.length} 行 remote 含凭据（仅列位置，不回显原文）`);
+      for (const row of leaks.slice(0, 10)) info(`  projects.md:${row.line} · ${row.name}`);
+      info('修复：kom doctor --fix-credentials；同时轮换已暴露 token，或改用 git credential helper');
+    } else {
+      ok('全局登记册 remote 凭据扫描通过');
     }
   }
 

@@ -17,7 +17,7 @@ import { tokenize } from './tokenize.mjs';
 import { bm25Score, buildIndex } from './bm25.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
 import { findProject, memRelPrefix, samePath } from './project.mjs';
-import { registryRows } from './registry-read.mjs';
+import { registryRows, sanitizeProjectsRegistry } from './registry-read.mjs';
 
 export { registryRows };
 
@@ -355,13 +355,14 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     for (let order = 0; order < unique.length; order++) {
       const t = unique[order];
       if (scope !== 'all' && !(scope === 'archive' ? t.archive : t.category === scope)) continue;
-      const md = readText(t.p);
-      if (md == null) {
+      const rawMd = readText(t.p);
+      if (rawMd == null) {
         // 目标来自目录枚举，读不到只可能是权限/占用（Q1-02）：静默跳过会让「无命中」说谎。
         // 只在首轮计数：同一个文件三轮都读不到，按三次报会把「跳过了几个文件」放大
         if (attempt === 0 && exists(t.p)) skippedUnreadable++;
         continue;
       }
+      const md = path.basename(t.p) === 'projects.md' ? sanitizeProjectsRegistry(rawMd) : rawMd;
       if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
       // 命中判定与覆盖度同源：cov 一次算出、同时决定入列与排序，不给「算了但没记」留缝
       let matching = [];
