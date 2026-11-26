@@ -15,7 +15,7 @@ import { observeLedgerWrite } from './health.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE } from './paths.mjs';
 import { relatedLayers, registryRows } from './search.mjs';
-import { memRelPrefix } from './project.mjs';
+import { memRelPrefix, realPathInside } from './project.mjs';
 import { appendJsonl, readJsonl } from './jsonl.mjs';
 
 
@@ -47,7 +47,7 @@ export function hitsPath(proj) {
 // 不入项目命中账（file 字段口径是记忆层内文件），维持 invalid。
 function insidePath(root, target) {
   const rel = path.relative(root, target);
-  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel) && realPathInside(root, target);
 }
 
 function hitTarget(proj, file) {
@@ -73,8 +73,7 @@ function hitTarget(proj, file) {
   if (memRel && rel.startsWith(`${memRel}/`)) rel = rel.slice(memRel.length + 1);
   else if (rel.startsWith('.keep-memory/')) rel = rel.slice('.keep-memory/'.length);
   const abs = path.resolve(proj.memDir, rel);
-  const inside = path.relative(proj.memDir, abs);
-  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return null;
+  if (!insidePath(proj.memDir, abs)) return null;
   try { return fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
 }
 

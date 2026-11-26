@@ -557,12 +557,28 @@ function G157() {
     kom(['init'], s);
     const outside = path.join(s.dir, 'outside-memory');
     write(path.join(outside, 'INDEX.md'), '# 私有项目\n');
-    write(path.join(outside, 'open-loops.md'), '# 私有接力棒\n');
+    write(path.join(outside, 'open-loops.md'), '# 私有接力棒 PRIVATE_OUTSIDE_TOKEN\n');
+    const linked = path.join(s.proj, 'linked-memory');
+    fs.symlinkSync(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
+    const legal = path.join(s.proj, 'legal-memory');
+    write(path.join(legal, 'INDEX.md'), '# 合法关联层\n');
+    write(path.join(legal, 'open-loops.md'), '# 合法关联层 LEGAL_RELATED_TOKEN\n');
     const index = path.join(MEM(s), 'INDEX.md');
-    write(index, `${read(index)}\n关联层: ${outside}\n关联层: ../outside-memory\n`);
+    write(index, `${read(index)}\n关联层: ${outside}\n关联层: ../outside-memory\n关联层: linked-memory\n关联层: legal-memory\n关联层: legal-memory\n关联层: missing-memory\n`);
     const r = kom(['recall'], s, { env: { KOM_READ_ONLY: '1' } });
     assert('R5-06 绝对关联层被忽略', r.out.includes('关联层声明越界已忽略') && !r.out.includes(`RELATED ${outside}`), r.out);
     assert('R5-06 父目录关联层被忽略', r.out.includes('越出项目根'), r.out);
+    const relatedPaths = dataEnvelopes(r.out).map(row => row?.text);
+    assert('R6-02 链接关联层真实路径越界被忽略', r.out.includes('真实路径越出项目根')
+      && !relatedPaths.includes(path.join(linked, 'open-loops.md')), r.out);
+    assert('R6-02 合法项目内关联层仍列出', relatedPaths.includes(path.join(legal, 'open-loops.md')), r.out);
+    assert('R6-02 不存在关联层点名拒绝', r.out.includes('目录不存在或不可读'), r.out);
+    const escaped = kom(['search', 'PRIVATE_OUTSIDE_TOKEN'], s);
+    assert('R6-02 search 不返回链接外部正文', escaped.code === 0
+      && !escaped.out.includes('私有接力棒') && !escaped.out.includes('linked-memory/open-loops.md'), escaped.out);
+    const allowed = kom(['search', 'LEGAL_RELATED_TOKEN'], s);
+    assert('R6-02 search 仍返回合法关联层正文', allowed.code === 0 && allowed.out.includes('LEGAL_RELATED_TOKEN')
+      && allowed.out.includes('关联层 1 个'), allowed.out);
   }
 
   {

@@ -69,6 +69,13 @@ export function samePath(a, b) {
   return na === nb || (process.platform === 'win32' && na.toLowerCase() === nb.toLowerCase());
 }
 
+export function realPathInside(root, target) {
+  try {
+    const rel = path.relative(fs.realpathSync(root), fs.realpathSync(target));
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  } catch { return false; }
+}
+
 // 同根「另一层」：有 INDEX.md 才算一层（空目录只是残留，不参与遮蔽）
 export function shadowedMemDirs(root, activeMemDir) {
   return MEM_DIR_RELS

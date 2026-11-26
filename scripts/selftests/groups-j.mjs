@@ -606,6 +606,21 @@ function G87() {
     assert('F-09b 关联层 label 入账', r.code === 0 && hits.includes('关联层[rel layer]/decisions.md'), `${r.code} ${r.out}${r.err} | ${hits}`);
   }
 
+  // R6-02：hit 目标词法位于记忆层、真实路径逃到外部时不得入账
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const outside = path.join(s.dir, 'outside-hit');
+    write(path.join(outside, 'decisions.md'), '# 外部决策\n\n- 2026-01-01 外部私有词QWXYZ\n');
+    const linked = path.join(MEM(s), 'linked-dir');
+    fs.symlinkSync(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
+    const r = kom(['log', '引用 hit: .keep-memory/linked-dir/decisions.md', '--note'], s);
+    const hits = readHits(s);
+    assert('R6-02 hit 真实路径越界不入账', r.code === 0 && !hits.includes('linked-dir/decisions.md')
+      && r.out.includes('命中记账跳过'), `${r.code} ${r.out}${r.err} | ${hits}`);
+  }
+
   // F-09c：散文前导不回归（strict 优先，宽容版不制造 invalid）
   {
     const s = sandbox({ git: true });

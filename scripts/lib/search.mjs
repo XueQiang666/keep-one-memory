@@ -16,7 +16,7 @@ import { normalize } from './normalize.mjs';
 import { tokenize } from './tokenize.mjs';
 import { bm25Score, buildIndex } from './bm25.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
-import { findProject, memRelPrefix, samePath } from './project.mjs';
+import { findProject, memRelPrefix, realPathInside, samePath } from './project.mjs';
 import { registryRows, sanitizeProjectsRegistry } from './registry-read.mjs';
 
 export { registryRows };
@@ -174,9 +174,19 @@ function relatedLayerDeclarations(proj) {
         problems.push({ raw, reason: '越出项目根' });
         continue;
       }
-      if (samePath(dir, proj.memDir)) continue;
-      if ((exists(path.join(dir, 'open-loops.md')) || exists(path.join(dir, 'INDEX.md')))
-        && !valid.some(x => samePath(x, dir))) valid.push(dir);
+      let realDir = null;
+      try { realDir = fs.realpathSync(dir); }
+      catch {
+        problems.push({ raw, reason: '目录不存在或不可读' });
+        continue;
+      }
+      if (!realPathInside(proj.root, realDir)) {
+        problems.push({ raw, reason: '真实路径越出项目根' });
+        continue;
+      }
+      if (samePath(realDir, fs.realpathSync(proj.memDir))) continue;
+      if ((exists(path.join(realDir, 'open-loops.md')) || exists(path.join(realDir, 'INDEX.md')))
+        && !valid.some(x => samePath(fs.realpathSync(x), realDir))) valid.push(dir);
     }
   }
   return { valid, problems };
