@@ -21,10 +21,7 @@ import {
 } from './install.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
-import {
-  applyHostChange, assertHostChangesCurrent, createHostBackup, hostConflict,
-  rollbackHostChanges, verifyHostChange,
-} from './host-write.mjs';
+import { applyHostChanges, hostConflict } from './host-write.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_PLANS = 20;
@@ -280,9 +277,6 @@ export function applyConsolePlans(previews, opts = {}) {
   const safetyProblem = editorWriteSafeProblem({ flags: opts.force ? { force: true } : {} }, 'console apply');
   if (safetyProblem) throw userError(safetyProblem);
   const lock = lockForCommand(GLOBAL_HOME, 'console apply');
-  let backup = null;
-  let changes = [];
-  let writing = false;
   try {
     const current = allPlans();
     const selected = [];
@@ -300,17 +294,9 @@ export function applyConsolePlans(previews, opts = {}) {
       }
       selected.push(plan);
     }
-    changes = selected.flatMap(p => p.changes);
-    assertHostChangesCurrent(changes);
-    backup = createHostBackup(changes, selected, 'console');
-    writing = true;
-    for (const change of changes) applyHostChange(change);
-    for (const change of changes) verifyHostChange(change);
+    const changes = selected.flatMap(p => p.changes);
+    const backup = applyHostChanges(changes, { plans: selected, label: 'console' });
     return { ok: true, backup: backup.dir, applied: selected.map(p => p.id) };
-  } catch (e) {
-    if (writing) rollbackHostChanges(changes);
-    e.message = `${e.message}${writing ? `\n已尝试回滚；备份保留在：${backup?.dir || '未创建'}` : ''}`;
-    throw e;
   } finally {
     lock.release();
   }

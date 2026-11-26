@@ -20,7 +20,12 @@ export function updateJsonl(file, update) {
 
 export function appendJsonl(file, rows) {
   const values = Array.isArray(rows) ? rows : [rows];
-  return updateJsonl(file, prev => `${prev}${values.map(row => JSON.stringify(row)).join('\n')}\n`);
+  return updateJsonl(file, prev => {
+    if (!values.length) return prev;
+    const eol = prev.includes('\r\n') ? '\r\n' : '\n';
+    const base = prev && !prev.endsWith('\n') ? `${prev}${eol}` : prev;
+    return `${base}${values.map(row => JSON.stringify(row)).join(eol)}${eol}`;
+  });
 }
 
 export function parseJsonl(raw, valid = () => true) {

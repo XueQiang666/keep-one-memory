@@ -4,10 +4,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, MEM, ROOT, assert, assertIncludes, claudeMd, group, kom, read, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, ROOT, assert, assertIncludes, claudeMd, group, kom, read, removeLink, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
 import { memoryData } from '../lib/injection.mjs';
 import { daysBetween } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
+import { archiveTransferId } from '../lib/archive.mjs';
 import { searchUnits } from '../lib/markdown.mjs';
 import { LOCK_STALE_MS, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
 import { cleanupFlushedPending } from '../lib/capture.mjs';
@@ -399,6 +400,29 @@ function G155() {
     const rollback = runHostWrite(s, `applyHostChanges([{ type: 'file-write', target: ${JSON.stringify(target)}, before: 'before\\n', after: 'after\\n' }, { type: 'unknown', target: ${JSON.stringify(target)} }], { plans: ['test'], label: 'selftest' });`);
     assert('R5-12 中途失败回滚原文', rollback.status !== 0 && read(target) === 'before\n', rollback.stdout + rollback.stderr);
 
+    const first = path.join(s.dir, 'partial-first.txt');
+    const second = path.join(s.dir, 'partial-second.txt');
+    const third = path.join(s.dir, 'partial-third.txt');
+    write(first, 'before-first\n');
+    const partialCode = `const fs = await import('node:fs');
+      const changes = [
+        { type: 'file-write', target: ${JSON.stringify(first)}, before: 'before-first\\n', after: 'after-first\\n' },
+        { type: 'file-write', target: ${JSON.stringify(second)}, before: null, get after() {
+          fs.mkdirSync(${JSON.stringify(second)});
+          fs.writeFileSync(${JSON.stringify(third)}, 'external-third');
+          return 'after-second';
+        } },
+        { type: 'file-write', target: ${JSON.stringify(third)}, before: null, after: 'after-third' }
+      ];
+      applyHostChanges(changes, { plans: ['test'], label: 'selftest' });`;
+    const partial = runHostWrite(s, partialCode);
+    assert('R6-03 部分应用只回滚已应用项', partial.status !== 0 && read(first) === 'before-first\n'
+      && read(third) === 'external-third' && /已尝试回滚 1\/3 项/.test(partial.stderr),
+    `${partial.status} ${partial.stdout}${partial.stderr} | first=${read(first)} third=${read(third)}`);
+    const consoleSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'console.mjs')) || '';
+    assert('R6-03 控制台复用统一宿主事务', /applyHostChanges\(changes/.test(consoleSrc)
+      && !/rollbackHostChanges\(/.test(consoleSrc), consoleSrc.slice(0, 1200));
+
     const dir = path.join(s.dir, 'rollback-dir');
     write(path.join(dir, 'nested', 'KEEP.md'), 'keep');
     const dirRollback = runHostWrite(s, `applyHostChanges([{ type: 'dir-delete', target: ${JSON.stringify(dir)} }, { type: 'unknown', target: ${JSON.stringify(target)} }], { plans: ['test'], label: 'selftest' });`);
@@ -513,6 +537,48 @@ function G156() {
     kom(['memver'], s);
     kom(['tidy'], s);
     assert('R5-08 同文第二批仍归档', ((read(archive) || '').match(/- \[x\] 单测通过/g) || []).length === 2, read(archive));
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    const archive = path.join(MEM(s), 'open-loops-archive.md');
+    const body = '- [x] 单测通过';
+    const source = `# 未竟事项\n\n## 下一步\n\n${body}\n`;
+    write(loops, source);
+    kom(['tidy'], s);
+    const marker = (read(archive) || '').match(/<!-- kom-tidy:[^>]+ -->/)?.[0] || '';
+    const pendingPath = path.join(MEM(s), 'local', 'tidy-pending.json');
+    write(pendingPath, `${JSON.stringify({ [archiveTransferId(loops, archive, body)]: { marker, sourcePath: loops, archivePath: archive } }, null, 2)}\n`);
+    write(loops, source);
+    kom(['memver'], s);
+    const r = kom(['tidy'], s);
+    assert('R6-04 陈旧 pending 不吞同文第二批', r.code === 0
+      && ((read(archive) || '').match(/- \[x\] 单测通过/g) || []).length === 2
+      && !read(loops)?.includes(body), `${r.code} ${r.out}${r.err}\n${read(archive)}`);
+  }
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const loops = path.join(MEM(s), 'open-loops.md');
+    const archive = path.join(MEM(s), 'open-loops-archive.md');
+    const pendingPath = path.join(MEM(s), 'local', 'tidy-pending.json');
+    const body = '- [x] 崩溃窗口';
+    write(loops, `# 未竟事项\n\n## 下一步\n\n${body}\n`);
+    const killed = kom(['tidy'], s, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'tidy-after-source' } });
+    assert('R6-04 主文件写后崩溃夹具成立', killed.code !== 0 && !read(loops)?.includes(body)
+      && ((read(archive) || '').match(/- \[x\] 崩溃窗口/g) || []).length === 1 && !!read(pendingPath),
+    `${killed.code} ${killed.out}${killed.err}\n${read(pendingPath)}`);
+    kom(['memver'], s);
+    const retry = kom(['tidy'], s);
+    const pending = JSON.parse(read(pendingPath) || '{}');
+    assert('R6-04 崩溃重跑清理已完成 pending', retry.code === 0 && Object.keys(pending).length === 0
+      && ((read(archive) || '').match(/- \[x\] 崩溃窗口/g) || []).length === 1,
+    `${retry.code} ${retry.out}${retry.err}\n${read(pendingPath)}`);
   }
 
   {
@@ -635,8 +701,16 @@ function G157() {
     kom(['init'], s);
     const tag = spawnSync('git', ['update-ref', 'refs/tags/-evil', 'HEAD'], { cwd: s.proj, encoding: 'utf8' });
     assert('R5-17 短横线 tag 夹具创建', tag.status === 0, tag.stderr);
+    write(path.join(s.proj, 'release-proof.md'), 'proof\n');
+    spawnSync('git', ['add', 'release-proof.md'], { cwd: s.proj, encoding: 'utf8' });
+    const proof = spawnSync('git', ['commit', '-qm', 'RELEASE_PROOF_COMMIT'], { cwd: s.proj, encoding: 'utf8' });
+    assert('R6-T03 release tag 后提交夹具创建', proof.status === 0, proof.stderr);
     const r = kom(['release', '0.0.84'], s);
+    const batchDir = path.join(MEM(s), 'batches');
+    const batchFile = fs.readdirSync(batchDir).find(f => f.includes('release-0.0.84') && f.endsWith('.md'));
+    const batchText = batchFile ? read(path.join(batchDir, batchFile)) : '';
     assert('R5-17 release 不把 tag 当选项', r.code === 0, r.out + r.err);
+    assert('R6-T03 release 变更区包含 tag 后提交', !!batchText && batchText.includes('RELEASE_PROOF_COMMIT'), batchText || r.out + r.err);
   }
 }
 
@@ -676,7 +750,7 @@ function G158() {
     const link = path.join(MEM(s), 'linked-dir');
     fs.symlinkSync(externalA, link, process.platform === 'win32' ? 'junction' : 'dir');
     const v1 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)?.[1];
-    fs.rmdirSync(link);
+    removeLink(link);
     fs.symlinkSync(externalB, link, process.platform === 'win32' ? 'junction' : 'dir');
     const v2 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)?.[1];
     assert('R5-21 符号链接目标变化进入指纹', !!v1 && !!v2 && v1 !== v2, `${v1} ${v2}`);
@@ -746,23 +820,23 @@ function G158() {
     kom(['init'], s);
     write(path.join(MEM(s), 'config.json'), '{"budget.presentedKB":16}\n');
     const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'presented.mjs')).href;
+    const timestamps = ['2026-11-20T00:00:00', '2026-11-21T00:00:00', '2026-11-22T00:00:00', '2026-11-23T00:00:00'];
     const code = `const { recordPresented } = await import(${JSON.stringify(moduleUrl)});`
-      + `const fs = await import('node:fs');`
       + `const proj = { root: ${JSON.stringify(s.proj)}, memDir: ${JSON.stringify(MEM(s))} };`
-      + `let firstTs = ''; let secondDrop = '';`
-      + `for (let i = 0; i < 3; i++) {`
-      + `recordPresented(proj, { cmd: 'search', shown: 1, items: [{ f: '.keep-memory/decisions.md', fp: 'aaaaaaaaaa' }], pad: 'x'.repeat(12000) });`
-      + `if (i === 0) firstTs = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl'))}, 'utf8').trim()).ts;`
-      + `if (i === 1) secondDrop = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(MEM(s), 'local', 'reflect', 'presented-pruned.json'))}, 'utf8')).droppedBefore;`
-      + `} process.stdout.write(JSON.stringify({ firstTs, secondDrop }));`;
+      + `const timestamps = ${JSON.stringify(timestamps)};`
+      + `for (let i = 0; i < timestamps.length; i++) {`
+      + `recordPresented(proj, { ts: timestamps[i], cmd: 'search', shown: 1, items: [{ f: '.keep-memory/decisions.md', fp: String(i).repeat(10) }], pad: 'x'.repeat(i < 2 ? 0 : 8500) });`
+      + `}`;
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
       cwd: s.proj, encoding: 'utf8', env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
     });
     const info = JSON.parse(read(path.join(MEM(s), 'local', 'reflect', 'presented-pruned.json')) || 'null');
-    const witness = JSON.parse(r.stdout || '{}');
-    assert('R5-24 字节裁剪保留未知区间标记', r.status === 0 && !!info?.droppedBefore, r.stdout + r.stderr);
-    assert('R5-24 多次裁剪不把最早未知边界后移', witness.firstTs && witness.secondDrop === witness.firstTs && info.droppedBefore === witness.firstTs, JSON.stringify({ witness, info }));
-    assert('R5-24 裁剪后仍受字节上限约束', fs.statSync(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl')).size <= 16 * 1024, '');
+    const remaining = (read(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl')) || '')
+      .split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line).ts);
+    assert('R6-05 异宽二次裁剪不抛错', r.status === 0, r.stdout + r.stderr);
+    assert('R6-05 未知边界等于最早丢弃时间', info?.droppedBefore === timestamps[0], JSON.stringify({ info, remaining }));
+    assert('R6-05 多次裁剪不把未知边界后移', info?.droppedBefore === timestamps[0] && remaining.length >= 1, JSON.stringify({ info, remaining }));
+    assert('R6-05 裁剪后仍受字节上限约束', fs.statSync(path.join(MEM(s), 'local', 'reflect', 'presented.jsonl')).size <= 16 * 1024, '');
   }
 
   {
@@ -780,6 +854,30 @@ function G158() {
 
 function G159() {
   group('架构债：JSONL 单点、纯读渲染与错误出口');
+
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    const target = path.join(s.dir, 'separators.jsonl');
+    const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'jsonl.mjs')).href;
+    const code = `const { appendJsonl, readJsonl } = await import(${JSON.stringify(moduleUrl)});`
+      + `const fs = await import('node:fs');`
+      + `const cases = [{ name: 'no-newline', raw: '{"old":1}' }, { name: 'crlf', raw: '{"old":1}\\r\\n' }, { name: 'empty', raw: '' }];`
+      + `const out = [];`
+      + `for (const item of cases) { fs.writeFileSync(${JSON.stringify(target)}, item.raw); appendJsonl(${JSON.stringify(target)}, { fresh: 2 });`
+      + `const raw = fs.readFileSync(${JSON.stringify(target)}, 'utf8'); const parsed = readJsonl(${JSON.stringify(target)});`
+      + `out.push({ name: item.name, raw, rows: parsed.rows, badLines: parsed.badLines, mixedEol: raw.replace(/\\r\\n/g, '').includes('\\n') }); }`
+      + `process.stdout.write(JSON.stringify(out));`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: s.proj, encoding: 'utf8', env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+    });
+    const cases = JSON.parse(r.stdout || '[]');
+    assert('R6-06 JSONL 分隔符夹具执行成功', r.status === 0 && cases.length === 3, r.stdout + r.stderr);
+    assert('R6-06 无尾换行追加后新旧记录均可解析', cases[0]?.badLines === 0
+      && cases[0].rows.some(row => row.old === 1) && cases[0].rows.some(row => row.fresh === 2), JSON.stringify(cases[0]));
+    assert('R6-06 CRLF 追加不写混合行尾', cases[1]?.badLines === 0 && cases[1].mixedEol === false, JSON.stringify(cases[1]));
+    assert('R6-06 空文件追加行为不变', cases[2]?.badLines === 0 && cases[2].rows.length === 1 && cases[2].rows[0].fresh === 2, JSON.stringify(cases[2]));
+  }
 
   {
     const s = sandbox({ git: true });

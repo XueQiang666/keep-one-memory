@@ -397,7 +397,7 @@ function G124() {
       && /withBestEffortLock\(proj\.memDir,\s*ledger/.test(healthSrc),
       hitsSrc.slice(-900));
 
-    // 双进程夹具：4 个真进程同时 search（都触发 glossary 扩展），账本必须每行合法 JSON 且去重后 1 行
+    // 双进程夹具：4 个真进程同时 search；尽力而为锁允许全跳写，但账本不得损坏或重复
     const s = setup();
     const probe = path.join(s.proj, 'probe-concurrent.mjs');
     write(probe, 'import { spawn } from \'node:child_process\';\n'
@@ -420,8 +420,10 @@ function G124() {
       `${pr.status} ${pr.stdout} ${(pr.stderr || '').slice(0, 200)}`);
     const lines = engineLines(s);
     const bad = lines.filter(l => { try { JSON.parse(l); return false; } catch { return true; } });
-    assert('E1 并发后账本每行仍是合法 JSON', lines.length >= 1 && bad.length === 0, lines.join(' | '));
-    assert('E1 并发后同日同因仍只 1 行', lines.length === 1, lines.join(' | '));
+    assert('E1 并发后账本每行仍是合法 JSON', lines.length <= 1 && bad.length === 0, lines.join(' | '));
+    assert('E1 并发后同日同因最多 1 行', lines.length <= 1, lines.join(' | '));
+    const health = read(path.join(MEM(s), 'local', 'reflect', 'health.jsonl')) || '';
+    assert('E1 并发全跳写时有健康证据', lines.length === 1 || health.includes('"ledger":"engine","kind":"skip"'), health);
   }
 }
 

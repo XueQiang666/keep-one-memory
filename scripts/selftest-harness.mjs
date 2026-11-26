@@ -97,6 +97,11 @@ export function write(p, content) {
   fs.writeFileSync(p, content, 'utf8');
 }
 
+// Windows junction 用 rmdir，POSIX 目录符号链接用 unlink；只拆链接，不碰目标。
+export function removeLink(p) {
+  try { fs.unlinkSync(p); } catch { try { fs.rmdirSync(p); } catch { /* 不存在 */ } }
+}
+
 // 脚本源码全文：入口 kom.mjs + lib/ 子模块（拆分后的源码级契约断言要跟着实现走，
 // 不能钉死在某个文件上；没有 lib/ 目录时退化为只读入口）
 export function scriptSource() {

@@ -4,15 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, removeLink, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
 import { CMD_SWITCHES } from '../lib/args.mjs';
 import { nodeMajor } from '../lib/install.mjs';
-
-// 链接必须显式拆掉再让沙箱清理：Windows 的 junction 与 POSIX 的 dir symlink 用不同系统调用，
-// 留到递归删除里会让「删链接」与「删链接背后的仓库」只差一个实现细节。
-function removeLink(p) {
-  try { fs.unlinkSync(p); } catch { try { fs.rmdirSync(p); } catch { /* 不存在 */ } }
-}
 
 // 目录内容快照（相对路径 → 是否目录），用于证明 --dry-run 一个字节都没写
 function snap(dir) {

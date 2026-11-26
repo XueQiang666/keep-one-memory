@@ -136,13 +136,17 @@ export function rollbackHostChanges(changes) {
 export function applyHostChanges(changes, opts = {}) {
   assertHostChangesCurrent(changes);
   const backup = createHostBackup(changes, opts.plans || [], opts.label || 'host');
+  const applied = [];
   try {
-    for (const change of changes) applyHostChange(change);
+    for (const change of changes) {
+      applyHostChange(change);
+      applied.push(change);
+    }
     for (const change of changes) verifyHostChange(change);
     return backup;
   } catch (err) {
-    rollbackHostChanges(changes);
-    err.message = `${err.message}\n已尝试回滚；备份保留在：${backup.dir}`;
+    rollbackHostChanges(applied);
+    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项；备份保留在：${backup.dir}`;
     throw err;
   }
 }

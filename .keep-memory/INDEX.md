@@ -66,4 +66,4 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案
 - [深度审计](../docs/issue/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
 - [运行时可信度修复排期](../docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md) — RT-1–RT-6 纵向切片与依赖，待评审；先修散场证据与接力棒漂移
-- [0.0.84 复审缺陷修复排期](../docs/issue/2026-11-26-00-review-remediation-backlog.md) — R6-01–R6-08 与 R6-T01–T03；R6-01 / R6-02 已落地 0.0.86，其余待开工
+- [0.0.84 复审缺陷修复排期](../docs/issue/2026-11-26-00-review-remediation-backlog.md) — R6-01–R6-08 与 R6-T01–T03；批一、批二代码完成 0.0.88，R6-T01 待 Ubuntu CI

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, nowStamp, readText, todayStr, writeText } from './base.mjs';
+import { daysBetween, nowStamp, readText, todayStr, userError, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { parseJsonl, readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
@@ -51,21 +51,21 @@ export function lastPresentedMs(proj, cmd) {
 // （append-only 的截头是安全的：丢的是最早的历史，最新一行永远保留）
 function pruneText(raw, keepDays, maxBytes) {
   const today = todayStr();
-  let kept = parseRows(raw).filter(r => daysBetween(String(r.ts).slice(0, 10), today) <= keepDays);
-  const render = (arr) => (arr.length ? `${arr.map(r => JSON.stringify(r)).join('\n')}\n` : '');
-  let text = render(kept);
-  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return { text, droppedBefore: '' };
-  const avg = Buffer.byteLength(text, 'utf8') / Math.max(1, kept.length);
-  const keep = Math.max(1, Math.floor(maxBytes / avg));
-  const droppedBefore = kept.length > keep ? String(kept[kept.length - keep - 1]?.ts || kept[0]?.ts || '') : '';
-  kept = kept.slice(-keep);
-  text = render(kept);
-  while (Buffer.byteLength(text, 'utf8') > maxBytes && kept.length > 1) {
-    droppedBefore = String(kept[0]?.ts || droppedBefore);
-    kept = kept.slice(1);
-    text = render(kept);
+  const kept = parseRows(raw).filter(r => daysBetween(String(r.ts).slice(0, 10), today) <= keepDays);
+  const sizes = kept.map(row => Buffer.byteLength(JSON.stringify(row), 'utf8') + 1);
+  let total = sizes.reduce((sum, size) => sum + size, 0);
+  if (total <= maxBytes) return { text: kept.length ? `${kept.map(r => JSON.stringify(r)).join('\n')}\n` : '', droppedBefore: '' };
+  let drop = 0;
+  while (total > maxBytes && drop < kept.length - 1) {
+    total -= sizes[drop];
+    drop++;
   }
-  return { text, droppedBefore };
+  if (total > maxBytes) throw userError(`展示账单行超过 ${maxBytes}B 上限，拒绝写入超长记录`);
+  const remaining = kept.slice(drop);
+  return {
+    text: remaining.length ? `${remaining.map(r => JSON.stringify(r)).join('\n')}\n` : '',
+    droppedBefore: drop ? String(kept[0]?.ts || '') : '',
+  };
 }
 
 export function presentedPruneInfo(proj) {

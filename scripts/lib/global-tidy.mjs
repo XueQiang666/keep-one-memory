@@ -11,7 +11,7 @@ import { GLOBAL_HOME, eolOf, exists, faultPoint, info, ok, readForRewrite, today
 import { candidateKey, globalDismissPath, isDismissed, readDismissedAt } from './candidates.mjs';
 import { entryBody } from './entries.mjs';
 import { lockForCommand } from './lock.mjs';
-import { appendArchiveBlock, archiveTransferId, clearArchivePending } from './archive.mjs';
+import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { pairwisePairs } from './pairwise.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { grams } from './text-sim.mjs';
@@ -43,10 +43,12 @@ export function tidyGlobal(opts = {}) {
   const report = { files: [], moved: 0, dupCandidates: [], truncated: [], cap, dryRun };
   if (!exists(GLOBAL_HOME)) return report;
   if (!dryRun) lockForCommand(GLOBAL_HOME, 'tidy --global');
+  const pendingPath = path.join(GLOBAL_HOME, 'local', 'tidy-pending.json');
   // 全局判噪表：人工否决过的并条候选不再列出（键 = dup:两条正文排序后的内容哈希）
   const dismissed = readDismissedAt(globalDismissPath());
   for (const f of GLOBAL_CONTENT_FILES) {
     const p = path.join(GLOBAL_HOME, f);
+    if (!dryRun) recoverArchivePending(p, pendingPath);
     // 严格读取：文件不存在跳过；权限/占用错误必须显式失败——静默跳过会让
     // 「轮转未发生」被报告成「[已废弃] 0 条」，等于说谎
     const md = readForRewrite(p);
@@ -76,18 +78,18 @@ export function tidyGlobal(opts = {}) {
       if (!dryRun) {
         const archiveBody = movedLines.join(eol);
         const ap = path.join(GLOBAL_HOME, archiveName);
-        const pendingPath = path.join(GLOBAL_HOME, 'local', 'tidy-pending.json');
         const id = archiveTransferId(p, ap, archiveBody);
         const banner = [`# ${f} 归档`, '', `> 从 ${f} 轮转的 [已废弃] 条目（只搬不删；轮转日期 ${todayStr()}）。`, ''].join(eol);
-        appendArchiveBlock({
-          sourcePath: p, archivePath: ap, archiveBody, pendingPath, banner,
-          header: `## ${todayStr()} 全局废弃轮转（${movedLines.length} 条）`,
-        });
         const keep = lines.filter((_, i) => !deprecatedIdx.includes(i));
         let rest = keep.join(eol);
         if (!rest.endsWith('\n')) rest += eol;
+        appendArchiveBlock({
+          sourcePath: p, archivePath: ap, archiveBody, pendingPath, sourceAfter: rest, banner,
+          header: `## ${todayStr()} 全局废弃轮转（${movedLines.length} 条）`,
+        });
         faultPoint('tidy-global-source');
         writeText(p, rest);
+        faultPoint('tidy-after-source');
         clearArchivePending(pendingPath, id);
       }
       report.moved += movedLines.length;

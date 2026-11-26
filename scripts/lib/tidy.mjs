@@ -8,7 +8,7 @@ import { DAY_MS, eolOf, exists, faultPoint, invariantError, info, nowTime, ok, r
 import { lockForCommand } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
 import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
-import { appendArchiveBlock, archiveTransferId, clearArchivePending } from './archive.mjs';
+import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
@@ -73,6 +73,8 @@ export function tidyStub(text, date) {
 export function tidyLoops(proj, opts = {}) {
   const days = opts.days ?? tidyDays(proj);
   const file = path.join(proj.memDir, 'open-loops.md');
+  const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
+  if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return null;
   const cutoff = todayStr(new Date(Date.now() - days * DAY_MS)); // ISO 日期可直接字典序比较
@@ -146,23 +148,24 @@ export function tidyLoops(proj, opts = {}) {
   if (lu !== -1) out[lu] = out[lu].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
 
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
+  const body = out.join(eol);
+  const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;
   if (rotated.length) {
     const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
     const archiveBody = rotated.join(eol);
-    const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
     const id = archiveTransferId(file, archivePath, archiveBody);
     appendArchiveBlock({
-      sourcePath: file, archivePath, archiveBody, pendingPath,
+      sourcePath: file, archivePath, archiveBody, pendingPath, sourceAfter,
       banner: ARCHIVE_BANNER.split('\n').join(eol),
       header: `## ${todayStr()} ${nowTime()} tidy（转出 ${rotated.length} 条：完成态 ${doneCount} · 焦点快照 ${snapshotCount} · 现场 ${sceneCount}）`,
     });
   }
-  const body = out.join(eol);
   faultPoint('tidy-loops-source');
-  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
+  writeText(file, sourceAfter);
   if (rotated.length) {
+    faultPoint('tidy-after-source');
     const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-    clearArchivePending(path.join(proj.memDir, 'local', 'tidy-pending.json'), archiveTransferId(file, archivePath, rotated.join(eol)));
+    clearArchivePending(pendingPath, archiveTransferId(file, archivePath, rotated.join(eol)));
   }
   markWriter(proj, 'tidy');
   return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded };
@@ -182,6 +185,8 @@ export const DECISIONS_ARCHIVE_BANNER = `# 决策归档（decisions-archive）
 
 export function tidyDecisions(proj, opts = {}) {
   const file = path.join(proj.memDir, 'decisions.md');
+  const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
+  if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return null;
   const lines = md.split(/\r?\n/);
@@ -215,16 +220,17 @@ export function tidyDecisions(proj, opts = {}) {
   // 先归档后改主文件：归档写失败时主文件未动；归档幂等标记防崩溃重跑重复转存
   const archivePath = path.join(proj.memDir, DECISIONS_ARCHIVE_FILE);
   const archiveBody = moved.join(eol).replace(/\s*$/, '');
-  const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
   const id = archiveTransferId(file, archivePath, archiveBody);
+  const body = collapseBlankOutsideFences(keep.join(eol), eol);
+  const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;
   appendArchiveBlock({
-    sourcePath: file, archivePath, archiveBody, pendingPath,
+    sourcePath: file, archivePath, archiveBody, pendingPath, sourceAfter,
     banner: DECISIONS_ARCHIVE_BANNER.split('\n').join(eol),
     header: `## ${todayStr()} ${nowTime()} tidy（转出 ${movedCount} 条）`,
   });
-  const body = collapseBlankOutsideFences(keep.join(eol), eol);
   faultPoint('tidy-source');
-  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
+  writeText(file, sourceAfter);
+  faultPoint('tidy-after-source');
   clearArchivePending(pendingPath, id);
   markWriter(proj, 'tidy-decisions');
   return { moved: movedCount, bytes };
@@ -250,6 +256,8 @@ function blockMovesWhole(b, fenced) {
 // 连续几次 tidy 不会把完成分区搬空。返回 null = 未超限/无条目可搬。
 function trimDailyLog(dir, name, opts, capBytes) {
   const file = path.join(dir, name);
+  const pendingPath = path.join(path.dirname(dir), 'local', 'tidy-pending.json');
+  if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return null;
   if (Buffer.byteLength(md, 'utf8') <= capBytes) return null;
@@ -281,15 +289,16 @@ function trimDailyLog(dir, name, opts, capBytes) {
   const banner = `# ${date} 工作日志归档（完成分区早期条目，由 kom tidy 搬出）${eol}${eol}`
     + `> 只搬不删：search 仍可命中；这些条目按时间早于主日志保留的条目。${eol}${eol}`;
   const archiveBody = moved.join(eol + eol);
-  const pendingPath = path.join(path.dirname(dir), 'local', 'tidy-pending.json');
   const id = archiveTransferId(file, arcFile, archiveBody);
+  const body = collapseBlankOutsideFences(lines.join(eol), eol);
+  const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;
   appendArchiveBlock({
-    sourcePath: file, archivePath: arcFile, archiveBody, pendingPath, banner,
+    sourcePath: file, archivePath: arcFile, archiveBody, pendingPath, sourceAfter, banner,
     header: `## ${nowTime()} kom tidy 转出（${moved.length} 条）`,
   });
-  const body = collapseBlankOutsideFences(lines.join(eol), eol);
   faultPoint('tidy-source');
-  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
+  writeText(file, sourceAfter);
+  faultPoint('tidy-after-source');
   clearArchivePending(pendingPath, id);
   return { date, moved: moved.length };
 }
@@ -427,6 +436,8 @@ export function tidyLogs(proj, opts = {}) {
 // 只搬不删，归档可捞回；这是语义压缩的机械下限，不是替代。
 export function trimLoopsBudget(proj, opts = {}) {
   const file = path.join(proj.memDir, 'open-loops.md');
+  const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
+  if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return { moved: 0 };
   const total = Buffer.byteLength(md, 'utf8');
@@ -504,19 +515,20 @@ export function trimLoopsBudget(proj, opts = {}) {
   const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
   const detail = `「下一步」${nextMoved} 条 · 「备注」${sceneMoved} 条`;
   const archiveBody = movedText.join(eol + eol).replace(/\s*$/, '');
-  const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
   const id = archiveTransferId(file, archivePath, archiveBody);
-  appendArchiveBlock({
-    sourcePath: file, archivePath, archiveBody, pendingPath,
-    banner: ARCHIVE_BANNER.split('\n').join(eol),
-    header: `## ${todayStr()} ${nowTime()} tidy（棒超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算 / 下一步 ${(loopsNextHardBytes(proj) / 1024)}KB：转出 ${detail}）`,
-  });
   const keep = lines.filter((_, i) => !moveIdx.has(i));
   const lu = keep.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
   if (lu !== -1) keep[lu] = keep[lu].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
   const body = collapseBlankOutsideFences(keep.join(eol), eol);
+  const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;
+  appendArchiveBlock({
+    sourcePath: file, archivePath, archiveBody, pendingPath, sourceAfter,
+    banner: ARCHIVE_BANNER.split('\n').join(eol),
+    header: `## ${todayStr()} ${nowTime()} tidy（棒超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算 / 下一步 ${(loopsNextHardBytes(proj) / 1024)}KB：转出 ${detail}）`,
+  });
   faultPoint('tidy-source');
-  writeText(file, body.endsWith(eol) ? body : `${body}${eol}`);
+  writeText(file, sourceAfter);
+  faultPoint('tidy-after-source');
   clearArchivePending(pendingPath, id);
   markWriter(proj, 'tidy-budget');
   return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
