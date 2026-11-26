@@ -226,7 +226,7 @@ function renderRecall(opts) {
     readOverrides(proj);
     cfgNote = configDegradeNote(proj);
   }
-  if (cfgNote) console.log(cfgNote);
+  if (cfgNote) console.log(`# ${memoryData(cfgNote)}`);
   console.log(opts.boot
     ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
     : '# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');

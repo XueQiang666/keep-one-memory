@@ -320,7 +320,7 @@ function G132() {
 
 // 组 133（0.0.70）：F2-b config 读取链迁移与 boot/recall 降级
 // 判据：项目 config.json 坏 JSON 是环境读失败、可降级——recall 退出 0（PROJECT 清单 + MEMVER
-// + 首行降级提示）、boot --format=json 的 additionalContext 首行即提示（不依赖 stderr）；
+// + 首行结构化降级提示）、boot --format=json 的 additionalContext 首行即提示（不依赖 stderr）；
 // 用户输入类（未知参数 / 值非法）不降级，照常退出 1 给中文原因；配置修好后提示自动消失。
 function G133() {
   group('配置降级链：坏 config.json 降级注入、用户输入不降级（F2-b）');
@@ -338,7 +338,11 @@ function G133() {
     assertIncludes('F2-b recall 仍输出 PROJECT 清单', r.out, 'PROJECT');
     assertIncludes('F2-b recall 仍输出 MEMVER', r.out, 'MEMVER');
     const firstLine = r.out.split(/\r?\n/)[0];
-    assert('F2-b recall 首行即降级提示', firstLine.startsWith('# 降级提示') && firstLine.includes('config.json'), firstLine);
+    const firstData = firstLine.match(/^# <kom-memory-data>([\s\S]*)<\/kom-memory-data>$/);
+    let firstText = '';
+    try { firstText = JSON.parse(firstData?.[1] || '{}').text || ''; } catch { /* 由断言报告 */ }
+    assert('F2-b recall 首行即结构化降级提示', firstLine.startsWith('# <kom-memory-data>')
+      && firstText.includes('降级提示') && firstText.includes('config.json'), firstLine);
     assertIncludes('F2-b 降级提示给出修法', r.out, '修好该文件后重跑即恢复');
 
     // ---------- 坏 JSON：boot --format=json 的 additionalContext 首行为提示 ----------
@@ -348,9 +352,13 @@ function G133() {
     try { bootDoc = JSON.parse(b.out.replace(/^\uFEFF/, '')); } catch (e) { assert('F2-b boot stdout 可解析', false, String(e)); }
     const bootCtx = bootDoc && bootDoc.hookSpecificOutput && bootDoc.hookSpecificOutput.additionalContext;
     assert('F2-b boot additionalContext 存在', typeof bootCtx === 'string' && bootCtx.length > 0, String(bootCtx));
-    assert('F2-b boot 提示行是 additionalContext 首行',
-      typeof bootCtx === 'string' && bootCtx.split(/\r?\n/)[0].startsWith('# 降级提示'),
-      typeof bootCtx === 'string' ? bootCtx.split(/\r?\n/)[0] : '');
+    const bootFirst = typeof bootCtx === 'string' ? bootCtx.split(/\r?\n/)[0] : '';
+    const bootData = bootFirst.match(/^# <kom-memory-data>([\s\S]*)<\/kom-memory-data>$/);
+    let bootText = '';
+    try { bootText = JSON.parse(bootData?.[1] || '{}').text || ''; } catch { /* 由断言报告 */ }
+    assert('F2-b boot 首行是结构化降级提示',
+      bootFirst.startsWith('# <kom-memory-data>') && bootText.includes('降级提示'),
+      bootFirst);
 
     // ---------- 修好配置：降级提示自动消失，不残留 ----------
     write(cfgFile, '{}\n');
