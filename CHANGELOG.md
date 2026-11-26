@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.90 — 2026-11-26
+
+### 架构：reflect.mjs 按深模块接缝拆分
+
+- `reflect.mjs` 从 1098 行收窄为 92 行 facade，只负责模式互斥、项目解析、分发与兼容导出。
+- 新增 `reflect-project.mjs`：项目扫描、报告、候选快照、metrics 与 `--apply` 编排；新增 `reflect-eval.mjs`：eval/replay 与共享评分 helper；新增 `reflect-governance.mjs`：判噪、学习、全局报告与提醒消音。
+- `findSupersedeGaps` 移入 `reflect-read-extra.mjs`，只读检测不再留在写侧 facade；recall 仍直接依赖只读面。
+- 保留 `cmdReflect(args)`、两个 apply 函数、eval 常量与全局反思等既有导出；ADR、严格通道与错误分级源码守卫同步改指新归属模块。
+- 回归：全量并行与串行自测均 3600 通过 / 0 失败，串行无 flaky；`npm run check` 109/109，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
 ## 0.0.89 — 2026-11-26
 
 ### 修复：焦点围栏原文归档与目录回滚链接保真

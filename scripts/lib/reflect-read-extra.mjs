@@ -13,7 +13,7 @@ import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, toda
 import { projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
-import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits } from './markdown.mjs';
+import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
 
 // ---------- 反思候选检测（确定性子集）----------
@@ -203,4 +203,46 @@ export function findMissingTerms(proj, scan = null) {
     terms: out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term)).slice(0, cap),
     learnedSkipped,
   };
+}
+
+// ---------- supersedes 声明对账（P1-1）----------
+// 声明了「我替代谁」，但目标条目没标 [已废弃]（或指纹不存在）→ 只报告。
+// 指纹按 searchUnits 计算，与 kom search 的 id 同源；decisions 用 ADR 模式（整节为单元），
+// 否则同一份文件会解析出两种指纹，粘贴的 id 对不上。
+// 目标一旦被标 [已废弃]，原指纹会变，所以再按「剥掉废弃标记后」的文本比一次——
+// 否则按建议标记反而把声明变成悬空。
+const DEPRECATED_TAG_RE = /\[已废弃[^\]\r\n]*\]/g;
+function looseFingerprint(text) {
+  const norm = String(text).split(/\r?\n/).map(l => l.replace(DEPRECATED_TAG_RE, '').trim()).join('\n');
+  return unitFingerprint({ text: norm });
+}
+
+export function findSupersedeGaps(proj, scan = null) {
+  const byFile = new Map();
+  for (const f of REFLECT_SCAN_FILES) {
+    const md = readText(path.join(proj.memDir, f));
+    if (!md) continue;
+    const units = searchUnits(md, { adr: f === 'decisions.md' }).map(u => ({
+      file: f, fp: unitFingerprint(u), loose: looseFingerprint(u.text), line: u.start, raw: u.text, unit: u,
+    }));
+    byFile.set(f, units);
+    if (scan) { scan.files++; scan.entries += units.length; }
+  }
+  const gaps = [];
+  for (const [f, units] of byFile) {
+    for (const u of units) {
+      for (const target of supersedesTargets(u.unit)) {
+        const file = target.file ? path.basename(target.file) : '';
+        // 裸指纹 = 同项目层内唯一：在全部扫描文件里找（写全文件名则只查那份）
+        const pool = file ? (byFile.get(file) || []) : [...byFile.values()].flat();
+        const hit = pool.find(x => x.fp === target.fp || x.loose === target.fp);
+        if (!hit) {
+          gaps.push({ kind: 'dangling', file: f, line: u.line, target: `${file || '（未指定文件）'}:${target.fp}`, text: oneline(u.raw).slice(0, 80) });
+        } else if (!hit.raw.includes('[已废弃')) {
+          gaps.push({ kind: 'undeclared', file: f, line: u.line, target: `${hit.file}:${target.fp}`, targetLine: hit.line, text: oneline(u.raw).slice(0, 80) });
+        }
+      }
+    }
+  }
+  return gaps.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }

@@ -396,7 +396,7 @@ function editorGuardProblems(sources) {
 const ADR_GUARDS = [
   { file: 'search.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*t\.category === 'decisions'\s*\}\)/], mutate: s => s.replace(/adr:\s*t\.category === 'decisions'/, 'adr: false') },
   { file: 'lifecycle.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
-  { file: 'reflect.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
+  { file: 'reflect-read-extra.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
   { file: 'hits.mjs', patterns: [/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/], mutate: s => s.replace(/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/, 'searchUnits(md).some(') },
   { file: 'recall.mjs', patterns: [/ALIAS_FILES = \[\['decisions\.md',\s*true\]/, /aliasCoverage\([^\n]*\{\s*adr\s*\}\)/], mutate: s => s.replace(/\['decisions\.md',\s*true\]/, "['decisions.md', false]") },
 ];

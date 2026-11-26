@@ -11,9 +11,11 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] R6 全部代码已推送 0.0.89（d5bc618，3600/0 并行+串行）：下一步确认 R6-T01 Ubuntu CI，再回到 reflect.mjs 拆分与写者登记收敛评审 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §六（2026-11-26）
+- [ ] reflect.mjs 拆分已落地 0.0.90（1098→92 行，3600/0 并行+串行）：下一步等用户令评审写者登记入口/模块双点收敛 → 依据: scripts/kom.mjs 与 scripts/lib/loops.mjs / batch.mjs（2026-11-26）
 
 ## 下一步
+- （接自焦点 2026-11-26）R6 排期卡已收尾，reflect.mjs 拆分评审已出结论：下一步等用户令，按 supersede → eval/replay → governance → project core 顺序实施 → 依据: scripts/lib/reflect.mjs 与 docs/issue/2026-11-26-00-review-remediation-backlog.md §六
+- （接自焦点 2026-11-26）R6 全部代码已推送 0.0.89（d5bc618，3600/0 并行+串行）：下一步确认 R6-T01 Ubuntu CI，再回到 reflect.mjs 拆分与写者登记收敛评审 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §六
 - （接自焦点 2026-11-26）R6 全部代码完成 0.0.89（3600/0 并行+串行，无 flaky）：下一步等用户令提交推送，并确认 R6-T01 Ubuntu CI → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §六
 - （接自焦点 2026-11-26）批一、批二已推送 0.0.88（2f1a00c）：下一波开工批三 R6-07 焦点围栏引用行与 R6-08 目录链接回滚 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §五 批三
 - （接自焦点 2026-11-26）批二代码完成 0.0.88（3595/0 并行+串行，无 flaky）：下一步等用户令，提交推送后开批三 R6-07 焦点围栏与 R6-08 目录链接回滚 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §五 批三
@@ -45,7 +47,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.89（批三焦点围栏与目录链接回滚）；功能提交 d5bc618 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
+- 版本 0.0.90（reflect.mjs 深模块拆分）；R6 功能提交 d5bc618 已推送，0.0.90 尚未提交。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）

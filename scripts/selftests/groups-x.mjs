@@ -97,7 +97,7 @@ function G128() {
     assert('P7 searchStrict 单点存在且三闸齐注入',
       /export function searchStrict\(opts\)[\s\S]*?degrade: false, minCovOverride: null, strict: true/.test(search), '');
     assert('P7 strict 跳过扩展轮', /if \(strict \|\| !expanded \|\| hits\.length >= LOW_HIT_MIN\) continue/.test(search), '');
-    for (const [file, name] of [['bench.mjs', 'bench'], ['reflect.mjs', 'eval/replay'], ['scale.mjs', 'scale'], ['bloat.mjs', 'bloat AND 基线']]) {
+    for (const [file, name] of [['bench.mjs', 'bench'], ['reflect-eval.mjs', 'eval/replay'], ['scale.mjs', 'scale'], ['bloat.mjs', 'bloat AND 基线']]) {
       const src = libSrc(file);
       assert(`P7 ${name} 走 searchStrict`, /searchStrict\b/.test(src), file);
       assert(`P7 ${name} 无散写 searchMemory({degrade:false})`,
@@ -413,7 +413,7 @@ function G134() {
   assert('F2-c batch.mjs 读失败 / 状态机改抛 env / invariant',
     /throw envError\(/.test(libSrc('batch.mjs')) && /throw invariantError\(/.test(libSrc('batch.mjs')), '');
   assert('F2-c loops.mjs 接力棒缺失改抛 env', /throw envError\(/.test(libSrc('loops.mjs')), '');
-  assert('F2-c reflect.mjs 查询集坏改抛 env', /throw envError\(/.test(libSrc('reflect.mjs')), '');
+  assert('F2-c reflect-eval.mjs 查询集坏改抛 env', /throw envError\(/.test(libSrc('reflect-eval.mjs')), '');
   assert('F2-c search.mjs 参数类改抛 userError（库层不再裸 fail）',
     /throw userError\(/.test(libSrc('search.mjs')) && !/[^e]fail\(/.test(libSrc('search.mjs')), '');
 

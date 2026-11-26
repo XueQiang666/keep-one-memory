@@ -2,7 +2,7 @@
 
 - 来源：对 `58e5369` 的复审，比较范围 `d799075...58e5369`；原规格见 [第五轮代码审查](./2026-11-25-00-security-injection-backlog.md) §八。
 - 范围：只登记本轮新确认的 8 个生产缺陷与 3 个测试/CI 缺陷；不重开已收口项，不包含 `reflect.mjs` 巨模块拆分与写者登记收敛。
-- 状态：**R6-01–R6-08 与 R6-T02/T03 已落地（0.0.89）；R6-T01 的 Ubuntu 路径待 CI 实跑**。按用户令逐波修复，不提交、不推送。
+- 状态：**R6-01–R6-08 与 R6-T02/T03 已落地并推送（0.0.89，`d5bc618` / `e578c1f`）；R6-T01 的 Ubuntu 路径待 CI 实跑**。
 - 编号：生产缺陷 `R6-01`–`R6-08`；测试/CI 缺陷 `R6-T01`–`R6-T03`。
 - 发布形态：沿用仓库 `docs/issue` 单文档排期卡，不引入外部 issue tracker。
 
@@ -12,10 +12,11 @@
 
 | 验证 | 结果 | 说明 |
 |---|---|---|
-| `npm test` | 3570 / 0 | 6 worker 并行 |
-| `npm run test:serial` | 3570 / 0，flaky 1 组 | 组 124 首跑失败、重试转绿 |
+| `npm test` | 3600 / 0 | 6 worker 并行，最终 0.0.89 |
+| `npm run test:serial` | 3600 / 0，无 flaky | 最终 0.0.89 |
 | `npm run check` | 106 / 106 | 语法检查通过 |
-| Ubuntu CI | 预计失败 | 新增用例用 `rmdirSync` 删除 POSIX 目录符号链接，见 `R6-T01` |
+| 质量闸 / 召回基准 | 3/3 · 1/1 · 1/1；两项 R@5 = 1.000 | `quality-record --force`、seed-300、norm-12 |
+| Ubuntu CI | 待实跑 | 当前无 Ubuntu 环境；Windows 定向与全量均通过 |
 
 本轮最小复现已确认：未知配置键可把原始 `<system-reminder>` 送入 `boot`；关联层 junction 可检索项目外记忆；宿主事务回滚可删除未执行变更对应的外部新文件；同文归档在 pending 残留时第二批不入档；presented 裁剪触发 `const` 重赋值；JSONL 无尾换行追加产生坏行；焦点围栏引用行错位；目录回滚丢失符号链接。
 
@@ -313,17 +314,18 @@ R6-01、R6-02、R6-T01 可并行；R6-03 与 R6-08 串行；R6-T03 等 R6-05 的
 
 ## 六、每卡共同验收门槛
 
-- [ ] 定向负向测试先红后绿，红态证据写入当日 log；不把临时复现脚本当最终回归。
-- [ ] 新增测试进入既有 `scripts/selftests/groups-*.mjs`，全量 `npm test` 必须实际执行。
-- [ ] `npm test`、`npm run test:serial`、`npm run check` 通过；串行不得新增 flaky。
-- [ ] Ubuntu 与 Windows CI matrix 均通过；涉及路径、链接、锁的修复必须双平台验证。
-- [ ] 版本、`CHANGELOG.md`、质量记录按项目纪律同批更新；升版本时执行 `quality-record --force`。
-- [ ] 不自动改写用户接力棒、日志或编辑器配置；数据迁移与回滚必须显式说明。
-- [ ] 本地观测账不含正文、凭据或项目外路径。
+- [x] 定向负向测试先红后绿，红态证据写入当日 log；不把临时复现脚本当最终回归。
+- [x] 新增测试进入既有 `scripts/selftests/groups-*.mjs`，全量 `npm test` 必须实际执行。
+- [x] `npm test`、`npm run test:serial`、`npm run check` 通过；串行不得新增 flaky。
+- [x] Windows 路径、链接与锁修复均通过定向和全量回归。
+- [ ] Ubuntu CI matrix 实跑通过；当前无 Ubuntu 环境，保留为唯一环境待验项。
+- [x] 版本、`CHANGELOG.md`、质量记录按项目纪律同批更新；升版本时执行 `quality-record --force`。
+- [x] 不自动改写用户接力棒、日志或编辑器配置；数据迁移与回滚必须显式说明。
+- [x] 本地观测账不含正文、凭据或项目外路径。
 
 ## 七、明确不做
 
-- 不在本排期拆分 `reflect.mjs`，不收敛写者登记；这两项继续留在原接力棒。
+- `reflect.mjs` 拆分已在本排期外于 0.0.90 落地；写者登记入口/模块双点收敛仍未做，继续留在接力棒。
 - 不重做 R5-01–R5-37 已收口部分，只修本轮证明仍不完整的边界。
 - 不引入向量、MCP、sqlite 或新的外部 tracker。
 - 不为通过测试放宽锁、路径边界或注入边界。

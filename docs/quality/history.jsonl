@@ -60,3 +60,4 @@
 {"version":"0.0.87","date":"2026-11-26","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R6-03 宿主事务只回滚已应用项，R6-T01 自测拆链跨平台"}
 {"version":"0.0.88","date":"2026-11-26","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R6-04/05/06 归档半状态、展示账裁剪与 JSONL 分隔符，R6-T02/T03 测试契约"}
 {"version":"0.0.89","date":"2026-11-26","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R6-07 焦点围栏原文归档，R6-08 目录回滚链接保真"}
+{"version":"0.0.90","date":"2026-11-26","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"reflect.mjs 拆为 facade、project、eval、governance 深模块，supersedes 回归只读层"}

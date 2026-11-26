@@ -18,7 +18,8 @@
 | 路径 | 职责 |
 |---|---|
 | `scripts/kom.mjs` + `scripts/lib/` | 命令入口 + 各机制实现（每文件一职责） |
-| `lib/reflect-read.mjs`、`reflect-read-extra.mjs` / `reflect.mjs` | 反思只读面（组 117 守护）/ 写侧（--apply/--dismiss/--eval/--global，不调模型） |
+| `lib/reflect-read.mjs`、`reflect-read-extra.mjs` / `reflect.mjs` | 反思只读面（组 117 守护）/ 92 行命令 facade（互斥路由与兼容导出） |
+| `lib/reflect-project.mjs` / `reflect-eval.mjs` / `reflect-governance.mjs` | 项目扫描与 apply / eval+replay 质量度量 / 判噪学习与全局治理 |
 | `lib/pairwise.mjs` / `timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 两两相似度内核（bench --pairwise）/ 全局时效·跨项目提名·全局瘦身 |
 | `lib/hits.mjs`、`misses.mjs`、`engine.mjs` | 三本观测账：显式命中 / 漏检自动起账 / 引擎消费（local/ 不入库，判冷并入） |
 | `lib/team.mjs` | 团队最小面：冲突块 / owners / 协作卫生（只读不自动合并） |
@@ -66,4 +67,4 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案
 - [深度审计](../docs/issue/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
 - [运行时可信度修复排期](../docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md) — RT-1–RT-6 纵向切片与依赖，待评审；先修散场证据与接力棒漂移
-- [0.0.84 复审缺陷修复排期](../docs/issue/2026-11-26-00-review-remediation-backlog.md) — R6-01–R6-08 与 R6-T01–T03；代码全部完成 0.0.89，R6-T01 待 Ubuntu CI
+- [0.0.84 复审缺陷修复排期](../docs/issue/2026-11-26-00-review-remediation-backlog.md) — R6 全部完成 0.0.89，T01 待 Ubuntu CI；reflect 拆分已落地 0.0.90
