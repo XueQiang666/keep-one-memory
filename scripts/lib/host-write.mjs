@@ -51,13 +51,22 @@ export function createHostBackup(changes, plans, label = 'host') {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const manifest = { createdAt: new Date().toISOString(), plans: plans.map(p => p.id || String(p)), targets: [] };
   let seq = 0;
-  const backupTree = (target, dest) => {
+  const backupTree = (target, dest, rel, links) => {
     for (const row of fs.readdirSync(target, { withFileTypes: true })) {
       const src = path.join(target, row.name);
       const out = path.join(dest, row.name);
-      if (row.isDirectory()) {
+      const childRel = rel ? `${rel}/${row.name}` : row.name;
+      if (row.isSymbolicLink()) {
+        let type = 'file';
+        try {
+          if (fs.statSync(src).isDirectory()) type = process.platform === 'win32' ? 'junction' : 'dir';
+        } catch {
+          throw userError(`目录删除包含悬空符号链接，无法安全备份：${src}`);
+        }
+        links.push({ rel: childRel, target: fs.readlinkSync(src), type });
+      } else if (row.isDirectory()) {
         fs.mkdirSync(out, { recursive: true });
-        backupTree(src, out);
+        backupTree(src, out, childRel, links);
       } else if (row.isFile()) {
         fs.mkdirSync(path.dirname(out), { recursive: true });
         fs.copyFileSync(src, out);
@@ -73,10 +82,11 @@ export function createHostBackup(changes, plans, label = 'host') {
       const name = `${String(++seq).padStart(2, '0')}-dir-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}`;
       const dest = path.join(dir, name);
       fs.mkdirSync(dest, { recursive: true });
-      backupTree(change.target, dest);
+      change.backupLinks = [];
+      backupTree(change.target, dest, '', change.backupLinks);
       change.backupRoot = dir;
       change.backupDir = name;
-      manifest.targets.push({ type: change.type, target: change.target, backup: name });
+      manifest.targets.push({ type: change.type, target: change.target, backup: name, links: change.backupLinks });
     } else {
       manifest.targets.push({ type: change.type, target: change.target, source: change.source || SKILL_DIR });
     }
@@ -127,6 +137,11 @@ export function rollbackHostChanges(changes) {
         fs.mkdirSync(change.target, { recursive: true });
         if (change.backupRoot && change.backupDir) {
           fs.cpSync(path.join(change.backupRoot, change.backupDir), change.target, { recursive: true });
+          for (const link of change.backupLinks || []) {
+            const out = path.join(change.target, ...link.rel.split('/'));
+            fs.mkdirSync(path.dirname(out), { recursive: true });
+            fs.symlinkSync(link.target, out, link.type);
+          }
         }
       }
     } catch { /* 外层保留备份路径 */ }

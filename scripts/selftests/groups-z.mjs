@@ -428,6 +428,36 @@ function G155() {
     const dirRollback = runHostWrite(s, `applyHostChanges([{ type: 'dir-delete', target: ${JSON.stringify(dir)} }, { type: 'unknown', target: ${JSON.stringify(target)} }], { plans: ['test'], label: 'selftest' });`);
     assert('R5-32 目录删除失败恢复文件树', dirRollback.status !== 0 && read(path.join(dir, 'nested', 'KEEP.md')) === 'keep', dirRollback.stdout + dirRollback.stderr);
 
+    const external = path.join(s.dir, 'external-link-target');
+    write(path.join(external, 'KEEP.md'), 'external');
+    const externalMtime = fs.statSync(path.join(external, 'KEEP.md')).mtimeMs;
+    const linkTree = path.join(s.dir, 'rollback-link-tree');
+    write(path.join(linkTree, 'FILE.md'), 'file');
+    const treeLink = path.join(linkTree, 'LINK');
+    fs.symlinkSync(external, treeLink, process.platform === 'win32' ? 'junction' : 'dir');
+    const linkRollback = runHostWrite(s, `applyHostChanges([{ type: 'dir-delete', target: ${JSON.stringify(linkTree)} }, { type: 'unknown', target: ${JSON.stringify(target)} }], { plans: ['test'], label: 'selftest' });`);
+    let linkRestored = false;
+    let linkResolves = false;
+    try {
+      linkRestored = fs.lstatSync(treeLink).isSymbolicLink();
+      linkResolves = fs.realpathSync(treeLink) === fs.realpathSync(external);
+    } catch { /* 由断言报告 */ }
+    assert('R6-08 目录回滚恢复文件与链接', linkRollback.status !== 0
+      && read(path.join(linkTree, 'FILE.md')) === 'file' && linkRestored && linkResolves,
+    `${linkRollback.status} ${linkRollback.stdout}${linkRollback.stderr}`);
+    assert('R6-08 回滚不修改外部链接目标', read(path.join(external, 'KEEP.md')) === 'external'
+      && fs.statSync(path.join(external, 'KEEP.md')).mtimeMs === externalMtime,
+    `${read(path.join(external, 'KEEP.md'))} ${fs.statSync(path.join(external, 'KEEP.md')).mtimeMs} ${externalMtime}`);
+
+    const danglingTree = path.join(s.dir, 'rollback-dangling-tree');
+    write(path.join(danglingTree, 'FILE.md'), 'file');
+    const dangling = path.join(danglingTree, 'DANGLING');
+    fs.symlinkSync(path.join(s.dir, 'missing-target'), dangling, process.platform === 'win32' ? 'junction' : 'dir');
+    const danglingRejected = runHostWrite(s, `applyHostChanges([{ type: 'dir-delete', target: ${JSON.stringify(danglingTree)} }], { plans: ['test'], label: 'selftest' });`);
+    assert('R6-08 悬空链接在删除前明确拒绝', danglingRejected.status !== 0
+      && /悬空符号链接/.test(danglingRejected.stderr) && read(path.join(danglingTree, 'FILE.md')) === 'file',
+    danglingRejected.stdout + danglingRejected.stderr);
+
     const replaced = path.join(s.dir, 'replaced-dir');
     write(path.join(replaced, 'OLD.md'), 'old');
     const identity = runHostWrite(s, `const { pathIdentity } = await import(${JSON.stringify(pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'host-write.mjs')).href)}); process.stdout.write(pathIdentity(${JSON.stringify(replaced)}));`);
@@ -586,10 +616,13 @@ function G156() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     const loops = path.join(MEM(s), 'open-loops.md');
-    write(loops, '# 未竟事项\n\n## 当前焦点\n\n- [ ] 旧焦点\n  ```\n  焦点代码甲\n\n\n  焦点代码乙\n  ```\n\n## 下一步\n\n- [ ] 原有下一步\n');
+    write(loops, '# 未竟事项\n\n## 当前焦点\n\n> 模板引导\n- [ ] 旧焦点\n  ```\n  焦点代码甲\n> 围栏引用\n\n\n  焦点代码乙\n  ```\n\n## 下一步\n\n- [ ] 原有下一步\n');
     const r = kom(['focus', '新焦点'], s);
     const after = read(loops) || '';
-    assert('R5-20 焦点围栏原样归档', r.code === 0 && after.includes('焦点代码甲\n\n\n  焦点代码乙'), after);
+    const focusBeforeNext = after.split('## 下一步')[0];
+    assert('R5-20 焦点围栏原样归档', r.code === 0 && after.includes('焦点代码甲\n> 围栏引用\n\n\n  焦点代码乙'), after);
+    assert('R6-07 围栏引用行不被提到焦点顶部', !focusBeforeNext.includes('> 围栏引用'), focusBeforeNext);
+    assert('R6-07 围栏外引导仍保留', focusBeforeNext.includes('> 模板引导'), focusBeforeNext);
     assert('R5-20 归档不吞掉后续分区', after.includes('## 下一步') && after.includes('原有下一步'), after);
   }
 

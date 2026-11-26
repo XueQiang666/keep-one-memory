@@ -81,10 +81,13 @@ export function setFocus(proj, text, opts = {}) {
   const focusLines = lines.slice(headIdx + 1, nextIdx);
   const hasFence = focusLines.some((_, i) => fenced[headIdx + 1 + i]);
   if (hasFence && !opts.quiet) {
-    for (const line of focusLines) if (QUOTE_LINE_RE.test(line.trim())) guides.push(line);
+    for (const [i, line] of focusLines.entries()) {
+      if (!fenced[headIdx + 1 + i] && QUOTE_LINE_RE.test(line.trim())) guides.push(line);
+    }
     const raw = focusLines.filter((line, i) => {
+      if (fenced[headIdx + 1 + i]) return true;
       const t = line.trim();
-      if (!t) return fenced[headIdx + 1 + i];
+      if (!t) return false;
       return !QUOTE_LINE_RE.test(t) && !isPlaceholderLine(t);
     });
     if (raw.length) archived.push({ text: raw.join(eol), done: false, raw: true });
