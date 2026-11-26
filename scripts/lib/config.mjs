@@ -15,7 +15,7 @@ import path from 'node:path';
 
 import { SKILL_DIR, envError, exists, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
-import { assertVersionForWrite, freshVerNote, noteVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 
 export const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
@@ -323,6 +323,7 @@ export function setParam(proj, key, rawValue, basis) {
   doc[key] = value;
   assertRelations(k => (Object.prototype.hasOwnProperty.call(doc, k) ? doc[k] : def.params[k].value));
   writeProjectDoc(proj, doc);
+  markWriter(proj, 'config', 'config');
   const row = appendTuning(proj, { key, from: old, to: value, basis: b });
   return { old, value, row };
 }
@@ -345,6 +346,7 @@ export function unsetParam(proj, key, basis) {
   delete doc[key];
   assertRelations(k => (Object.prototype.hasOwnProperty.call(doc, k) ? doc[k] : def.params[k].value));
   writeProjectDoc(proj, doc);
+  markWriter(proj, 'config', 'config');
   appendTuning(proj, { key, from: old, to: def.params[key].value, basis: b, unset: true });
   return { changed: true, old, value: def.params[key].value };
 }

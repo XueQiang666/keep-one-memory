@@ -305,17 +305,11 @@ export function crossWorktreeActivity(proj) {
 // setFocus 落盘后登记写者（PID + 时刻 + 命令），供并行检测做在场判断。
 // 局部文件保留（无 git / 全局层不可写时兜底）；同仓库另存一条到全局 run 登记中心，
 // 让别的 worktree 的 recall 看得见「那边刚写过焦点」。
-// 写者类型（单点判定）：wrapup 的断链判据只认 memory。
+// 写者类型由真实写盘点显式声明：wrapup 的断链判据只认 memory。
 // config 只改配置，不算「干过活没记」。
-export function writerKind(cmd) {
-  const c = String(cmd || '');
-  if (/^config/.test(c)) return 'config';
-  return 'memory';
-}
-
 export function markWriter(proj, cmd, kind) {
   const ts = Date.now();
-  const k = kind || writerKind(cmd);
+  const k = kind;
   // 尽力而为：写不进不影响主流程（原子写，避免并行检测读到半截 JSON）。
   // 带 host：云盘同步回灌他机的写者登记后，本机 pidAlive 误判会报假「另一 kom 进程仍在运行」（F-22）
   writeTextQuiet(path.join(proj.memDir, WRITER_FILE),

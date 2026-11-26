@@ -109,9 +109,8 @@ import { cmdHook } from './lib/hooks.mjs';
 import { cmdInit } from './lib/init.mjs';
 import { cmdInstall } from './lib/install.mjs';
 import { cmdFocus, cmdLog } from './lib/loops.mjs';
-import { cmdMemver, markWriter } from './lib/memory.mjs';
+import { cmdMemver } from './lib/memory.mjs';
 import { cmdPref } from './lib/prefs.mjs';
-import { requireProject } from './lib/project.mjs';
 import { cmdRecall, cmdStatus } from './lib/recall.mjs';
 import { cmdReflect } from './lib/reflect.mjs';
 import { cmdForget } from './lib/registry.mjs';
@@ -120,31 +119,6 @@ import { cmdTidy } from './lib/tidy.mjs';
 import { cmdUi } from './lib/ui.mjs';
 import { cmdConsole } from './lib/console.mjs';
 import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
-
-// 派发层写者登记（补口）：reflect / release / config 在模块内不登记，由这里在命令成功后补记。
-// kind：memory = 写了项目共享记忆（该收尾）；config = 只改配置（不催收尾）。
-// 只在真正写盘的开关组合下登记——`reflect --list-dismissed`、`config list` 是读命令。
-// focus / log / batch / tidy 由各自模块按写盘实况登记（含 dry-run 分支），
-// 不在这里重复，否则会用粗粒度的 cmd 覆盖更精确的登记。
-const WRITER_RULES = {
-  reflect: a => {
-    const writes = ['apply', 'words'].some(k => a.flags[k])
-      || ['dismiss', 'undismiss', 'learn', 'unlearn'].some(k => a.options[k] !== undefined);
-    return writes ? { name: 'reflect', kind: 'memory' } : null;
-  },
-  release: () => ({ name: 'release', kind: 'memory' }),
-  config: a => (['set', 'unset'].includes(a.positional[0] || '') ? { name: 'config', kind: 'config' } : null),
-};
-
-function recordWriter(cmd, args) {
-  const rule = WRITER_RULES[cmd];
-  if (!rule) return;
-  let entry = null;
-  try { entry = rule(args); } catch { return; }
-  if (!entry) return;
-  // 登记失败静默：写命令已经成功，不能因为补记不上就让用户以为失败了
-  try { markWriter(requireProject(), entry.name, entry.kind); } catch { /* 尽力而为 */ }
-}
 
 const argv = process.argv.slice(2);
 // 用法查询先于严格解析拦截：--help 被当未知开关拒收（退出 1）会逼人翻源码
@@ -212,7 +186,6 @@ try {
     case 'merge': cmdMerge(args); break;
     default: usage(); process.exit(cmd ? 1 : 0);
   }
-  recordWriter(cmd, args);
 } catch (e) {
   if (process.env.KOM_DEBUG && e && e.stack) console.error(e.stack);
   // F2-c 入口统一收口：可降级的环境错误主路径已完成，提示一行后按 0 退出；

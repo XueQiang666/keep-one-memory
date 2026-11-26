@@ -234,16 +234,28 @@ function statsRun(s, days) {
 }
 
 function G98() {
-  // ① 写记忆但登记缺失的补口：reflect --apply
+  // ① 真实改写共享记忆：reflect --apply 在写盘点登记
   {
     const s = baseSandbox();
+    write(path.join(MEM(s), 'conventions.md'),
+      '# 约定\n\n- 2026-11-01 · 重复偏好甲 · 出处：test\n- 2026-11-02 · 重复偏好甲 · 出处：test\n');
+    kom(['memver'], s);
     const r = kom(['reflect', '--apply'], s);
     assert('reflect --apply 退出 0', r.code === 0, `exit=${r.code} ${(r.err || '').slice(0, 140)}`);
     const w = writerOf(s);
     assert('reflect 登记 cmd=reflect', w.cmd === 'reflect', JSON.stringify(w));
     assert('reflect 登记 kind=memory', w.kind === 'memory', JSON.stringify(w));
     const st = kom(['status'], s);
-    assertIncludes('status 据写者登记报断链', st.out, '写者登记');
+    assert('reflect apply 已写今日日志，不报断链', !st.out.includes('写者登记'), st.out.slice(-300));
+  }
+
+  // ② 零改动不得仅凭 --apply 开关制造写者信号
+  {
+    const s = baseSandbox();
+    const r = kom(['reflect', '--apply'], s);
+    assert('零重复 reflect --apply 退出 0', r.code === 0, r.out + r.err);
+    assert('零重复 reflect --apply 不登记写者', writerBytes(s) === null, String(writerBytes(s)));
+    assert('零重复 reflect --apply 不报断链', !kom(['status'], s).out.includes('写者登记'), '');
   }
 
   // ② 只改配置不算「干过活」：config set → kind=config → 不报断链
@@ -258,7 +270,53 @@ function G98() {
     assert('config 类登记不报写者断链', !st.out.includes('写者登记'), st.out.slice(-200));
   }
 
-  // ③ 读命令不得制造写者信号
+  // ③ config unset 无覆盖时不写盘，也不得登记
+  {
+    const s = baseSandbox();
+    const r = kom(['config', 'unset', 'budget.logMergeDays', '--basis', '无覆盖清理验证'], s);
+    assert('config unset 无覆盖退出 0', r.code === 0, r.out + r.err);
+    assert('config unset 无覆盖不登记写者', writerBytes(s) === null, String(writerBytes(s)));
+  }
+
+  // ④ log 不带 focus 也是共享记忆写入，必须登记
+  {
+    const s = baseSandbox();
+    const r = kom(['log', '仅写日志'], s);
+    const w = writerOf(s);
+    assert('log 无焦点退出 0', r.code === 0, r.out + r.err);
+    assert('log 无焦点登记 cmd=log / kind=memory', w.cmd === 'log' && w.kind === 'memory', JSON.stringify(w));
+  }
+
+  // ⑤ dismiss/learn 只写 local/，不得冒充项目共享记忆写入
+  {
+    const s = baseSandbox();
+    const first = kom(['reflect', '--dismiss', '噪声词', '--reason', '测试'], s);
+    const second = kom(['reflect', '--dismiss', '噪声词', '--reason', '测试'], s);
+    assert('dismiss 首次与重复均退出 0', first.code === 0 && second.code === 0, first.out + first.err + second.out + second.err);
+    assert('dismiss 不登记项目写者', writerBytes(s) === null, String(writerBytes(s)));
+  }
+
+  // ⑥ 部分写入失败仍保留已写文件的信号
+  {
+    const s = baseSandbox();
+    write(path.join(MEM(s), 'INDEX.md'), `${read(path.join(MEM(s), 'INDEX.md'))}\n- 部分失败甲\n- 部分失败甲\n`);
+    write(path.join(MEM(s), 'conventions.md'),
+      '# 约定\n\n- 2026-11-01 · 部分失败乙 · 出处：test\n- 2026-11-02 · 部分失败乙 · 出处：test\n');
+    kom(['memver'], s);
+    const r = kom(['reflect', '--apply'], s, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'reflect-after-file' } });
+    const w = writerOf(s);
+    assert('reflect 部分写入故障夹具成立', r.code !== 0, r.out + r.err);
+    assert('reflect 部分失败仍登记已写文件', w.cmd === 'reflect' && w.kind === 'memory', JSON.stringify(w));
+  }
+
+  // ⑦ 入口只分发，不再维护第二套写者规则
+  {
+    const src = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || '';
+    assert('kom 入口不再出现 WRITER_RULES/recordWriter', !/WRITER_RULES|recordWriter/.test(src), src.slice(0, 1200));
+    assert('kom 入口不再直接登记写者', !/\bmarkWriter\s*\(/.test(src), src.slice(0, 1200));
+  }
+
+  // ⑧ 读命令不得制造写者信号
   {
     const s = baseSandbox();
     kom(['reflect', '--apply'], s);

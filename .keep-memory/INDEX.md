@@ -20,6 +20,7 @@
 | `scripts/kom.mjs` + `scripts/lib/` | 命令入口 + 各机制实现（每文件一职责） |
 | `lib/reflect-read.mjs`、`reflect-read-extra.mjs` / `reflect.mjs` | 反思只读面（组 117 守护）/ 92 行命令 facade（互斥路由与兼容导出） |
 | `lib/reflect-project.mjs` / `reflect-eval.mjs` / `reflect-governance.mjs` | 项目扫描与 apply / eval+replay 质量度量 / 判噪学习与全局治理 |
+| `lib/memory.mjs` | MEMVER / last-read / 写者登记（kind 必填）/ 并行检测 / 写前校验 |
 | `lib/pairwise.mjs` / `timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 两两相似度内核（bench --pairwise）/ 全局时效·跨项目提名·全局瘦身 |
 | `lib/hits.mjs`、`misses.mjs`、`engine.mjs` | 三本观测账：显式命中 / 漏检自动起账 / 引擎消费（local/ 不入库，判冷并入） |
 | `lib/team.mjs` | 团队最小面：冲突块 / owners / 协作卫生（只读不自动合并） |

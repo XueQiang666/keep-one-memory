@@ -3,9 +3,9 @@
 
 import path from "node:path";
 
-import { eolOf, exists, info, nowTime, ok, oneline, readForRewrite, todayStr, userError, warn, writeText } from "./base.mjs";
+import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, todayStr, userError, warn, writeText } from "./base.mjs";
 import { fenceStates, glossaryTerms } from "./markdown.mjs";
-import { assertVersionForWrite, freshVerNote, noteVer } from "./memory.mjs";
+import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from "./memory.mjs";
 import { lockForCommand } from "./lock.mjs";
 import { syncDismissExport } from "./learned.mjs";
 import { touchActivity } from "./registry.mjs";
@@ -156,6 +156,8 @@ export function applyMergeDuplicates(proj, dups, today) {
     let out = lines.join(eol);
     if (!out.endsWith('\n')) out += eol;
     writeText(path.join(proj.memDir, f), out);
+    markWriter(proj, 'reflect', 'memory');
+    faultPoint('reflect-after-file');
     touched.push(f);
   }
   return { marked, touched, skipped };
@@ -203,6 +205,7 @@ export function applyAppendMissingTerms(proj, missing, today) {
   let out = lines.join(eol);
   if (!out.endsWith('\n')) out += eol;
   writeText(p, out);
+  markWriter(proj, 'reflect', 'memory');
   return { added: rows.length };
 }
 
@@ -278,7 +281,7 @@ export function runProjectReflect(proj, args) {
   const { marked, touched, skipped } = applyMergeDuplicates(proj, dups, todayStr());
   const wordsNote = words ? applyAppendMissingTerms(proj, missing.terms, todayStr()) : { added: 0 };
   if (marked > 0) {
-    appendLog(proj, '## 完成', `- ${nowTime()} kom reflect --apply 废弃重复结论 ${marked} 组（${touched.join('、')}，保留各组最新一条）`);
+    appendLog(proj, '## 完成', `- ${nowTime()} kom reflect --apply 废弃重复结论 ${marked} 组（${touched.join('、')}，保留各组最新一条）`, 'reflect');
   }
   ok(`已废弃 ${marked} 组重复结论的旧条目：${touched.join('、')}${freshVerNote(proj)}`);
   if (skipped) info(`${skipped} 组 ADR 重复候选未做机械废弃：decisions.md 必须按整节语义判断`);

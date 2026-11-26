@@ -167,7 +167,7 @@ export function tidyLoops(proj, opts = {}) {
     const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
     clearArchivePending(pendingPath, archiveTransferId(file, archivePath, rotated.join(eol)));
   }
-  markWriter(proj, 'tidy');
+  markWriter(proj, 'tidy', 'memory');
   return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded };
 }
 
@@ -232,7 +232,7 @@ export function tidyDecisions(proj, opts = {}) {
   writeText(file, sourceAfter);
   faultPoint('tidy-after-source');
   clearArchivePending(pendingPath, id);
-  markWriter(proj, 'tidy-decisions');
+  markWriter(proj, 'tidy-decisions', 'memory');
   return { moved: movedCount, bytes };
 }
 
@@ -358,7 +358,7 @@ export function tidyLogs(proj, opts = {}) {
     }
   }
   if (!selected.size) {
-    if (!opts.dryRun && trimmed.length) markWriter(proj, 'tidy-logs');
+    if (!opts.dryRun && trimmed.length) markWriter(proj, 'tidy-logs', 'memory');
     return { merged: 0, trimmed, failed: 0 };
   }
   if (opts.dryRun) return { merged: selected.size, trimmed, failed: 0 };
@@ -425,7 +425,7 @@ export function tidyLogs(proj, opts = {}) {
   }
   // 有变更才登记写者（F-27）：零合并零裁剪也刷新 WRITER_FILE 会稀释 10 分钟并行检测窗口，
   // 让真正的并行写入被「本地写者登记」错误解释掉。failed>0 也算变更（动过但删失败）。
-  if (merged || trimmed || failed) markWriter(proj, 'tidy-logs');
+  if (merged || trimmed || failed) markWriter(proj, 'tidy-logs', 'memory');
   return { merged, trimmed, failed };
 }
 
@@ -530,7 +530,7 @@ export function trimLoopsBudget(proj, opts = {}) {
   writeText(file, sourceAfter);
   faultPoint('tidy-after-source');
   clearArchivePending(pendingPath, id);
-  markWriter(proj, 'tidy-budget');
+  markWriter(proj, 'tidy-budget', 'memory');
   return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
 }
 

@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.91 — 2026-11-26
+
+### 架构：写者登记收敛到真实写盘点
+
+- 删除 `kom.mjs` 的 `WRITER_RULES/recordWriter`，入口只负责解析与分发；`markWriter(proj,cmd,kind)` 成为唯一登记接口，`kind` 改必填。
+- log、reflect apply/words、config set/unset、release 在真实写盘后登记；零改动、重复 dismiss、config unset 无覆盖不再制造写者信号。
+- reflect 增加 `reflect-after-file` 故障点，验证部分文件写入失败后仍保留登记；内部 appendLog 也按调用方登记，覆盖 focus/batch/reflect 的后续失败窗口。
+- dismiss/learn/stale-ok 只写 local/，不再冒充项目共享记忆写入。
+- 回归：扩展组 98/129，覆盖零改动、log 无焦点、治理 local-only、config unset no-op、部分失败与入口源码守卫；全量并行与串行均 3613 通过 / 0 失败，串行无 flaky，`npm run check` 109/109，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
 ## 0.0.90 — 2026-11-26
 
 ### 架构：reflect.mjs 按深模块接缝拆分

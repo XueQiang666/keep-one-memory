@@ -144,7 +144,7 @@ export function setFocus(proj, text, opts = {}) {
       warn(`open-loops 缺「## 下一步」分区，旧焦点暂留「当前焦点」区末尾：${kept.join('；')}`);
     }
     if (doneArc.length) {
-      for (const a of doneArc) appendLog(proj, '## 完成', `- ${nowTime()} （接自焦点·已完成）${a.text}`);
+      for (const a of doneArc) appendLog(proj, '## 完成', `- ${nowTime()} （接自焦点·已完成）${a.text}`, opts.quiet ? 'batch' : 'focus');
       info(`已完成态旧焦点 ${doneArc.length} 条转入今日 log「完成」：${doneArc.map(a => a.text).join('；')}`);
     }
   }
@@ -156,7 +156,7 @@ export function setFocus(proj, text, opts = {}) {
   const out = lines.join(eol);
   // 行尾契约：尾行沿用原文件行尾（硬编码 \n 会把 CRLF 接力棒写成混合行尾，F-05）
   writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
-  markWriter(proj, opts.quiet ? 'batch' : 'focus');
+  markWriter(proj, opts.quiet ? 'batch' : 'focus', 'memory');
   if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
   if (sus && sus.strong) {
     warn(`并行告警：${sus.text}（${sus.mins} 分钟内）疑似并行会话在途——已按指令替换`);
@@ -197,7 +197,7 @@ export const LOG_SKELETON = (date) => `# ${date} 工作日志
 `;
 
 // 向当日日志的指定分区追加一条（batch close 等内部复用）
-export function appendLog(proj, heading, entry) {
+export function appendLog(proj, heading, entry, writerCmd = null) {
   const file = path.join(proj.memDir, 'log', `${todayStr()}.md`);
   if (!exists(file)) {
     writeText(file, LOG_SKELETON(todayStr()));
@@ -238,6 +238,7 @@ export function appendLog(proj, heading, entry) {
   lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);
   const out = lines.join(eol);
   writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
+  if (writerCmd) markWriter(proj, writerCmd, 'memory');
   return file;
 }
 
@@ -263,7 +264,7 @@ export function cmdLog(text, args) {
   const heading = args.flags.note ? '## 结论 / 踩坑'
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';
-  const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`);
+  const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`, 'log');
   try { cleanupFlushedPending(proj); } catch { /* 证据清理失败不影响日志主契约 */ }
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。

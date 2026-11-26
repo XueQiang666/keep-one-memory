@@ -60,7 +60,7 @@ export function setCurrentBatch(proj, filename) {
   writeText(path.join(batchesDir(proj), '.current'), `${filename}\n`);
 }
 
-export function batchCreate(proj, name, doc, force = false) {
+export function batchCreate(proj, name, doc, force = false, writerCmd = 'batch') {
   const safe = oneline(name).trim().replace(/[^\w\u4e00-\u9fa5.-]+/g, '-') || 'batch';
   const filename = `${todayStr()}-${safe}.md`;
   const file = path.join(batchesDir(proj), filename);
@@ -72,6 +72,7 @@ export function batchCreate(proj, name, doc, force = false) {
     warn(`覆盖已归档批次文件：${filename}（原文件已备份到 ${path.relative(proj.root, backup)}）`);
   }
   writeText(file, batchSkeleton(name.trim(), doc || ''));
+  markWriter(proj, writerCmd, 'memory');
   setCurrentBatch(proj, filename);
   return filename;
 }
@@ -418,7 +419,7 @@ function batchSubClose(proj, b, args) {
     closeBatchState(b.lines, todayStr());
     saveBatch(b);
     appendLog(proj, '## 完成',
-      `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`);
+      `- ${nowTime()} 批次 ${b.name} 关闭（${b.cards.length - unchecked.length}/${b.cards.length} 卡${residues.length ? `，残留 ${residues.length} 条` : ''}）`, 'batch');
     fs.rmSync(path.join(batchesDir(proj), '.current'), { force: true });
     promoted = firstNextAction(proj);
     focusWatermark(proj, promoted ? `${promoted}（接自 open-loops「下一步」）` : '无在途批次 → 见 open-loops「下一步」');
@@ -484,7 +485,7 @@ export function cmdRelease(args) {
   assertVersionForWrite(proj, args.options['if-ver']);
   const cur = loadBatch(proj);
   if (cur) throw userError(`已有进行中的批次：${cur.name}（发布前先 batch close）`);
-  batchCreate(proj, `release-${ver}`, args.options.doc);
+  batchCreate(proj, `release-${ver}`, args.options.doc, false, 'release');
   for (const [id, desc] of [
     ['changelog', '整理变更日志（批次文件「变更」区已按 git log 预填）'],
     ['regression', '回归清单执行并记录结果'],
@@ -497,6 +498,7 @@ export function cmdRelease(args) {
   const b = loadBatch(proj);
   b.lines.push('', `## 变更（自 ${lastTag || '仓库起点'}）`, '', ...(out ? out.split('\n') : ['（无提交）']));
   saveBatch(b);
+  markWriter(proj, 'release', 'memory');
   ok(`发布批次已就绪：release-${ver}（4 张标准卡，变更区预填 ${out ? out.split('\n').length : 0} 条）${freshVerNote(proj)}`);
   info('kom batch start changelog 开始执行');
   touchActivity(proj);
