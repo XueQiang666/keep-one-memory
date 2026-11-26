@@ -18,8 +18,6 @@
 - （接自焦点 2026-11-26）0.0.84 复审已确认 8 个新问题：下一步先修 3 个高严重度项（配置注入边界、关联层真实路径越界、宿主事务回滚），再补归档/观测账/JSONL 回归与 Ubuntu CI → 依据: docs/issue/2026-11-25-00-security-injection-backlog.md §八（2026-11-26）
 - （接自焦点 2026-11-26）0.0.84 已提交推送：下一步评审并立项 reflect.mjs 巨模块拆分与写者登记双点收敛
 - （接自焦点 2026-11-26）S1-A/S1-B 0.0.83 已提交推送（9080ccf / 0d4aef1，master 0/0）：下一步补真实宿主会话、真实终端偏好批准与本机存量凭据扫描 → 依据: docs/issue/2026-11-25-00-security-injection-backlog.md §七
-- [x] S1-A/S1-B 0.0.83 已提交推送（9080ccf / 0d4aef1，master 0/0）；依据见当前焦点
-- [x] 第五轮安全待办 S1-A/S1-B 已落地并推送 0.0.83（9080ccf / 0d4aef1）：3480/0 回归通过，master 0/0；依据见当前焦点
 - （接自焦点 2026-11-25）妙手接入 ✅(0.0.82，双账号配置与 3409/0 回归通过；功能提交 4e1559b 已推送) → 下一步实机验证 chat.before 注入 recall/log；当前 API 无 cwd，chat.after 不自动 capture（详见 log/2026-11-25.md 14:57）
 - [ ] 确认新会话 SessionStart 注入是否生效；Qoder CN 已验证，其余宿主待实机核对。
 - （接自焦点 2026-11-24）若接入发布流水线：优先 draft 存草稿再人工/程序分批提交，评估 @x1ah/fanqie-cli 或 fanqie-writer-mcp 的 dry_run+draft 模式（2026-11-22）
@@ -39,7 +37,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.82（妙手接入）；功能提交 4e1559b 已推送 origin/master，记忆提交随本批同步，master 与 origin/master 同步状态以 git 现场为准。hook status 12 个宿主配置已装（含妙手；Trae / DSH 无 SessionEnd）
+- 版本 0.0.85（R6-01 配置降级注入边界）；功能提交 fb312d9 已提交，推送状态以 git 现场为准。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）
