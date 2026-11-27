@@ -52,11 +52,11 @@ const ids = [
   'servicePort', 'lastScan', 'statRecognized', 'statHealthy', 'statAttention', 'statVersion',
   'noteRecognized', 'noteAttention', 'noticeText', 'noticeAction', 'hostGlyph', 'hostName', 'hostDesc',
   'detailCards', 'hookCards', 'hookPreview', 'schemaLabel', 'pathRows', 'configPreview', 'repairBtn',
-  'uninstallBtn', 'scanBtn',
+  'uninstallBtn', 'scanBtn', 'memoryMeta', 'memoryStats', 'memoryBody',
 ];
 const elements = new Map(ids.map(id => [id, new Element({ id })]));
-const views = ['overview', 'host', 'changes', 'ia'].map(view => new Element({ classes: ['view'], dataset: { view } }));
-const navs = ['overview', 'host', 'changes', 'ia'].map(view => new Element({ classes: ['nav-btn'], dataset: { view } }));
+const views = ['overview', 'memory', 'host', 'changes', 'ia'].map(view => new Element({ classes: ['view'], dataset: { view } }));
+const navs = ['overview', 'memory', 'host', 'changes', 'ia'].map(view => new Element({ classes: ['nav-btn'], dataset: { view } }));
 views[0].classList.add('active');
 navs[0].classList.add('active');
 const documentListeners = new Map();
@@ -82,6 +82,22 @@ const document = {
 let resolveState;
 let stateResponse = new Promise(resolve => { resolveState = resolve; });
 let applyState = null;
+let uiFetches = 0;
+const fixtureUi = {
+  meta: { project: 'fixture', memDir: '.keep-memory', ver: 'abc123', memFiles: 4, memBytes: 2048, unreadable: 0, generatedAt: '2026-11-27 12:00:00' },
+  life: { entries: 12, cold: 1, deprecated: 1, undated: 2, coldDays: 60, searchRows: 8 },
+  files: [{ name: 'INDEX.md', entries: 3, cold: 0, deprecated: 0, undated: 0, lastPresented: '2026-11-26' }],
+  cold: [{ file: 'conventions.md', line: 7, days: 90, text: '冷条目 <script>alert(1)</script>' }],
+  health: {
+    pending: 1, hasLogToday: false, gap: ['search'], focus: '焦点 <script>alert(1)</script>',
+    next: ['下一步 <script>alert(1)</script>'], nextMore: 0, capture: { date: '2026-11-26', runs: 2, files: 3, commits: 1, lastAt: '12:00:00' }, recallRows: 2,
+  },
+  active: {
+    days: Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, '0')}`, total: i === 29 ? 2 : 0, search: i === 29 ? 1 : 0 })),
+    lastSearch: { date: '2026-11-27', files: 4, bytes: 2048, hits: 3 }, metricRows: 2,
+  },
+};
+let uiResponse = Promise.resolve(fixtureUi);
 const context = vm.createContext({
   document,
   location: { search: '', port: '4765' },
@@ -93,6 +109,7 @@ const context = vm.createContext({
   clearTimeout,
   fetch: async url => {
     if (url === '/api/state') return { ok: true, json: async () => stateResponse };
+    if (url === '/api/ui') { uiFetches++; return { ok: true, json: async () => uiResponse }; }
     if (url === '/api/apply') return { ok: true, json: async () => ({ applied: [{ id: 'plan-1' }], backup: '/tmp/backup', state: applyState }) };
     throw new Error(`unexpected fetch: ${url}`);
   },
@@ -143,6 +160,28 @@ try {
   await rescan();
   const rescannedNavCount = String(elements.get('planNavCount').textContent);
   const rescannedView = document.querySelector('.view.active')?.dataset.view;
+  const uiFetchesBeforeMemory = uiFetches;
+  const clickView = async name => {
+    const nav = navs.find(item => item.dataset.view === name);
+    for (const handler of documentListeners.get('click') || []) handler({ target: nav });
+  };
+  await clickView('memory');
+  for (let i = 0; i < 50 && !String(elements.get('memoryMeta').textContent).includes('fixture'); i++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const memoryMeta = String(elements.get('memoryMeta').textContent);
+  const memoryHtml = String(elements.get('memoryBody').innerHTML);
+  const memoryView = document.querySelector('.view.active')?.dataset.view;
+  const uiFetchesAfterMemory = uiFetches;
+  uiResponse = Promise.resolve({
+    ...fixtureUi,
+    cold: [], health: { ...fixtureUi.health, next: [], capture: null },
+    active: { ...fixtureUi.active, metricRows: 0, lastSearch: null },
+  });
+  await rescan();
+  const emptyMemoryHtml = String(elements.get('memoryBody').innerHTML);
+  const memoryRescanView = document.querySelector('.view.active')?.dataset.view;
+  await clickView('changes');
   vm.runInContext("plans.push({ id: 'uninstall-1', kind: 'uninstall' }); renderRepairPlans()", context);
   const uninstallNavCount = String(elements.get('planNavCount').textContent);
   applyState = { ...fixtureState, summary: { ...fixtureState.summary, plans: 1 }, repairPlans: [fixtureState.repairPlans[1]] };
@@ -160,12 +199,21 @@ try {
       navCountClears: clearedNavCount === '0',
       rescanRestoresCount: rescannedNavCount === '2',
       rescanKeepsView: rescannedView === 'changes',
+      memoryLoadsOnEntry: uiFetchesBeforeMemory === 0 && uiFetchesAfterMemory === 1,
+      memoryRenders: memoryView === 'memory' && memoryMeta.includes('MEMVER abc123')
+        && memoryHtml.includes('文件健康') && memoryHtml.includes('Capture 快照') && memoryHtml.includes('近 30 天活跃度'),
+      memoryEscapesText: !memoryHtml.includes('<script>alert(1)') && memoryHtml.includes('&lt;script&gt;'),
+      memoryRescanRefreshes: memoryRescanView === 'memory' && emptyMemoryHtml.includes('近 30 天无记录')
+        && emptyMemoryHtml.includes('无 capture 快照') && emptyMemoryHtml.includes('下一步为空'),
       uninstallNotCounted: uninstallNavCount === '2',
       applyKeepsView: appliedView === 'changes',
       applyUpdatesBadge: appliedNavCount === '1',
     },
     clickedView,
     settledView,
+    memoryView,
+    memoryRescanView,
+    uiFetches,
     clearedNavCount,
     rescannedNavCount,
     uninstallNavCount,

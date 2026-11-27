@@ -465,6 +465,7 @@ function G135() {
 
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);
+  kom(['init'], s);
   fs.mkdirSync(path.join(s.tools, '.qoder-cn'), { recursive: true });
   const probe = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftests', 'fixtures', 'console-probe.mjs');
   const r = spawnSync(process.execPath, [probe], {

@@ -264,6 +264,36 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
 .scope-box ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.9; }
 .scope-box.in { border-color: rgba(199,243,107,.24); }
 .scope-box.out { border-color: rgba(139,185,255,.2); }
+.memory-stats { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.memory-meta { margin: -10px 0 18px; color: var(--faint); font: 11px/1.7 var(--mono); overflow-wrap: anywhere; }
+.memory-grid { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(300px,1fr); gap: 16px; align-items: start; }
+.memory-panel { margin-bottom: 16px; padding: 18px; }
+.memory-panel h2 { margin: 0 0 13px; color: var(--muted); font: 10px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.memory-panel p { margin: 0; }
+.memory-table { min-width: 580px; }
+.memory-table th, .memory-table td { padding: 9px 10px; font-size: 11px; }
+.memory-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.memory-table .hot { color: var(--red); font-weight: 600; }
+.memory-empty { color: var(--faint); font-size: 12px; line-height: 1.7; }
+.memory-cold { margin: 0; padding: 0; list-style: none; }
+.memory-cold li { display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.memory-cold li:last-child { border-bottom: 0; }
+.memory-days { color: var(--amber); font: 11px/1.7 var(--mono); }
+.memory-cold code { color: var(--cyan); font: 10px/1.7 var(--mono); overflow-wrap: anywhere; }
+.memory-cold span:last-child { margin-top: 3px; color: var(--muted); overflow-wrap: anywhere; }
+.memory-kv { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 12px; }
+.memory-kv:last-child { border-bottom: 0; }
+.memory-kv span { color: var(--muted); flex: 0 0 auto; }
+.memory-kv b { min-width: 0; color: var(--ink); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.memory-next { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 12px; }
+.memory-next li { margin: 7px 0; overflow-wrap: anywhere; }
+.memory-chart { margin: 4px 0 14px; }
+.memory-chart svg { display: block; width: 100%; height: auto; }
+.memory-chart .bar { fill: var(--acid); opacity: .8; }
+.memory-chart .axis { fill: var(--faint); font: 10px var(--mono); }
+.memory-foot { color: var(--faint); font-size: 11px; line-height: 1.8; }
+.memory-foot b { color: var(--muted); font-weight: 600; }
+.memory-foot code { color: var(--cyan); font: 10px/1.8 var(--mono); }
 .footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; padding-top: 15px; border-top: 1px solid var(--line); color: var(--faint); font: 10px/1.6 var(--mono); }
 .footer b { color: var(--muted); font-weight: 500; }
 .toast { position: fixed; right: 28px; bottom: 26px; z-index: 100; max-width: 420px; padding: 13px 16px; border: 1px solid var(--line-strong); border-radius: 9px; background: #18221d; box-shadow: var(--shadow); color: var(--ink); font-size: 12px; opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .2s ease, transform .2s ease; }
@@ -288,6 +318,7 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
   .topbar { position: static; padding: 12px 18px; }
   .content { padding: 24px 18px; }
   .ia-layout { grid-template-columns: 1fr; }
+  .memory-grid { grid-template-columns: 1fr; }
   .principles { grid-template-columns: 1fr; }
   .change-layout { grid-template-columns: 1fr; }
   .change-list { grid-template-columns: repeat(3, minmax(0,1fr)); }
@@ -343,6 +374,7 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
     <div class="nav-label">Workspace</div>
     <nav class="nav" aria-label="主导航">
       <button class="nav-btn active" data-view="overview" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-grid"/></svg>总览</button>
+      <button class="nav-btn" data-view="memory" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-memory"/></svg>记忆看板</button>
       <button class="nav-btn" data-view="host" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-host"/></svg>宿主</button>
       <button class="nav-btn" data-view="changes" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-plan"/></svg>变更计划<span class="count" id="planNavCount">0</span></button>
       <button class="nav-btn" data-view="ia" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-tree"/></svg>信息架构</button>
@@ -420,6 +452,16 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
         </div>
       </section>
 
+      <section class="view" data-view="memory">
+        <div class="page-head">
+          <div><div class="eyebrow">Memory health</div><h1>记忆看板</h1><p class="page-desc">动态读取当前项目的记忆健康、冷条目、活跃度与未收口事项。</p></div>
+          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-lock"/></svg>只读 · 无需生成 H5</div>
+        </div>
+        <div class="memory-meta" id="memoryMeta">正在读取记忆层…</div>
+        <div class="stats memory-stats" id="memoryStats"></div>
+        <div class="memory-grid" id="memoryBody"><div class="panel memory-panel memory-empty">正在加载记忆看板。</div></div>
+      </section>
+
       <section class="view" data-view="host">
         <div class="host-hero">
           <div class="host-hero-glyph" id="hostGlyph">QC</div>
@@ -457,7 +499,7 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
       <section class="view" data-view="ia">
         <div class="page-head">
           <div><div class="eyebrow">Information architecture</div><h1>信息架构</h1><p class="page-desc">一条主动作：先看清，再预演，最后才写。</p></div>
-          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-tree"/></svg>4 个一级视图 · 1 条变更流</div>
+          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-tree"/></svg>5 个一级视图 · 1 条变更流</div>
         </div>
         <div class="ia-layout">
           <div class="panel">
@@ -465,6 +507,7 @@ pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.7
             <ul class="tree">
               <li class="root">KOM 部署控制台<ul>
                 <li>总览<ul><li>健康摘要</li><li>宿主接入矩阵</li><li>推荐处理顺序</li></ul></li>
+                <li>记忆看板<ul><li>记忆健康统计</li><li>文件与冷条目</li><li>活跃度与未收口</li></ul></li>
                 <li>宿主<ul><li>列表与筛选</li><li>宿主详情<ul><li>接入概览</li><li>钩子</li><li>配置与路径</li></ul></li></ul></li>
                 <li>变更计划<ul><li>差异预演</li><li>影响与备份</li><li>应用与复核</li></ul></li>
                 <li>信息架构<ul><li>范围与原则</li><li>状态机与安全边界</li></ul></li>
@@ -503,6 +546,7 @@ let state = null;
 let plans = [];
 let currentHost = null;
 let currentPlan = null;
+let memoryLoadSeq = 0;
 let viewSelected = false;
 let toastTimer;
 const $ = s => document.querySelector(s);
@@ -536,9 +580,10 @@ function showView(name) {
   viewSelected = true;
   $$('.view').forEach(v => v.classList.toggle('active', v.dataset.view === name));
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
-  const labels = { overview: '总览', host: '宿主', changes: '变更计划', ia: '信息架构' };
+  const labels = { overview: '总览', memory: '记忆看板', host: '宿主', changes: '变更计划', ia: '信息架构' };
   $('#crumb').textContent = labels[name] || name;
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (name === 'memory') loadMemory();
 }
 
 function hookCell(hook, which) {
@@ -671,6 +716,99 @@ function renderHost(id, navigate = true) {
   if (navigate) showView('host');
 }
 
+function memoryStat(label, value, note, tone = '') {
+  return `<div class="stat ${tone ? 'warn' : ''}"><div class="stat-label">${esc(label)}</div><div class="stat-value ${tone || ''}">${esc(value)}</div><div class="stat-note">${esc(note)}</div></div>`;
+}
+
+function memoryKv(label, value) {
+  return `<div class="memory-kv"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+}
+
+function memoryKvHtml(label, valueHtml) {
+  return `<div class="memory-kv"><span>${esc(label)}</span><b>${valueHtml}</b></div>`;
+}
+
+function memoryChart(days) {
+  const width = 640, height = 110, pad = 4;
+  const max = Math.max(1, ...days.map(day => day.total));
+  const barWidth = (width - pad * 2) / days.length;
+  const bars = days.map((day, i) => {
+    const h = Math.round((day.total / max) * (height - 24));
+    const x = pad + i * barWidth;
+    const y = height - 18 - h;
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(1, barWidth - 2).toFixed(1)}" height="${h}" rx="1.5" class="bar"><title>${esc(`${day.day}：${day.total} 次（search ${day.search}）`)}</title></rect>`;
+  }).join('');
+  const labels = [0, 9, 19, 29].filter(i => days[i]).map(i => {
+    const x = pad + i * barWidth + barWidth / 2;
+    return `<text x="${x.toFixed(1)}" y="${height - 4}" class="axis" text-anchor="middle">${esc(days[i].day.slice(5))}</text>`;
+  }).join('');
+  return `<div class="memory-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="近 ${days.length} 天命令活跃度">${bars}${labels}</svg></div>`;
+}
+
+function renderMemoryData(data) {
+  const m = data.meta, h = data.health;
+  const coldPct = data.life.entries ? Math.round((data.life.cold / data.life.entries) * 100) : 0;
+  $('#memoryMeta').textContent = `${m.project} · ${m.memDir} · MEMVER ${m.ver} · ${m.memFiles} 文件 / ${(m.memBytes / 1024).toFixed(1)}KB${m.unreadable ? ` · ${m.unreadable} 个文件不可读` : ''} · 生成于 ${m.generatedAt}`;
+  $('#memoryStats').innerHTML = [
+    memoryStat('条目总数', data.life.entries, `${data.life.coldDays} 天冷阈值`),
+    memoryStat('冷条目', data.life.cold, `占 ${coldPct}%`, data.life.cold ? 'amber' : ''),
+    memoryStat('已废弃', data.life.deprecated, '同档降权'),
+    memoryStat('待确认', h.pending, '需人工裁定', h.pending ? 'amber' : ''),
+    memoryStat('今日收尾', h.hasLogToday ? '已写' : '未写', h.hasLogToday ? '日志已落' : '用 kom log 补', h.hasLogToday ? '' : 'amber'),
+    memoryStat('展示账行', data.life.searchRows, `近 30 天 recall ${h.recallRows}`),
+  ].join('');
+  const fileRows = data.files.map(row => `<tr><td>${esc(row.name)}</td><td class="num">${esc(row.entries)}</td><td class="num ${row.cold ? 'hot' : ''}">${esc(row.cold)}</td><td class="num">${esc(row.deprecated)}</td><td class="num">${esc(row.undated)}</td><td>${esc(row.lastPresented || '未展示')}</td></tr>`).join('');
+  const coldHtml = data.cold.length
+    ? `<ol class="memory-cold">${data.cold.map(row => `<li><span class="memory-days">${esc(row.days)} 天</span><div><code>${esc(row.file)}:${esc(row.line)}</code><span>${esc(row.text)}</span></div></li>`).join('')}</ol>`
+    : `<p class="memory-empty">无冷条目（阈值 ${esc(data.life.coldDays)} 天；无日期条目无法判龄，未计入）。</p>`;
+  const gapText = h.hasLogToday
+    ? '今日已写日志'
+    : `今日未写日志${h.gap.length ? `（检测到${h.gap.join('、')}，但日志缺失）` : ''}`;
+  const nextHtml = h.next.length
+    ? `<ol class="memory-next">${h.next.map(text => `<li>${esc(text)}</li>`).join('')}</ol>${h.nextMore ? `<p class="memory-empty">…另有 ${esc(h.nextMore)} 条未列出</p>` : ''}`
+    : '<p class="memory-empty">下一步为空</p>';
+  const cap = h.capture;
+  const captureHtml = cap
+    ? memoryKv('最新快照', cap.date)
+      + memoryKv('重跑次数', cap.runs)
+      + memoryKv('变更文件 / 提交', `${cap.files} / ${cap.commits ?? 0}`)
+      + memoryKv('最后刷新', cap.lastAt || '—')
+    : '<p class="memory-empty">无 capture 快照（收尾兜底未跑过）</p>';
+  const last = data.active.lastSearch;
+  const lastHtml = last
+    ? memoryKv('最近一次 search', last.date)
+      + memoryKv('解析规模', `${last.files} 文件 / ${(last.bytes / 1024).toFixed(1)}KB`)
+      + memoryKv('命中条数', last.hits)
+    : '<p class="memory-empty">近 30 天无 search 记录</p>';
+  const activeHtml = data.active.metricRows
+    ? memoryChart(data.active.days)
+    : '<p class="memory-empty">近 30 天无记录（metrics.jsonl 为空：跑过 search / recall / tidy 后才有曲线）</p>';
+  $('#memoryBody').innerHTML = `<div>
+    <div class="panel memory-panel"><h2>文件健康</h2><div class="table-wrap"><table class="memory-table"><thead><tr><th>文件</th><th class="num">条目</th><th class="num">冷</th><th class="num">废弃</th><th class="num">无日期</th><th>最近命中</th></tr></thead><tbody>${fileRows}</tbody></table></div></div>
+    <div class="panel memory-panel"><h2>冷条目（≥${esc(data.life.coldDays)} 天未被检索）· 前 ${esc(data.cold.length)} 条</h2>${coldHtml}</div>
+    <div class="panel memory-panel"><h2>近 30 天活跃度</h2>${activeHtml}${lastHtml}</div>
+  </div><div>
+    <div class="panel memory-panel"><h2>未收口</h2>${memoryKvHtml('今日收尾', `<span class="status ${h.hasLogToday ? 'ok' : 'bad'}">${esc(gapText)}</span>`)}${memoryKv('当前焦点', h.focus || '（空）')}${memoryKv('待确认条目', h.pending)}${memoryKv('无日期条目', `${data.life.undated}（无法判龄）`)}<h2 style="margin-top:18px">下一步</h2>${nextHtml}</div>
+    <div class="panel memory-panel"><h2>Capture 快照</h2>${captureHtml}</div>
+    <div class="panel memory-panel"><h2>口径</h2>${memoryKv('冷条目', '≥阈值且展示账无记录')}${memoryKv('展示账', 'search 命中明细（近 30 天）')}${memoryKv('已废弃', '[已废弃] 标记条目')}${memoryKv('待确认', '[待确认] 行（围栏外）')}<p class="memory-foot" style="margin-top:14px"><b>只读面板</b>：不写记忆层、不入 MEMVER。<br>数据源：MEMVER 指纹、条目解析（与 search 同源）、<code>local/reflect/presented.jsonl</code>、<code>local/reflect/metrics.jsonl</code>、<code>open-loops.md</code>。<br>冷条目只在“有条目内日期且未满阈值 / 未被检索”时判定；无日期条目不参与。</p></div>
+  </div>`;
+}
+
+async function loadMemory() {
+  const seq = ++memoryLoadSeq;
+  $('#memoryMeta').textContent = '正在读取记忆层…';
+  try {
+    const data = await api('/api/ui');
+    if (seq !== memoryLoadSeq) return;
+    renderMemoryData(data);
+  } catch (e) {
+    if (seq !== memoryLoadSeq) return;
+    $('#memoryMeta').textContent = `加载失败：${e.message}`;
+    $('#memoryStats').innerHTML = '';
+    $('#memoryBody').innerHTML = '<div class="panel memory-panel memory-empty">记忆看板加载失败，请点击“重新扫描”重试。</div>';
+  }
+}
+
 function renderState(data) {
   state = data;
   plans = [...data.repairPlans];
@@ -711,8 +849,14 @@ function renderState(data) {
 }
 
 async function refresh() {
-  try { renderState(await api('/api/state')); }
-  catch (e) { notify(e.message); }
+  const activeView = document.querySelector('.view.active')?.dataset.view;
+  if (activeView === 'memory') memoryLoadSeq++;
+  try {
+    const [data, ui] = await Promise.all([api('/api/state'), activeView === 'memory' ? api('/api/ui') : Promise.resolve(null)]);
+    renderState(data);
+    if (ui) renderMemoryData(ui);
+    return true;
+  } catch (e) { notify(e.message); return false; }
 }
 
 document.addEventListener('click', e => {
@@ -738,10 +882,12 @@ document.addEventListener('click', e => {
 
 $('#scanBtn').addEventListener('click', async () => {
   const btn = $('#scanBtn');
+  const activeView = document.querySelector('.view.active')?.dataset.view;
   btn.classList.add('scanning');
   btn.disabled = true;
-  try { await refresh(); notify('扫描完成：状态已按宿主文件重新读取。'); }
-  finally { btn.classList.remove('scanning'); btn.disabled = false; }
+  try {
+    if (await refresh()) notify(activeView === 'memory' ? '扫描完成：宿主与记忆状态已重新读取。' : '扫描完成：状态已按宿主文件重新读取。');
+  } finally { btn.classList.remove('scanning'); btn.disabled = false; }
 });
 
 $('#uninstallBtn').addEventListener('click', async () => {

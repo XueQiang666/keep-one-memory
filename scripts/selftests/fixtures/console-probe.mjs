@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 
 import { createConsoleServer } from '../../lib/console.mjs';
+import { todayStr } from '../../lib/base.mjs';
 
 const home = process.env.KOM_HOME;
 const tools = process.env.KOM_TOOLS_HOME;
@@ -40,6 +41,8 @@ try {
 
   const noToken = await request('/api/state');
   result.checks.noToken = noToken.status === 401;
+  const noUiToken = await request('/api/ui');
+  result.checks.noUiToken = noUiToken.status === 401;
   const badHostStatus = await new Promise((resolve, reject) => {
     const u = new URL(base);
     const req = http.request({
@@ -66,6 +69,21 @@ try {
   const stateRes = await request('/api/state', { token });
   const state = await stateRes.json();
   result.checks.state = stateRes.status === 200 && state.hosts.some(h => h.id === 'qoder-cn');
+
+  const uiRes = await request('/api/ui', { token });
+  const ui = await uiRes.json();
+  result.checks.ui = uiRes.status === 200 && ui.meta?.project === path.basename(process.cwd())
+    && Array.isArray(ui.files) && Array.isArray(ui.cold) && Array.isArray(ui.active?.days)
+    && typeof ui.health?.hasLogToday === 'boolean';
+  result.checks.uiNoStore = uiRes.headers.get('cache-control') === 'no-store';
+  if (!result.checks.ui) throw new Error(`/api/ui failed: ${uiRes.status} ${JSON.stringify(ui)}`);
+  const logPath = path.resolve(ui.meta.root, ui.meta.memDir, 'log', `${todayStr()}.md`);
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  fs.writeFileSync(logPath, `# ${todayStr()} 工作日志\n\n## 完成\n- 控制台动态看板探针\n`);
+  const refreshedUiRes = await request('/api/ui', { token });
+  const refreshedUi = await refreshedUiRes.json();
+  result.checks.uiRefreshes = refreshedUiRes.status === 200 && refreshedUi.health.hasLogToday === true;
+
   result.checks.skillTargets = ['workbuddy-ai', 'qoder', 'trae', 'trae-cn', 'dsh'].every(id => {
     const host = state.hosts.find(h => h.id === id);
     return host && host.skill.label !== '不适用';

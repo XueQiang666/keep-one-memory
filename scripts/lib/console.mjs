@@ -22,6 +22,7 @@ import {
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { applyHostChanges, hostConflict } from './host-write.mjs';
+import { collectUiData } from './ui.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_PLANS = 20;
@@ -219,6 +220,12 @@ function publicPlan(plan) {
   };
 }
 
+export function collectConsoleUiState() {
+  const proj = findProject(CWD);
+  if (!proj) throw userError('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
+  return collectUiData(proj);
+}
+
 export function collectConsoleState() {
   const proj = findProject(CWD);
   const records = collectHostRecords(proj);
@@ -373,6 +380,10 @@ export function createConsoleServer(opts = {}) {
       if (req.headers['x-kom-token'] !== token) return sendJson(res, 401, { error: '缺少或无效的控制台令牌' });
       if (req.method === 'GET' && url.pathname === '/api/state') {
         sendJson(res, 200, collectConsoleState());
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/ui') {
+        sendJson(res, 200, collectConsoleUiState());
         return;
       }
       if (req.method === 'POST' && (url.pathname === '/api/plan' || url.pathname === '/api/apply')) {
