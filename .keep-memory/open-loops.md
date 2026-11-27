@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] Matt Pocock 初始化与 issue 规范迁移已推送 ddb2115；K-D01–K-D03 待用户令开工（2026-11-27）
+- [ ] K-D01–K-D03 已修复 0.0.92；下一步等用户令推送或继续 lens 整改（2026-11-27）
 
 ## 下一步
 - （接自焦点 2026-11-27）WorkBuddy 付费技能适配分析完成：暂不上架；下一步等用户令，先向平台确认 Node/本地文件/云端边界，再评估 WorkBuddy 专用窄包与隐私授权方案。
@@ -53,7 +53,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.91（写者登记真实写盘点收敛）；功能提交 e8c6d90 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
+- 版本 0.0.92（K-D01–K-D03 已落地）；上一版本功能提交 e8c6d90 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）

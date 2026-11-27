@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
 import { tryAcquireLock, lockFileFor } from '../lib/lock.mjs';
 import { appendMetric } from '../lib/metrics.mjs';
 import { writeRecord } from '../lib/pending.mjs';
@@ -33,6 +33,21 @@ function G140() {
   const doctor = kom(['doctor'], s);
   assertIncludes('RT-5 doctor 给观测账修复指引', doctor.out, '观测健康：metrics 写失败 1');
   assert('RT-5 健康旁路不改变 doctor 退出码', doctor.code === 0, doctor.out + doctor.err);
+  assertIncludes('K-D01 只有健康告警时汇总警告数', doctor.out, '问题 0 项 / 警告 1 条');
+  assert('K-D01 只有健康告警时 ! 行数与警告数相等', (doctor.out.match(/^! /gm) || []).length === 1, doctor.out);
+
+  const cleanDoctor = kom(['doctor'], base());
+  assert('K-D01 无告警时仍退出 0', cleanDoctor.code === 0, cleanDoctor.out + cleanDoctor.err);
+  assertIncludes('K-D01 无告警时不输出 0/0 汇总', cleanDoctor.out, '体检通过：未发现问题');
+  assert('K-D01 无告警时不输出问题/警告汇总', !cleanDoctor.out.includes('问题 0 项 / 警告 0 条'), cleanDoctor.out);
+
+  const mixed = base();
+  fs.mkdirSync(path.join(MEM(mixed), 'local', 'reflect', 'metrics.jsonl'), { recursive: true });
+  fs.rmSync(path.join(MEM(mixed), '.gitattributes'));
+  const mixedDoctor = kom(['doctor'], mixed);
+  assert('K-D01 阻断问题仍退出 1', mixedDoctor.code === 1, mixedDoctor.out + mixedDoctor.err);
+  assertIncludes('K-D01 混合场景分别汇总问题与警告', mixedDoctor.out, '问题 1 项 / 警告 1 条');
+  assert('K-D01 混合场景 ! 行数与两项汇总相加相等', (mixedDoctor.out.match(/^! /gm) || []).length === 2, mixedDoctor.out);
 
   const improve = kom(['improve'], s);
   assertIncludes('RT-5 improve 消费观测健康证据', improve.out, 'IMP-OBS-HEALTH');
@@ -757,8 +772,112 @@ function G148() {
   }
 }
 
+function G160() {
+  group('K-D03 登记册 remote/定位漂移对账');
+
+  const s = base();
+  const actualRemote = 'https://example.invalid/actual.git';
+  spawnSync('git', ['remote', 'add', 'origin', actualRemote], { cwd: s.proj, encoding: 'utf8' });
+  write(path.join(MEM(s), 'INDEX.md'), '# 项目索引\n\n## 一句话定位\n\n- 登记册漂移测试项目\n');
+  const reg = path.join(s.home, 'projects.md');
+  const insertRow = (lines, row) => {
+    lines.splice(lines.findIndex(l => l.includes('keep-one-memory:projects:end')), 0, row);
+    return lines;
+  };
+  let lines = (read(reg) || '').split(/\r?\n/);
+  const lineNo = lines.findIndex(l => l.includes(`| ${path.basename(s.proj)} |`)) + 1;
+  const doctor = kom(['doctor'], s);
+  assert('K-D03 登记册漂移只告警不阻断', doctor.code === 0, doctor.out + doctor.err);
+  assertIncludes('K-D03 点名登记册行号', doctor.out, `projects.md:${lineNo}`);
+  assertIncludes('K-D03 对比登记 remote 与实际 remote', doctor.out, actualRemote);
+  assertIncludes('K-D03 定位缺失给建议值', doctor.out, '定位缺失');
+  assertIncludes('K-D03 建议值来自 INDEX', doctor.out, '登记册漂移测试项目');
+
+  const cells = lines[lineNo - 1].split('|');
+  cells[3] = ` ${actualRemote} `;
+  cells[5] = ' 登记册漂移测试项目 ';
+  lines[lineNo - 1] = cells.join('|');
+  write(reg, lines.join('\n'));
+  const fixed = kom(['doctor'], s);
+  assert('K-D03 修正登记册后告警消失', !fixed.out.includes('全局登记册漂移'), fixed.out);
+
+  const uninit = path.join(s.dir, 'uninitialized-drift-project');
+  const uninitRemote = 'https://example.invalid/uninitialized.git';
+  fs.mkdirSync(path.join(uninit, '.keep-memory'), { recursive: true });
+  spawnSync('git', ['init', '-q'], { cwd: uninit, encoding: 'utf8' });
+  spawnSync('git', ['remote', 'add', 'origin', uninitRemote], { cwd: uninit, encoding: 'utf8' });
+  lines = insertRow((read(reg) || '').split(/\r?\n/),
+    `| uninitialized-drift-project | ${uninit} | - | .keep-memory | - | ${TODAY} |`);
+  write(reg, lines.join('\n'));
+  const uninitDoctor = kom(['doctor'], s);
+  assertIncludes('K-D03 路径存在但未初始化仍核对 remote', uninitDoctor.out, uninitRemote);
+
+  lines = lines.map(l => l.includes('| uninitialized-drift-project |')
+    ? l.replace(/\| - \| \.keep-memory \| - \|/, `| ${uninitRemote} | .keep-memory | - |`)
+    : l);
+  const nested = path.join(s.proj, 'nested-drift-project');
+  fs.mkdirSync(path.join(nested, '.keep-memory'), { recursive: true });
+  write(path.join(nested, '.keep-memory', 'INDEX.md'), '# 嵌套项目索引\n');
+  lines = insertRow(lines, `| nested-drift-project | ${nested} | - | .keep-memory | - | ${TODAY} |`);
+  write(reg, lines.join('\n'));
+  const nestedDoctor = kom(['doctor'], s);
+  assert('K-D03 嵌套目录不继承父仓库 remote', !nestedDoctor.out.includes('nested-drift-project'), nestedDoctor.out);
+
+  spawnSync('git', ['remote', 'remove', 'origin'], { cwd: s.proj, encoding: 'utf8' });
+  lines = lines.map(l => l.includes(`| ${path.basename(s.proj)} |`)
+    ? l.replace(/\| [^|]+ \| \.keep-memory \|/, '| - | .keep-memory |')
+    : l);
+  const missing = path.join(s.dir, 'missing-drift-project');
+  lines = insertRow(lines,
+    `| missing-drift-project | ${missing} | https://example.invalid/missing.git | .keep-memory | - | ${TODAY} |`);
+  const nonGit = path.join(s.dir, 'non-git-drift-project');
+  fs.mkdirSync(path.join(nonGit, '.keep-memory'), { recursive: true });
+  write(path.join(nonGit, '.keep-memory', 'INDEX.md'), '# 非 Git 项目索引\n');
+  lines = insertRow(lines,
+    `| non-git-drift-project | ${nonGit} | https://example.invalid/non-git.git | .keep-memory | - | ${TODAY} |`);
+  write(reg, lines.join('\n'));
+  const noFalse = kom(['doctor'], s);
+  assert('K-D03 无 remote、路径缺失与非 Git 项目不误报', !noFalse.out.includes('全局登记册漂移'), noFalse.out);
+}
+
+function G161() {
+  group('K-D02 tidy 与开场上限条数口径');
+
+  const withNext = (items) => tidySandbox([
+    '# 未竟事项', '', '## 当前焦点', '', '- [ ] 当前事项', '',
+    '## 下一步', '', ...items, '', '## 悬而未决', '',
+  ].join('\n'));
+
+  {
+    const s = withNext(Array.from({ length: 23 }, (_, i) => `- [ ] 短待办 ${i + 1}`));
+    const before = read(path.join(MEM(s), 'open-loops.md'));
+    const r = kom(['tidy', '--dry-run'], s);
+    assert('K-D02 短条目多数仍退出 0', r.code === 0, r.out + r.err);
+    assertIncludes('K-D02 报告下一步条数超限', r.out, '条数超限：23 条 > 开场上限 12 条');
+    assertIncludes('K-D02 给出语义收敛候选', r.out, '需语义收敛候选');
+    assert('K-D02 不再无条件报告无需瘦身', !r.out.includes('接力棒无需瘦身：'), r.out);
+    assert('K-D02 预演不改接力棒', read(path.join(MEM(s), 'open-loops.md')) === before);
+    assert('K-D02 预演不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
+  }
+
+  {
+    const items = ['- [x] 已完成待办', ...Array.from({ length: 22 }, (_, i) => `- [ ] 短待办 ${i + 1}`)];
+    const r = kom(['tidy', '--dry-run'], withNext(items));
+    assertIncludes('K-D02 有机械转存候选时仍报原始条数超限', r.out, '条数超限：23 条 > 开场上限 12 条');
+    assertIncludes('K-D02 机械转存与条数告警同时存在', r.out, '转出 1 条');
+    const candidateLine = r.out.split(/\r?\n/).find(l => l.includes('需语义收敛候选')) || '';
+    assert('K-D02 语义候选排除已完成项', !candidateLine.includes('已完成待办'), candidateLine);
+  }
+
+  {
+    const r = kom(['tidy', '--dry-run'], withNext(Array.from({ length: 12 }, (_, i) => `- [ ] 短待办 ${i + 1}`)));
+    assertIncludes('K-D02 12 条以内仍报告无需瘦身', r.out, '接力棒无需瘦身：');
+    assert('K-D02 12 条以内不报条数超限', !r.out.includes('条数超限'), r.out);
+  }
+}
+
 export const groups = [
   { n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }, { n: 143, fn: G143 },
   { n: 144, fn: G144 }, { n: 145, fn: G145 }, { n: 146, fn: G146 }, { n: 147, fn: G147 },
-  { n: 148, fn: G148 },
+  { n: 148, fn: G148 }, { n: 160, fn: G160 }, { n: 161, fn: G161 },
 ];

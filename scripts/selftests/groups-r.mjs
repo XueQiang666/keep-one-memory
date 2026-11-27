@@ -190,7 +190,7 @@ function G110() {
     write(lvPath, JSON.stringify(lv));
     const r = kom(['doctor'], s);
     assert('B13 doctor 报读侧超期（>7 天）', /读侧 \d+ 天未跑/.test(r.out), r.out + r.err);
-    assert('B13 超期只提示不阻断（doctor 仍绿）', r.code === 0 && /体检通过/.test(r.out), r.out + r.err);
+    assert('B13 超期只提示不阻断（doctor 仍绿）', r.code === 0 && /问题 0 项 \/ 警告 1 条/.test(r.out), r.out + r.err);
   }
 
   // B14 fail-open：记忆层没有 INDEX 时找不到项目，boot 也不能让会话起不来

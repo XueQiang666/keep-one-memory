@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, todayStr, userError, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -16,7 +16,8 @@ import { collectDrift, formatDriftItem } from './drift.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { HOOK_TARGETS, inspectHookTarget, presentTargets } from './hooks.mjs';
 import { runtimeForEntry } from './receipts.mjs';
-import { inspectRegistry } from './registry-read.mjs';
+import { gitRun } from './git.mjs';
+import { inspectRegistry, projectPitch } from './registry-read.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
@@ -162,6 +163,23 @@ export function dirManifest(root) {
   return { man, unreadable };
 }
 
+function registryDrift(rows) {
+  const out = [];
+  for (const row of rows) {
+    if (row.status !== 'active' && row.status !== 'uninitialized') continue;
+    const top = gitRun(row.root, ['rev-parse', '--show-toplevel']);
+    const actualRemote = top && samePath(top, row.root)
+      ? sanitizeGitRemote(gitRun(row.root, ['remote', 'get-url', 'origin']) || '')
+      : '';
+    if (actualRemote && row.remote !== actualRemote) out.push({ kind: 'remote', row, actual: actualRemote });
+    if ((!row.pitch || row.pitch === '-') && !row.pitch.includes('[已归档]')) {
+      const pitch = projectPitch(path.join(row.root, row.mem));
+      if (pitch) out.push({ kind: 'pitch', row, actual: pitch });
+    }
+  }
+  return out;
+}
+
 export function cmdDoctor(args = {}) {
   if (args.flags && args.flags.team && args.flags['fix-credentials']) {
     throw userError('--team 与 --fix-credentials 不能同时使用：前者只读，后者写全局登记册');
@@ -170,7 +188,9 @@ export function cmdDoctor(args = {}) {
   // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
   if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
   let issues = 0;
+  let warnings = 0;
   const bad = (m) => { warn(m); issues++; };
+  const caution = (m) => { warn(m); warnings++; };
   if (args.flags && args.flags['fix-credentials']) {
     if (!exists(GLOBAL_HOME)) bad(`全局记忆不存在（${GLOBAL_HOME}），无法修复 remote 凭据`);
     else {
@@ -333,6 +353,13 @@ export function cmdDoctor(args = {}) {
     } else {
       ok('全局登记册 remote 凭据扫描通过');
     }
+    for (const item of registryDrift(registry.rows)) {
+      if (item.kind === 'remote') {
+        caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} remote「${item.row.remote}」≠ 实际「${item.actual}」`);
+      } else {
+        caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} 定位缺失，建议「${item.actual}」`);
+      }
+    }
   }
 
   // 4) 项目层（当前目录向上）
@@ -341,7 +368,7 @@ export function cmdDoctor(args = {}) {
     ok(`项目记忆：${proj.memDir}`);
     const obsHealth = readHealth(proj);
     if (obsHealth.issues.length) {
-      warn(`观测健康：${formatHealthIssues(obsHealth)}`);
+      caution(`观测健康：${formatHealthIssues(obsHealth)}`);
       info('修复：检查 local/reflect/ 下对应账本的权限、目录占位、并发锁与坏 JSONL 行；主命令不受影响，修复后可删除 local/reflect/health.jsonl 清空观测');
     } else {
       info(`观测健康（近 ${obsHealth.days} 天）：跳写 0 · 写失败 0 · 当前坏行 0 · 不可读 0`);
@@ -372,13 +399,13 @@ export function cmdDoctor(args = {}) {
       // 从未记账 = 最普遍的空通道：技能装了、hook 没装。只在「有记账且过期」时说话，
       // 等于新项目永远听不到提示。空脚手架不报——刚 init 全是模板，先让用户开始记东西。
       if (hasRealMemory(proj.memDir)) {
-        warn('读侧从未记账：hook 未装，或开场 recall/boot 被忽略 → kom hook install'
+        caution('读侧从未记账：hook 未装，或开场 recall/boot 被忽略 → kom hook install'
           + '（也可每次开场手动 kom recall；确认不用 hook 可忽略此提示）');
       }
     } else {
       const gap = Math.floor((Date.now() - readTs) / DAY_MS);
       if (gap > HOOK_STALE_DAYS) {
-        warn(`读侧 ${gap} 天未跑（最近 ${new Date(readTs).toISOString().slice(0, 10)} · kom ${(lv.readCmd || lv.cmd) || 'recall'}）：`
+        caution(`读侧 ${gap} 天未跑（最近 ${new Date(readTs).toISOString().slice(0, 10)} · kom ${(lv.readCmd || lv.cmd) || 'recall'}）：`
           + 'hook 可能未装或被忽略 → kom hook install；确认不用 hook 可忽略此提示');
       }
     }
@@ -447,9 +474,9 @@ export function cmdDoctor(args = {}) {
     else info('当前位置不在项目记忆内（全局检查照常）');
   }
 
-  if (issues) {
-    warn(`发现 ${issues} 项问题，见上方 ! 行`);
-    process.exitCode = 1;
+  if (issues || warnings) {
+    info(`问题 ${issues} 项 / 警告 ${warnings} 条，见上方 ! 行`);
+    if (issues) process.exitCode = 1;
   } else {
     ok('体检通过：未发现问题');
   }

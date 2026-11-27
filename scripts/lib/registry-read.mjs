@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { GLOBAL_HOME, readText, remoteHasCredentials, sanitizeGitRemote } from './base.mjs';
+import { GLOBAL_HOME, isPlaceholderLine, readText, remoteHasCredentials, sanitizeGitRemote, stripComments } from './base.mjs';
 import { markerBlock } from './markdown.mjs';
 
 // 登记、退册与生命周期读取共用同一行判定；分隔行、表头与 HTML 注释不算数据。
@@ -61,6 +61,14 @@ export function inspectRegistry(md) {
     outside: rows.filter(r => !r.inside).length,
     hasBlock: !!parsed.block,
   };
+}
+
+export function projectPitch(memDir) {
+  const idx = stripComments(readText(path.join(memDir, 'INDEX.md')) || '');
+  const sec = idx.match(/##\s*一句话定位([\s\S]*?)(?=\n##\s|$)/);
+  if (!sec) return '';
+  const firstPitchLine = sec[1].split(/\r?\n/).map(l => l.trim()).filter(l => l && !isPlaceholderLine(l))[0];
+  return firstPitchLine ? (firstPitchLine.length > 40 ? `${firstPitchLine.slice(0, 40)}…` : firstPitchLine) : '';
 }
 
 export function sanitizeProjectsRegistry(md) {

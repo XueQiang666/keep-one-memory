@@ -580,12 +580,33 @@ export function cmdTidy(args) {
   const lg = tidyLogs(proj, { dryRun: dry });
   const tb = trimLoopsBudget(proj, { dryRun: dry, label: 'tidy' });
   if (!r) warn('open-loops.md 不存在，无棒可瘦');
+  const st = loopsStats(proj);
+  const nextCap = cfgInt(proj, 'budget.nextInjectItems');
+  const countOver = !!st && st.next > nextCap;
+  if (countOver) {
+    warn(`「下一步」条数超限：${st.next} 条 > 开场上限 ${nextCap} 条；条数超限本身不自动转存，需语义收敛`);
+    const md = readText(path.join(proj.memDir, 'open-loops.md')) || '';
+    const lines = md.split(/\r?\n/);
+    const fenced = fenceStates(lines);
+    const sec = sectionBounds(lines, /^##\s*下一步/, fenced);
+    const cutoff = todayStr(new Date(Date.now() - tidyDays(proj) * DAY_MS));
+    const candidates = sec
+      ? itemBlocks(lines, sec.start, sec.end, fenced)
+        .filter(b => {
+          const first = b.text.split(/\r?\n/)[0].trim();
+          if (DONE_CHECKBOX_RE.test(first)) return false;
+          const snapshot = first.match(/^(?:-|\d+\.)\s*（接自焦点\s*(\d{4}-\d{2}-\d{2})/);
+          return !(snapshot && snapshot[1] <= cutoff);
+        })
+        .slice(0, 5).map(b => b.text.split(/\r?\n/)[0].trim())
+      : [];
+    if (candidates.length) info(`需语义收敛候选：${candidates.join('；')}`);
+  }
   if (r && !r.moved && !r.degraded && !tb.moved) {
-    const st = loopsStats(proj);
     if (st && st.bytes > loopsHardBytes(proj)) {
       // 焦点 / 悬而未决 / 单条超预算的大条目不在机械可搬范围：如实点名，不能宣称「在硬预算内」
       warn(`接力棒无需机械瘦身，但 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余在「当前焦点 / 悬而未决」或不可机械搬的大条目，语义压缩放在收尾`);
-    } else {
+    } else if (!countOver) {
       info(`接力棒无需瘦身：完成态勾行、超 ${days} 天的「接自焦点」快照与现场条目均无，体积在 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算内`);
     }
     if (st) info(`当前体积 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（${(st.nextBytes / 1024).toFixed(1)}KB）`);
