@@ -167,7 +167,7 @@ kom 注册表有 8 家（Claude Code / Codex CLI / ZCode / Gemini CLI / opencode
 ### 3.8 易用性与文档生态：最不像"产品"的两维
 
 - 安装：kom 要 node + 手工 junction（Windows）+ `init --global` / `init` / `recall` 三步 + 记 20 条命令。claude-mem 一条 `npx claude-mem install` 重启即用；Basic Memory `uv tool install` + 一段 MCP 配置；MemPalace `uv tool install` + `init` + `mine`。kom 的"零 npm install"只在**依赖**上赢，在**操作步数**上输。
-- 文档：kom 的深度罕见（`SKILL.md` 427 行 + `references/` **8 篇** + `docs/plan` 6 篇 + `docs/issue` 10 篇 + 自测 7,814 行 + 缺陷台账 + 验收口径），但**窄**：正文中文为主（`README.en.md` 有 125 行英文，但 `SKILL.md` 与条目模板无英文）、无文档站、无上手教程、无示例库、无 release 渠道（`package.json` 仍是 `private: true`）、无社区。
+- 文档：kom 的深度罕见（`SKILL.md` 427 行 + `references/` **8 篇** + `docs/plan` 6 篇 + `.scratch/archive` 10 篇 + 自测 7,814 行 + 缺陷台账 + 验收口径），但**窄**：正文中文为主（`README.en.md` 有 125 行英文，但 `SKILL.md` 与条目模板无英文）、无文档站、无上手教程、无示例库、无 release 渠道（`package.json` 仍是 `private: true`）、无社区。
 - 生态量级：MemPalace 60.6k★、claude-mem 36k–90k★、mem0 ~48k★、Basic Memory 4k+★；kom 0 外部用户、单作者。
 
 这不是"再多写点文档"能解决的，是**分发与本地化**问题（见 P2-1）。
@@ -198,7 +198,7 @@ kom 注册表有 8 家（Claude Code / Codex CLI / ZCode / Gemini CLI / opencode
 
 ## 五、优化方向（按优先级）
 
-> 本轮（P0）的落地设计与排期已拆出：`docs/plan/2026-11-17-p0-optimization-design.md`（方案取舍/风险/成功标准）与 `docs/issue/2026-11-17-00-p0-optimization-backlog.md`（9 张卡，组 89–92、96–100）。本节保留横向对比与优先级依据。
+> 本轮（P0）的落地设计与排期已拆出：`docs/plan/2026-11-17-p0-optimization-design.md`（方案取舍/风险/成功标准）与 `.scratch/archive/2026-11-17-00-p0-optimization-backlog.md`（9 张卡，组 89–92、96–100）。本节保留横向对比与优先级依据。
 
 排序原则：**先兑现承诺（写侧不断链）→ 再让能力可证明（评测）→ 再提召回（归一化 + BM25）→ 再补规模与工具面**。P0/P1 不需要引入 MCP / 向量 / sqlite 任一基建；C 类为条件项，未达触发值不启动。
 
@@ -244,7 +244,7 @@ kom 注册表有 8 家（Claude Code / Codex CLI / ZCode / Gemini CLI / opencode
 - **预期收益**：补上跨时间推理这一整类查询；降低旧结论误召回；不引入图库、不改变默认语义（11-12 纪律 4）。
 - **衡量指标**：`--as-of` 查询集准确率 ≥90%；已废弃条目进 top5 次数 = 0（沿用验收标准 4）；冲突/重复结论候选数下降 ≥50%；`[待确认]` 平均存活天数下降。
 - **规模**：中（2 卡）。
-- **落地（2026-11-17）**：按本方案完成，见 `docs/issue/2026-11-17-01-p1-1-time-validity-backlog.md`（组 93–94）。实现期确认两条粒度：decisions.md 走 ADR 模式，有效期是**节级**（`###` 一节一个区间）；`supersedes` 目标标 `[已废弃]` 后指纹会变，故按「剥标记后指纹」二次比对，避免按建议标记反而误报悬空。`--as-of` 与 `--since/--until` 叠加时两者都生效（无日期条目仍被 since 排除）。
+- **落地（2026-11-17）**：按本方案完成，见 `.scratch/archive/2026-11-17-01-p1-1-time-validity-backlog.md`（组 93–94）。实现期确认两条粒度：decisions.md 走 ADR 模式，有效期是**节级**（`###` 一节一个区间）；`supersedes` 目标标 `[已废弃]` 后指纹会变，故按「剥标记后指纹」二次比对，避免按建议标记反而误报悬空。`--as-of` 与 `--since/--until` 叠加时两者都生效（无日期条目仍被 since 排除）。
 
 ### P1-2 记忆可视化（只读单页）
 
@@ -262,7 +262,7 @@ kom 注册表有 8 家（Claude Code / Codex CLI / ZCode / Gemini CLI / opencode
 - **衡量指标**：@20k 热态 P95 <500ms；MEMVER 写路径 <300ms；缓存可删后功能完整（回归全绿）；自测覆盖的失效场景 0 漏检。
 - **触发值**：@20k 热态 P95 >500ms **或** MEMVER 写路径 >300ms。
 - **规模**：小（1 卡：压测夹具 + 观测口径；若触发，索引另计 1 卡）。
-- **落地（2026-11-17）**：按本方案完成，见 `docs/issue/2026-11-17-03-p1-3-scale-bench-backlog.md`（组 101）。本机实测 1k→5k→20k 热读 p95 = 16–19 / 38–42 / **115–134ms**（三次运行），MEMVER 写 5 / 5 / **10–11ms**，**未触发索引**（阈值 500 / 300ms）——按 D-18 纪律不做缓存。口径限制写进卡尾：冷读是下界（OS 页缓存不可移植清空）、单词查询、夹具条目偏短（20k ≈ 1.1MB）。
+- **落地（2026-11-17）**：按本方案完成，见 `.scratch/archive/2026-11-17-03-p1-3-scale-bench-backlog.md`（组 101）。本机实测 1k→5k→20k 热读 p95 = 16–19 / 38–42 / **115–134ms**（三次运行），MEMVER 写 5 / 5 / **10–11ms**，**未触发索引**（阈值 500 / 300ms）——按 D-18 纪律不做缓存。口径限制写进卡尾：冷读是下界（OS 页缓存不可移植清空）、单词查询、夹具条目偏短（20k ≈ 1.1MB）。
 
 ### C1 只读 MCP 适配器（条件项）
 

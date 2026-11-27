@@ -1,10 +1,10 @@
 # P0 优化设计（2026-11-17）
 
 > 上游：`docs/plan/2026-11-17-competitive-analysis.md` §五（P0-1 / P0-2 / P0-3）
-> 下游：`docs/issue/2026-11-17-00-p0-optimization-backlog.md`（9 张卡）
+> 下游：`.scratch/archive/2026-11-17-00-p0-optimization-backlog.md`（9 张卡）
 > 范围：仅 P0 三项。P1（时间有效性 / UI / 规模实测）、C（MCP / 语义索引）、P2（分发 / 团队）不在本轮。
 > 阶段：**P0 九卡已全部实现（2026-11-17，工作树未提交）**；设计基线 HEAD `70e8a22`（0.0.29）。
-> 落地偏差、实测值与负向探针结果逐卡记在 `docs/issue/2026-11-17-00-p0-optimization-backlog.md` 卡尾。
+> 落地偏差、实测值与负向探针结果逐卡记在 `.scratch/archive/2026-11-17-00-p0-optimization-backlog.md` 卡尾。
 
 ---
 

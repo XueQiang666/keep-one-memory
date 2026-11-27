@@ -201,7 +201,7 @@ function G131() {
   // ---------- B42：config.defaults.json 计入交付物 ----------
   assert('B42 config.defaults.json 计入交付物', isDeliverable('config.defaults.json') === true, '');
   assert('B42 非交付物仍被排除',
-    isDeliverable('docs/issue/x.md') === false && isDeliverable('README.md') === false
+    isDeliverable('.scratch/archive/x.md') === false && isDeliverable('README.md') === false
     && isDeliverable('CHANGELOG.md') === false, '');
   {
     const s = sandbox({ git: true });

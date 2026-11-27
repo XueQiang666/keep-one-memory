@@ -1,4 +1,4 @@
-// groups-n.mjs — P2-1 分发与本地化的验收组（组 103 起；排期卡见 docs/issue/2026-11-18-00-p2-1-distribution-backlog.md）
+// groups-n.mjs — P2-1 分发与本地化的验收组（组 103 起；排期卡见 .scratch/archive/2026-11-18-00-p2-1-distribution-backlog.md）
 // 独立文件：groups-f 已 57KB、groups-m 是文档契约组，分发面用例单独放，避免把 60KB 体积契约顶破。
 import fs from 'node:fs';
 import path from 'node:path';

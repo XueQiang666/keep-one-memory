@@ -244,7 +244,7 @@
 - **G1 批次子命令补写者登记**：`batch new` / `batch add` / `batch residue`（两分支）写记忆层却不登记写者，非 git 项目里“今天有记忆写入却没写日志”就没有任何机械证据，收尾断链提醒永不响。现在三个子命令各补 `markWriter(proj, 'batch', 'memory')`。
 - **B10 观测落盘四账各自独立 try**：`cmdSearch` 末尾原先把 metrics / presented / engine / misses 四本账共用一个 `try{}catch{}`——metrics 一坏，后面的漏检起账被一起吃掉（零命中时该起账却没起）。现在四本账各自独立 try（`observe(label, fn)`），失败默认静默，仅 `KOM_DEBUG=1` 时写一行 stderr 留痕。
 - **自测**：组 124 新增 E1/E2 源码守卫与四进程并发夹具（账本每行合法 JSON、同日同因仍去重）；组 129 新增非 git 场景 G1（batch new/add/residue 各自重建写者登记、status 报断链；初放 groups-f.mjs 顶出 60KB 上限，故独立成组）；组 126 新增 B10 负向探针（metrics.jsonl 目录占位时漏检账照落、默认静默、DEBUG 轮留痕）；组 117 依赖白名单登记 `hits → lock` 与新增的 `engine → lock` 边。全量自测 3043 通过 / 0 失败，`npm run check` 89/89。
-- **文档**：`docs/issue/2026-11-21-00-bug-arch-backlog.md` 批三四卡勾核。
+- **文档**：`.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 批三四卡勾核。
 
 ## 0.0.66 — 2026-11-21
 
@@ -255,7 +255,7 @@
 - **B77 完成态判定单点**：新增 `doneState(line)`（`scripts/lib/loops.mjs`）只认 `- [x]` 复选框契约，正文含 ✅ 不再等于整条焦点完成。`setFocus` 归档判定与 `nextBodies` 判重两处同用该单点；`batchSubDone` 全完成水位行改为写 `- [x]`（`scripts/lib/batch.mjs`），换防时进当日 log。修复前 `… W1 ✅ → 下一步 W2` 被误当完成态，W2 随快照沉进 log、“下一步”丢失未竟项。
 - **B45 决策解析同源**：`enumerateEntries`（`scripts/lib/lifecycle.mjs`）对 `decisions.md` 传 `{ adr: true }`，与 `searchMemory` 的 ADR 解析同一口径。修复前一条决策被拆成标题＋每行正文，`kom reflect --cold` 的指纹与 `search` 展示账对不上（展示过仍判冷、search id 读回报未命中），`kom ui` 决策条目数按行虚高。
 - **自测**：组 32 新增 F1/F4 围栏夹具（负向探针：修复前分别只搬 1 / 搬 3 条，修复后 2 / 2 条，断言围栏成对、示例未进归档）；组 82 新增 B45 同源组（ADR 冷计数、search id 读回、ui 计数）；既有反馈#9 断言按 B77 翻转（`- [ ]` 含 ✅ 进“下一步”，`- [x]` 仍转 log）并补连续换防不重复。
-- **文档**：`docs/issue/2026-11-21-00-bug-arch-backlog.md` 批一四卡勾核，改动与验收证据写在各自卡下；`research/kom-bug-arch-audit_final.md` 无口径变化。
+- **文档**：`.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 批一四卡勾核，改动与验收证据写在各自卡下；`research/kom-bug-arch-audit_final.md` 无口径变化。
 
 ## 0.0.65 — 2026-11-21
 
@@ -424,7 +424,7 @@
 ### 修复：评审批二（CR-4 门闩容错 + 审计账本更正）
 
 - **F-20 门闩容错**（组 115）：`lock.withGate` 的 `finally` 不再裸抛 `rmdirSync`——`ENOENT`（已清掉）/`EPERM`/`EACCES`/`EBUSY`/`ENOTEMPTY` 只向 stderr 提示「门闩残留，需人工清理」，白名单外错误照抛；残留门闩走「EEXIST → 保守拒写 + 人工清理」，不自愈。`withGate` 与 `isTolerableGateError` 导出作为测试缝（action 内塞哨兵复现 ENOTEMPTY + 白名单谓词断言）。
-- **审计账本更正**：`docs/issue/2026-11-15-00-deep-audit.md` 头行改为逐项可核对口径；更正 F-13（0.0.49 才修）、F-20（0.0.30 误记已修，0.0.50 实修）；F-14 拆 F-14a（已修）/ F-14b（usage 漂移，CR-8 未修）；遗留更新为 F-14b / F-26。
+- **审计账本更正**：`.scratch/archive/2026-11-15-00-deep-audit.md` 头行改为逐项可核对口径；更正 F-13（0.0.49 才修）、F-20（0.0.30 误记已修，0.0.50 实修）；F-14 拆 F-14a（已修）/ F-14b（usage 漂移，CR-8 未修）；遗留更新为 F-14b / F-26。
 - 自测：组 115（6 断言）；全量 2777 通过 / 0 失败（2184 次 kom 子进程，189.7s），check 79/79。
 
 ## 0.0.49 — 2026-11-18
@@ -680,7 +680,7 @@ P1-3 规模实测（组 101）：把「过万条目到底行不行」从感觉�
 
 ## 0.0.30 — 2026-11-16
 
-深度审计修复批（docs/issue/2026-11-15-00-deep-audit.md，F 批 16 项 + AF-3/AF-4）：config 写侧契约、跨机器对账 fail-closed、行尾契约、空格与中文路径、附赠信号锁。
+深度审计修复批（.scratch/archive/2026-11-15-00-deep-audit.md，F 批 16 项 + AF-3/AF-4）：config 写侧契约、跨机器对账 fail-closed、行尾契约、空格与中文路径、附赠信号锁。
 
 - **config 写侧入契约（F-01/F-02）**：`config set/unset` 补写锁 + 写前对账 + 写后自续指纹 + 回显新 MEMVER——曾游离在「锁 → 对账 → 写 → 自续」契约外（无锁并发可丢调参账本行；写后不自续让下一次 log 自伤型误报，实测必现）；开关白名单加 `--if-ver`。
 - **非本机自续拒写（F-03/F-22，架构 AF-3 成色补齐）**：`.kom-lastver.json` 与 `.kom-writer.json` 带 `host`；缺省对账对「他机落盘的 lastver」直接拒写——云盘同步回灌时他机的写后自续会把指纹喂平，单靠指纹比对是 fail-open（沙箱双机模拟实证）；写者登记的 `pidAlive` 只对同主机生效，云盘回灌他机登记不再假报「另一 kom 进程仍在运行」。重读自愈；显式 `--if-ver` 不受 host 闸拦截。协议细节成文于 `references/memory-architecture.md`（AF-4）。

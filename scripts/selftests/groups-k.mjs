@@ -1,4 +1,4 @@
-// groups-k.mjs — P0 优化批次的验收组（组 96 起；排期卡见 docs/issue/2026-11-17-00-p0-optimization-backlog.md）
+// groups-k.mjs — P0 优化批次的验收组（组 96 起；排期卡见 .scratch/archive/2026-11-17-00-p0-optimization-backlog.md）
 // 组 96：O1-01 `kom capture` 证据落盘
 // 验收口径（卡 O1-01）：
 //   ① 干净项目不落文件、退出 0、说明「无可落证据」

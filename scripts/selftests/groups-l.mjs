@@ -1,4 +1,4 @@
-// groups-l.mjs — 后续批次的验收组（组 101 起；排期卡见 docs/issue/2026-11-17-03-p1-3-scale-bench-backlog.md）
+// groups-l.mjs — 后续批次的验收组（组 101 起；排期卡见 .scratch/archive/2026-11-17-03-p1-3-scale-bench-backlog.md）
 // 独立文件是仓库的体积契约：任一分组文件 >60KB 会被组 50 的守卫判红（组 101 让 groups-k 顶到 65KB）。
 import fs from 'node:fs';
 import path from 'node:path';

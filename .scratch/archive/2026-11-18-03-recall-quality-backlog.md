@@ -107,7 +107,7 @@
 ## 四、明确不做
 
 - 不做向量 / 语义索引（重开判据见设计档 §二）。
-- 不做全局 AND 放宽（方案 A）：前置清单见 [2026-11-20-option-a-preconditions.md](../plan/2026-11-20-option-a-preconditions.md)——题集已建到 28 题，但 P0（A 相对 C 的增量证据）仍空，故不立项。
+- 不做全局 AND 放宽（方案 A）：前置清单见 [2026-11-20-option-a-preconditions.md](../../docs/plan/2026-11-20-option-a-preconditions.md)——题集已建到 28 题，但 P0（A 相对 C 的增量证据）仍空，故不立项。
 - 不做别名加权、不做历史回填、不改 `snippet` 展示。
 - 不改 glossary 扩展触发判据。
 

@@ -3,7 +3,7 @@
 > 范围：`scripts/` 全部生产代码（`kom.mjs` + `lib/` 91 个模块）、`templates/`、`.github/`、`action.yml`。
 > 方法：入口、锁、MEMVER、写侧（loops / tidy / batch / capture / registry / config / hooks / wire / install）、召回链路（recall / boot / injection）逐行通读；检索引擎、反思族、CI 与模板、控制台前端由四路并行只读审查覆盖，其高严重度结论均已回源码复核。
 > 置信度标注：**已确认** = 沿调用路径读过代码；**未实测** = 代码路径成立但没有运行复现。
-> 前四轮见 `docs/issue/2026-11-21-00-bug-arch-backlog.md`，本轮不重复已收口项。
+> 前四轮见 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md`，本轮不重复已收口项。
 > 复审修订（2026-11-25）：R5-01 至 03 归为存储型提示注入面，R5-04 拆为独立凭据扩散项；已校正 R5-02 触发条件、R5-03 审批边界与四条验收。状态：S1 已由 0.0.83 落地并推送；P1/P2 由 0.0.84 落地并随本批提交推送；架构债主要共享原语已收敛，`reflect.mjs` 拆分与写者登记收敛留待后续。
 
 ## 〇、总览

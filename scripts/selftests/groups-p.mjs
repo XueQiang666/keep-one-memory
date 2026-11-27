@@ -1,5 +1,5 @@
 // groups-p.mjs — 召回质量（RQ）：别名纪律（组 107）；RQ-2 的零命中降级（组 108）开工后加在同一文件
-// 卡片：docs/issue/2026-11-18-03-recall-quality-backlog.md
+// 卡片：.scratch/archive/2026-11-18-03-recall-quality-backlog.md
 // 设计：docs/plan/2026-11-18-recall-quality-design.md
 import path from 'node:path';
 

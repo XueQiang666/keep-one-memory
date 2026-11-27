@@ -4,7 +4,7 @@
 - 基线：HEAD `009a54d`（v0.0.36），文中行号为开工前快照
 - 上游讨论：2026-11-18 会话（向量选型复议 → 退回确定性方案）
 - 上游决策：`docs/plan/2026-11-15-memory-vision-vs-infra-review.md`（向量维持不引入，重开条件未触发）
-- 下游排期：`docs/issue/2026-11-18-03-recall-quality-backlog.md`（2 张卡）
+- 下游排期：`.scratch/archive/2026-11-18-03-recall-quality-backlog.md`（2 张卡）
 - 范围：仅写入侧别名纪律与检索侧零命中降级；不做全局放宽、不做向量、不做别名加权
 
 ---

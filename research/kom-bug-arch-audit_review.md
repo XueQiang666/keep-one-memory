@@ -1,6 +1,6 @@
 # 第四轮审计两份文档评审（2026-11-21）
 
-- 评审对象：`research/kom-bug-arch-audit_final.md`（151 行）与 `docs/issue/2026-11-21-00-bug-arch-backlog.md`（92 行），提交 549b9b7，审计基线 a6b1c22 / 0.0.65
+- 评审对象：`research/kom-bug-arch-audit_final.md`（151 行）与 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md`（92 行），提交 549b9b7，审计基线 a6b1c22 / 0.0.65
 - 评审方法：逐条回源码核对行号、字段名、守卫现状与调用链（未复跑 3005 条全量自测，按报告口径引用基线）；横向核对 final、backlog、`research/kom-bug-arch-audit_cross_verification.md`、`research/kom-bug-arch-audit_evidence.json`、`research/qa/…_research_check.json` 五份产物的口径一致性
 - 一句话结论：技术结论基本扎实（15 条正文发现逐条可复核，仅 3 处行号/根因偏差），但**两份文档账实不符且互补而非同源**——F3 在报告里没有正文、B45 在排期里没有卡，单读任一份都无法完整执行；另有 4 处修复卡按现状落地会踩坑
 
@@ -90,13 +90,13 @@ ARCH-1 ① 若按卡面“每个 itemBlocks 调用所在函数含 fenceStates”
 ## 附：核对依据
 
 - 行号与代码现状：`scripts/lib/tidy.mjs:126/224/291/490/509`、`scripts/lib/loops.mjs:82/102/138`、`scripts/lib/search.mjs:376/447/501/578-602/588`、`scripts/lib/engine.mjs:21-28`、`scripts/lib/hits.mjs:83/102-108`、`scripts/lib/lock.mjs:171`、`scripts/lib/improve.mjs:110/137-148/229`、`scripts/lib/learned.mjs:129`、`scripts/lib/timeliness.mjs:44`、`scripts/lib/doctor.mjs:125`、`scripts/lib/hooks.mjs`（全文无护栏）、`scripts/lib/wire.mjs:32-45`、`scripts/lib/install.mjs:31-48`、`scripts/lib/recall.mjs:250-251`、`scripts/lib/base.mjs:64-67/200-202`、`scripts/lib/config.mjs:70-114/336`、`scripts/lib/metrics.mjs:25`、`scripts/lib/batch.mjs:201-202/270-271/299/369-379`、`scripts/lib/memory.mjs:280-285`
-- 文档计数（评审时）：`research/kom-bug-arch-audit_final.md` 的 `^### ` 共 15 条；`docs/issue/2026-11-21-00-bug-arch-backlog.md` 的 `^- [ ]` 共 17 条。修订后为 16 条发现（P1 3 + P2 11 + P3 2）/ 20 卡
+- 文档计数（评审时）：`research/kom-bug-arch-audit_final.md` 的 `^### ` 共 15 条；`.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 的 `^- [ ]` 共 17 条。修订后为 16 条发现（P1 3 + P2 11 + P3 2）/ 20 卡
 - 证据与校验：`research/kom-bug-arch-audit_evidence.json` 15 条全 verified（qa `ok=true / quality_ok=true / delivery_allowed=true / handoff_status=full`）
 - 未复跑：`npm test`（报告口径 3005 通过 / 0 失败，138.8s）与 `npm run check` 89/89，按审计基线引用
 
 ## 七、修订落地（2026-11-21，按用户“原件口径修订”指令）
 
 - `research/kom-bug-arch-audit_final.md`：头行改“确认 16 项（12 实测 + 4 代码级）、证伪 5 项”，并补口径订正行；研究产物行注明证据与发现的非一一映射；总述改 16 项并声明 B10/G1/B42 为孤立缺陷；P2 标题 7→11；补 F3 正文条目；B45/B77/B10/B33 修复方向按本评审 R-4/R-5 与判定同源补齐；第六节建议 1/3/4 补函数级守卫、150000 回归档与两处单点化。
-- `docs/issue/2026-11-21-00-bug-arch-backlog.md`：头部补“6 批 20 卡”与依赖说明；批一增 B45 卡并改名“数据完整性与判定同源”；F2 拆 F2-a/b/c；B77 补 loops.mjs:102 与换防重复验收；B10 catch 改默认静默；F3 补档位语义与证据；B33 补 improve.mjs:229 与 ts 比较；B21 补 underTmp 单点验收；R1 改复用 sizeOf；ARCH-1 改函数级并标注依赖 F1/F4；ARCH-2 标注依赖 B45；“不纳入”补第四条。
+- `.scratch/archive/2026-11-21-00-bug-arch-backlog.md`：头部补“6 批 20 卡”与依赖说明；批一增 B45 卡并改名“数据完整性与判定同源”；F2 拆 F2-a/b/c；B77 补 loops.mjs:102 与换防重复验收；B10 catch 改默认静默；F3 补档位语义与证据；B33 补 improve.mjs:229 与 ts 比较；B21 补 underTmp 单点验收；R1 改复用 sizeOf；ARCH-1 改函数级并标注依赖 F1/F4；ARCH-2 标注依赖 B45；“不纳入”补第四条。
 - 口径核对：P2 区 `^### ` 11 条、总结 16 项；backlog `^- [ ]` 20 条；全文无直角引号。
 - 未改任何代码，未跑测试；文档改动已提交 `cbd548f`。

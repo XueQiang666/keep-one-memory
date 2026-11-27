@@ -11,4 +11,4 @@
 | 残留（residue） | 批次卡的跨源未闭环状态——状态在别处、这里只有指针的东西（如"排期回写待补"）；`batch done --residue` 记录，解决后删行 〔别名：residue、跨源欠账、待补指针〕 | batch-mode.md / 2026-11-15 |
 | 水位 | 焦点行里"最后完成单元 + 版本 + 残留"标记（如 `W9 ✅(0.0.204)`），会话死掉后靠一行水位接上进度 〔别名：进度水位、watermark、完成标记〕 | batch-mode.md / 2026-11-15 |
 | 反思 | 确定性反思周期（不调模型）：出重复结论 / `[待确认]` 老化 / glossary 缺词候选 / 漏检账本四类报告；`--dismiss` 判噪、`--learn` 跨项目学习停用词、`--replay` 漏检重放、`--eval` 反思质量度量 〔别名：reflect、反思周期、判噪、缺词候选、漏检重放〕 | references/memory-hygiene.md / 2026-11-20 |
-| 审计编号 | 审计档条目编号：F-xx 缺陷 / AF-xx 架构面 / CR-xx 变更请求 / Q-xx 质量问题 / D-xx 设计缺口 / O-xx 观察项；权威清单与逐条证据在 `docs/issue/2026-11-15-00-deep-audit.md`，检索用 `kom search F-26` 〔别名：缺陷编号、审计条目、F-编号、AF-编号〕 | docs/issue/2026-11-15-00-deep-audit.md / 2026-11-20 |
+| 审计编号 | 审计档条目编号：F-xx 缺陷 / AF-xx 架构面 / CR-xx 变更请求 / Q-xx 质量问题 / D-xx 设计缺口 / O-xx 观察项；权威清单与逐条证据在 `.scratch/archive/2026-11-15-00-deep-audit.md`，检索用 `kom search F-26` 〔别名：缺陷编号、审计条目、F-编号、AF-编号〕 | .scratch/archive/2026-11-15-00-deep-audit.md / 2026-11-20 |

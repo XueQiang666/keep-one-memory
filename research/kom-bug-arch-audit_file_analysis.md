@@ -9,7 +9,7 @@ Constraints: file-only；全部结论绑定仓库源码行号或沙箱复现输�
 - 仓库：`D:\workspace\keep-one-memory`，版本 0.0.65（SKILL.md frontmatter / package.json / CHANGELOG 首条三处对齐）。
 - 代码规模：`scripts/kom.mjs`（395 行）+ `scripts/lib/` 56 个模块 + 入口/自测脚本，合计约 13.7k 行；`scripts/selftests/` 24 个分组文件约 12.0k 行。
 - 运行环境：Node v24.15.0（engines 要求 ≥18）；Windows 10 x64。
-- 前序审计：`docs/issue/2026-11-15-00-deep-audit.md`（第三轮深审，F-01～F-28 / AF-1～AF-4，已收口遗留 0 项）。本轮为第四轮独立审查，重点找“已修纪律的同族漏网”与新增面（0.0.59–0.0.65 的观测账本 / P6/P7 / lifecycle）。
+- 前序审计：`.scratch/archive/2026-11-15-00-deep-audit.md`（第三轮深审，F-01～F-28 / AF-1～AF-4，已收口遗留 0 项）。本轮为第四轮独立审查，重点找“已修纪律的同族漏网”与新增面（0.0.59–0.0.65 的观测账本 / P6/P7 / lifecycle）。
 
 ## File Inventory（关键文件）
 

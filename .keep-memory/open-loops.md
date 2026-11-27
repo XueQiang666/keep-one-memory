@@ -5,33 +5,35 @@
 > 换焦点时把未完成的旧焦点挪到「下一步」。
 > 完成的事项勾掉（结论留在当日 log）；完成态勾行、过期「接自焦点」快照与过期现场条目
 > 由显式 `kom tidy` 转存 open-loops-archive.md（--days 默认 3；只搬不删，仅指本归档文件）。
-> 最后更新：2026-11-26
+> 最后更新：2026-11-27
 
 ## 当前焦点
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 写者登记收敛已推送 0.0.91（e8c6d90，3613/0 并行+串行）：下一步等用户令，继续 Ubuntu CI 或其他实机验证 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §七（2026-11-26）
+- [ ] Matt Pocock 初始化与 issue 规范迁移完成；K-D01–K-D03 待用户令开工（2026-11-27）
 
 ## 下一步
-- （接自焦点 2026-11-26）写者登记双点收敛已落地 0.0.91（3613/0 并行+串行，无 flaky）：下一步等用户令提交推送，或继续 Ubuntu CI / 其他实机验证 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §七
+- （接自焦点 2026-11-27）WorkBuddy 付费技能适配分析完成：暂不上架；下一步等用户令，先向平台确认 Node/本地文件/云端边界，再评估 WorkBuddy 专用窄包与隐私授权方案。
+- （接自焦点 2026-11-26）写者登记收敛已推送 0.0.91（e8c6d90，3613/0 并行+串行）：下一步等用户令，继续 Ubuntu CI 或其他实机验证 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §七
+- （接自焦点 2026-11-26）写者登记双点收敛已落地 0.0.91（3613/0 并行+串行，无 flaky）：下一步等用户令提交推送，或继续 Ubuntu CI / 其他实机验证 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §七
 - （接自焦点 2026-11-26）写者登记评审已出结论：下一步等用户令，删除入口 WRITER_RULES 并把登记下沉到真实写盘点，kind 改必填 → 依据: scripts/kom.mjs:124-147 与 scripts/lib/memory.mjs:316
 - （接自焦点 2026-11-26）reflect.mjs 拆分已推送 0.0.90（775666f，1098→92 行）：下一步等用户令评审写者登记入口/模块双点收敛 → 依据: scripts/kom.mjs 与 scripts/lib/loops.mjs / batch.mjs
 - （接自焦点 2026-11-26）reflect.mjs 拆分已落地 0.0.90（1098→92 行，3600/0 并行+串行）：下一步等用户令评审写者登记入口/模块双点收敛 → 依据: scripts/kom.mjs 与 scripts/lib/loops.mjs / batch.mjs
-- （接自焦点 2026-11-26）R6 排期卡已收尾，reflect.mjs 拆分评审已出结论：下一步等用户令，按 supersede → eval/replay → governance → project core 顺序实施 → 依据: scripts/lib/reflect.mjs 与 docs/issue/2026-11-26-00-review-remediation-backlog.md §六
-- （接自焦点 2026-11-26）R6 全部代码已推送 0.0.89（d5bc618，3600/0 并行+串行）：下一步确认 R6-T01 Ubuntu CI，再回到 reflect.mjs 拆分与写者登记收敛评审 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §六
-- （接自焦点 2026-11-26）R6 全部代码完成 0.0.89（3600/0 并行+串行，无 flaky）：下一步等用户令提交推送，并确认 R6-T01 Ubuntu CI → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §六
-- （接自焦点 2026-11-26）批一、批二已推送 0.0.88（2f1a00c）：下一波开工批三 R6-07 焦点围栏引用行与 R6-08 目录链接回滚 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §五 批三
-- （接自焦点 2026-11-26）批二代码完成 0.0.88（3595/0 并行+串行，无 flaky）：下一步等用户令，提交推送后开批三 R6-07 焦点围栏与 R6-08 目录链接回滚 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §五 批三
-- （接自焦点 2026-11-26）批一代码完成 0.0.87（R6-03 已闭环，R6-T01 待 Ubuntu CI）：下一步等用户令，提交推送后开批二 R6-04 归档 pending 收敛 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §五 批二
-- （接自焦点 2026-11-26）R6-02 已落地并推送 0.0.86（0eba790）：下一波开工批一剩余 R6-03 宿主事务只回滚已应用变更与 R6-T01 Ubuntu CI 链接用例 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §五 批一
-- （接自焦点 2026-11-26）R6-02 已落地 0.0.86（3582/0 并行+串行，无 flaky）：下一步等用户令按批一修 R6-03 宿主事务只回滚已应用变更 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §三 R6-03
-- （接自焦点 2026-11-26）R6-01 已落地并推送 0.0.85（fb312d9，3576/0 并行+串行）：下一步等用户令按批一修 R6-02 关联层真实路径越界 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §三 R6-02
-- （接自焦点 2026-11-26）R6-01 已落地 0.0.85（3576/0 并行+串行，无 flaky）：下一步等用户令按批一修 R6-02 关联层真实路径越界 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §三 R6-02
-- （接自焦点 2026-11-26）0.0.84 复审修复排期已落档（R6-01–08 + R6-T01–T03）：下一步等用户令，按批一先修 R6-01/02/03/T01 → 依据: docs/issue/2026-11-26-00-review-remediation-backlog.md §二/§五
-- （接自焦点 2026-11-26）0.0.84 复审已确认 8 个新问题：下一步先修 3 个高严重度项（配置注入边界、关联层真实路径越界、宿主事务回滚），再补归档/观测账/JSONL 回归与 Ubuntu CI → 依据: docs/issue/2026-11-25-00-security-injection-backlog.md §八（2026-11-26）
+- （接自焦点 2026-11-26）R6 排期卡已收尾，reflect.mjs 拆分评审已出结论：下一步等用户令，按 supersede → eval/replay → governance → project core 顺序实施 → 依据: scripts/lib/reflect.mjs 与 .scratch/archive/2026-11-26-00-review-remediation-backlog.md §六
+- （接自焦点 2026-11-26）R6 全部代码已推送 0.0.89（d5bc618，3600/0 并行+串行）：下一步确认 R6-T01 Ubuntu CI，再回到 reflect.mjs 拆分与写者登记收敛评审 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §六
+- （接自焦点 2026-11-26）R6 全部代码完成 0.0.89（3600/0 并行+串行，无 flaky）：下一步等用户令提交推送，并确认 R6-T01 Ubuntu CI → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §六
+- （接自焦点 2026-11-26）批一、批二已推送 0.0.88（2f1a00c）：下一波开工批三 R6-07 焦点围栏引用行与 R6-08 目录链接回滚 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §五 批三
+- （接自焦点 2026-11-26）批二代码完成 0.0.88（3595/0 并行+串行，无 flaky）：下一步等用户令，提交推送后开批三 R6-07 焦点围栏与 R6-08 目录链接回滚 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §五 批三
+- （接自焦点 2026-11-26）批一代码完成 0.0.87（R6-03 已闭环，R6-T01 待 Ubuntu CI）：下一步等用户令，提交推送后开批二 R6-04 归档 pending 收敛 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §五 批二
+- （接自焦点 2026-11-26）R6-02 已落地并推送 0.0.86（0eba790）：下一波开工批一剩余 R6-03 宿主事务只回滚已应用变更与 R6-T01 Ubuntu CI 链接用例 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §五 批一
+- （接自焦点 2026-11-26）R6-02 已落地 0.0.86（3582/0 并行+串行，无 flaky）：下一步等用户令按批一修 R6-03 宿主事务只回滚已应用变更 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §三 R6-03
+- （接自焦点 2026-11-26）R6-01 已落地并推送 0.0.85（fb312d9，3576/0 并行+串行）：下一步等用户令按批一修 R6-02 关联层真实路径越界 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §三 R6-02
+- （接自焦点 2026-11-26）R6-01 已落地 0.0.85（3576/0 并行+串行，无 flaky）：下一步等用户令按批一修 R6-02 关联层真实路径越界 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §三 R6-02
+- （接自焦点 2026-11-26）0.0.84 复审修复排期已落档（R6-01–08 + R6-T01–T03）：下一步等用户令，按批一先修 R6-01/02/03/T01 → 依据: .scratch/archive/2026-11-26-00-review-remediation-backlog.md §二/§五
+- （接自焦点 2026-11-26）0.0.84 复审已确认 8 个新问题：下一步先修 3 个高严重度项（配置注入边界、关联层真实路径越界、宿主事务回滚），再补归档/观测账/JSONL 回归与 Ubuntu CI → 依据: .scratch/archive/2026-11-25-00-security-injection-backlog.md §八（2026-11-26）
 - （接自焦点 2026-11-26）0.0.84 已提交推送：下一步评审并立项 reflect.mjs 巨模块拆分与写者登记双点收敛
-- （接自焦点 2026-11-26）S1-A/S1-B 0.0.83 已提交推送（9080ccf / 0d4aef1，master 0/0）：下一步补真实宿主会话、真实终端偏好批准与本机存量凭据扫描 → 依据: docs/issue/2026-11-25-00-security-injection-backlog.md §七
+- （接自焦点 2026-11-26）S1-A/S1-B 0.0.83 已提交推送（9080ccf / 0d4aef1，master 0/0）：下一步补真实宿主会话、真实终端偏好批准与本机存量凭据扫描 → 依据: .scratch/archive/2026-11-25-00-security-injection-backlog.md §七
 - （接自焦点 2026-11-25）妙手接入 ✅(0.0.82，双账号配置与 3409/0 回归通过；功能提交 4e1559b 已推送) → 下一步实机验证 chat.before 注入 recall/log；当前 API 无 cwd，chat.after 不自动 capture（详见 log/2026-11-25.md 14:57）
 - [ ] 确认新会话 SessionStart 注入是否生效；Qoder CN 已验证，其余宿主待实机核对。
 - （接自焦点 2026-11-24）若接入发布流水线：优先 draft 存草稿再人工/程序分批提交，评估 @x1ah/fanqie-cli 或 fanqie-writer-mcp 的 dry_run+draft 模式（2026-11-22）
@@ -56,4 +58,4 @@
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）
 - 本机 Kimi 是桌面版（Daimon bundle）不是 CLI：不读 `~/.kimi-code`、`config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 重写（`--target=kimi-code` 本机无法验证）；本机注入走 `~/.agents/AGENTS.md` + 技能 junction（`D:\KimiData\daimon-share\daimon\skills\keep-one-memory`），已实测生效
-审计遗留：第三轮 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53，见 `docs/issue/2026-11-15-00-deep-audit.md`）；第四轮 20 卡已全部落地，批六 R1/ARCH-1/ARCH-2 于 0.0.81 收口；权威清单见 `docs/issue/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`——此行不写日期，避免被 tidy 当过期现场条目转走。
+审计遗留：第三轮 0 项（F-14b / F-26 已修，0.0.54 / 0.0.53，见 `.scratch/archive/2026-11-15-00-deep-audit.md`）；第四轮 20 卡已全部落地，批六 R1/ARCH-1/ARCH-2 于 0.0.81 收口；权威清单见 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`——此行不写日期，避免被 tidy 当过期现场条目转走。

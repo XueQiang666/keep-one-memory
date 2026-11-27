@@ -286,7 +286,7 @@ function G83() {
 }
 
 // ---------- 组 84：批一审计修复回归（2026-11-16，F-01/F-02/F-04/F-11） ----------
-// 审计档：docs/issue/2026-11-15-00-deep-audit.md
+// 审计档：.scratch/archive/2026-11-15-00-deep-audit.md
 //   F-01 config set/unset 无写锁（与其他写侧同契约：锁 → 对账 → 写 → 自续）
 //   F-02 config 写 config.json（入 MEMVER）后不自续指纹 → 下一次 log 自伤型误报
 //   F-04 登记册定位列含 | 劈列损坏（消毒 ¦ + 列数精确守卫 + 整行重建修复）
@@ -435,7 +435,7 @@ function G84() {
 }
 
 // ---------- 组 85：批二审计修复回归（2026-11-16，F-03/F-22） ----------
-// 审计档：docs/issue/2026-11-15-00-deep-audit.md
+// 审计档：.scratch/archive/2026-11-15-00-deep-audit.md
 //   F-03 云盘回灌：lastver 无 host → 他机「写后自续」把指纹喂平，缺省对账 fail-open 静默放行
 //   F-22 写者登记无 host → 云盘回灌他机登记 + 本机同号 pid 撞上时误报「另一 kom 进程仍在运行」
 function G85() {

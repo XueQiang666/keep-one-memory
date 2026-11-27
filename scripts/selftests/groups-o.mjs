@@ -1,4 +1,4 @@
-// groups-o.mjs — AF-2 批次半状态对账（组 106 起；卡片见 docs/issue/2026-11-18-02-af2-batch-halfstate-backlog.md）
+// groups-o.mjs — AF-2 批次半状态对账（组 106 起；卡片见 .scratch/archive/2026-11-18-02-af2-batch-halfstate-backlog.md）
 // 独立文件：groups-a 的 batch 组已覆盖正常流转，这里只压「两次写之间被 kill」的恢复面。
 import fs from 'node:fs';
 import path from 'node:path';

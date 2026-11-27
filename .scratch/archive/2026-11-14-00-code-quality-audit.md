@@ -1,10 +1,10 @@
 # 代码质量审计报告（2026-11-14）
 
 - 发现日期：2026-11-14
-- 审查范围：`scripts/` 全部 32 个 `.mjs`、`SKILL.md`、`README.md`、`README.en.md`、`references/`、`templates/`、`docs/issue/2026-11-12-*.md` 既有台账、`.github/workflows/ci.yml`、`package.json`
+- 审查范围：`scripts/` 全部 32 个 `.mjs`、`SKILL.md`、`README.md`、`README.en.md`、`references/`、`templates/`、`.scratch/archive/2026-11-12-*.md` 既有台账、`.github/workflows/ci.yml`、`package.json`
 - 基线：HEAD `e4bea22`（v0.0.6），本地 Node v24.21.0，工作区干净（0 个未提交变更）
 - 状态：**只评估、未改动**。报告内行号均为该 HEAD 的修复前快照，复核时以当前实现为准
-- 组织方式：本报告为结论正文；排期卡与逐卡验收标准见 `docs/issue/2026-11-14-01-code-quality-backlog.md`
+- 组织方式：本报告为结论正文；排期卡与逐卡验收标准见 `.scratch/archive/2026-11-14-01-code-quality-backlog.md`
 - 方法：四路并行只读取证（基础层 / 读写核心 / 批次运维与入口 / 自测守卫有效性），主代理对每条缺陷指控逐条 `grep` / `read` 实证复核；不复读 2026-11-12 四轮台账已列结论，只输出新增结论
 - 配套基线：`node --check` 32/32 通过；`node scripts/selftest.mjs` 1113 通过 / 0 失败 / 903 次 kom 子进程 / 119.6s / 6 worker
 
@@ -153,15 +153,15 @@
 
 **架构张力**（不宜用“加规则”一刀切）：零依赖与 Markdown 事实源是这个技能能被任意编辑器直接读取的前提，任何引入 ESLint / 类型检查 / 事务库的建议都会抬高使用门槛；因此第 17 条走注释校准、第 5/6 条修现有守卫，比新增守卫优先级更高——**失效的守卫比明确的“不设守卫”更危险**。另 best-effort 并发边界已显式声明，第 3 / 4 条是在该边界内收紧，不是把定位改成强一致。
 
-逐卡拆解、依赖顺序与可执行验收标准见 `docs/issue/2026-11-14-01-code-quality-backlog.md`。
+逐卡拆解、依赖顺序与可执行验收标准见 `.scratch/archive/2026-11-14-01-code-quality-backlog.md`。
 
 ## 八、复核方法与边界说明
 
 - 四路子代理按“文件面不相交”并行取证：基础层（11 文件）、读写核心（8 文件）、批次运维与入口（5 文件）、自测守卫（10 文件 + CI）。每路提示词均要求“只读不改、每条结论附文件:行号、未找到明确说未找到、禁止编造”。
 - 主代理对每条“缺陷”指控亲自 `grep` / `read` 复核；用 Node 脚本复刻 G46 的采集正则与 DFS，实测 23 文件 / 86 边 / cycles=0 / 组注册 50 / 白名单 21，与子代理报告一致。
-- 本次**审计阶段没有改动任何项目文件**：未写代码、未提交；`npm test`、`node --check`、两个统计脚本均为只读验证（自测沙箱在系统临时目录，临时脚本跑完即删）。后续整改由 `docs/issue/2026-11-14-01-code-quality-backlog.md` 排期执行。
+- 本次**审计阶段没有改动任何项目文件**：未写代码、未提交；`npm test`、`node --check`、两个统计脚本均为只读验证（自测沙箱在系统临时目录，临时脚本跑完即删）。后续整改由 `.scratch/archive/2026-11-14-01-code-quality-backlog.md` 排期执行。
 - 本报告落档为 `docs/` 文档，不触发 `SKILL.md:15-18` 的版本递增（历史 docs 归档提交同样不升版本）；后续卡片实施涉及 `scripts/` 时须按该规则递增 patch 并同步更新日志。
-- 提交按项目规则：`docs/issue/2026-11-12-00-defect-register.md:86`“用户要求提交时才创建 Git 提交”。
+- 提交按项目规则：`.scratch/archive/2026-11-12-00-defect-register.md:86`“用户要求提交时才创建 Git 提交”。
 
 ## 九、补记（2026-11-14 晚，用户复核）
 

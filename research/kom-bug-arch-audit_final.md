@@ -6,7 +6,7 @@
 - 前序审计：`2026-11-15-00-deep-audit.md`（第三轮，F-01～F-28 / AF-1～AF-4，已收口遗留 0 项）。本轮为第四轮独立审查，编号用 F/B/E/G/R/H 前缀避免与历史冲突
 - 验证基线：`npm test` 3005 通过 / 0 失败（138.8s，6 worker）；`npm run check` 89/89。**全部确认发现均在该全绿基线下复现**——证明现有断言未覆盖这些路径
 - 研究产物：`research/kom-bug-arch-audit_*.md` + `_evidence.json`（15 条证据全 verified；覆盖 12 项实测，F4 以正文+tidyLoops 对照条为据、E2/R1 为代码级无独立证据条）+ `qa/…_research_check.json`（research-synthesis 校验 full delivery）
-- 状态：**待排期**（本轮只审不改，修复建议见排期卡 `docs/issue/2026-11-21-00-bug-arch-backlog.md`）
+- 状态：**待排期**（本轮只审不改，修复建议见排期卡 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md`）
 - 口径订正（2026-11-21 评审后）：确认项统一为 16（12 实测 + 4 代码级）、证伪 5；P2 补 F3 正文条目；订正依据见 `research/kom-bug-arch-audit_review.md`
 
 ## 一、总体结论
@@ -157,4 +157,4 @@
 - 全部实证在系统临时目录沙箱（kom-audit-*）进行，KOM_HOME/KOM_TOOLS_HOME 均指向沙箱，未触碰真实记忆层与编辑器配置。
 - B21 仅做代码级判定，未真写真实 ~/.workbuddy（避免破坏本机 hook）。
 - 实证脚本保留在 `.box-agent-scratch/verify-*.mjs`（会话临时区），沙箱目录保留在系统临时目录供复核。
-- 本轮未改任何项目代码；修复排期见 `docs/issue/2026-11-21-00-bug-arch-backlog.md`。
+- 本轮未改任何项目代码；修复排期见 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md`。

@@ -66,6 +66,7 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；C1 作废改 M1/M2
 - [方案 A 前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — A 已 P6 出局；P5/P7 收口、P1 起账已通，重开冻结
 - [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案
-- [深度审计](../docs/issue/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
-- [运行时可信度修复排期](../docs/issue/2026-11-24-00-runtime-trust-remediation-backlog.md) — RT-1–RT-6 纵向切片与依赖，待评审；先修散场证据与接力棒漂移
-- [0.0.84 复审缺陷修复排期](../docs/issue/2026-11-26-00-review-remediation-backlog.md) — R6 全部完成 0.0.89，T01 待 Ubuntu CI；reflect 拆分已落地 0.0.90
+- [深度审计](../.scratch/archive/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
+- [运行时可信度修复排期](../.scratch/archive/2026-11-24-00-runtime-trust-remediation-backlog.md) — RT-1–RT-6 纵向切片与依赖，待评审；先修散场证据与接力棒漂移
+- [0.0.84 复审缺陷修复排期](../.scratch/archive/2026-11-26-00-review-remediation-backlog.md) — R6 全部完成 0.0.89，T01 待 Ubuntu CI；reflect 拆分已落地 0.0.90
+- [0.0.91 实际使用缺陷修复排期](../.scratch/kom-defect-remediation/spec.md) — K-D01 doctor 汇总漏计、K-D02 tidy 条数口径、K-D03 登记册漂移对账；待开工

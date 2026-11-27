@@ -37,7 +37,7 @@
 | CR-1 | P2 | 换焦点去重改精确匹配 | `loops.mjs` | 112 | 无 |
 | CR-2 | P2 | 冷记忆前缀收敛到 relPrefix | `hits.mjs` | 113 | 无 |
 | CR-3 | P2 | tmp 忽略行 + doctor 排除清单（F-19） | `wire.mjs`、`doctor.mjs`、`.gitignore` | 114 | 无 |
-| CR-4 | P2 | 门闩容错（F-20）+ 审计账本更正 | `lock.mjs`、`docs/issue/2026-11-15-00-deep-audit.md` | 115 | 无 |
+| CR-4 | P2 | 门闩容错（F-20）+ 审计账本更正 | `lock.mjs`、`.scratch/archive/2026-11-15-00-deep-audit.md` | 115 | 无 |
 | CR-5 | P2 | 散场取证按会话归属（新） | `memory.mjs`、`capture.mjs`、`boot.mjs` | 116 | 无 |
 | CR-6 | P2 | 只读层守护升级为归属表（B1） | `reflect-read.mjs`、`improve.mjs`、`bench.mjs`、`groups-e.mjs` | 117 | CR-4（同改守护文件） |
 | CR-7 | P2 | 跨项目聚类规模护栏（F-26 / B2） | `cross.mjs`、`global-tidy.mjs`、`selftests`、`config.defaults.json` | 118 | 组 78 计数同步 |
@@ -85,7 +85,7 @@
 ### CR-4 · 门闩容错（F-20）+ 审计账本更正
 
 - 问题一（代码）：`lock.mjs:57-63` `finally { fs.rmdirSync(gate); }` 裸抛；EPERM/ENOTEMPTY 会穿出成通用「执行失败」，丢失 `lockBusyText` 中文原因。审计档批四声称「F-20 已修（withGate rmdir 容错）」，但 `git blame` 显示该函数自 `8c07201` 起未动、`8c62fbb` 的 lock 改动只追加了 `withBestEffortLock`。
-- 问题二（账本）：`docs/issue/2026-11-15-00-deep-audit.md` 头行称「已修 20 项（F-01～F-18、F-20…）」，但批四清单不含 F-13；F-13 的冷判定自 `786ba5b` 起未动（同 CR-2）。F-14 只修了 `nextInjectItems`，usage 文本残留（转 CR-8）。
+- 问题二（账本）：`.scratch/archive/2026-11-15-00-deep-audit.md` 头行称「已修 20 项（F-01～F-18、F-20…）」，但批四清单不含 F-13；F-13 的冷判定自 `786ba5b` 起未动（同 CR-2）。F-14 只修了 `nextInjectItems`，usage 文本残留（转 CR-8）。
 - 修法：`rmdirSync` 包 try/catch——容错码 `ENOENT`（已被清掉，等价成功）/`EPERM`/`EACCES`/`EBUSY`/`ENOTEMPTY`（占用）只向 stderr 打一行「门闩残留，需人工清理」，**残留期间保守拒写、不自愈**；白名单外错误照抛。审计档状态行改为**逐项可核对**：已修清单只列代码可证的项，F-13/F-14b/F-20 按实际状态与版本链到本档 CR-2/CR-8/CR-4。
 - 验收：
   - [x] 门闩目录内含残留文件时释放不抛，命令正常收口并给出提示（组 115：action 内塞哨兵制造 ENOTEMPTY）。
