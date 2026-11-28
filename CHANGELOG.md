@@ -3,6 +3,18 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.94 — 2026-11-28
+
+### 修复：R7 审查批一（写侧半写窗口 / 长驻锁自愈 / 脱敏正则 / hook 输入上限 / 控制台令牌加固）
+
+- **R7-01**：`pending.writeRecord` 收敛到原子写单点（`writeText`），SessionEnd 进程被强杀不再产生半截 JSON、整场收尾证据不再被丢成 unknown；`writeAtomic` 增设 `atomic-mid` 故障点供强杀用例。
+- **R7-02**：锁释放静默失败改显式报账（stderr 警告 + `{ok:false}`，句柄保留），抢锁侧按 `releaseFailed` 标记自愈复用句柄——kom console 长驻进程一次释放失败后不再被自己的活 PID 挡死到重启；同进程对持中锁的再入拒绝语义不变（R08 四场景守护，初版认领过宽已修正）。
+- **R7-03**：harvest 脱敏正则改 lookaround 口径，`MY_API_TOKEN` / `AWS_SECRET_ACCESS_KEY` 等下划线连接名不再整行漏检；新增 Bearer（≥12 位且含数字防误伤散文）与 AWS 密钥 ID（AKIA/ASIA）规则。
+- **R7-08**：`readHookInput` 分段读取并加 1 MiB 上限，超大 hook payload 按 fail-open 丢弃，不再可被打爆内存。
+- **R7-14**：控制台令牌比较改 `timingSafeEqual`（长度不等先短路），401 行为不变，探针补 `wrongToken401` 检查。
+- **R7-T01**：`R5-16` 计时阈值按负载定标放宽到 5000ms——静机定向复跑组 157 三次全绿（并行负载下实测最长 2888ms 判环境 CPU 争抢），线性→二次退化仍远超 5s，算法回归兜底不变。
+- **回归**：组 110/135/137/154/28 新增负向与边界用例；全量并行自测 3664/0（无 flaky），`npm run check` 109/109。
+
 ## 0.0.93 — 2026-11-27
 
 ### 功能：本地控制台接入动态记忆看板

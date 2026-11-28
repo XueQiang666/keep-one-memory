@@ -64,3 +64,4 @@
 {"version":"0.0.91","date":"2026-11-26","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"写者登记收敛到真实写盘点，kind 必填，删除入口双点规则"}
 {"version":"0.0.92","date":"2026-11-27","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"K-D01–K-D03：doctor 汇总、tidy 条数治理、登记册漂移对账"}
 {"version":"0.0.93","date":"2026-11-27","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"控制台接入动态记忆看板"}
+{"version":"0.0.94","date":"2026-11-28","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R7 批一：散场证据原子写、锁释放自愈、脱敏正则扩展、hook 输入上限、令牌常量时间"}

@@ -5,6 +5,7 @@
 import { groups as groupsA } from './selftests/groups-a.mjs';
 import { groups as groupsB } from './selftests/groups-b.mjs';
 import { groups as groupsC } from './selftests/groups-c.mjs';
+import { groups as groupsC1 } from './selftests/groups-c1.mjs';
 import { groups as groupsD } from './selftests/groups-d.mjs';
 import { groups as groupsE } from './selftests/groups-e.mjs';
 import { groups as groupsF } from './selftests/groups-f.mjs';
@@ -30,7 +31,7 @@ import { groups as groupsY } from './selftests/groups-y.mjs';
 import { groups as groupsZ } from './selftests/groups-z.mjs';
 
 export const GROUPS = [
-  ...groupsA, ...groupsB, ...groupsC, ...groupsD, ...groupsE, ...groupsF,
+  ...groupsA, ...groupsB, ...groupsC, ...groupsC1, ...groupsD, ...groupsE, ...groupsF,
   ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK, ...groupsL,
   ...groupsM, ...groupsN, ...groupsO, ...groupsP, ...groupsQ, ...groupsR,
   ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ,
