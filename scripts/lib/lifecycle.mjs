@@ -55,13 +55,16 @@ export function presentedEntryMap(proj, rows = null) {
 // 否则指纹对不上展示账。decisions.md 必须与 search 同一解析口径传 adr：决策是按
 // `### 日期 · 标题` 的整节条目，不用 ADR 会把一条决策拆成标题+每行正文，条数虚高、
 // 指纹与 search 展示账、search id 全对不上（B45）。created 取单元正文第一个日期。
-export function enumerateEntries(proj, scan = null) {
+// R7-05：snapshot 可选传入（buildReflectSnapshot 的鸭子契约：text/units），与 dup/stale/
+// supersede 共享一次解析；不传时走原直读路径（ui 的既有调用零改动）。
+export function enumerateEntries(proj, scan = null, snapshot = null) {
   const rows = [];
   for (const f of LIFECYCLE_SCAN_FILES) {
-    const md = readText(path.join(proj.memDir, f));
+    const md = snapshot ? snapshot.text(f) : readText(path.join(proj.memDir, f));
     if (md == null) continue;
     if (scan) scan.files++;
-    for (const u of searchUnits(md, { adr: f === 'decisions.md' })) {
+    const units = snapshot ? snapshot.units(f) : searchUnits(md, { adr: f === 'decisions.md' });
+    for (const u of units) {
       if (scan) scan.entries++;
       const dm = u.text.match(/\d{4}-\d{2}-\d{2}/);
       rows.push({
@@ -86,10 +89,10 @@ export function enumerateEntries(proj, scan = null) {
 //   entries / files 扫描量
 //   searchRows      展示账条目级（search）行数；0 = 展示账为空（口径退化为「从未被展示」）
 //   coldDays / cap  本次生效的阈值
-export function scanEntryLifecycle(proj, scan = null) {
+export function scanEntryLifecycle(proj, scan = null, snapshot = null) {
   const coldDays = cfgInt(proj, 'lifecycle.coldDays');
   const cap = cfgInt(proj, 'lifecycle.coldCap');
-  const rows = enumerateEntries(proj, scan);
+  const rows = enumerateEntries(proj, scan, snapshot);
   const { map, searchRows } = presentedEntryMap(proj);
   const pruneInfo = presentedPruneInfo(proj);
   const prunedBefore = String(pruneInfo?.droppedBefore || '').slice(0, 10);

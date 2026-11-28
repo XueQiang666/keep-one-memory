@@ -13,8 +13,8 @@ import { appendLog } from "./loops.mjs";
 import { appendMetric, readMetrics } from "./metrics.mjs";
 import { cfgInt } from "./config.mjs";
 import { scanEntryLifecycle, formatLifecycleSection } from "./lifecycle.mjs";
-import { findMissLedger } from "./reflect-read.mjs";
-import { findDuplicateGroups, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { findMissLedger, REFLECT_SCAN_FILES } from "./reflect-read.mjs";
+import { buildReflectSnapshot, findDuplicateGroups, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
 
 function scanLine(scan, missDays, life = null) {
   if (!scan) return null;
@@ -222,13 +222,17 @@ export function runProjectReflect(proj, args) {
     dup: newScanBucket(), stale: newScanBucket(), missing: newScanBucket(), miss: newScanBucket(),
     cold: newScanBucket(), supersede: newScanBucket(),
   };
-  const dups = findDuplicateGroups(proj, scan.dup);
-  const stale = findStalePending(proj, scan.stale);
+  // R7-05：四个检测器共享一次解析快照（lifecycle 还要扫 glossary.md，故并入快照清单）；
+  // 4 文件 × 5 检测器的重复读与重复解析收敛为一次。日志类（missing / miss）各有独立
+  // 文件集与解析口径，不在快照范围。
+  const snapshot = buildReflectSnapshot(proj.memDir, [...REFLECT_SCAN_FILES, "glossary.md"]);
+  const dups = findDuplicateGroups(proj, scan.dup, snapshot);
+  const stale = findStalePending(proj, scan.stale, snapshot);
   const missing = findMissingTerms(proj, scan.missing);
   const missed = findMissLedger(proj, undefined, scan.miss);
-  const supersede = findSupersedeGaps(proj, scan.supersede);
+  const supersede = findSupersedeGaps(proj, scan.supersede, snapshot);
   // 条目生命周期（M9）：冷条目是信息段不是行动候选，不进零候选分支与候选总数
-  const life = scanEntryLifecycle(proj, scan.cold);
+  const life = scanEntryLifecycle(proj, scan.cold, snapshot);
   const dismissedCount = Object.keys(readDismissed(proj)).length;
   // 重放闭环（M6）：报告漏检段带上次重放结果（无则提示命令）
   const lastReplay = readMetrics(proj, 0).filter(o => o && o.cmd === 'replay').pop() || null;

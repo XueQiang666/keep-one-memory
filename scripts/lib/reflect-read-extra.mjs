@@ -33,11 +33,9 @@ function entryDate(text) {
   return m ? m[0] : null;
 }
 
-// 单文件条目盘点：fence 内、占位行、过短键（<6 码点）不算条目
-function scanFileItems(memDir, f, { adr = false } = {}) {
-  const md = readForRewrite(path.join(memDir, f));
-  const lines = md.split(/\r?\n/);
-  const fence = fenceStates(lines);
+// 单文件条目盘点：fence 内、占位行、过短键（<6 码点）不算条目。
+// R7-05：解析核心收成 scanFileItemsParsed（吃已解析的 md/lines/fence），快照与直读两路共用。
+function scanFileItemsParsed(f, md, lines, fence, { adr = false } = {}) {
   const byKey = new Map();
   if (adr && f === 'decisions.md') {
     for (const unit of searchUnits(md, { adr: true })) {
@@ -61,6 +59,57 @@ function scanFileItems(memDir, f, { adr = false } = {}) {
   return byKey;
 }
 
+function scanFileItems(memDir, f, { adr = false } = {}) {
+  const md = readForRewrite(path.join(memDir, f));
+  const lines = md.split(/\r?\n/);
+  const fence = fenceStates(lines);
+  return scanFileItemsParsed(f, md, lines, fence, { adr });
+}
+
+// ---------- R7-05：单次 reflect 的共享解析快照 ----------
+// 此前同一份扫描文件被 dup / stale / supersede / lifecycle 各读一遍：4 文件 × 5 检测器
+// ≈ 20 次 read + 20 次 split + 10 次 fence/块解析。快照由调用方（runProjectReflect）构建
+// 一次，检测器可选传入；不传时走原直读路径（improve / 全局层 / ui 的既有调用零改动）。
+// 快照契约（鸭子类型，lifecycle 不 import 本模块）：text(f) / fence(f) / items(f, adr) /
+// units(f)。读失败（权限等）与不存在一律按 readText 口径归 null、静默跳过——与改造前
+// 「readText 探针先行」的实际行为逐字节一致；快照只收敛重复解析，不改失败语义。
+export function buildReflectSnapshot(memDir, files = REFLECT_SCAN_FILES) {
+  const cache = new Map();
+  const fileOf = (f) => {
+    let s = cache.get(f);
+    if (s === undefined) {
+      let md = null;
+      try { md = readForRewrite(path.join(memDir, f)); } catch { md = null; }
+      s = { md, lines: md === null ? null : md.split(/\r?\n/), fence: null, items: null, itemsAdr: null, units: null };
+      cache.set(f, s);
+    }
+    return s;
+  };
+  const snap = {
+    text(f) { return fileOf(f).md; },
+    fence(f) {
+      const s = fileOf(f);
+      if (s.md === null) return null;
+      if (!s.fence) s.fence = fenceStates(s.lines);
+      return s.fence;
+    },
+    items(f, adr = false) {
+      const s = fileOf(f);
+      if (s.md === null) return null;
+      const key = adr ? 'itemsAdr' : 'items';
+      if (!s[key]) s[key] = scanFileItemsParsed(f, s.md, s.lines, snap.fence(f), { adr });
+      return s[key];
+    },
+    units(f) {
+      const s = fileOf(f);
+      if (s.md === null) return null;
+      if (!s.units) s.units = searchUnits(s.md, { adr: f === 'decisions.md' });
+      return s.units;
+    },
+  };
+  return snap;
+}
+
 // ---------- 扫描量（M0-b）----------
 // 每个检测器都要能回答「扫了多少」，否则零候选与检测器失灵在输出上完全一样。
 // 统一形状 { files, entries }；由调用方建桶、检测器累加，报告无条件打印。
@@ -69,19 +118,24 @@ export function newScanBucket() {
 }
 
 // 重复结论：同文件内归一化后全文一致的条目组（≥2 条）
-export function findDuplicateGroups(proj, scan = null) {
-  return findDuplicateGroupsIn(proj.memDir, REFLECT_SCAN_FILES, scan);
+export function findDuplicateGroups(proj, scan = null, snapshot = null) {
+  return findDuplicateGroupsIn(proj.memDir, REFLECT_SCAN_FILES, scan, snapshot);
 }
 
 // 文件列表可变版本：项目层用 REFLECT_SCAN_FILES，全局层用 GLOBAL_CONTENT_FILES
-export function findDuplicateGroupsIn(memDir, files, scan = null) {
+export function findDuplicateGroupsIn(memDir, files, scan = null, snapshot = null) {
   const groups = [];
   for (const f of files) {
-    const p = path.join(memDir, f);
-    if (!readText(p)) continue;
     let byKey;
-    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable，「0 候选」与「文件读不到」可分
-    try { byKey = scanFileItems(memDir, f, { adr: true }); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable，「0 候选」与「文件读不到」可分；
+    // 快照路径的读失败已在构建时按 readText 口径归 null（见 buildReflectSnapshot），此处走 continue
+    if (snapshot) {
+      byKey = snapshot.items(f, true);
+      if (byKey === null) continue;
+    } else {
+      if (!readText(path.join(memDir, f))) continue;
+      try { byKey = scanFileItems(memDir, f, { adr: true }); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    }
     if (scan) {
       scan.files++;
       for (const items of byKey.values()) scan.entries += items.length;
@@ -94,19 +148,23 @@ export function findDuplicateGroupsIn(memDir, files, scan = null) {
 }
 
 // [待确认] 老化：带日期且超过阈值天数的条目（需人工裁定，永不自动改写）
-export function findStalePending(proj, scan = null) {
-  return findStalePendingIn(proj.memDir, REFLECT_SCAN_FILES, scan, cfgInt(proj, 'reflect.staleDays'));
+export function findStalePending(proj, scan = null, snapshot = null) {
+  return findStalePendingIn(proj.memDir, REFLECT_SCAN_FILES, scan, cfgInt(proj, 'reflect.staleDays'), snapshot);
 }
 
-export function findStalePendingIn(memDir, files, scan = null, days = null) {
+export function findStalePendingIn(memDir, files, scan = null, days = null, snapshot = null) {
   const staleDays = days ?? cfgInt(null, 'reflect.staleDays');
   const out = [];
   for (const f of files) {
-    const p = path.join(memDir, f);
-    if (!readText(p)) continue;
     let byKey;
-    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable
-    try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    // 读失败不静默消失（Q1-02 / F-16）：计入 scan.unreadable（快照路径已在构建时归 null）
+    if (snapshot) {
+      byKey = snapshot.items(f);
+      if (byKey === null) continue;
+    } else {
+      if (!readText(path.join(memDir, f))) continue;
+      try { byKey = scanFileItems(memDir, f); } catch { if (scan) scan.unreadable = (scan.unreadable || 0) + 1; continue; }
+    }
     if (scan) {
       scan.files++;
       for (const items of byKey.values()) scan.entries += items.length;
@@ -217,12 +275,12 @@ function looseFingerprint(text) {
   return unitFingerprint({ text: norm });
 }
 
-export function findSupersedeGaps(proj, scan = null) {
+export function findSupersedeGaps(proj, scan = null, snapshot = null) {
   const byFile = new Map();
   for (const f of REFLECT_SCAN_FILES) {
-    const md = readText(path.join(proj.memDir, f));
+    const md = snapshot ? snapshot.text(f) : readText(path.join(proj.memDir, f));
     if (!md) continue;
-    const units = searchUnits(md, { adr: f === 'decisions.md' }).map(u => ({
+    const units = (snapshot ? snapshot.units(f) : searchUnits(md, { adr: f === 'decisions.md' })).map(u => ({
       file: f, fp: unitFingerprint(u), loose: looseFingerprint(u.text), line: u.start, raw: u.text, unit: u,
     }));
     byFile.set(f, units);
