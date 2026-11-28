@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, SKILL_DIR, readText } from './base.mjs';
+import { DAY_MS, SKILL_DIR, readText, writeText } from './base.mjs';
 import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
 
 // 记录格式版本：字段增删改时递增，读侧据此决定兼容分支
@@ -198,7 +198,9 @@ export function writeRecord(proj, day, session, payload) {
     ver: pkgVersion(),
     ...payload,
   };
-  fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  // R7-01：散场证据是审计链的一环，必须走原子写单点——强杀/崩溃时目标文件保持上一版完整，
+  // 失败抛 komWrite 由入口统一报中文原因（不再有半截 JSON 被 readJson 丢成 unknown）。
+  writeText(file, `${JSON.stringify(body, null, 2)}\n`);
   return file;
 }
 

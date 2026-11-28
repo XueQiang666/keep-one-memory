@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 import { isDeliverable } from '../lib/doctor.mjs';
@@ -647,6 +648,27 @@ function G137() {
     assert('RT-2 手工 capture 仍写旧形态', fs.existsSync(legacyPath(s)), r.out + r.err);
     const rc = kom(['recall'], s);
     assertIncludes('RT-2 旧形态仍被 recall 消费', rc.out, '待补证据');
+  }
+
+  // ⑥ R7-01：散场证据走原子写单点——强杀在 rename 前，目标文件保持上一版完整，
+  // 不再产生被 readJson 丢成 unknown 的半截 JSON；临时件也不冒充证据记录。
+  {
+    const s = base();
+    const modUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'pending.mjs')).href;
+    const run = (payload, env) => spawnSync(process.execPath, ['--input-type=module', '-e',
+      `const { writeRecord } = await import(${JSON.stringify(modUrl)});`
+      + `writeRecord({ root: ${JSON.stringify(s.proj)}, memDir: ${JSON.stringify(MEM(s))} }, ${JSON.stringify(TODAY)}, 'r7-kill', ${JSON.stringify(payload)});`,
+    ], { encoding: 'utf8', env: { ...process.env, ...(env || {}) } });
+    const v1 = { firstAt: 1, lastAt: 2, runs: 1, files: [], commits: [], focus: 'R7V1', next: [], logExists: true };
+    const first = run(v1);
+    const dir = path.join(MEM(s), 'local', 'pending', 'sessions', TODAY);
+    const file = path.join(dir, fs.readdirSync(dir).find(f => f.endsWith('.json')));
+    assert('R7-01 首版证据完整落盘', first.status === 0 && JSON.parse(fs.readFileSync(file, 'utf8')).focus === 'R7V1', first.stderr);
+    const killed = run({ ...v1, focus: 'R7V2' }, { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: 'atomic-mid' });
+    assert('R7-01 强杀夹具成立（SIGKILL）', killed.code !== 0, `status=${killed.status} ${killed.stderr}`);
+    const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert('R7-01 强杀后目标仍是完整上一版', after.focus === 'R7V1', JSON.stringify(after).slice(0, 200));
+    assert('R7-01 临时件不冒充证据记录', fs.readdirSync(dir).filter(f => f.endsWith('.json')).length === 1, fs.readdirSync(dir).join(','));
   }
 }
 

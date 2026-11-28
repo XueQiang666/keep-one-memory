@@ -310,6 +310,7 @@ function writeAtomic(p, content) {
     // writeFileSync 的 mode 受 umask 影响；再 chmod 一次确保覆盖场景精确复刻原权限。
     // Windows 上 chmod 只影响只读位，失败不应阻塞写入（ACL 不在 Node 可移植范围内）。
     try { fs.chmodSync(tmp, mode); } catch { /* 尽力而为 */ }
+    faultPoint('atomic-mid'); // 测试缝（R7-01）：强杀在 rename 前，证明目标文件不被半写
     renameWithRetry(tmp, p);
   } catch (e) {
     if (tmp) { try { fs.rmSync(tmp, { force: true, maxRetries: 3, retryDelay: 10 }); } catch { /* 临时件清理失败不掩盖主错误 */ } }
