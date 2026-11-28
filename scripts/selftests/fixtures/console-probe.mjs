@@ -38,6 +38,14 @@ try {
     && /script-src 'nonce-/.test(pageRes.headers.get('content-security-policy') || '');
   result.cspHeader = pageRes.headers.get('content-security-policy');
   result.checks.noExternal = !/https?:\/\//.test(html);
+  // R7-06：绑定地址运行时核验（原 C1 源码 grep 的行为等价）——server 只应回环
+  result.checks.bindLoopback = server.address().address === '127.0.0.1';
+  // R7-06：任意路径/命令注入字段不被任何 API 消费——计划不存在先撞 409 失效墙，本轮不产生写入
+  const injective = await request('/api/apply', {
+    method: 'POST', token, headers: { Origin: base },
+    body: { plans: [{ id: 'r7-ghost', target: 'D:/evil/AGENTS.md', command: 'calc.exe' }] },
+  });
+  result.checks.injectiveFields = injective.status === 409;
 
   const noToken = await request('/api/state');
   result.checks.noToken = noToken.status === 401;

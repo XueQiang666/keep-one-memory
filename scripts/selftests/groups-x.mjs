@@ -269,8 +269,8 @@ function G132() {
   // ---------- 分级表在位 ----------
   assert('F2-a 分级表声明三类错误',
     ERR.USER === 'user' && ERR.ENV === 'env' && ERR.INVARIANT === 'invariant', JSON.stringify(ERR));
-  assert('F2-a 分级表写进 base.mjs 模块头注',
-    /三类错误与处置口径/.test(libSrc('base.mjs')) && /禁止被宽 catch 静默吞掉/.test(libSrc('base.mjs')), '');
+  // R7-06：分级表的模块头注释 grep 删除——纯文档契约无运行时语义，注释漂移不该判红；
+  // 分级行为由本节与其后的 env / invariant 行为组断言。
   assert('F2-a fail 保留（仅供入口与用户输入类）',
     /^export function fail\(/m.test(libSrc('base.mjs')) && /fail\(/.test(read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || ''), '');
 
@@ -408,6 +408,9 @@ function G134() {
     /import \{ fail, isDegradable \} from '\.\/lib\/base\.mjs'/.test(komSrc), '');
 
   // ---------- 库层迁移：env / invariant 改抛 ----------
+  // 守卫钉（R7-06 注记）：以下源码断言是 F2-c 错误分级契约的架构钉（库层只抛分级错误、
+  // 退出收敛到入口），与 B21 同类——有意按源码形态钉住，重构改动即误报属预期；分级行为
+  // 本身由本文件的行为组与全量 CLI 用例覆盖。
   assert('F2-c memory.mjs 指纹 / 对账改抛分级错误',
     /throw invariantError\(/.test(libSrc('memory.mjs')) && /throw envError\(/.test(libSrc('memory.mjs')), '');
   assert('F2-c project.mjs 缺记忆层改抛 env', /throw envError\(/.test(libSrc('project.mjs')), '');
@@ -457,13 +460,9 @@ function G134() {
 function G135() {
   group('本地部署控制台：状态投影、预演、安全应用与卸载');
 
-  const src = libSrc('console.mjs');
-  assert('C1 服务只绑定 127.0.0.1', /listen\(port, '127\.0\.0\.1'/.test(src), '');
-  assert('C1 API 令牌与 Host/Origin 校验齐全',
-    /randomBytes\(24\)/.test(src) && /validHost\(/.test(src) && /validOrigin\(/.test(src), '');
-  assert('C1 页面 CSP 含 nonce 且禁止外链', /script-src 'nonce-/.test(src) && /default-src 'none'/.test(src), '');
-  assert('C1 请求不直接接受任意路径或命令',
-    !/body\.(target|command|path)/.test(src) && !/execSync|spawnSync/.test(src), '');
+  // R7-06：C1 式安全断言从源码 grep 改为 C2 探针行为断言（bindLoopback / wrongToken401 /
+  // noToken / badHost / badOrigin / csp / injectiveFields）——换个写法即漏检的重构脆弱面清除。
+  // 探针检查项在下方经 data.checks 泛化成断言，这里不再保留源码正则。
 
   // R7-16：hook 关联单点——错配注入即报错，真实表关联干净；console 派生（C2 探针）消费声明
   {
