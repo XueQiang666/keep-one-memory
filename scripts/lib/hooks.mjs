@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, miaoshouProfiles, ok, readForRewrite, userError, warn, writeText } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, invariantError, miaoshouProfiles, ok, readForRewrite, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { applyHostChanges } from './host-write.mjs';
 import { applyMiaoshouChanges, inspectMiaoshouHook, miaoshouExtensionRoots, planMiaoshouInstall, planMiaoshouUninstall } from './hooks-miaoshou.mjs';
@@ -44,6 +44,30 @@ export const HOOK_TARGETS = [
   // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
   { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
 ];
+
+// R7-16：HOOK_TARGETS 与 EDITOR_REGISTRY 的关联单点。hook 宿主在编辑器注册表行上声明
+// `hook: '<id>'`，这里双向核验：每个 HOOK_TARGETS 必须有且只有一个编辑器条目声明它，
+// 每个声明必须指向存在的目标。曾经漏改一张表只表现为 console 按目录匹配不上、hook 列
+// 静默降级「不适用」——现在加载即报错（invariant：表是代码的一部分，错配就是违约）。
+// 纯函数导出供自测注入错配表；模块加载期用真实表跑一遍。
+export function editorHookLinkProblem(editorRegistry, hookTargets) {
+  const byId = new Map();
+  for (const e of editorRegistry) {
+    if (e.hook === undefined) continue;
+    if (byId.has(e.hook)) return `编辑器注册表存在重复 hook 关联：${e.hook}`;
+    byId.set(e.hook, e);
+  }
+  for (const t of hookTargets) {
+    if (!byId.has(t.id)) return `HOOK_TARGETS.${t.id} 没有编辑器注册表条目声明 hook 关联`;
+  }
+  for (const id of byId.keys()) {
+    if (!hookTargets.some(t => t.id === id)) return `编辑器注册表 hook 关联指向未知目标：${id}`;
+  }
+  return '';
+}
+
+const EDITOR_HOOK_LINK_PROBLEM = editorHookLinkProblem(EDITOR_REGISTRY, HOOK_TARGETS);
+if (EDITOR_HOOK_LINK_PROBLEM) throw invariantError(`宿主注册表错配：${EDITOR_HOOK_LINK_PROBLEM}`);
 
 const DSH_HOOK_PLUGIN = '@deepseek-ai/dsh-hooks-claude-code';
 

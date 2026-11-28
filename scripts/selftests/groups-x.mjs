@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
 import { isDeliverable } from '../lib/doctor.mjs';
-import { ERR, envError, invariantError, isDegradable, userError } from '../lib/base.mjs';
+import { editorHookLinkProblem, HOOK_TARGETS } from '../lib/hooks.mjs';
+import { EDITOR_REGISTRY, ERR, envError, invariantError, isDegradable, userError } from '../lib/base.mjs';
 
 const LIB = path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib');
 const libSrc = (f) => read(path.join(LIB, f)) || '';
@@ -463,6 +464,18 @@ function G135() {
   assert('C1 页面 CSP 含 nonce 且禁止外链', /script-src 'nonce-/.test(src) && /default-src 'none'/.test(src), '');
   assert('C1 请求不直接接受任意路径或命令',
     !/body\.(target|command|path)/.test(src) && !/execSync|spawnSync/.test(src), '');
+
+  // R7-16：hook 关联单点——错配注入即报错，真实表关联干净；console 派生（C2 探针）消费声明
+  {
+    assert('R7-16 真实表 hook 关联干净', editorHookLinkProblem(EDITOR_REGISTRY, HOOK_TARGETS) === '',
+      editorHookLinkProblem(EDITOR_REGISTRY, HOOK_TARGETS));
+    assert('R7-16 漏声明即报错', editorHookLinkProblem([{ name: 'X' }], HOOK_TARGETS).includes('没有编辑器注册表条目声明'),
+      editorHookLinkProblem([{ name: 'X' }], HOOK_TARGETS));
+    assert('R7-16 重复关联即报错', editorHookLinkProblem([{ name: 'A', hook: 'dsh' }, { name: 'B', hook: 'dsh' }], HOOK_TARGETS).includes('重复'),
+      editorHookLinkProblem([{ name: 'A', hook: 'dsh' }, { name: 'B', hook: 'dsh' }], HOOK_TARGETS));
+    assert('R7-16 指向未知目标即报错', editorHookLinkProblem([...EDITOR_REGISTRY, { name: 'A', hook: 'ghost' }], HOOK_TARGETS).includes('未知目标'),
+      editorHookLinkProblem([...EDITOR_REGISTRY, { name: 'A', hook: 'ghost' }], HOOK_TARGETS));
+  }
 
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);

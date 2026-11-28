@@ -37,10 +37,10 @@ function norm(p) {
   return process.platform === 'win32' ? r.toLowerCase() : r;
 }
 
-function samePath(a, b) { return norm(a) === norm(b); }
-
 function hostId(entry) {
-  const hook = HOOK_TARGETS.find(t => samePath(path.join(TOOLS_HOME, t.dir), entry.dir));
+  // R7-16：hook 关联消费注册表声明（entry.hook → HOOK_TARGETS.id），不再按目录二次匹配；
+  // 表错配已在 hooks.mjs 加载期报错，这里拿不到就是真没有钩子协议。
+  const hook = entry.hook ? HOOK_TARGETS.find(t => t.id === entry.hook) : null;
   if (hook) return hook.id;
   const rel = path.relative(TOOLS_HOME, entry.dir || path.dirname(entry.file || '')).split(path.sep).join('/');
   return `host-${createHash('sha1').update(rel || entry.name).digest('hex').slice(0, 10)}`;
@@ -63,6 +63,7 @@ function collectHostRecords(proj) {
       skillSub: e.skillSub || null,
       skillRoots: e.skillRoots || null,
       dynamic: e.dynamic || null,
+      hook: e.hook || null,
     });
   }
   for (const e of loadEditorEntries()) add(e);
@@ -71,7 +72,7 @@ function collectHostRecords(proj) {
   }
   return [...byDir.values()].map(entry => {
     const installed = editorInstalled(entry);
-    const hookTarget = HOOK_TARGETS.find(t => samePath(path.join(TOOLS_HOME, t.dir), entry.dir)) || null;
+    const hookTarget = entry.hook ? HOOK_TARGETS.find(t => t.id === entry.hook) || null : null;
     const skill = entry.skillSub
       ? inspectSkillInstall(entry, installed)
       : { tone: 'info', label: '不适用', detail: '该宿主没有已知技能目录', path: '无' };

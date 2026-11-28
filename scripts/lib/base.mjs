@@ -58,7 +58,9 @@ export const PROJECT_FILES = ['INDEX.md', 'glossary.md', 'decisions.md', 'conven
 // 编辑器注册表（单点）：接入（wire 指针）与安装检查（doctor 技能副本新鲜度）共用一张表。
 // dir = 配置目录（相对 TOOLS_HOME，存在即视为已安装）；
 // file = 全局指令文件（null = 无已知全局入口，按需加载：靠 skill 触发或项目指针）；
-// skillSub = 技能安装子目录（有值才做安装检查）。
+// skillSub = 技能安装子目录（有值才做安装检查）；
+// hook = 可装会话钩子的宿主与 HOOK_TARGETS 条目的关联声明（R7-16 单点），
+//        由 hooks.mjs 加载期双向核验：漏改一张表从「console 匹配不上静默降级」变启动即报错。
 // 新增编辑器只改这张表；特殊入口仍可走 editors.json。
 export const EDITOR_REGISTRY = [
   { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md', skillSub: 'skills' },
@@ -69,22 +71,22 @@ export const EDITOR_REGISTRY = [
   // gemini-cli 同源目录结构（commands/file-history/shell-snapshots），沿用 QWEN.md 惯例
   { name: 'QwenWork CN', dir: '.qwenworkcn', file: '.qwenworkcn/QWEN.md', header: '# QWEN.md', skillSub: 'skills' },
   // CodeBuddy 的用户级规则文件（UI「用户规则」= alwaysApply 的 RULE.mdc，YAML 头 + Markdown）
-  { name: 'CodeBuddy', dir: '.codebuddy', file: '.codebuddy/rules/RULE.mdc', header: '# RULE.mdc', skillSub: 'skills' },
+  { name: 'CodeBuddy', dir: '.codebuddy', file: '.codebuddy/rules/RULE.mdc', header: '# RULE.mdc', skillSub: 'skills', hook: 'codebuddy' },
   // 只有技能目录、没有已知全局指令文件的编辑器：doctor 检查安装形态并标「按需加载」
-  { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills' },
-  { name: 'WorkBuddy AI', dir: '.workbuddy-ai', file: null, skillSub: 'skills' },
+  { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills', hook: 'workbuddy' },
+  { name: 'WorkBuddy AI', dir: '.workbuddy-ai', file: null, skillSub: 'skills', hook: 'workbuddy-ai' },
   // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记指针）
-  { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
-  { name: 'Qoder', dir: '.qoder', file: null, skillSub: 'skills' },
+  { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'qoder-cn' },
+  { name: 'Qoder', dir: '.qoder', file: null, skillSub: 'skills', hook: 'qoder' },
   // Trae 两版只有技能目录与独立 hooks.json，没有已知全局指令文件。
-  { name: 'Trae', dir: '.trae', file: null, skillSub: 'skills' },
-  { name: 'Trae CN', dir: '.trae-cn', file: null, skillSub: 'skills' },
+  { name: 'Trae', dir: '.trae', file: null, skillSub: 'skills', hook: 'trae' },
+  { name: 'Trae CN', dir: '.trae-cn', file: null, skillSub: 'skills', hook: 'trae-cn' },
   // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）。
-  { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'kimi-code' },
   // 妙手：规则入口固定在 ~/.catpaw/AGENTS.md；技能根随账号放在 ~/.meituan-catpaw/<scope>/skills。
-  { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou' },
+  { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou', hook: 'miaoshou' },
   // DSH：用户级技能根 ~/.dsh/skills；公共 ~/.agents/skills 由下一条通用入口单独管理。
-  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'] },
+  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh' },
   // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
   // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
   // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的
