@@ -133,19 +133,36 @@ function makeHandle(file, token) {
     released: false,
     file,
     token,
+    // R7-02：释放失败必须显式报账（返回 { ok:false } + stderr 警告），不再静默 return。
+    // 失败时句柄保留在 active 且不置 released——一次性 CLI 靠退出钩子重试，长驻进程
+    // （kom console）靠 tryAcquireLock 的僵尸自愈复用句柄，不再被自己的活 PID 挡死。
     release() {
-      if (h.released) return;
+      if (h.released) return { ok: true };
+      let lastError = null;
       for (let attempt = 0; attempt < 100; attempt++) {
-        const result = withGate(file, () => {
-          if (holderOf(file).info?.token === token) fs.rmSync(file, { force: true });
-          h.released = true;
-          active.delete(h);
-          return { ok: true };
-        });
-        if (result.ok) return;
-        if (result.error?.code !== 'EEXIST') return;
+        let result = null;
+        try {
+          result = withGate(file, () => {
+            if (holderOf(file).info?.token === token) fs.rmSync(file, { force: true });
+            h.released = true;
+            active.delete(h);
+            return { ok: true };
+          });
+        } catch (e) {
+          result = { ok: false, error: e }; // 非容忍错误也不从 finally 里抛出（不掩盖主流程结果）
+        }
+        if (result.ok) return result;
+        lastError = result.error || null;
+        if (lastError?.code !== 'EEXIST') break;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
       }
+      if (!h.released) {
+        const code = lastError?.code || 'EEXIST';
+        process.stderr.write(`! 锁释放失败（${code}）：${file}\n`
+          + `  本进程句柄保留，下次抢锁自动复用（R7-02 自愈）；确认无他进程写入后可人工清理 ${file}.gate\n`);
+        return { ok: false, error: lastError || new Error(`锁门闩持续不可进入：${file}.gate`) };
+      }
+      return { ok: true };
     },
   };
   active.add(h);
@@ -208,6 +225,16 @@ export function tryAcquireLock(keyPath, cmd) {
   const file = lockFileFor(keyPath);
   try { ensureLockDir(); }
   catch (e) { return { ok: false, error: e }; }
+  // R7-02 自愈：本进程上次 release 静默失败留下的僵尸锁——锁文件仍挂着自己的 token、
+  // 句柄仍在 active。直接复用该句柄（调用方 finally 再 release 一次即可），不再被
+  // 自己的活 PID 挡到重启；门闩若被孤儿挡住先清自己的路——锁文件持有人是本进程活
+  // PID，此刻持续存在的门闩不可能属于还能成功的并发抢锁者，强删只影响其 finally
+  // 的 ENOENT 容错路径。
+  const zombie = [...active].find(h => h.file === file && !h.released);
+  if (zombie && holderOf(file).info?.token === zombie.token) {
+    try { fs.rmSync(`${file}.gate`, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+    return { ok: true, handle: zombie };
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const result = withGate(file, () => {
       const holder = holderOf(file);

@@ -10,7 +10,7 @@ import { daysBetween } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
 import { archiveTransferId } from '../lib/archive.mjs';
 import { searchUnits } from '../lib/markdown.mjs';
-import { LOCK_STALE_MS, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
+import { LOCK_STALE_MS, holdsLock, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
 import { cleanupFlushedPending } from '../lib/capture.mjs';
 import { recordPath, writeRecord } from '../lib/pending.mjs';
 
@@ -365,6 +365,22 @@ function G154() {
     const got = tryAcquireLock(key, 'host-mismatch');
     assert('R5-10 异主机锁可判 stale', got.ok, JSON.stringify(got));
     got.handle?.release();
+  }
+
+  // R7-02：release 失败显式报账且句柄保留；本进程下次抢锁自愈复用，不再被自己的活 PID 挡死
+  {
+    const got = tryAcquireLock(key, 'r7-02-acquire');
+    assert('R7-02 正常抢锁成立', got.ok, JSON.stringify(got));
+    fs.mkdirSync(`${file}.gate`); // 门闩被外部占住：模拟杀软/索引器/孤儿门闩
+    const rel = got.handle.release();
+    assert('R7-02 release 失败显式报账', !!rel && rel.ok === false, JSON.stringify(rel));
+    assert('R7-02 失败后句柄仍持有', holdsLock(key), 'holdsLock 应为 true');
+    const again = tryAcquireLock(key, 'r7-02-reacquire');
+    assert('R7-02 下次抢锁自愈复用句柄', again.ok && again.handle === got.handle, JSON.stringify(again));
+    fs.rmSync(`${file}.gate`, { recursive: true, force: true });
+    const rel2 = again.handle.release();
+    assert('R7-02 门闩清走后可正常释放', !!rel2 && rel2.ok === true && !holdsLock(key), JSON.stringify(rel2));
+    assert('R7-02 释放后锁文件已清', !fs.existsSync(file), file);
   }
 }
 
