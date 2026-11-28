@@ -546,6 +546,22 @@ function G136() {
   if (data) {
     for (const [name, ok] of Object.entries(data.checks)) assert(`D4 ${name}`, ok === true, String(ok));
   }
+
+  // R7-09：configPath 落点校验——插件齐全但挂载指向 profile 外时拒装，口径对齐妙手越界检查；
+  // 探针跑完后重设插件状态，不影响上方 D4 各前提
+  {
+    write(path.join(profile, 'package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh-hooks-claude-code': '^1.0.0' } }));
+    fs.mkdirSync(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
+    write(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code', 'package.json'), '{}\n');
+    const outside = path.join(s.dir, 'outside-kom-hooks.json');
+    write(path.join(profile, 'cordis.patch.yml'),
+      `- id: bridge\n  name: ${'@deepseek-ai/dsh-hooks-claude-code'}\n  configPath: ${JSON.stringify(outside)}\n`);
+    const oob = kom(['hook', 'install', '--target=dsh'], s);
+    assert('R7-09 configPath 越出 profile 拒装且不落盘',
+      oob.code === 1 && /落在 DSH profile 目录之外/.test(oob.out + oob.err) && !fs.existsSync(outside), oob.out + oob.err);
+    const oobStatus = kom(['hook', 'status', '--target=dsh'], s);
+    assert('R7-09 status 点名越界 configPath', /profile 目录之外/.test(oobStatus.out + oobStatus.err), oobStatus.out + oobStatus.err);
+  }
 }
 
 // 组 137（0.0.76）：RT-2 散场证据按会话归属 —— 同日多场互不覆盖、缺开场判未知、归属不明判无法归属

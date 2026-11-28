@@ -216,6 +216,13 @@ function dshPluginState() {
   if (!path.isAbsolute(mount.configPath)) {
     return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 必须是绝对路径；请先在 DSH 中修正，再安装会话钩子` };
   }
+  // R7-09：configPath 是 kom-hooks.json 的写入落点，必须落在 DSH profile 目录内——
+  // 口径与妙手扩展的账号目录越界检查一致（配置文件归用户所有，越界即拒绝安装）。
+  const profileRoot = path.resolve(profile);
+  const configAbs = path.resolve(mount.configPath);
+  if (configAbs !== profileRoot && !configAbs.startsWith(`${profileRoot}${path.sep}`)) {
+    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 落在 DSH profile 目录之外（${mount.configPath}）：先在 DSH 挂载配置中修正到 profile 内，再安装会话钩子` };
+  }
   return { state: 'ready', profile, configPath: path.normalize(mount.configPath), problem: '' };
 }
 
