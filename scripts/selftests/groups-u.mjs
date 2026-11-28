@@ -7,6 +7,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { KOM, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { batchTransition } from '../lib/batch.mjs';
+import { markWriter, runRegistryPath } from '../lib/memory.mjs';
 import { SEARCH_MAX_SHOWN, SEARCH_PER_FILE_SHOWN, SEARCH_SNIPPET_LIMIT, SEARCH_STDOUT_LIMIT } from '../lib/search.mjs';
 
 // ---------- 组 117：只读层归属表（CR-6）----------
@@ -218,6 +220,32 @@ function G121() {
   assert('双闸：只给 FAULT 不触发', onlyFault.code === 0, onlyFault.err || onlyFault.out);
   const onlySelf = kom(['batch', 'start', 'F1'], s, { env: { KOM_SELFTEST: '1', KOM_SELFTEST_FAULT: '' } });
   assert('双闸：只给 SELFTEST 不触发', onlySelf.code === 0, onlySelf.err || onlySelf.out);
+
+  // R7-11：batch 事务回滚把全局 run 登记中心一并还原——action 内 setFocus→markWriter→
+  // writeRunEntry 会写它，不回滚的话已回滚写入的“跨 worktree 在场”信号残留最长 10 分钟。
+  {
+    const proj = { root: s.proj, memDir: MEM(s) };
+    const runFile = runRegistryPath(proj);
+    assert('R7-11 run 登记落点可解析（git 仓库）', !!runFile, String(runFile));
+    const b = { file: path.join(MEM(s), 'batches', 'r711.md') };
+    let threw = false;
+    try {
+      batchTransition(proj, b, 'start', () => {
+        markWriter(proj, 'batch', 'memory'); // 模拟 setFocus 内的写者登记（写全局 run 登记）
+        throw new Error('注入：登记后的失败');
+      });
+    } catch { threw = true; }
+    assert('R7-11 action 抛错走回滚分支', threw);
+    assert('R7-11 回滚移除本次写入的 run 登记（原无登记文件）', !fs.existsSync(runFile), read(runFile) || '');
+    const foreign = { host: os.hostname(), worktree: path.join(s.dir, 'other-wt'), branch: '-', pid: process.pid, ts: Date.now(), cmd: 'focus', kind: 'memory', focus: '' };
+    fs.mkdirSync(path.dirname(runFile), { recursive: true });
+    write(runFile, JSON.stringify({ entries: [foreign] }));
+    try { batchTransition(proj, b, 'start', () => { markWriter(proj, 'batch', 'memory'); throw new Error('注入'); }); } catch { /* 回滚分支 */ }
+    const after = JSON.parse(read(runFile) || '{}');
+    assert('R7-11 回滚保留他 worktree 条目且移除本次写入',
+      Array.isArray(after.entries) && after.entries.length === 1 && after.entries[0].worktree !== s.proj,
+      JSON.stringify(after));
+  }
 }
 
 // ---------- 组 122：flaky 重试与现场采集（CR-11）----------

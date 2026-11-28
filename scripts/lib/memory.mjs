@@ -258,6 +258,14 @@ export function repoId(root) {
 
 function runFile(id) { return path.join(GLOBAL_HOME, 'run', `${id}.json`); }
 
+// R7-11：run 登记中心在本仓库的落点——batch 事务的回滚快照要把它一并纳入
+// （action 内 setFocus→markWriter→writeRunEntry 会写它，回滚不还原就会留下
+// 已回滚写入的“跨 worktree 在场”残留信号）。非 git 项目没有 repoId，返回 null。
+export function runRegistryPath(proj) {
+  const id = proj && proj.root ? repoId(proj.root) : null;
+  return id ? runFile(id) : null;
+}
+
 function readRunEntries(id) {
   try {
     const w = JSON.parse(readText(runFile(id)) || '{}');

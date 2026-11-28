@@ -11,7 +11,7 @@ import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
 import { QUOTE_LINE_RE, SECTION_BOUNDARY_RE, sectionBounds } from './markdown.mjs';
-import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from './memory.mjs';
+import { assertVersionForWrite, freshVerNote, markWriter, noteVer, runRegistryPath } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 
@@ -229,10 +229,16 @@ function assertCardId(id) {
   if (!safeCommandToken(id)) throw userError('卡号必须是 1 至 128 个字符，且只含字母、数字、中文、下划线、点或短横线；首字符不能为短横线');
 }
 
-function batchTransition(proj, b, sub, action) {
+// 供自测构造 action 内失败场景（与 lock.mjs 导出 withGate 同例）；CLI 只经 batchSub* 走这里
+export function batchTransition(proj, b, sub, action) {
   const files = [b.file, path.join(proj.memDir, 'open-loops.md'),
     path.join(proj.memDir, 'log', `${todayStr()}.md`), path.join(batchesDir(proj), '.current'),
     path.join(proj.memDir, '.kom-writer.json'), path.join(proj.memDir, '.kom-lastver.json')];
+  // R7-11：action 内 setFocus→markWriter→writeRunEntry 会写全局 run 登记中心——
+  // 不进快照的话，回滚后会留下已回滚写入的“跨 worktree 在场”残留信号（最长 10 分钟）。
+  // 非 git 项目没有 run 登记文件，跳过。
+  const runRegistry = runRegistryPath(proj);
+  if (runRegistry) files.push(runRegistry);
   let snapshots;
   try { snapshots = files.map(file => readTextOrThrow(file)); }
   catch (e) { throw envError(`batch ${sub} 读取失败，未写入任何文件：${e.message}`); }
