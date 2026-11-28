@@ -55,6 +55,20 @@ function G110() {
     assert('B1 不冒充 recall 首行（避免「以为跑了完整开场」）', !r.out.includes('# kom recall —'), r.out);
   }
 
+  // R7-08：hook stdin 加长度上限——超大 payload 按 fail-open 丢弃不爆内存；
+  // 上限内的合法 payload 仍正常解析并落开场回执。
+  {
+    const s = projectSandbox();
+    const huge = kom(['boot', '--format=json'], s, { input: 'x'.repeat(2 * 1024 * 1024) });
+    assert('R7-08 超大 stdin 走 fail-open 不炸钩子', huge.code === 0 && huge.out.includes('hookEventName'), huge.out.slice(0, 200) + huge.err);
+    const session = 'r7-cap-session';
+    const okInput = kom(['boot', '--format=json'], s, { input: JSON.stringify({ session_id: session, cwd: s.proj }) });
+    let receipt = null;
+    try { receipt = JSON.parse(fs.readFileSync(path.join(MEM(s), '.kom-lastver.json'), 'utf8') || '{}'); } catch { /* 断言里报 */ }
+    assert('R7-08 上限内合法 payload 仍解析并落开场回执', okInput.code === 0
+      && Number.isFinite(receipt?.boots?.[session]), okInput.out.slice(0, 200) + okInput.err + JSON.stringify(receipt));
+  }
+
   // B2 json：WorkBuddy 两版只认 additionalContext，纯文本会被丢
   {
     const s = projectSandbox();

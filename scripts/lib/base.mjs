@@ -230,13 +230,26 @@ export function assertEditorWriteSafe(args, cmd, opts = {}) {
 // hook 事件 JSON 走 stdin（含 cwd）。TTY 下没有管道，直接跳过——
 // 手动跑 `kom boot` / `kom capture --hook` 时若去读 fd 0 会等键盘。
 // 放基础层：boot（开场）与 capture（散场）两个 hook 入口共用，不互相 import。
+// R7-08：无上限 readFileSync(0) 会让畸形/超大 payload 打爆常驻钩子进程——分段读取，
+// 超限按 fail-open 口径丢弃（boot 不依赖 stdin 也能开场，capture 退回手工形态）。
+export const HOOK_INPUT_MAX = 1024 * 1024;
 export function readHookInput() {
   if (process.stdin.isTTY) return null;
+  const chunks = [];
+  let size = 0;
   try {
-    const raw = fs.readFileSync(0, 'utf8');
-    if (!raw.trim()) return null;
-    return JSON.parse(raw);
+    const buf = Buffer.alloc(64 * 1024);
+    for (;;) {
+      const n = fs.readSync(0, buf, 0, buf.length);
+      if (n <= 0) break;
+      size += n;
+      if (size > HOOK_INPUT_MAX) return null;
+      chunks.push(Buffer.from(buf.subarray(0, n)));
+    }
   } catch { return null; }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw.trim()) return null;
+  try { return JSON.parse(raw); } catch { return null; }
 }
 
 // 会话标识：只留可打印字符并限长；缺失返回空串（调用方退回单槽行为）。
