@@ -723,7 +723,9 @@ function G157() {
     const started = Date.now();
     const units = searchUnits(pathological);
     const elapsed = Date.now() - started;
-    assert('R5-16 病态标题线性完成', elapsed < 2000 && units.length === 1, `${elapsed}ms`);
+    // 阈值 5000（R7-T01 定标 2026-11-28）：静机该调用毫秒级完成；并行负载下实测最长 2888ms，
+    // 2000 在负载机器上误报。定标保留算法回归兜底：线性→二次退化会让该输入远超 5s。
+    assert('R5-16 病态标题线性完成', elapsed < 5000 && units.length === 1, `${elapsed}ms`);
     const heading = searchUnits('## 标题 ###')[0]?.headings?.[0]?.title;
     assert('R5-16 标题尾部 # 仍正确剥离', heading === '标题', String(heading));
   }
