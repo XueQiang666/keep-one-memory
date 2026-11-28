@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { MEM, TODAY, assert, group, kom, sandbox, write } from '../selftest-harness.mjs';
+import { tomlDropBlocks } from '../lib/hooks-toml.mjs';
 
 function projectSandbox() {
   const s = sandbox({ git: true });
@@ -330,6 +331,26 @@ function G110() {
     const ru = kom(['hook', 'uninstall', '--target=kimi-code'], s);
     assert('B21 卸载后逐字节还原（只删自己的块，不重排用户格式）',
       ru.code === 0 && fs.readFileSync(p, 'utf8') === original, JSON.stringify(fs.readFileSync(p, 'utf8')));
+
+    // R7-07：tomlDropBlocks 删除缝外用户格式逐字节保留——旧实现对全文做 `\n{3,}`/`^\n+`/
+    // `\s+$` 三处重写，与 kom 无关的空行排版被顺手改掉。缝（块及紧邻空行）收敛到至多一空行。
+    const komBlock = (e) => ['[[hooks]]', 'event = ' + JSON.stringify(e), 'command = ' + JSON.stringify('node kom.mjs ' + e.toLowerCase())].join('\n');
+    const userBlock = ['[[hooks]]', 'event = "UserHook"', 'command = "node user.exe run"'].join('\n');
+    const keepKom = (b) => !(b.command || '').includes('kom.mjs');
+    const away = ['# 头', '', '', '', '# 用户节标题', '', komBlock('SessionStart'), '# 尾'].join('\n');
+    assert('R7-07 远离删除区的空行排版逐字节保留',
+      tomlDropBlocks(away, keepKom).text.startsWith('# 头\n\n\n\n# 用户节标题\n'),
+      JSON.stringify(tomlDropBlocks(away, keepKom).text));
+    const tight = ['# 头', '', komBlock('SessionStart'), userBlock, '# 尾'].join('\n');
+    const tightAfter = ['# 头', '', userBlock, '# 尾'].join('\n');
+    assert('R7-07 紧贴缝（原无空行）不补空行', tomlDropBlocks(tight, keepKom).text === tightAfter + '\n',
+      JSON.stringify(tomlDropBlocks(tight, keepKom).text));
+    const seam = ['# 头', '', komBlock('SessionEnd'), userBlock, '# 尾'].join('\n');
+    assert('R7-07 缝上有空行补恰一空行',
+      tomlDropBlocks(seam, keepKom).text === tightAfter + '\n', JSON.stringify(tomlDropBlocks(seam, keepKom).text));
+    const pure = ['# 头', '', '', '', userBlock, '', '', '# 尾', ''].join('\n');
+    assert('R7-07 无 kom 块原样返回', tomlDropBlocks(pure, keepKom).text === pure
+      && tomlDropBlocks(pure, keepKom).removed === 0, JSON.stringify(tomlDropBlocks(pure, keepKom).text));
   }
 
   // B20 散场取证的消费端：这一场没写日志要落成证据，并在下一场开场被点名；补写即自清

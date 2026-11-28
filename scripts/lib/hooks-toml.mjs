@@ -64,24 +64,44 @@ export function tomlHookBlock(fields) {
 }
 
 // 从块列表里摘掉 keep 返回 false 的块（连同块前紧邻的空行），返回改写后的全文与删除条数。
+// R7-07：删除区间外用户原有格式逐字节保留——旧实现删完对全文做 `\n{3,}→\n\n`、`^\n+`、
+// `\s+$` 三处重写，Kimi 用户与 kom 无关的空行排版被顺手改掉，违反本函数自订契约。
+// 现在只把「删除缝」收敛到至多一个空行（缝 = 块及其前后紧邻的空行），缝外一字不动。
 export function tomlDropBlocks(raw, keep) {
   const lines = raw.split('\n');
   const blocks = tomlHookBlocks(raw);
   const drop = blocks.filter(b => !keep(b));
   if (!drop.length) return { text: raw, removed: 0 };
-  // 用「标记后过滤」而不是游标切片：多个块被删时游标容易串位，逐行打标记最直白
-  const kill = new Set();
+  // 删除区间 = 被删块 + 块前紧邻的空行；相邻区间（块间只有空行时）合并成一段，中间不留缝
+  const intervals = [];
   for (const b of drop) {
-    for (let i = b.start; i < b.end; i++) kill.add(i);
-    // 块前紧邻的空行一并删：否则删完会在原位留下双空行
-    let k = b.start - 1;
-    while (k >= 0 && lines[k].trim() === '') { kill.add(k); k--; }
+    let start = b.start;
+    while (start > 0 && lines[start - 1].trim() === '') start--;
+    const last = intervals[intervals.length - 1];
+    if (last && start <= last.end) last.end = b.end;
+    else intervals.push({ start, end: b.end, firstBlock: b.start });
   }
-  const out = lines.filter((_, i) => !kill.has(i));
-  // 只压我们自己删出来的多余空行，并重写恰好一个文件尾换行；
-  // 没有删块时原样返回，绝不过滤/重排用户原有格式
-  let text = out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '');
-  return { text: text ? text + '\n' : '', removed: drop.length };
+  const out = [];
+  let sawContent = false;
+  let at = 0;
+  for (const it of intervals) {
+    for (; at < it.start; at++) {
+      out.push(lines[at]);
+      if (lines[at].trim() !== '') sawContent = true;
+    }
+    // 吃掉块后紧邻的空行：缝上有过空行且前后都有内容 → 补恰好一个空行；
+    // 原本块与相邻内容紧贴（无缝行）就不补；文件首尾方向不补
+    let next = it.end;
+    while (next < lines.length && lines[next].trim() === '') next++;
+    const hadBlank = it.start < it.firstBlock || next > it.end;
+    if (hadBlank && sawContent && next < lines.length) out.push('');
+    at = next;
+  }
+  for (; at < lines.length; at++) out.push(lines[at]);
+  const text = out.join('\n');
+  if (!text) return { text: '', removed: drop.length };
+  // 文件尾恰好一个换行；此前各行的原有空白（含行尾空行）按原样保留
+  return { text: `${text.replace(/\n$/, '')}\n`, removed: drop.length };
 }
 
 export function tomlAppendBlocks(text, blocks) {
