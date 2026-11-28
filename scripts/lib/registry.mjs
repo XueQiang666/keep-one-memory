@@ -24,7 +24,16 @@ export const REG_END = '<!-- keep-one-memory:projects:end -->';
 // 不再靠调用方传 lock:false 这种隐式契约。
 export function registerProject(root, memDir) {
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
-  if (!holdsLock(GLOBAL_HOME)) lockForCommand(GLOBAL_HOME, 'register-project');
+  // R7-12：自主抢的锁随函数返回释放（finally），不持有到进程退出；外层已持锁则沿用
+  const ownLock = holdsLock(GLOBAL_HOME) ? null : lockForCommand(GLOBAL_HOME, 'register-project');
+  try {
+    return registerProjectLocked(registerPath, root, memDir);
+  } finally {
+    ownLock?.release();
+  }
+}
+
+function registerProjectLocked(registerPath, root, memDir) {
   const md = readForRewrite(registerPath);
   if (!md) return false;
   const name = path.basename(root);

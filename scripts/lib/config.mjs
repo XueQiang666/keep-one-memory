@@ -372,16 +372,22 @@ export function readTuning(proj) {
 }
 
 function appendTuning(proj, { key, from, to, basis, unset = false }) {
-  if (!holdsLock(proj.memDir)) lockForCommand(proj.memDir, 'config');
-  const p = tuningPath(proj);
-  const prev = readForRewrite(p) || '';
-  const row = { ts: nowStamp(), date: todayStr(), key, from, to, basis };
-  if (unset) row.unset = true;
-  let next = `${prev}${JSON.stringify(row)}\n`;
-  const lines = next.split('\n').filter(Boolean);
-  if (lines.length > TUNING_MAX_LINES) next = `${lines.slice(-TUNING_MAX_LINES).join('\n')}\n`;
-  writeText(p, next);
-  return row;
+  // R7-12：库函数自主抢的锁随函数返回释放（finally），不再持有到进程退出——
+  // 被长驻进程复用时会把同键写命令堵到进程结束；外层已持锁（holdsLock）则沿用不抢。
+  const ownLock = holdsLock(proj.memDir) ? null : lockForCommand(proj.memDir, 'config');
+  try {
+    const p = tuningPath(proj);
+    const prev = readForRewrite(p) || '';
+    const row = { ts: nowStamp(), date: todayStr(), key, from, to, basis };
+    if (unset) row.unset = true;
+    let next = `${prev}${JSON.stringify(row)}\n`;
+    const lines = next.split('\n').filter(Boolean);
+    if (lines.length > TUNING_MAX_LINES) next = `${lines.slice(-TUNING_MAX_LINES).join('\n')}\n`;
+    writeText(p, next);
+    return row;
+  } finally {
+    ownLock?.release();
+  }
 }
 
 // ---------- CLI ----------

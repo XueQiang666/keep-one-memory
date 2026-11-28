@@ -177,16 +177,20 @@ async function approvePref(id) {
 export function ensurePrefBaseline() {
   const file = PREF_BASELINE_FILE();
   if (exists(file)) return;
-  const locked = holdsLock(GLOBAL_HOME);
-  if (!locked) lockForCommand(GLOBAL_HOME, 'pref baseline');
-  if (exists(file)) return;
-  const hashes = {};
-  for (const name of GLOBAL_CONTENT_FILES) {
-    const md = readForRewrite(path.join(GLOBAL_HOME, name)) || '';
-    hashes[name] = md.split(/\r?\n/).map(l => l.trim())
-      .filter(l => /^- \d{4}-\d{2}-\d{2} · /.test(l)).map(prefHash);
+  // R7-12：自主抢的锁随函数返回释放（finally），不持有到进程退出；外层已持锁则沿用
+  const ownLock = holdsLock(GLOBAL_HOME) ? null : lockForCommand(GLOBAL_HOME, 'pref baseline');
+  try {
+    if (exists(file)) return;
+    const hashes = {};
+    for (const name of GLOBAL_CONTENT_FILES) {
+      const md = readForRewrite(path.join(GLOBAL_HOME, name)) || '';
+      hashes[name] = md.split(/\r?\n/).map(l => l.trim())
+        .filter(l => /^- \d{4}-\d{2}-\d{2} · /.test(l)).map(prefHash);
+    }
+    writeText(file, `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), host: hostId(), hashes }, null, 2)}\n`);
+  } finally {
+    ownLock?.release();
   }
-  writeText(file, `${JSON.stringify({ version: 1, createdAt: new Date().toISOString(), host: hostId(), hashes }, null, 2)}\n`);
 }
 
 export function approvedPrefHashes(file) {
