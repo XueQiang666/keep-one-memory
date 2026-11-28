@@ -12,6 +12,17 @@ export const CWD = process.cwd();
 export const GLOBAL_HOME = process.env.KOM_HOME
   ? path.resolve(process.env.KOM_HOME)
   : path.join(os.homedir(), '.keep-one-memory');
+// R7-18：env 读取单点化——KOM_HOME / KOM_DEBUG 的散布读取收敛到这里，消费方只读常量。
+export const KOM_HOME_EXPLICIT = Boolean(process.env.KOM_HOME);
+export const KOM_DEBUG = Boolean(process.env.KOM_DEBUG);
+// 压测沙箱收尾三胞胎（bench/bloat/scale）：KOM_<PREFIX>_KEEP=1 保留并点名路径，否则尽力清理
+export function keepOrCleanSandbox(prefix, box) {
+  if (process.env[`KOM_${prefix}_KEEP`] === '1') {
+    console.error(`# ${prefix.toLowerCase()} 沙箱：${box}（KOM_${prefix}_KEEP=1 保留）`);
+    return;
+  }
+  try { fs.rmSync(box, { recursive: true, force: true }); } catch { /* 尽力而为 */ }
+}
 export const TOOLS_HOME = process.env.KOM_TOOLS_HOME ? path.resolve(process.env.KOM_TOOLS_HOME) : os.homedir();
 export const GLOBAL_FILES = ['profile.md', 'coding-style.md', 'toolchain.md', 'projects.md'];
 

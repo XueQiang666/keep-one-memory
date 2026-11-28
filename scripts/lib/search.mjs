@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, exists, isPlaceholderLine, readText, todayStr, userError } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_DEBUG, PROJECT_FILES, exists, isPlaceholderLine, readText, todayStr, userError } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
@@ -38,7 +38,7 @@ export const DEGRADE_MIN_GROUPS = 3;
 // 观测账本落盘失败默认静默：附赠信号不阻塞检索（既有哲学）；KOM_DEBUG=1 时留一行 stderr，
 // 好让「账本坏了」这件事在需要定位时看得见（B10：坏一本账不许连累其余账）。
 function debugObsFail(label, e) {
-  if (!process.env.KOM_DEBUG) return;
+  if (!KOM_DEBUG) return;
   console.error(`# 观测落盘跳过（${label}）：${(e && e.message) || e}`);
 }
 export const SEARCH_SNIPPET_LIMIT = 800;

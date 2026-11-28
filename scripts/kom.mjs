@@ -91,7 +91,7 @@
 //   console     本地部署控制台（回环服务 / 状态投影 / 预演 / 备份与复核）
 //   team        团队最小面：冲突报告（merge）/ owners 声明 / 协作卫生（doctor --team）
 
-import { fail, isDegradable } from './lib/base.mjs';
+import { fail, isDegradable, KOM_DEBUG } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
 import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
 import { cmdBench } from './lib/bench.mjs';
@@ -187,7 +187,7 @@ try {
     default: usage(); process.exit(cmd ? 1 : 0);
   }
 } catch (e) {
-  if (process.env.KOM_DEBUG && e && e.stack) console.error(e.stack);
+  if (KOM_DEBUG && e && e.stack) console.error(e.stack);
   // F2-c 入口统一收口：可降级的环境错误主路径已完成，提示一行后按 0 退出；
   // 带分级标记的错误按原中文文案退出 1；未标记的兜底成「执行失败」。
   if (isDegradable(e)) {

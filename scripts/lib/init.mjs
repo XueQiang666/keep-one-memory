@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, TEMPLATES, exists, info, ok, todayStr, userError, warn } from './base.mjs';
+import { CWD, GLOBAL_HOME, KOM_HOME_EXPLICIT, TEMPLATES, exists, info, ok, todayStr, userError, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
 import { suggestHookInstall } from './hooks.mjs';
@@ -24,7 +24,7 @@ export function cmdInit(args) {
     scaffold(path.join(TEMPLATES, 'global'), GLOBAL_HOME, { DATE: todayStr() });
     if (existed) ok(`全局记忆已确认：${GLOBAL_HOME}（已有文件保留未覆盖）`);
     else ok(`全局记忆已初始化：${GLOBAL_HOME}`);
-    if (!process.env.KOM_HOME) {
+    if (!KOM_HOME_EXPLICIT) {
       info('提示：多机/多编辑器同步可把 KOM_HOME 指向云盘目录，详见 references/sync-guide.md');
     }
     console.log('# 向各编辑器指令文件写入全局记忆指针（wire）');

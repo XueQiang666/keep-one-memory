@@ -10,6 +10,7 @@ import path from 'node:path';
 import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 import { dirManifest } from './doctor.mjs';
+import { samePath } from './project.mjs';
 
 const MIN_NODE_MAJOR = 18;
 
@@ -17,14 +18,6 @@ const MIN_NODE_MAJOR = 18;
 export function nodeMajor(ver = process.versions.node) {
   const m = String(ver).match(/^(\d+)/);
   return m ? Number(m[1]) : 0;
-}
-
-function samePath(a, b) {
-  const norm = (p) => {
-    const r = path.resolve(p);
-    return process.platform === 'win32' ? r.toLowerCase() : r;
-  };
-  return norm(a) === norm(b);
 }
 
 export function skillTargets(e) {
@@ -136,13 +129,6 @@ export function skillUnlinkPlan(e) {
     changed: changed.length > 0,
     targets: rows,
   };
-}
-
-export function applySkillUnlink(e, target = '') {
-  const rows = target ? [skillUnlinkAt(e, target)] : skillUnlinkPlan(e).targets.filter(row => row.changed);
-  if (!rows.length) throw invariantError('只移除指向当前仓库的技能链接，拒绝删除其他路径');
-  for (const row of rows) fs.rmSync(row.file, { force: true });
-  return rows.map(row => row.file);
 }
 
 // 技能目录链接：只处理注册表里「有 skillSub + 配置目录已存在」的编辑器。

@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
@@ -221,7 +221,7 @@ export function wireGlobal(args = {}) {
   // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
   lockForCommand(GLOBAL_HOME, 'wire');
   ensurePrefBaseline();
-  if (process.env.KOM_HOME) {
+  if (KOM_HOME_EXPLICIT) {
     const targets = loadEditorEntries().filter(e => exists(e.file) || entryInstalled(e)).map(e => e.file);
     info(`KOM_HOME 已显式指定：${GLOBAL_HOME}（默认 ${path.join(os.homedir(), '.keep-one-memory')}）`);
     info(`本次指针写入目标：${targets.length ? targets.join('、') : '（无已安装编辑器）'}`);

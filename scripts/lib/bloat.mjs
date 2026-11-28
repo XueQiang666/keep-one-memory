@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DAY_MS, TEMPLATES, nowStamp, readText, todayStr, userError, writeText } from './base.mjs';
+import { DAY_MS, keepOrCleanSandbox, nowStamp, readText, TEMPLATES, todayStr, userError, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
 import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 import { requireProject, scaffold } from './project.mjs';
@@ -94,8 +94,7 @@ function withSandbox(docs, fn) {
     buildBloatFixture(memDir, docs);
     return fn({ root: projRoot, memDir }, home);
   } finally {
-    if (process.env.KOM_BLOAT_KEEP === '1') console.error(`# bloat 沙箱：${box}（KOM_BLOAT_KEEP=1 保留）`);
-    else { try { fs.rmSync(box, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
+    keepOrCleanSandbox('BLOAT', box);
   }
 }
 

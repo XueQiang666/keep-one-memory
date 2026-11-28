@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { TEMPLATES, exists, envError, readText, todayStr, userError, writeText } from './base.mjs';
+import { envError, exists, keepOrCleanSandbox, readText, TEMPLATES, todayStr, userError, writeText } from './base.mjs';
 import { appendMetric } from './metrics.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { rankOf } from './reflect-read.mjs';
@@ -173,7 +173,6 @@ export function cmdBench(args) {
       });
     } catch { /* 落账失败不改变本次评测结果 */ }
   } finally {
-    if (process.env.KOM_BENCH_KEEP === '1') console.error(`# bench 沙箱：${box} （KOM_BENCH_KEEP=1 保留）`);
-    else { try { fs.rmSync(box, { recursive: true, force: true }); } catch { /* 尽力而为 */ } }
+    keepOrCleanSandbox('BENCH', box);
   }
 }

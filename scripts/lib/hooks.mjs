@@ -266,10 +266,6 @@ function settingsText(p, raw, json) {
   return JSON.stringify(json, null, indent) + tail;
 }
 
-function saveSettings(p, raw, json) {
-  writeText(p, settingsText(p, raw, json));
-}
-
 // 命令里写的是绝对路径（node 与技能本体）。本体一迁移、node 一升级，hook 就静默失效——
 // 这和悬空 junction 是同一类故障，必须当场点名，而不是等「怎么没注入」再查。
 function inspectEntry(entry, cmdRe = KOM_CMD_RE) {
@@ -315,21 +311,9 @@ function tomlInstallText(t, text) {
   return { text: tomlAppendBlocks(dropped.text, blocks), removed: dropped.removed };
 }
 
-function installToml(t, text) {
-  const next = tomlInstallText(t, text);
-  writeText(settingsPath(t), next.text);
-  return next;
-}
-
 function tomlUninstallText(t, text) {
   const dropped = tomlDropBlocks(text, b => !tomlIsKomBlock(b));
   return { text: dropped.removed ? dropped.text : text, removed: dropped.removed };
-}
-
-function uninstallToml(t, text) {
-  const next = tomlUninstallText(t, text);
-  if (next.removed) writeText(settingsPath(t), next.text);
-  return next.removed;
 }
 
 // 装完的提醒：TOML 宿主只有一处配置根，跟 JSON 宿主的分支条件不一样，单独说清楚
