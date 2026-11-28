@@ -91,6 +91,19 @@ function G74() {
     assert('M0-b 四类检测器都报扫描量',
       /扫描量：重复结论 \d+ 文件\/\d+ 条目 · 老化 \d+ 文件\/\d+ 条目 · 缺词 \d+ 日报\/\d+ 术语 · 漏检近 \d+ 天 \d+ 日报\/\d+ 条 miss/.test(r.out),
       (r.out.split('\n')[2] || '').slice(0, 200));
+
+    // R7-13：冷条目扫描量按实存文件计——删掉一份记忆层文件后不再虚报常量 5 文件
+    {
+      const s2 = sandbox({ git: true });
+      kom(['init', '--global'], s2);
+      kom(['init'], s2);
+      fs.rmSync(path.join(MEM(s2), 'conventions.md'));
+      write(path.join(MEM(s2), 'log', `${TODAY}.md`), '# 日志\n\n- miss: 冷扫描量夹具词 → 期望命中 INDEX.md\n');
+      const rc = kom(['reflect'], s2);
+      const coldScan = (rc.out.match(/冷条目 (\d+) 文件\/(\d+) 条目/) || [])[1];
+      assert('R7-13 冷条目扫描量按实存文件计（缺 conventions.md 报 4）', coldScan === '4',
+        (rc.out.split('\n')[2] || '') + ` coldFiles=${coldScan}`);
+    }
     const live = r.out.match(/缺词 (\d+) 日报\/(\d+) 术语/);
     assert('M0-b 扫描量真实（有日报有术语）', !!live && Number(live[1]) > 0 && Number(live[2]) > 0, r.out);
     // 每段都要有真数：任一检测器漏统计只会得到 0，这里按段卡住

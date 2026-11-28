@@ -59,9 +59,11 @@ export function presentedEntryMap(proj, rows = null) {
 // supersede 共享一次解析；不传时走原直读路径（ui 的既有调用零改动）。
 export function enumerateEntries(proj, scan = null, snapshot = null) {
   const rows = [];
+  let files = 0;
   for (const f of LIFECYCLE_SCAN_FILES) {
     const md = snapshot ? snapshot.text(f) : readText(path.join(proj.memDir, f));
     if (md == null) continue;
+    files++;
     if (scan) scan.files++;
     const units = snapshot ? snapshot.units(f) : searchUnits(md, { adr: f === 'decisions.md' });
     for (const u of units) {
@@ -77,7 +79,7 @@ export function enumerateEntries(proj, scan = null, snapshot = null) {
       });
     }
   }
-  return rows;
+  return { rows, files };
 }
 
 // 冷判定主扫描。返回：
@@ -92,7 +94,9 @@ export function enumerateEntries(proj, scan = null, snapshot = null) {
 export function scanEntryLifecycle(proj, scan = null, snapshot = null) {
   const coldDays = cfgInt(proj, 'lifecycle.coldDays');
   const cap = cfgInt(proj, 'lifecycle.coldCap');
-  const rows = enumerateEntries(proj, scan, snapshot);
+  // R7-13：files 用实扫计数（只计存在的文件），不再用 LIFECYCLE_SCAN_FILES.length 常量——
+  // 记忆层文件缺失时扫描量虚报，与 enumerateEntries 的 scan 桶两个口径并存。
+  const { rows, files } = enumerateEntries(proj, scan, snapshot);
   const { map, searchRows } = presentedEntryMap(proj);
   const pruneInfo = presentedPruneInfo(proj);
   const prunedBefore = String(pruneInfo?.droppedBefore || '').slice(0, 10);
@@ -110,7 +114,7 @@ export function scanEntryLifecycle(proj, scan = null, snapshot = null) {
   }
   return {
     cold, undated, tooYoung, presentedHits, deprecatedCount, prunedUnknown,
-    entries: rows.length, files: LIFECYCLE_SCAN_FILES.length,
+    entries: rows.length, files,
     searchRows, shown: map.size, coldDays, cap,
     presentedKeepDays: cfgInt(proj, 'budget.presentedKeepDays'),
   };

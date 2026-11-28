@@ -95,7 +95,7 @@ function pendingSnapshot(proj) {
 }
 
 function fileHealth(proj) {
-  const rows = enumerateEntries(proj);
+  const rows = enumerateEntries(proj).rows;
   const life = scanEntryLifecycle(proj);
   const { map } = presentedEntryMap(proj);
   const coldKeys = new Set(life.cold.map(r => `${r.file}|${r.line}`));
