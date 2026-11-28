@@ -273,6 +273,43 @@ function G28() {
   }
 
   {
+    // R7-03：脱敏正则扩展——下划线连接名不再漏检，补 Bearer（须含数字防误伤散文）与 AKIA/ASIA
+    const r = redactLines([
+      'MY_API_TOKEN=supersecret123',
+      'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI',
+      'API_KEYS=v1token999',
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123',
+      'Bearer authentication 是常见做法',
+      'tokenizer: abc 只说明分词器',
+      '普通约定行保留',
+    ]);
+    assert('R7-03 单元：下划线名与复数命中凭据赋值', JSON.stringify(r.out.slice(0, 3)) === JSON.stringify([
+      '〔已脱敏 · 凭据赋值〕', '〔已脱敏 · 凭据赋值〕', '〔已脱敏 · 凭据赋值〕',
+    ]) && r.hits === 4, JSON.stringify(r.out));
+    assert('R7-03 单元：Bearer JWT 命中、散文与 tokenizer 不误伤', r.out[3] === '〔已脱敏 · Bearer令牌〕'
+      && r.out[4] === 'Bearer authentication 是常见做法' && r.out[5] === 'tokenizer: abc 只说明分词器'
+      && r.out[6] === '普通约定行保留', JSON.stringify(r.out));
+
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    write(path.join(s.proj, 'AGENTS.md'),
+      '# 项目说明\n\n'
+      + '- MY_API_TOKEN=supersecret123\n'
+      + '- AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI\n'
+      + '- access_key: AKIAIOSFODNN7EXAMPLE\n'
+      + '- Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123\n'
+      + '- Bearer authentication 是常见做法\n'
+      + '- 普通约定行保留\n');
+    kom(['init'], s);
+    const c = read(path.join(MEM(s), 'local', 'harvest', `${TODAY}.md`)) ?? '';
+    assert('R7-03 采集：凭据赋值行不落原文', !c.includes('supersecret123') && !c.includes('wJalrXUtnFEMI'), c.slice(0, 400));
+    assert('R7-03 采集：AKIA 行不落原文', !c.includes('AKIAIOSFODNN7EXAMPLE'), c.slice(0, 400));
+    assert('R7-03 采集：Bearer JWT 不落原文', !c.includes('eyJhbGciOiJIUzI1NiJ9'), c.slice(0, 400));
+    assert('R7-03 采集：散文与普通行不误伤', c.includes('Bearer authentication 是常见做法')
+      && c.includes('普通约定行保留'), c.slice(0, 400));
+  }
+
+  {
     // D9：drift 输出标签与实现对齐——基线是勾选态变化，不是被文档否定的「文档最后修改」
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);

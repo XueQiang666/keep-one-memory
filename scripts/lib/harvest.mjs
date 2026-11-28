@@ -49,10 +49,15 @@ export function memFileInWindow(name, days) {
 
 // 候选区机械脱敏（铁律 1 的落点，审计 D3）：私钥从 BEGIN 到匹配 END 逐行替换，
 // 缺 END 则脱敏到输入末尾；其他模式命中即整行替换。原文只留在来源文件。
+// R7-03：凭据赋值改用 lookaround——`_` 是词字符，`\b` 在 MY_API_TOKEN / AWS_SECRET
+// 这类下划线连接名上失效整行漏检；lookaround 只排除字母数字邻接，放行下划线前缀
+// 与复数（KEYS/TOKENS）。Bearer 须含数字且 ≥12 位，避免误伤散文（R7-03 单元口径）。
 export const REDACT_RULES = [
   ['私钥块', /-----BEGIN ([A-Z ]*PRIVATE KEY)-----/],
   ['sk类密钥', /sk-[A-Za-z0-9]{16,}/],
-  ['凭据赋值', /\b(?:api[_-]?key|apikey|token|passwd|password|secret)\b\s*[:=]\s*\S+/i],
+  ['凭据赋值', /(?<![A-Za-z0-9])(?:api[_-]?keys?|apikey|access[_-]?keys?|tokens?|passwd|passwords?|secrets?|credentials?)(?![A-Za-z0-9])\s*[:=]\s*\S+/i],
+  ['Bearer令牌', /\bBearer\s+(?=[A-Za-z0-9._~+/=-]{12,})(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]+/i],
+  ['AWS密钥ID', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
   ['URL内嵌凭据', /:\/\/[^\s/:]+:[^\s@]+@/],
 ];
 
