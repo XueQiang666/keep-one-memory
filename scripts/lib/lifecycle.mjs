@@ -182,7 +182,7 @@ export function cmdCold(proj, args) {
     } catch { /* 指标落盘失败不阻塞查询 */ }
     return;
   }
-  const rows = enumerateEntries(proj);
+  const { rows } = enumerateEntries(proj);
   const { map } = presentedEntryMap(proj);
   const today = todayStr();
   let file = null, fpQuery = query;
