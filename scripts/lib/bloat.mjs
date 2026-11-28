@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DAY_MS, TEMPLATES, fail, nowStamp, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, TEMPLATES, nowStamp, readText, todayStr, userError, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
 import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 import { requireProject, scaffold } from './project.mjs';
@@ -40,18 +40,18 @@ export function bloatPath(proj) {
 
 export function parseBloatSizes(raw, roundsRaw) {
   const parts = String(raw || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (!parts.length) fail(BLOAT_USAGE);
+  if (!parts.length) throw userError(BLOAT_USAGE);
   const sizes = [];
   for (const p of parts) {
-    if (!/^\d+$/.test(p)) fail(`--bloat 档位必须是正整数（收到：${p}）；${BLOAT_USAGE}`);
+    if (!/^\d+$/.test(p)) throw userError(`--bloat 档位必须是正整数（收到：${p}）；${BLOAT_USAGE}`);
     const n = Number(p);
-    if (n < 1 || n > MAX_DOCS) fail(`--bloat 档位超出范围 1..${MAX_DOCS}（收到：${n}）；${BLOAT_USAGE}`);
+    if (n < 1 || n > MAX_DOCS) throw userError(`--bloat 档位超出范围 1..${MAX_DOCS}（收到：${n}）；${BLOAT_USAGE}`);
     if (!sizes.includes(n)) sizes.push(n);
   }
   sizes.sort((a, b) => a - b);
   const rounds = roundsRaw === undefined || String(roundsRaw).trim() === '' ? 5 : Number(String(roundsRaw).trim());
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > MAX_ROUNDS) {
-    fail(`--rounds 必须是 1..${MAX_ROUNDS} 的整数（收到：${roundsRaw}）；${BLOAT_USAGE}`);
+    throw userError(`--rounds 必须是 1..${MAX_ROUNDS} 的整数（收到：${roundsRaw}）；${BLOAT_USAGE}`);
   }
   return { sizes, rounds };
 }
@@ -215,9 +215,9 @@ function sizeText(b) {
 export function cmdBenchBloat(args) {
   const raw = String(args.options?.bloat || '').trim();
   if (args.options?.from || args.options?.with || String(args.options?.scale || '').trim() || String(args.options?.pairwise || '').trim()) {
-    fail('--bloat 不能与 --from/--with/--scale/--pairwise 同用：四种口径互斥（语料质量 / 单项目规模 / 两两内核 / 候选膨胀）');
+    throw userError('--bloat 不能与 --from/--with/--scale/--pairwise 同用：四种口径互斥（语料质量 / 单项目规模 / 两两内核 / 候选膨胀）');
   }
-  if (args.flags?.verbose) fail('--verbose 只用于 --from 语料模式：--bloat 的输出已逐档给全字段');
+  if (args.flags?.verbose) throw userError('--verbose 只用于 --from 语料模式：--bloat 的输出已逐档给全字段');
   const { sizes, rounds } = parseBloatSizes(raw, args.options?.rounds);
   const json = !!args.flags?.json;
   const proj = requireProject();

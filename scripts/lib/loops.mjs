@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { eolOf, envError, exists, fail, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, warn, writeText } from './base.mjs';
+import { eolOf, envError, exists, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -47,7 +47,7 @@ export { doneState } from './markdown.mjs';
 
 export function setFocus(proj, text, opts = {}) {
   const trimmed = oneline(text);
-  if (!trimmed) fail('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
+  if (!trimmed) throw userError('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
   // 进水口告警（不拦截）：焦点一行=在哪+干什么；交付报告式焦点每次换防都会整段搬进「下一步」，
   // 是接力棒超重的头号来源——机械瘦身（tidy）只能事后搬走，源头克制靠这条提示
   if (trimmed.length > 160) {
@@ -169,7 +169,7 @@ export function setFocus(proj, text, opts = {}) {
 }
 
 export function cmdFocus(text, args) {
-  if (!text || !text.trim()) fail('用法：kom focus "当前正在做的事，一句话" [--if-ver <指纹>]');
+  if (!text || !text.trim()) throw userError('用法：kom focus "当前正在做的事，一句话" [--if-ver <指纹>]');
   const proj = requireProject();
   lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
   // 空指纹（--if-ver=）视为未提供：走写侧入口（非本机 lastver 先过 host 闸，F-03）
@@ -246,14 +246,14 @@ export function cmdLog(text, args) {
   const proj = requireProject();
   lockForCommand(proj.memDir, 'log');
   const summary = oneline(text);
-  if (!summary) fail('用法：kom log "摘要" [--note|--open] [--focus "当前焦点"] [--if-ver <指纹>]');
+  if (!summary) throw userError('用法：kom log "摘要" [--note|--open] [--focus "当前焦点"] [--if-ver <指纹>]');
   // 两个落点互斥：--note 进「结论 / 踩坑」，--open 进「未竟」；同时给会静默丢一个（B-06）
   if (args.flags.note && args.flags.open) {
-    fail('--note 与 --open 互斥：知识类记「结论 / 踩坑」，未竟类记「未竟（同步到 open-loops）」，请二选一');
+    throw userError('--note 与 --open 互斥：知识类记「结论 / 踩坑」，未竟类记「未竟（同步到 open-loops）」，请二选一');
   }
   // 焦点先校验再写日志：旧顺序是先 appendLog 再 setFocus，空焦点会在日志落盘后才报错退 1
   if (args.options.focus !== undefined && !oneline(args.options.focus)) {
-    fail('焦点不能为空：kom log "摘要" --focus "一句话"');
+    throw userError('焦点不能为空：kom log "摘要" --focus "一句话"');
   }
   // --focus 需要接力棒：先验存在与分区，避免日志已写、焦点却没刷新（B-04）
   if (args.options.focus !== undefined) {

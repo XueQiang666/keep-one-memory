@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, TEMPLATES, exists, fail, info, ok, todayStr, warn } from './base.mjs';
+import { CWD, GLOBAL_HOME, TEMPLATES, exists, info, ok, todayStr, userError, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
 import { suggestHookInstall } from './hooks.mjs';
@@ -16,10 +16,10 @@ import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectA
 
 export function cmdInit(args) {
   if (args.flags.global && args.options.dir) {
-    fail('--dir 只用于项目初始化：kom init --global 不接受 --dir（全局位置由 KOM_HOME 指定）');
+    throw userError('--dir 只用于项目初始化：kom init --global 不接受 --dir（全局位置由 KOM_HOME 指定）');
   }
   if (args.flags.global) {
-    if (!exists(path.join(TEMPLATES, 'global'))) fail('模板目录缺失：templates/global');
+    if (!exists(path.join(TEMPLATES, 'global'))) throw userError('模板目录缺失：templates/global');
     const existed = exists(GLOBAL_HOME);
     scaffold(path.join(TEMPLATES, 'global'), GLOBAL_HOME, { DATE: todayStr() });
     if (existed) ok(`全局记忆已确认：${GLOBAL_HOME}（已有文件保留未覆盖）`);
@@ -44,7 +44,7 @@ export function cmdInit(args) {
   if (explicitDir) {
     const norm = explicitDir.replace(/\\/g, '/').replace(/\/+$/, '');
     if (!MEM_DIR_RELS.includes(norm)) {
-      fail(`--dir 只支持 ${MEM_DIR_RELS.join(' 或 ')}（当前：${explicitDir}）\n`
+      throw userError(`--dir 只支持 ${MEM_DIR_RELS.join(' 或 ')}（当前：${explicitDir}）\n`
         + '  记忆层位置是受控的：只有这两种路径能被 kom 自动发现；放到别处会导致'
         + '「init 成功但此后 recall/status/focus 都找不到项目层」\n'
         + '  确实需要自定义位置时，把记忆层建在 .keep-memory 或 docs/memory，并在 INDEX.md 里注明');
@@ -71,7 +71,7 @@ export function cmdInit(args) {
             ? `kom init --dir ${rel}`
             : `在 ${o.root} 执行 kom init --dir ${rel}`;
         });
-        fail(`发现多个缺 INDEX.md 的记忆目录，不能自动选择恢复位置：\n`
+        throw userError(`发现多个缺 INDEX.md 的记忆目录，不能自动选择恢复位置：\n`
           + orphan.all.map(o => `  - ${o.memDir}`).join('\n')
           + '\n  自动挑一层会让另一层的进度留在永远读不到的位置。\n'
           + '  先合并：把要保留的文件移入同一层，删除另一处残留后重跑 kom init；\n'
@@ -98,7 +98,7 @@ export function cmdInit(args) {
   if (explicitDir) {
     const conflicts = shadowedMemDirs(root, memDir);
     if (conflicts.length) {
-      fail(`同一项目根已有记忆层 ${conflicts.join('、')}，不能再在 ${explicitDir} 另建一层：\n`
+      throw userError(`同一项目根已有记忆层 ${conflicts.join('、')}，不能再在 ${explicitDir} 另建一层：\n`
         + '  .keep-memory 与 docs/memory 都在自动发现范围内，同根双层会让其中一层被永久遮蔽、永远读不到。\n'
         + `  沿用现有层：去掉 --dir 重跑 kom init；确要改用 ${explicitDir}：先把现有层移走或合并`);
     }
@@ -107,7 +107,7 @@ export function cmdInit(args) {
       if (orphans.length) {
         if (!memDirHasFiles(memDir)) {
           const rel = path.relative(root, orphans[0]).replace(/\\/g, '/');
-          fail(`同一项目根已有缺 INDEX.md 的记忆层 ${orphans.join('、')}，不能在 ${explicitDir} 另建新层：\n`
+          throw userError(`同一项目根已有缺 INDEX.md 的记忆层 ${orphans.join('、')}，不能在 ${explicitDir} 另建新层：\n`
             + '  旧层里的进度会被永久遮蔽、此后所有命令都读不到。\n'
             + `  在原位置恢复：kom init --dir ${rel}；或先合并/移走旧层再重跑`);
         }

@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DAY_MS, TEMPLATES, fail, nowStamp, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, TEMPLATES, nowStamp, readText, todayStr, userError, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
 import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 import { memVersion } from './memory.mjs';
@@ -50,18 +50,18 @@ const SCALE_USAGE = '用法：kom bench --scale <n[,n…]> [--rounds 1..20] [--j
 
 export function parseScaleSizes(raw, roundsRaw) {
   const parts = String(raw || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (!parts.length) fail(SCALE_USAGE);
+  if (!parts.length) throw userError(SCALE_USAGE);
   const sizes = [];
   for (const p of parts) {
-    if (!/^\d+$/.test(p)) fail(`--scale 档位必须是正整数（收到：${p}）；${SCALE_USAGE}`);
+    if (!/^\d+$/.test(p)) throw userError(`--scale 档位必须是正整数（收到：${p}）；${SCALE_USAGE}`);
     const n = Number(p);
-    if (n < 1 || n > MAX_SIZE) fail(`--scale 档位超出范围 1..${MAX_SIZE}（收到：${n}）；${SCALE_USAGE}`);
+    if (n < 1 || n > MAX_SIZE) throw userError(`--scale 档位超出范围 1..${MAX_SIZE}（收到：${n}）；${SCALE_USAGE}`);
     if (!sizes.includes(n)) sizes.push(n);
   }
   sizes.sort((a, b) => a - b);
   const rounds = roundsRaw === undefined || String(roundsRaw).trim() === '' ? 3 : Number(String(roundsRaw).trim());
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > MAX_ROUNDS) {
-    fail(`--rounds 必须是 1..${MAX_ROUNDS} 的整数（收到：${roundsRaw}）；${SCALE_USAGE}`);
+    throw userError(`--rounds 必须是 1..${MAX_ROUNDS} 的整数（收到：${roundsRaw}）；${SCALE_USAGE}`);
   }
   return { sizes, rounds };
 }
@@ -220,14 +220,14 @@ export function judgePairwiseSlope(rows) {
 export function cmdBenchPairwise(args) {
   const raw = String(args.options?.pairwise || '').trim();
   if (args.options?.from || args.options?.with || String(args.options?.scale || '').trim()) {
-    fail('--pairwise 不能与 --from/--with/--scale 同用：口径互斥（语料质量 / 单项目规模 / 两两内核）');
+    throw userError('--pairwise 不能与 --from/--with/--scale 同用：口径互斥（语料质量 / 单项目规模 / 两两内核）');
   }
   if (String(args.options?.bloat || '').trim()) {
-    fail('--pairwise 不能与 --bloat 同用：口径互斥（两两内核 / 候选膨胀）');
+    throw userError('--pairwise 不能与 --bloat 同用：口径互斥（两两内核 / 候选膨胀）');
   }
   const sizes = parseScaleSizes(raw, undefined).sizes;
   const tooBig = sizes.filter(n => n > PAIRWISE_MAX_SIZE);
-  if (tooBig.length) fail(`--pairwise 档位上限 ${PAIRWISE_MAX_SIZE}（O(n²) 会更慢，压测本身成了负担）：${tooBig.join(',')}`);
+  if (tooBig.length) throw userError(`--pairwise 档位上限 ${PAIRWISE_MAX_SIZE}（O(n²) 会更慢，压测本身成了负担）：${tooBig.join(',')}`);
   const rows = sizes.map(n => measurePairwise(n));
   const slope = judgePairwiseSlope(rows);
   if (args.flags?.json) {
@@ -388,15 +388,15 @@ function renderReport(rows, judge) {
 export function cmdBenchScale(args) {
   const rawScale = String(args.options?.scale || '').trim();
   if (args.options?.from || args.options?.with) {
-    fail('--scale 不能与 --from/--with 同用：前者压测合成的规模夹具，后者跑真实语料（两种口径不能混）');
+    throw userError('--scale 不能与 --from/--with 同用：前者压测合成的规模夹具，后者跑真实语料（两种口径不能混）');
   }
   if (String(args.options?.pairwise || '').trim()) {
-    fail('--scale 不能与 --pairwise 同用：一个量单项目规模，一个量两两内核（两种口径不能混）');
+    throw userError('--scale 不能与 --pairwise 同用：一个量单项目规模，一个量两两内核（两种口径不能混）');
   }
   if (String(args.options?.bloat || '').trim()) {
-    fail('--scale 不能与 --bloat 同用：一个量单项目规模，一个量候选膨胀（两种口径不能混）');
+    throw userError('--scale 不能与 --bloat 同用：一个量单项目规模，一个量候选膨胀（两种口径不能混）');
   }
-  if (args.flags?.verbose) fail('--verbose 只用于 --from 语料模式：--scale 规模压测的输出已经逐档给全字段');
+  if (args.flags?.verbose) throw userError('--verbose 只用于 --from 语料模式：--scale 规模压测的输出已经逐档给全字段');
   const { sizes, rounds } = parseScaleSizes(rawScale, args.options?.rounds);
   const json = !!args.flags?.json;
   const proj = requireProject(); // 账本落真实项目的 local/；夹具本身在沙箱

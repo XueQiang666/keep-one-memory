@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, exists, fail, info, nowTime, ok, readForRewrite, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, exists, info, nowTime, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { requireProject } from './project.mjs';
 import { cfgInt } from './config.mjs';
@@ -149,7 +149,7 @@ export function cmdHarvest(args) {
   if (args.options.days !== undefined) {
     days = Number(args.options.days);
     if (!Number.isInteger(days) || days < 1) {
-      fail(`--days 需要正整数（例：--days 14），收到：${args.options.days}`);
+      throw userError(`--days 需要正整数（例：--days 14），收到：${args.options.days}`);
     }
   }
   const r = runHarvest(proj, days);

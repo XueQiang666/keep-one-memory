@@ -2,7 +2,7 @@
 // 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
 
 
-import { fail, safeCommandToken } from './base.mjs';
+import { safeCommandToken, userError } from './base.mjs';
 
 export { safeCommandToken };
 
@@ -66,7 +66,7 @@ export function assertSwitches(cmd, args, rule) {
   const extra = [...Object.keys(args.options), ...Object.keys(args.flags)].filter(k => !allowed.has(k));
   if (extra.length) {
     const legal = [...rule.options, ...rule.flags].map(k => `--${k}`);
-    fail(`开关 ${extra.map(k => `--${k}`).join(' ')} 不适用于 ${cmd}。${cmd} 合法开关：${legal.length ? legal.join(' ') : '（无）'}\n`
+    throw userError(`开关 ${extra.map(k => `--${k}`).join(' ')} 不适用于 ${cmd}。${cmd} 合法开关：${legal.length ? legal.join(' ') : '（无）'}\n`
       + `  开关指错命令会被静默忽略、功能无声失效，故一律报错`);
   }
 }
@@ -85,17 +85,17 @@ export function parseArgs(argv) {
       const eq = body.indexOf('=');
       const key = eq !== -1 ? body.slice(0, eq) : body;
       if (!VALUE_OPTIONS.includes(key) && !BOOL_FLAGS.includes(key)) {
-        fail(`未知开关 --${key}。合法开关：${[...VALUE_OPTIONS, ...BOOL_FLAGS].map(k => `--${k}`).join(' ')}\n`
+        throw userError(`未知开关 --${key}。合法开关：${[...VALUE_OPTIONS, ...BOOL_FLAGS].map(k => `--${k}`).join(' ')}\n`
           + `  写保护开关拼错会静默失效（如 --if-verse），故一律拒绝而不放行`);
       }
       if (VALUE_OPTIONS.includes(key)) {
-        if (seenValues.has(key)) fail(`值开关 --${key} 重复出现；请只保留一个值`);
+        if (seenValues.has(key)) throw userError(`值开关 --${key} 重复出现；请只保留一个值`);
         seenValues.add(key);
       }
       if (eq !== -1) {
         // 布尔开关带 =值 会落进 options 而不是 flags，静默错路由（如 --note=true 写错分区）——直接拒收
         if (BOOL_FLAGS.includes(key)) {
-          fail(`布尔开关 --${key} 不接受取值（收到 --${key}=${body.slice(eq + 1)}），请直接写 --${key}`);
+          throw userError(`布尔开关 --${key} 不接受取值（收到 --${key}=${body.slice(eq + 1)}），请直接写 --${key}`);
         }
         const v = body.slice(eq + 1);
         // 值开关的空值一律拒收（多义空值会静默改变行为：--days= 被 Number('') 当成 0＝全量转存，
@@ -103,7 +103,7 @@ export function parseArgs(argv) {
         // 由调用方用 last-read 兜底（assertVersion 不再把空串当期望值放行）
         if (!v.trim()) {
           if (key === 'if-ver') { options[key] = ''; continue; }
-          fail(`--${key}= 需要一个值（例：--${key} <值>）\n`
+          throw userError(`--${key}= 需要一个值（例：--${key} <值>）\n`
             + '  空值不会被当成缺省：多义空值会静默改变行为（如 --days= 会被当成 0＝全量转存）');
         }
         options[key] = v;
@@ -114,7 +114,7 @@ export function parseArgs(argv) {
         // 下一个参数是开关时不得吞成值：--focus --note 会把 --note 写成焦点文本，--note 不生效
         if (v === undefined || !v.trim() || v.startsWith('--')) {
           const why = v && v.startsWith('--') ? `（下一个参数 ${v} 是开关，不能被当成值）` : '';
-          fail(`--${key} 需要一个值${key === 'if-ver' ? '（先跑 kom memver 取指纹；留空请写成 --if-ver=）' : `（例：--${key} <值>）`}${why}`);
+          throw userError(`--${key} 需要一个值${key === 'if-ver' ? '（先跑 kom memver 取指纹；留空请写成 --if-ver=）' : `（例：--${key} <值>）`}${why}`);
         }
         options[key] = v;
         continue;

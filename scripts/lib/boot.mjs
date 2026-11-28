@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { captureStdout, fail, hookSessionId, isDegradable, readHookInput } from './base.mjs';
+import { captureStdout, hookSessionId, isDegradable, readHookInput, userError } from './base.mjs';
 import { cmdRecall } from './recall.mjs';
 
 export const BOOT_FORMATS = ['plain', 'json'];
@@ -24,7 +24,7 @@ export const BOOT_FORMATS = ['plain', 'json'];
 export function cmdBoot(args = {}) {
   const format = String(args.options?.format || 'plain').trim();
   if (!BOOT_FORMATS.includes(format)) {
-    fail(`--format 只接受 ${BOOT_FORMATS.join(' / ')}（收到 ${format}）`);
+    throw userError(`--format 只接受 ${BOOT_FORMATS.join(' / ')}（收到 ${format}）`);
   }
   const input = readHookInput();
   // 会话标识只用于 lastver 的按场开场记账（CR-5）；宿主不提供时退回单槽 bootTs。

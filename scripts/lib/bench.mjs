@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { TEMPLATES, exists, envError, fail, readText, todayStr, writeText } from './base.mjs';
+import { TEMPLATES, exists, envError, readText, todayStr, userError, writeText } from './base.mjs';
 import { appendMetric } from './metrics.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { rankOf } from './reflect-read.mjs';
@@ -35,28 +35,28 @@ function parseCorpus(file) {
     if (!text) return;
     let o = null;
     try { o = JSON.parse(text); } catch { throw envError(`bench 语料第 ${n} 行不是合法 JSON：${text.slice(0, 60)}`); }
-    if (!o || typeof o !== 'object' || Array.isArray(o)) fail(`bench 语料第 ${n} 行不是对象`);
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw userError(`bench 语料第 ${n} 行不是对象`);
     if (o._meta) { meta = { ...meta, ...o._meta }; return; }
     const q = String(o.q || '').trim();
-    if (!q) fail(`bench 语料第 ${n} 行缺 q（题面不能为空，负例也要给 q）`);
+    if (!q) throw userError(`bench 语料第 ${n} 行缺 q（题面不能为空，负例也要给 q）`);
     const id = String(o.id || `q${cases.length + 1}`).trim();
-    if (ids.has(id)) fail(`bench 语料第 ${n} 行 id 重复：${id}`);
+    if (ids.has(id)) throw userError(`bench 语料第 ${n} 行 id 重复：${id}`);
     ids.add(id);
     const neg = o.neg === true;
     const expect = String(o.expect || '').trim();
-    if (!neg && !expect) fail(`bench 语料第 ${n} 行缺 expect（非负例必须给期望文件）`);
+    if (!neg && !expect) throw userError(`bench 语料第 ${n} 行缺 expect（非负例必须给期望文件）`);
     const sessions = Array.isArray(o.sessions) ? o.sessions : [];
     sessions.forEach((s, k) => {
       const d = String((s && s.date) || '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) fail(`bench 语料第 ${n} 行 sessions[${k}].date 非法（要 YYYY-MM-DD，收到：${d || '(空)'}）`);
-      if (!String((s && s.text) || '').trim()) fail(`bench 语料第 ${n} 行 sessions[${k}].text 为空`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw userError(`bench 语料第 ${n} 行 sessions[${k}].date 非法（要 YYYY-MM-DD，收到：${d || '(空)'}）`);
+      if (!String((s && s.text) || '').trim()) throw userError(`bench 语料第 ${n} 行 sessions[${k}].text 为空`);
     });
     cases.push({
       id, q, expect, anchor: String(o.anchor || '').trim(), neg,
       scope: o.scope, sessions,
     });
   });
-  if (!cases.length) fail('bench 语料没有有效题目（空文件或只有 _meta）');
+  if (!cases.length) throw userError('bench 语料没有有效题目（空文件或只有 _meta）');
   return { meta, cases };
 }
 
@@ -73,11 +73,11 @@ function sortKeys(o) {
 
 export function cmdBench(args) {
   // 开关适用性：--rounds 只属规模/膨胀压测，静默接受再忽略等于无声失效（与 args.mjs 的原则一致）
-  if (String(args.options?.rounds || '').trim()) fail('--rounds 只用于 --scale/--bloat 压测：语料模式按题数跑，没有轮次概念');
+  if (String(args.options?.rounds || '').trim()) throw userError('--rounds 只用于 --scale/--bloat 压测：语料模式按题数跑，没有轮次概念');
   // 四口径互斥的兜底（分发顺序保证 scale/pairwise/bloat 先被认领；这里防未来分发顺序改动漏拦）
-  if (String(args.options?.bloat || '').trim()) fail('--from 不能与 --bloat 同用：语料质量与候选膨胀两种口径不能混');
+  if (String(args.options?.bloat || '').trim()) throw userError('--from 不能与 --bloat 同用：语料质量与候选膨胀两种口径不能混');
   const from = String(args.options.from || '').trim();
-  if (!from) fail('用法：kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]');
+  if (!from) throw userError('用法：kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]');
   const file = path.resolve(from);
   if (!exists(file)) throw envError(`bench 语料不存在：${file}`);
   const withDir = args.options.with ? path.resolve(String(args.options.with)) : '';
@@ -91,7 +91,7 @@ export function cmdBench(args) {
   const negCount = cases.filter(c => c.neg).length;
   const share = negCount / cases.length;
   if (share < NEG_MIN_SHARE) {
-    fail(`bench 负例占比 ${(share * 100).toFixed(1)}% 低于 ${NEG_MIN_SHARE * 100 | 0}%（${negCount}/${cases.length}）：`
+    throw userError(`bench 负例占比 ${(share * 100).toFixed(1)}% 低于 ${NEG_MIN_SHARE * 100 | 0}%（${negCount}/${cases.length}）：`
       + '没有负例就测不出假阳性，R@5 可以靠堆正例刷上去');
   }
 
