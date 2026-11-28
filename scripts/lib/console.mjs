@@ -11,7 +11,7 @@ import {
 import { readOnlyMode } from './args.mjs';
 import { lockForCommand } from './lock.mjs';
 import {
-  inspectPointerEntry, loadEditorEntries, pointerRemovalPlan, pointerWritePlan,
+  customTargetOutsideRoots, inspectPointerEntry, loadEditorEntries, pointerRemovalPlan, pointerWritePlan,
 } from './wire.mjs';
 import {
   HOOK_TARGETS, inspectHookTarget, planHookInstall, planHookUninstall,
@@ -156,9 +156,15 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
     if (host.entry.file && (host.pointer.tone === 'warn' || host.pointer.tone === 'bad')) {
       try {
         const p = pointerWritePlan(host.entry);
-        if (p.changed) plans.push(makePlan(host, 'pointer-wire', '刷新指令指针', [fileChange(p.file, p.before, p.after)], {
-          checks: ['只更新 keep-one-memory 标记块', '保留文件内其他内容与行尾风格', '应用后复核 recall / search / log 入口'],
-        }));
+        if (p.changed) {
+          // R7-15：editors.json 自定义条目的落点在登记面之外时，预演必须点名（照写不拦，
+          // 用户明示的路径有效，但静默写登记面之外才是问题）
+          const checks = ['只更新 keep-one-memory 标记块', '保留文件内其他内容与行尾风格', '应用后复核 recall / search / log 入口'];
+          if (customTargetOutsideRoots(host.entry)) {
+            checks.unshift(`⚠ 自定义落点在已登记编辑器目录之外：${host.entry.file}（editors.json 明示的路径）`);
+          }
+          plans.push(makePlan(host, 'pointer-wire', '刷新指令指针', [fileChange(p.file, p.before, p.after)], { checks }));
+        }
       } catch (e) {
         plans.push(makePlan(host, 'pointer-wire', '刷新指令指针', [], { blocked: e.message }));
       }

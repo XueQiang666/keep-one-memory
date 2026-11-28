@@ -200,6 +200,19 @@ export function pointerWritePlan(entry) {
   return { file: entry.file, before, after: next.text, state: next.state, changed: next.state !== 'broken' && before !== next.text };
 }
 
+// R7-15：editors.json 自定义条目的落点核验——file 解析后既不在编辑器配置根（TOOLS_HOME）、
+// 也不在 KOM_HOME 内，即视为越界落点。允许用户明示的任意路径（wire 照写），但 wire 输出与
+// console 变更预演必须点名，避免静默写到登记面之外的路径。
+export function customTargetOutsideRoots(entry) {
+  if (!entry?.custom || !entry.file) return false;
+  const inside = (root) => {
+    const r = path.resolve(root);
+    const f = path.resolve(entry.file);
+    return f === r || f.startsWith(`${r}${path.sep}`);
+  };
+  return !inside(TOOLS_HOME) && !inside(GLOBAL_HOME);
+}
+
 export function wireGlobal(args = {}) {
   // 护栏（P0 事故回归）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时——多半是把
   // 测试环境变量带进了真实 shell——写入会把真实编辑器指针指向临时目录，指针文件随后被清理
@@ -219,6 +232,7 @@ export function wireGlobal(args = {}) {
   let wired = 0;
   const skipped = [];
   const broken = [];
+  const outside = [];
   const changes = [];
   const planned = [];
   for (const e of loadEditorEntries()) {
@@ -226,6 +240,11 @@ export function wireGlobal(args = {}) {
     if (!exists(e.file) && !installed) {
       skipped.push(e.name);
       continue;
+    }
+    if (customTargetOutsideRoots(e)) {
+      // 用户在 editors.json 明示的路径照写，但必须点名——静默写登记面之外才是问题
+      warn(`自定义入口 ${e.name} 的落点在已登记编辑器目录之外：${e.file}（editors.json 明示的路径，本次照写）`);
+      outside.push(e.name);
     }
     const plan = pointerWritePlan(e);
     if (plan.state === 'broken') { broken.push(e.name); continue; }

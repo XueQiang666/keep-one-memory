@@ -12,6 +12,7 @@ import {
   sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
   editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
 } from '../selftest-harness.mjs';
+import { customTargetOutsideRoots } from '../lib/wire.mjs';
 
 // ---------- init --global ----------
 // ---------- 组 1：init --global ----------
@@ -161,6 +162,29 @@ function G2() {
     assert('editors.json 与内置同路径去重', (read(claudeMd(s)).match(/keep-one-memory:start/g) || []).length === 1);
     assertIncludes('editors.json 不存在的条目提示跳过', r.out, '跳过 Ghost');
     assertIncludes('editors.json 缺 name/file 警告', r.out, '缺少 name/file');
+  }
+
+  // R7-15：自定义条目落点在登记面之外（TOOLS_HOME 与 KOM_HOME 都不含）——照写但必须点名
+  {
+    const s = sandbox();
+    editorFiles(s);
+    kom(['init', '--global'], s);
+    const outsideFile = path.join(s.dir, 'outside', 'CUSTOM.md');
+    fs.mkdirSync(path.dirname(outsideFile), { recursive: true });
+    write(outsideFile, '# 自定义外部编辑器\n'); // 已存在的落点才会被 wire 处理（未安装则跳过）
+    write(path.join(s.home, 'editors.json'), JSON.stringify({
+      entries: [{ name: '自定义外部', file: outsideFile }],
+    }));
+    const r = kom(['wire'], s);
+    assert('R7-15 越界自定义落点点名', /落点在已登记编辑器目录之外/.test(r.out + r.err), r.out + r.err);
+    assert('R7-15 越界落点仍按用户明示路径写入', read(outsideFile)?.includes('keep-one-memory:start'), read(outsideFile) || '');
+    // 单元只钉环境无关的结构断言：非自定义条目与空输入一律不点名。越界真值分支由上面的
+    // wire E2E 覆盖（子进程环境里沙箱落点与 TOOLS_HOME/GLOBAL_HOME 真实分离）——
+    // Windows 上 tmpdir 在用户主目录之下，进程级“越界”路径样本造不出来。
+    const unit = !customTargetOutsideRoots({ custom: false, file: path.join(os.tmpdir(), 'r715', 'AGENTS.md') })
+      && !customTargetOutsideRoots({ custom: true, file: '' })
+      && !customTargetOutsideRoots(null);
+    assert('R7-15 落点核验单元：非自定义与空输入一律不点名', unit === true, String(unit));
   }
 
   {
