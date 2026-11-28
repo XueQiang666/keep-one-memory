@@ -41,6 +41,9 @@ try {
 
   const noToken = await request('/api/state');
   result.checks.noToken = noToken.status === 401;
+  // R7-14：常量时间比较后功能等价必须保持——错令牌一律 401（检查项经组 135 泛化成断言）
+  const badToken = await request('/api/state', { token: 'f'.repeat(48) });
+  result.checks.wrongToken401 = badToken.status === 401;
   const noUiToken = await request('/api/ui');
   result.checks.noUiToken = noUiToken.status === 401;
   const badHostStatus = await new Promise((resolve, reject) => {

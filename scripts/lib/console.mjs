@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 import {
@@ -356,6 +356,13 @@ function pageHtml(token, nonce) {
 export function createConsoleServer(opts = {}) {
   const token = randomBytes(24).toString('hex');
   const force = !!opts.force;
+  // R7-14：令牌比较走常量时间——本地多四层兜底（127.0.0.1 绑定、Host 白名单、CSP nonce、
+  // 单用户模型），计时侧信道实际可利用性极低，属一行级加固；长度不等先短路不泄长度。
+  const tokenOk = (received) => {
+    const a = Buffer.from(String(received ?? ''), 'utf8');
+    const b = Buffer.from(token, 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
   let lastActivity = Date.now();
   const server = http.createServer(async (req, res) => {
     lastActivity = Date.now();
@@ -377,7 +384,7 @@ export function createConsoleServer(opts = {}) {
         res.end(html);
         return;
       }
-      if (req.headers['x-kom-token'] !== token) return sendJson(res, 401, { error: '缺少或无效的控制台令牌' });
+      if (!tokenOk(req.headers['x-kom-token'])) return sendJson(res, 401, { error: '缺少或无效的控制台令牌' });
       if (req.method === 'GET' && url.pathname === '/api/state') {
         sendJson(res, 200, collectConsoleState());
         return;
