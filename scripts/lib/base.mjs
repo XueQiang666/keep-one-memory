@@ -15,10 +15,11 @@ export const GLOBAL_HOME = process.env.KOM_HOME
 // R7-18：env 读取单点化——KOM_HOME / KOM_DEBUG 的散布读取收敛到这里，消费方只读常量。
 export const KOM_HOME_EXPLICIT = Boolean(process.env.KOM_HOME);
 export const KOM_DEBUG = Boolean(process.env.KOM_DEBUG);
-// 压测沙箱收尾三胞胎（bench/bloat/scale）：KOM_<PREFIX>_KEEP=1 保留并点名路径，否则尽力清理
+// 压测沙箱收尾三胞胎（bench/bloat/scale）：KOM_<PREFIX>_KEEP=1 保留并点名路径，否则尽力清理。
+// 路径后必须跟一个空格：自测（G99）用 /沙箱[:：]\s*(\S+)/ 从这条消息抠沙箱路径。
 export function keepOrCleanSandbox(prefix, box) {
   if (process.env[`KOM_${prefix}_KEEP`] === '1') {
-    console.error(`# ${prefix.toLowerCase()} 沙箱：${box}（KOM_${prefix}_KEEP=1 保留）`);
+    console.error(`# ${prefix.toLowerCase()} 沙箱：${box} （KOM_${prefix}_KEEP=1 保留）`);
     return;
   }
   try { fs.rmSync(box, { recursive: true, force: true }); } catch { /* 尽力而为 */ }

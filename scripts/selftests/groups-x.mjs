@@ -405,7 +405,8 @@ function G134() {
     /e\.komWrite \|\| e\.komRead \|\| e\.komUser \|\| e\.komEnv \|\| e\.komInvariant/.test(komSrc), '');
   assert('F2-c 入口 catch 未标记错误兜底「执行失败」', /执行失败：/.test(komSrc), '');
   assert('F2-c 入口导入 isDegradable',
-    /import \{ fail, isDegradable \} from '\.\/lib\/base\.mjs'/.test(komSrc), '');
+    // 钉的是「入口必须导入 isDegradable」这一契约；导入列表随其他 base 原语增删可变（R7-18 起）
+    /import \{[^}]*\bisDegradable\b[^}]*\} from '\.\/lib\/base\.mjs'/.test(komSrc), '');
 
   // ---------- 库层迁移：env / invariant 改抛 ----------
   // 守卫钉（R7-06 注记）：以下源码断言是 F2-c 错误分级契约的架构钉（库层只抛分级错误、

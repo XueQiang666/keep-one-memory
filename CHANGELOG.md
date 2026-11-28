@@ -3,6 +3,21 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.96 — 2026-11-28
+
+### 修复与清债：R7 审查批三（P3 清债九卡）
+
+- **R7-07**：`tomlDropBlocks` 删除缝外用户格式逐字节保留——旧实现删块后对全文做 `\n{3,}`/`^\n+`/`\s+$` 三处重写，违反自订契约；缝（块及紧邻空行）收敛到至多一空行，缝外一字不动。
+- **R7-09**：DSH 的 `configPath` 补落点校验（必须 resolve 在 profile 内），越界拒装并中文报账，口径对齐妙手账号目录越界检查。
+- **R7-10**：`createHostBackup` 半途失败尽力清理半成品目录（rmSync 带重试），错误信息带备份路径——不再积累无 manifest 的孤儿备份目录。
+- **R7-11**：batch 事务回滚快照纳入全局 run 登记中心（`runRegistryPath`）——回滚后不再留下已回滚写入的“跨 worktree 在场”残留信号。
+- **R7-12**：appendTuning / registerProject / ensurePrefBaseline 三处自主抢的锁随函数返回释放（finally），长驻进程复用不再堵死同键写命令。
+- **R7-13**：冷条目扫描量按实存文件计（enumerateEntries 返回 `{ rows, files }`），不再虚报常量 5 文件。
+- **R7-15**：editors.json 自定义条目落点在登记面之外时 wire 点名、console 预演 checks 高亮（照写不拦，用户明示路径有效）。
+- **R7-17**：库层 47 处 `fail()`（bench/scale/bloat/init/loops/args/harvest/boot）换 `throw userError`，文案与退出码经入口收口后与原行为一致；库层 `process.exit` 清零（剩 console 服务自身生命周期与 base 原语定义），`process.exitCode` 软失败通道按卡口径保留。
+- **R7-18**：原语收敛——`samePath` 收敛到 project.mjs 单点（install 私有副本删除）、`KOM_HOME_EXPLICIT`/`KOM_DEBUG`/`keepOrCleanSandbox` 收敛到 base、死代码删除（saveSettings/installToml/uninstallToml/applySkillUnlink）。
+- **回归**：全量并行自测 3686/0（无 flaky），`npm run check` 112/112，质量闸 3/3 · 1/1 · 1/1；中途暴露并修复 enumerateEntries 返回值改造的 cmdCold 漏改与两处守卫钉正则（G134 导入列表 / G27 快照窗口）。
+
 ## 0.0.95 — 2026-11-28
 
 ### 架构：R7 审查批二（hooks 拆分 / 注册关联单点 / reflect 共享解析 / 安全断言行为化）

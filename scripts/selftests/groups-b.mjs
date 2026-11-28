@@ -831,7 +831,8 @@ function G27() {
     // 源码契约：快照必须走严格读取；回滚文案不得默认「已回滚」；MEMVER 把不可读编进指纹
     const src = scriptSource();
     assert('batch done 快照改用严格读取',
-      /function batchTransition[\s\S]{0,500}?readTextOrThrow\(file\)/.test(src));
+      // 钉的是「快照必须走 readTextOrThrow」；签名到快照行之间允许注释与快照清单扩容（R7-11 起）
+      /function batchTransition[\s\S]{0,900}?readTextOrThrow\(file\)/.test(src));
     assert('batch done 回滚文案不再默认已回滚', !/let rolledBack = true/.test(src));
     assert('MEMVER 不可读编入指纹', /UNREADABLE/.test(src));
     assert('recall 命令链不再包含自动瘦身入口', !/autoTidyAtRecall/.test(src));
