@@ -2,7 +2,7 @@
 
 - 来源：2026-11-28 全仓代码审查（两轴并行只读子代理逐条回源核实 + 全量自测基线 + 五轮历史审计对账）；审查结论见当日 `.keep-memory/log/2026-11-28.md`。
 - 范围：只登记本轮确认的 6 个中危（P2）与 12 个低危（P3）问题、1 个待验测试红灯；不重开 R5/R6/K-D 已收口项。
-- 状态：**批一与 R7-T01 已完成并随 0.0.94 收口（R7-T01→1c9ecf1，R7-01→874d318，R7-02→ee86029+修正 44c4839，R7-03→08479a8，R7-08→29b2166，R7-14→920f7eb）**；批二（R7-04/05/06）`Status: ready-for-agent`；R7-07 起的 P3 清债待批二后分批转 ready。
+- 状态：**批一与 R7-T01 已随 0.0.94 收口（R7-T01→1c9ecf1，R7-01→874d318，R7-02→ee86029+修正 44c4839，R7-03→08479a8，R7-08→29b2166，R7-14→920f7eb）；批二已随 0.0.95 收口（R7-04→5bdd8f7，R7-16→5faf899，R7-05→5b36764，R7-06→2d30c4e）**；R7-07 起的 P3 清债 `Status: ready-for-agent`（R7-16 的合并产物已落，其阻塞解除）。
 - 优先级口径（沿用本轮审查报告）：P2 = 下一批必修；P3 = 顺手修 / 随批搭车。本轮整体较前五轮降一级——审查未发现高危（P0）项。
 - 编号：生产缺陷 `R7-01`–`R7-18`；测试待验 `R7-T01`。
 - 发布形态：本卡位于 `.scratch/r7-review-remediation/spec.md`；开工拆 tickets 时写入同目录 `issues/`，不引入外部 issue tracker。
@@ -92,21 +92,21 @@ R7-06 grep 断言改行为断言（随 R7-04/R7-05 回归一并落）
 
 ### R7-04 · `hooks.mjs` 拆分（妙手 / TOML 先出）
 
-- 优先级：P2；阻塞于：无；`Status: ready-for-agent`
+- 优先级：P2；阻塞于：无；`Status: resolved`（5bdd8f7：952→591 行，妙手打包器 hooks-miaoshou.mjs + TOML 解析器 hooks-toml.mjs 纯移动零行为变化，hook 全宿主组 296/0）
 - 证据：`scripts/lib/hooks.mjs` 952 行五种职责同文件：HOOK_TARGETS 注册表（:27-45）、JSON 宿主协议、内嵌 TOML 迷你解析器（:495-577）、DSH YAML 迷你解析器（:128-195）、妙手扩展打包器（:197-467 约 270 行自成一体）与 CLI。任何宿主协议变更都在同一文件制造 Divergent Change。
 - 修复方向：第一步只拆两块边界最清晰的：妙手打包器、TOML 迷你解析器，各自成模块；HOOK_TARGETS 与 DSH 的进一步拆分留给 R7-16 与后续，不一次拆到位。
 - 验收：纯重构零行为变化——现有 hooks 相关全量组回归绿（Kimi / DSH / 妙手 / CLI 安装卸载各宿主路径）；`npm run check` 全绿；`kom doctor` 宿主清单输出不变。
 
 ### R7-05 · reflect 检测器共享一次解析快照
 
-- 优先级：P2；阻塞于：无；`Status: ready-for-agent`
+- 优先级：P2；阻塞于：无；`Status: resolved`（5b36764：buildReflectSnapshot 四检测器共享，夹具 A/B 逐字节一致，reflect/lifecycle/ui 组 214/0）
 - 证据：reflect-project 调度的 6 个检测器各自 `readText` 同一批文件，单次 reflect 同文件重复解析 5-7 遍；“读文件→split→fenceStates→itemBlocks”样板在每个检测器重复一份（Duplicated Code），scan 桶只累计数不共享解析结果。
 - 修复方向：解析一次构建共享快照（文件文本 → fenceStates / itemBlocks / 行号索引），各检测器消费快照；读侧“只读无锁”边界不变（仍走 reflect-read 口径）。
 - 验收：同输入下 reflect 报告输出与拆分前逐字节一致（夹具对比）；现有 groups-e 守护与 reflect 组全绿；扫描量计数与 R7-13 口径合并核验。
 
 ### R7-06 · 自测源码 grep 断言改行为断言
 
-- 优先级：P2；阻塞于：无；`Status: ready-for-agent`
+- 优先级：P2；阻塞于：无；`Status: resolved`（2d30c4e：C1 四条安全 grep 删除改探针行为断言 bindLoopback/injectiveFields；F2-a 注释 grep 删除；P7/B21/F2-c 注记守卫钉——groups-x 保留的源码断言全部属于守卫组例外；u/w/b 的同型 grep 不在本卡验收范围，随 P3 批次清理）
 - 证据：源码正则断言蔓延约 30 处（groups-x 17 处，u/w/b 各 4-6 处），如 groups-x.mjs:459 用 `/listen\(port, '127\.0\.0\.1'/`、`/randomBytes\(24\)/` 断言 console.mjs 源码文本——摆设式通过（换写法即漏检）且重构即误报，安全性质靠 grep 而非行为验证。守卫组（B21 / groups-e 只读层表）是有意架构钉，不在清理范围。
 - 修复方向：逐条判定：可行为化的改真行为断言（console 安全三条改 console-probe 真起 server 验 401 / Host 拒绝 / 绑定地址；randomBytes 改长度与唯一性断言），确属“防回归钉”的迁入守卫组并注明，两不属的删除。
 - 验收：groups-x 源码 grep 断言清零（守卫组例外）；console 安全行为由真实 server 夹具覆盖；全量组绿。
@@ -176,7 +176,7 @@ R7-06 grep 断言改行为断言（随 R7-04/R7-05 回归一并落）
 
 ### R7-16 · 编辑器注册双表合并
 
-- 优先级：P3；阻塞于：R7-04；待转 ready
+- 优先级：P3；阻塞于：R7-04（已解除）；`Status: resolved`（5faf899：EDITOR_REGISTRY 行上声明 hook 关联单点，editorHookLinkProblem 双向核验加载期报错，console 派生消费声明，samePath 删一份）
 - 证据：EDITOR_REGISTRY（base.mjs:63-94）与 HOOK_TARGETS（hooks.mjs:27-45）两张平行表靠 dir 字符串与 name 对齐，console.mjs:42-47 又按路径三次匹配。新增可装钩子的宿主必须同时改两表，漏改不报错（Shotgun Surgery 面）。
 - 修复方向：以 R7-04 拆分后的注册表为单一事实源合并两表，派生方（base / console 匹配）改为消费注册表；漏改场景从“静默错配”变“启动即报错”。
 - 验收：注册表单点增删一个宿主，两处派生行为同步变化；双表错配注入用例启动即报错；全量组回归绿。

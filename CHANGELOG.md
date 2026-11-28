@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.95 — 2026-11-28
+
+### 架构：R7 审查批二（hooks 拆分 / 注册关联单点 / reflect 共享解析 / 安全断言行为化）
+
+- **R7-04**：`hooks.mjs` 952 → 591 行——妙手 App Extension 打包器拆出 `hooks-miaoshou.mjs`（286 行，自带锁与事务写，只对外暴露 roots / plan install / plan uninstall / apply / inspect 五入口），Kimi Code 的 `[[hooks]]` 块级迷你解析器拆出 `hooks-toml.mjs`（83 行，纯文本零依赖）；DSH/YAML、CLI、注册表留守。纯移动零行为变化。
+- **R7-16**：`EDITOR_REGISTRY` 行上声明 `hook: '<id>'` 成为与 `HOOK_TARGETS` 的关联单点，`editorHookLinkProblem` 双向核验（漏声明 / 重复关联 / 指向未知目标）在模块加载期报错——漏改一张表从 console 按目录匹配不上的静默降级「不适用」，变启动即报错；console 派生改消费声明，顺带删除失去调用方的 `samePath`（三份副本之一）。
+- **R7-05**：`buildReflectSnapshot` 一次解析快照供 dup / stale / supersede / lifecycle 四检测器共享——4 文件 × 5 检测器约 20 次重复读与 10 次重复解析收敛为一次；快照为可选参数，improve / 全局层 / ui 既有调用零改动；夹具 A/B 对照 reflect 报告逐字节一致。
+- **R7-06**：groups-x 的 C1 式安全断言从源码 grep 改为探针行为断言（新增 `bindLoopback` 运行时核验与 `injectiveFields` 注入字段零消费检查，wrongToken401 / badHost / badOrigin / CSP 已有行为覆盖）；分级表头注释 grep 删除；P7 五入口 / B21 护栏 / F2-c 分级抛错注记为守卫钉（守卫组例外）。
+- **回归**：全量并行自测 3665/0（无 flaky），`npm run check` 112/112，质量闸 3/3 · 1/1 · 1/1。
+
 ## 0.0.94 — 2026-11-28
 
 ### 修复：R7 审查批一（写侧半写窗口 / 长驻锁自愈 / 脱敏正则 / hook 输入上限 / 控制台令牌加固）
