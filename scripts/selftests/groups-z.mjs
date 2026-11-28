@@ -407,6 +407,28 @@ function G155() {
     assert('R5-12 宿主事务应用成功', applied.status === 0 && read(target) === 'after\n', applied.stdout + applied.stderr);
     assert('R5-12 宿主事务保留备份', applied.status === 0 && fs.existsSync(path.join(applied.stdout, 'manifest.json')), applied.stdout);
 
+    // R7-10：备份中途失败（确定性注入：第二个变更把 dir-delete 指到一个真实文件上，
+    // backupTree 的 readdirSync 抛 ENOTDIR，恰好落在第一个变更已备份成功之后）→
+    // 半成品目录被清理、错误带备份路径、不留无 manifest 孤儿目录；事务未进应用段。
+    {
+      const oobChanges = [
+        { type: 'file-write', target: path.join(s.dir, 'b.md'), before: 'before\n', after: 'x\n' },
+        { type: 'dir-delete', target: path.join(s.dir, 'b2.md'), before: '目录', after: null },
+      ];
+      write(path.join(s.dir, 'b.md'), 'before\n');
+      write(path.join(s.dir, 'b2.md'), 'f\n'); // 文件被声明为目录删除：readdirSync 抛 ENOTDIR
+      const broken = runHostWrite(s, `applyHostChanges(${JSON.stringify(oobChanges)}, { plans: ['test'], label: 'selftest' });`);
+      assert('R7-10 备份中途失败以错误退出', broken.status !== 0, broken.stdout + broken.stderr);
+      assert('R7-10 错误信息带备份路径', /备份创建失败，已清理半成品目录：/.test(broken.stderr), broken.stderr.slice(-400));
+      const backupRoot = path.join(s.home, 'local', 'selftest-backup');
+      // 只数无 manifest 的目录：同沙箱里 R5-12 成功事务留下的合法备份不算孤儿
+      const leftovers = fs.existsSync(backupRoot)
+        ? fs.readdirSync(backupRoot).filter(d => !fs.existsSync(path.join(backupRoot, d, 'manifest.json')))
+        : [];
+      assert('R7-10 不留无 manifest 孤儿目录', leftovers.length === 0, JSON.stringify(leftovers));
+      assert('R7-10 备份失败不进应用段（目标原样）', read(path.join(s.dir, 'b2.md')) === 'f\n', s.dir);
+    }
+
     write(target, 'external\n');
     const conflict = runHostWrite(s, `applyHostChanges(${JSON.stringify(changes)}, { plans: ['test'], label: 'selftest' });`);
     assert('R5-12 预演后外部修改拒绝应用', conflict.status !== 0 && /外部修改/.test(conflict.stderr), conflict.stdout + conflict.stderr);

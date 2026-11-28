@@ -73,23 +73,32 @@ export function createHostBackup(changes, plans, label = 'host') {
       }
     }
   };
-  for (const change of changes) {
-    if (change.type.startsWith('file')) {
-      const name = `${String(++seq).padStart(2, '0')}-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}-${path.basename(change.target)}`;
-      if (change.before !== null) writeText(path.join(dir, name), change.before);
-      manifest.targets.push({ type: change.type, target: change.target, backup: change.before === null ? null : name });
-    } else if (change.type === 'dir-delete' && exists(change.target)) {
-      const name = `${String(++seq).padStart(2, '0')}-dir-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}`;
-      const dest = path.join(dir, name);
-      fs.mkdirSync(dest, { recursive: true });
-      change.backupLinks = [];
-      backupTree(change.target, dest, '', change.backupLinks);
-      change.backupRoot = dir;
-      change.backupDir = name;
-      manifest.targets.push({ type: change.type, target: change.target, backup: name, links: change.backupLinks });
-    } else {
-      manifest.targets.push({ type: change.type, target: change.target, source: change.source || SKILL_DIR });
+  try {
+    for (const change of changes) {
+      if (change.type.startsWith('file')) {
+        const name = `${String(++seq).padStart(2, '0')}-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}-${path.basename(change.target)}`;
+        if (change.before !== null) writeText(path.join(dir, name), change.before);
+        manifest.targets.push({ type: change.type, target: change.target, backup: change.before === null ? null : name });
+      } else if (change.type === 'dir-delete' && exists(change.target)) {
+        const name = `${String(++seq).padStart(2, '0')}-dir-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}`;
+        const dest = path.join(dir, name);
+        fs.mkdirSync(dest, { recursive: true });
+        change.backupLinks = [];
+        backupTree(change.target, dest, '', change.backupLinks);
+        change.backupRoot = dir;
+        change.backupDir = name;
+        manifest.targets.push({ type: change.type, target: change.target, backup: name, links: change.backupLinks });
+      } else {
+        manifest.targets.push({ type: change.type, target: change.target, source: change.source || SKILL_DIR });
+      }
     }
+  } catch (err) {
+    // R7-10：备份半途失败（悬空符号链接 / 备份盘写失败）——半成品目录没有 manifest，
+    // 回滚审计链断裂且 GLOBAL_HOME/local/ 会积累孤儿目录；尽力清理（带重试：刚写入的
+    // 文件会被杀软/索引器短暂占住，与 base.mjs 临时件清理同口径），失败不掩盖主错误。
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch { /* 尽力而为 */ }
+    err.message = `${err.message}\n备份创建失败，已清理半成品目录：${dir}`;
+    throw err;
   }
   writeText(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   return { dir, manifest };
