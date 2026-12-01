@@ -9,10 +9,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
-import { dirManifest } from './doctor.mjs';
+import { copyDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { samePath } from './project.mjs';
 
 const MIN_NODE_MAJOR = 18;
+
+// 技能接入方式：link（junction，即时生效）/ copy（真实目录拷贝）。
+// 目前只有华为码道是 copy：它靠 readdirSync 的 Dirent.isDirectory() 列技能目录，junction 的
+// isDirectory() 是 false，链接装进去列表里不会出现（2026-12-01 asar 逆向 + 实测确认）。
+export function skillMode(e) {
+  return e && e.skillMode === 'copy' ? 'copy' : 'link';
+}
 
 // Node 版本门槛单点：package.json engines 与这里必须一致（组 103 会对着读一次）。
 export function nodeMajor(ver = process.versions.node) {
@@ -28,23 +35,37 @@ export function skillTarget(e) {
   return skillTargets(e)[0] || '';
 }
 
+// 安装源的「合法接入」判定：仓库本体即技能本体。
+function selfReal() {
+  try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); }
+}
+
 function inspectSkillPath(e, target, installed) {
+  const mode = skillMode(e);
   if (!installed) return { tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: target };
   let lst = null;
   try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
-  if (!lst) return { tone: 'warn', label: '待链接', detail: '技能目录尚未接入', path: target };
+  if (!lst) {
+    return mode === 'copy'
+      ? { tone: 'warn', label: '待拷贝', detail: '技能目录尚未拷贝到宿主（该宿主只扫描真实目录）', path: target }
+      : { tone: 'warn', label: '待链接', detail: '技能目录尚未接入', path: target };
+  }
+  // 拷贝型宿主：junction 就算指向本仓库也不显示（Dirent.isDirectory() 为 false），
+  // 所以「已链接」在这里不是健康态，而是「装了但宿主看不见」——必须报出来。
+  if (mode === 'copy' && lst.isSymbolicLink()) {
+    return { tone: 'warn', label: '链接不生效', detail: '该宿主只扫描真实目录，junction 不会出现在技能列表', path: target };
+  }
   let real = null;
   try { real = fs.realpathSync(target); } catch { /* 悬空 */ }
   if (!real) return { tone: 'bad', label: '链接失效', detail: '技能链接目标不存在', path: target };
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
-  if (samePath(real, self)) return { tone: 'ok', label: '已链接', detail: 'junction / symlink 指向当前仓库', path: target };
+  const self = selfReal();
+  if (samePath(real, self)) {
+    return { tone: 'ok', label: '已链接', detail: 'junction / symlink 指向当前仓库本体', path: target };
+  }
   if (!lst.isSymbolicLink()) {
-    const a = dirManifest(SKILL_DIR);
-    const b = dirManifest(target);
-    const same = a.unreadable.length === 0 && b.unreadable.length === 0
-      && a.man.size === b.man.size && [...a.man].every(([k, v]) => b.man.get(k) === v);
+    const same = manifestsEqual(dirManifest(SKILL_DIR), dirManifest(target));
     return same
-      ? { tone: 'ok', label: '拷贝一致', detail: '普通拷贝与当前仓库交付物一致', path: target }
+      ? { tone: 'ok', label: '拷贝一致', detail: mode === 'copy' ? '真实目录拷贝与当前仓库交付物一致' : '普通拷贝与当前仓库交付物一致', path: target }
       : { tone: 'warn', label: '拷贝过期', detail: '普通拷贝与当前仓库存在差异', path: target };
   }
   return { tone: 'warn', label: '指向其他目录', detail: `链接指向 ${real}`, path: target };
@@ -100,6 +121,36 @@ export function skillLinkPlan(e, args = { flags: {} }) {
   };
 }
 
+// 拷贝型宿主的修复计划：待拷贝 / 拷贝过期 / 链接不生效 三种不健康态都要重铺真实目录。
+// 「指向其他目录」（用户自己的链接）不动，避免把别人的东西覆盖掉。
+export function skillCopyPlan(e, args = { flags: {} }) {
+  const targets = skillTargets(e);
+  const state = inspectSkillInstall(e, editorInstalled(e));
+  const safetyProblem = editorWriteSafeProblem(args, 'console apply', {
+    subject: SKILL_DIR,
+    head: '技能本体在临时目录',
+    why: '临时目录被清理后拷贝源会消失',
+    out: '确认要拷：kom console --force',
+    verb: '拒拷贝',
+  });
+  const fixable = new Set(['待拷贝', '拷贝过期', '链接不生效']);
+  const rows = targets.map(file => {
+    const row = inspectSkillPath(e, file, true);
+    return { file, before: row.label, after: '拷贝一致', state: row.label, changed: fixable.has(row.label) };
+  });
+  const changed = rows.filter(row => row.changed);
+  return {
+    file: changed[0]?.file || rows[0]?.file || '',
+    before: state.label,
+    after: '拷贝一致',
+    state: state.label,
+    changed: changed.length > 0,
+    targets: rows,
+    blocked: targets.length ? '' : '未发现可接入的技能目录',
+    safetyProblem,
+  };
+}
+
 export function applySkillLink(e, target = skillTarget(e)) {
   if (!target) throw invariantError('未发现可接入的技能目录');
   if (exists(target)) throw invariantError(`技能路径已存在，拒绝覆盖：${target}`);
@@ -108,15 +159,48 @@ export function applySkillLink(e, target = skillTarget(e)) {
   return target;
 }
 
+// 拷贝型宿主：目标可以是三种形态——不存在（新建）、指向本仓库的 junction（摘链接后重建）、
+// 旧版本拷贝（整目录重铺）。只认这三种，用户自己的目录/其他链接一律拒绝覆盖。
+export function applySkillCopy(e, target = skillTarget(e)) {
+  if (!target) throw invariantError('未发现可接入的技能目录');
+  const self = selfReal();
+  let lst = null;
+  try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
+  if (lst) {
+    if (lst.isSymbolicLink()) {
+      let real = null;
+      try { real = fs.realpathSync(target); } catch { /* 悬空自有链接也允许替换 */ }
+      if (real && !samePath(real, self)) {
+        throw invariantError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
+      }
+      fs.rmSync(target, { force: true });
+    } else if (lst.isDirectory()) {
+      const man = dirManifest(target).man;
+      if (!man.has('scripts/kom.mjs')) throw invariantError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
+      fs.rmSync(target, { recursive: true, force: true });
+    } else {
+      throw invariantError(`技能路径被同名文件占用，拒绝覆盖：${target}`);
+    }
+  }
+  fs.mkdirSync(target, { recursive: true });
+  copyDeliverables(SKILL_DIR, target);
+  return target;
+}
+
 function skillUnlinkAt(e, target) {
   let lst = null;
   try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
-  if (!lst || !lst.isSymbolicLink()) return { file: target, before: '非自有链接', after: '非自有链接', changed: false };
+  if (!lst) return { file: target, before: '缺失', after: '缺失', changed: false, kind: 'link' };
+  // 拷贝型宿主：真实目录里能读到 scripts/kom.mjs 才认作「自有拷贝」，否则是用户自己的目录，不删。
+  if (!lst.isSymbolicLink()) {
+    const man = dirManifest(target).man;
+    const own = man.has('scripts/kom.mjs');
+    return { file: target, before: own ? '自有拷贝' : '其他目录', after: own ? '缺失' : '其他目录', changed: own, kind: 'dir' };
+  }
   let real = null;
   try { real = fs.realpathSync(target); } catch { /* 悬空链接也允许移除 */ }
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
-  const own = !real || samePath(real, self);
-  return { file: target, before: own ? '自有链接' : '其他链接', after: '缺失', changed: own };
+  const own = !real || samePath(real, selfReal());
+  return { file: target, before: own ? '自有链接' : '其他链接', after: '缺失', changed: own, kind: 'link' };
 }
 
 export function skillUnlinkPlan(e) {
@@ -124,18 +208,19 @@ export function skillUnlinkPlan(e) {
   const changed = rows.filter(row => row.changed);
   return {
     file: changed[0]?.file || rows[0]?.file || '',
-    before: changed.length ? '自有链接' : '非自有链接',
+    before: changed.length ? (changed[0].kind === 'dir' ? '自有拷贝' : '自有链接') : '非自有',
     after: '缺失',
     changed: changed.length > 0,
     targets: rows,
   };
 }
 
-// 技能目录链接：只处理注册表里「有 skillSub + 配置目录已存在」的编辑器。
+// 技能目录接入：只处理注册表里「有 skillSub + 配置目录已存在」的编辑器。
+// 按宿主的 skillMode 分流：link 建 junction，copy 铺真实目录拷贝（码道只认真实目录）。
 // 不做的事（写清楚，避免下一个人以为是漏实现）：
-// - 不覆盖已存在路径（可能是用户自己放的拷贝或另一个版本的 junction）；
+// - 不覆盖别人的路径（用户自己放的目录/指向其他位置的链接一律拒绝）；
 // - 不给没装编辑器的目录凭空建 ~/.xxx；
-// - 不在「技能本体在临时目录」时往真实配置目录建链接（临时目录随时被清，链接会变死链）。
+// - 不在「技能本体在临时目录」时往真实配置目录写（临时目录随时被清，链接/拷贝源会消失）。
 function linkSkillDirs(args) {
   const dry = !!args.flags['dry-run'];
   const rows = [];
@@ -147,9 +232,9 @@ function linkSkillDirs(args) {
     verb: '拒建链接',
   });
   for (const e of EDITOR_REGISTRY.filter(x => x.skillSub)) {
-    const editorDir = path.isAbsolute(e.dir) ? e.dir : path.join(TOOLS_HOME, e.dir);
     if (!editorInstalled(e)) continue;
-    const plan = skillLinkPlan(e, args);
+    const mode = skillMode(e);
+    const plan = mode === 'copy' ? skillCopyPlan(e, args) : skillLinkPlan(e, args);
     if (!plan.targets.length) {
       rows.push({ name: e.name, state: 'unavailable', target: plan.file, reason: plan.blocked });
       continue;
@@ -159,10 +244,12 @@ function linkSkillDirs(args) {
         rows.push({ name: e.name, state: target.before === '已链接' || target.before === '拷贝一致' ? 'linked' : 'occupied', target: target.file });
         continue;
       }
-      if (dry) { rows.push({ name: e.name, state: 'would-link', target: target.file }); continue; }
+      const verb = mode === 'copy' ? 'copied-now' : 'linked-now';
+      if (dry) { rows.push({ name: e.name, state: mode === 'copy' ? 'would-copy' : 'would-link', target: target.file }); continue; }
       try {
-        applySkillLink(e, target.file);
-        rows.push({ name: e.name, state: 'linked-now', target: target.file });
+        if (mode === 'copy') applySkillCopy(e, target.file);
+        else applySkillLink(e, target.file);
+        rows.push({ name: e.name, state: verb, target: target.file });
       } catch (err) {
         rows.push({ name: e.name, state: 'failed', target: target.file, reason: err && (err.code || err.message) });
       }
@@ -177,12 +264,14 @@ function printLinkRows(rows, dry) {
     return;
   }
   for (const r of rows) {
-    if (r.state === 'linked') ok(`${r.name}：技能链接已存在 → ${r.target}`);
+    if (r.state === 'linked') ok(`${r.name}：技能接入已存在 → ${r.target}`);
     else if (r.state === 'linked-now') ok(`${r.name}：技能链接已建立 → ${r.target}`);
+    else if (r.state === 'copied-now') ok(`${r.name}：技能目录已拷贝 → ${r.target}（该宿主只认真实目录）`);
     else if (r.state === 'would-link') info(`${r.name}：将建立技能链接 → ${r.target}（--dry-run 未执行）`);
-    else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不指向本仓库，未覆盖——先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
+    else if (r.state === 'would-copy') info(`${r.name}：将拷贝技能目录 → ${r.target}（--dry-run 未执行）`);
+    else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不是本仓库的接入，未覆盖——先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
     else if (r.state === 'unavailable') warn(`${r.name}：${r.reason}`);
-    else warn(`${r.name}：建链接失败（${r.reason}）→ ${r.target}`);
+    else warn(`${r.name}：技能接入失败（${r.reason}）→ ${r.target}`);
   }
   void dry;
 }

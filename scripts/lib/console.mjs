@@ -17,11 +17,11 @@ import {
   HOOK_TARGETS, inspectHookTarget, planHookInstall, planHookUninstall,
 } from './hooks.mjs';
 import {
-  inspectSkillInstall, skillLinkPlan, skillUnlinkPlan,
+  inspectSkillInstall, skillCopyPlan, skillLinkPlan, skillUnlinkPlan, skillMode,
 } from './install.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
-import { applyHostChanges, hostConflict } from './host-write.mjs';
+import { applyHostChanges, hostConflict, pathIdentity } from './host-write.mjs';
 import { collectUiData } from './ui.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -62,6 +62,7 @@ function collectHostRecords(proj) {
       header: e.header,
       skillSub: e.skillSub || null,
       skillRoots: e.skillRoots || null,
+      skillMode: e.skillMode || null,
       dynamic: e.dynamic || null,
       hook: e.hook || null,
     });
@@ -143,7 +144,24 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
   const plans = [];
   for (const host of records) {
     if (!host.installed) continue;
-    if (host.entry.skillSub && (host.skill.label === '待链接' || host.skill.label === '部分待链接'
+    if (host.entry.skillSub && skillMode(host.entry) === 'copy'
+      && ['待拷贝', '拷贝过期', '链接不生效'].includes(host.skill.label)) {
+      const p = skillCopyPlan(host.entry, args);
+      const changes = (p.targets || []).filter(row => row.changed).map(row => ({
+        type: 'dir-copy',
+        target: row.file,
+        before: row.before,
+        after: row.after,
+        source: SKILL_DIR,
+        // 普通目录覆盖前要锁住身份（预演后被人换成别的目录就拒绝）；不存在/自有链接时为 null。
+        beforeStat: row.before === '拷贝过期' ? pathIdentity(row.file) : null,
+      }));
+      plans.push(makePlan(host, 'skill-copy', '拷贝 keep-one-memory 技能目录', changes, {
+        blocked: p.blocked || p.safetyProblem || '',
+        checks: ['只写入宿主技能目录', '应用前再次读取并核对计划哈希', '失败时从本地备份回滚（旧拷贝整树保留）'],
+        rollback: '移除本计划铺下的真实目录；若原来是指向本仓库的链接，则重建该链接。',
+      }));
+    } else if (host.entry.skillSub && (host.skill.label === '待链接' || host.skill.label === '部分待链接'
       || (host.entry.dynamic === 'miaoshou' && host.skill.tone === 'warn'))) {
       const p = skillLinkPlan(host.entry, args);
       const changes = (p.targets || []).filter(row => row.changed).map(row => ({
@@ -189,7 +207,14 @@ function buildUninstallPlan(host) {
   if (host.entry.skillSub) {
     const p = skillUnlinkPlan(host.entry);
     for (const row of (p.targets || []).filter(item => item.changed)) {
-      changes.push({ type: 'link-delete', target: row.file, before: row.before, after: row.after, source: SKILL_DIR });
+      if (row.kind === 'dir') {
+        changes.push({
+          type: 'dir-delete', target: row.file, before: row.before, after: row.after,
+          source: SKILL_DIR, beforeStat: pathIdentity(row.file),
+        });
+      } else {
+        changes.push({ type: 'link-delete', target: row.file, before: row.before, after: row.after, source: SKILL_DIR });
+      }
     }
   }
   if (host.entry.file) {
@@ -215,14 +240,19 @@ function publicPlan(plan) {
     changes: plan.changes.map(c => ({
       type: c.type,
       target: c.target,
-      diff: c.type.startsWith('link') || c.type === 'dir-delete'
+      diff: c.type === 'dir-copy'
         ? [
           { type: 'ctx', text: `target: ${c.target}` },
-          { type: c.type === 'link-create' ? 'add' : 'del', text: c.type === 'dir-delete'
-            ? '- keep-one-memory App Extension package'
-            : `${c.type === 'link-create' ? '+' : '-'} keep-one-memory ${c.type === 'link-create' ? '→' : '←'} ${c.source || SKILL_DIR}` },
+          { type: 'add', text: `+ keep-one-memory 真实目录拷贝 ← ${c.source || SKILL_DIR}（SKILL.md / config.defaults.json / scripts / references / templates）` },
         ]
-        : diffLines(c.before, c.after),
+        : c.type.startsWith('link') || c.type === 'dir-delete'
+          ? [
+            { type: 'ctx', text: `target: ${c.target}` },
+            { type: c.type === 'link-create' ? 'add' : 'del', text: c.type === 'dir-delete'
+              ? '- keep-one-memory App Extension package'
+              : `${c.type === 'link-create' ? '+' : '-'} keep-one-memory ${c.type === 'link-create' ? '→' : '←'} ${c.source || SKILL_DIR}` },
+          ]
+          : diffLines(c.before, c.after),
     })),
   };
 }

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, benchJson, kom, presentedLines, read, sandbox, snapShared } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, benchJson, group, kom, presentedLines, read, sandbox, snapShared } from '../selftest-harness.mjs';
 import { memVersion } from '../lib/memory.mjs';
 import { SCALE_FILE } from '../lib/scale.mjs';
 
@@ -195,7 +195,36 @@ function G101() {
   }
 }
 
+// ---------- 组 163：华为码道（copy 型宿主）的 doctor 与 install --link 行为 ----------
+// 码道桌面版列技能走 readdirSync 的 Dirent.isDirectory()，junction 对它为 false；
+// 所以 doctor 必须把「指向本仓库的 junction」判成不可见，install --link 必须铺真实目录。
+function G163() {
+  group('华为码道：doctor 判 junction 不可见、install --link 走拷贝');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  fs.mkdirSync(path.join(s.tools, '.codearts', 'skills'), { recursive: true });
+  const target = path.join(s.tools, '.codearts', 'skills', 'keep-one-memory');
+  fs.symlinkSync(KOM_DIR_FOR_TEST, target, 'junction');
+
+  const doctor = kom(['doctor'], s);
+  assertIncludes('码道 doctor 报 junction 不被宿主识别', doctor.out, '该宿主只扫描真实目录');
+  assert('码道 doctor 对不可见 junction 退出 1', doctor.code === 1, doctor.out + doctor.err);
+
+  const inst = kom(['install', '--link'], s);
+  assertIncludes('码道 install --link 拷贝真实目录', inst.out, '技能目录已拷贝');
+  assert('码道 install --link 后不再是链接', fs.existsSync(target) && !fs.lstatSync(target).isSymbolicLink(), '');
+  assert('码道 install --link 铺的是交付物子集', fs.existsSync(path.join(target, 'scripts', 'kom.mjs')) && !fs.existsSync(path.join(target, 'docs')), '');
+
+  const again = kom(['doctor'], s);
+  assertIncludes('码道 拷贝后 doctor 判为正常形态', again.out, '真实目录拷贝与仓库一致');
+  assert('码道 拷贝后 doctor 不再报码道问题', !/✗ 华为码道：.*(只扫描真实目录|已过期)/.test(again.out), again.out);
+}
+
 export const groups = [
   // 组 101：P1-3 规模压测（O6-01）
   { n: 101, fn: G101 },
+  // 组 163：华为码道 copy 型宿主的 doctor 与 install 行为
+  { n: 163, fn: G163 },
 ];

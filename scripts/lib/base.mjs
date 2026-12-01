@@ -99,6 +99,13 @@ export const EDITOR_REGISTRY = [
   { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou', hook: 'miaoshou' },
   // DSH：用户级技能根 ~/.dsh/skills；公共 ~/.agents/skills 由下一条通用入口单独管理。
   { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh' },
+  // 华为码道（CodeArts 桌面版）：配置根 ~/.codearts，skills-config.json 的 extraPaths 指向
+  // ~/.codearts/skills。它只用 readdirSync(..., {withFileTypes:true}).filter(e => e.isDirectory())
+  // 列技能目录，而 Windows junction 的 Dirent.isDirectory() 是 false——链接装进去列表里根本
+  // 不出现（2026-12-01 实测 + asar 逆向），所以这条必须走「真实目录拷贝」而不是 junction。
+  // 官方文档里的 ~/.codeartsdoer/skills 属于 IDE / CLI 变体，桌面版不读，不再登记成备选根
+  // （备选根会让「只有旧路径有链接」被误判成已接入）。当前版本也没有全局 AGENTS.md 入口。
+  { name: '华为码道', dir: '.codearts', file: null, skillSub: 'skills', skillMode: 'copy' },
   // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
   // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
   // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的

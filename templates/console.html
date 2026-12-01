@@ -564,6 +564,12 @@ async function api(path, options = {}) {
     },
   });
   const data = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+  // 控制台每次启动都会生成新令牌：旧标签页里的页面会带着过期令牌。此时直接刷新页面，
+  // 让页面重新拿到当前服务的令牌与状态，而不是让“确认应用”看起来毫无反应。
+  if (response.status === 401) {
+    notify('控制台已重启，正在刷新页面…');
+    setTimeout(() => location.reload(), 600);
+  }
   if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
   return data;
 }
@@ -908,7 +914,8 @@ $('#repairBtn').addEventListener('click', () => {
 
 $('#applyBtn').addEventListener('click', async () => {
   if (!currentPlan || currentPlan.blocked || !currentPlan.changes.length) return;
-  if (!window.confirm(`确认${currentPlan.kind === 'uninstall' ? '卸载' : '应用'}「${currentPlan.hostName} · ${currentPlan.title}」？`)) return;
+  // 不用 window.confirm：控制台可能嵌在 WebView/侧栏沙箱里，原生对话框会被静默忽略，
+  // 表现为按钮“点了没反应”。按钮本身就是用户对当前差异的明确确认。
   const btn = $('#applyBtn');
   btn.disabled = true;
   btn.textContent = '正在应用…';

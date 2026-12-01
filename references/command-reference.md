@@ -56,7 +56,7 @@
 
 全局指针中的 Node 脚本路径使用单引号引用：Windows 按 PowerShell、其他平台按 POSIX shell 转义（Windows 不面向 cmd.exe）。项目指针不写本机命令路径，仍引用全局入口。`doctor` 解码引用后继续按 realpath 核对当前本体；旧的含空白未引用路径会提示重跑 `wire`。
 
-**技能目录：`--link` 只覆盖注册表里的相对目录，产品私有路径要手工链。** `kom install --link` 遍历 `EDITOR_REGISTRY` 里带 `skillSub` 的条目，目标是 `TOOLS_HOME/<dir>/<skillSub>/keep-one-memory`——这个形状只能表达“配置目录在用户主目录下”的宿主。Kimi 桌面版（Daimon bundle）这类把技能根放在 `D:\KimiData\daimon-share\daimon\skills` 的产品私有路径上的宿主，`--link` 碰不到，需要手工建一次 junction：
+**技能目录：`--link` 只覆盖注册表里的相对目录，产品私有路径要手工链。** 链接与拷贝的源都是本仓库整目录，所以改完交付物不需要另做什么，宿主立刻生效（拷贝型宿主除外，需要重新拷一次，`kom doctor` 会比对出差异）。`kom install --link` 遍历 `EDITOR_REGISTRY` 里带 `skillSub` 的条目，目标是 `TOOLS_HOME/<dir>/<skillSub>/keep-one-memory`——这个形状只能表达“配置目录在用户主目录下”的宿主。Kimi 桌面版（Daimon bundle）这类把技能根放在 `D:\KimiData\daimon-share\daimon\skills` 的产品私有路径上的宿主，`--link` 碰不到，需要手工建一次 junction：
 
 ```bat
 cmd /c mklink /J "%DAIMON_SKILLS_ROOT%\keep-one-memory" "D:\path\to\keep-one-memory"

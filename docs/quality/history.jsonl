@@ -67,3 +67,6 @@
 {"version":"0.0.94","date":"2026-11-28","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R7 批一：散场证据原子写、锁释放自愈、脱敏正则扩展、hook 输入上限、令牌常量时间"}
 {"version":"0.0.95","date":"2026-11-28","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R7 批二：hooks 拆分妙手/TOML、编辑器注册关联单点化、reflect 共享解析快照、C1 安全断言改探针行为"}
 {"version":"0.0.96","date":"2026-11-28","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"R7 批三：TOML 缝口径、DSH 落点校验、备份孤儿清理、run 登记入快照、锁随函数释放、冷扫描量实计、自定义落点点名、fail 出库层、原语收敛"}
+{"version":"0.0.97","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"华为码道 CodeArts 宿主接入：技能识别、控制台健康检查与修复计划"}
+{"version":"0.0.98","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"控制台确认应用修复：移除沙箱中被忽略的 window.confirm，401 自动刷新，回归探针模拟 confirm 抛错"}
+{"version":"0.0.99","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"华为码道真实目录拷贝安装：skillMode/dir-copy/skill-copy 计划与 doctor 分模式判据"}

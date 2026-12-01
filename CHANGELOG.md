@@ -3,6 +3,40 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.99 — 2026-12-01
+
+### 新增：华为码道改为真实目录拷贝安装
+
+- **为什么**：码道桌面版列技能走 `readdirSync(skills, { withFileTypes: true }).filter(e => e.isDirectory())`，
+  Windows junction 的 `Dirent.isDirectory()` 为 `false`，0.0.97 建立的链接在客户端技能列表里根本不可见。
+  未登记 `skills.local.json` 的技能还会被 `filterDeletedSkills` 二次过滤。
+- **拷贝安装**：`base.mjs` 注册表新增 `skillMode` 字段，码道置为 `copy`。`install.mjs` 按模式分流：
+  拷贝型缺目录报「待拷贝」、遇到链接报「链接不生效」、真实目录按交付物清单报「拷贝一致/拷贝过期」；
+  `applySkillCopy` 只覆盖自有拷贝（缺 `scripts/kom.mjs` 的目录一律拒绝），删除 junction 时只摘链接不动本体。
+- **控制台**：为拷贝型宿主生成 `skill-copy` 修复计划，新增 `dir-copy` 变更类型（预演差异、整树备份、
+  逐文件哈希复核、失败回滚），卸载走 `dir-delete`。`kom install --link` 同样按宿主模式选择链接或拷贝。
+- **交付物口径下沉**：`deliverable.mjs` 统一 `SKILL.md` / `config.defaults.json` / `scripts` / `references` /
+  `templates` 白名单，doctor 与 host-write 共用，避免整仓 148MB 被复制。
+- **doctor**：拷贝型宿主遇到 junction 直接判「技能列表不会出现」并给出重拷贝指引；真实拷贝一致时报正常形态。
+- **回归**：重写组 162（待拷贝 → 计划 → 拷贝 → 拷贝过期重铺 → junction 原地换真实目录 → 卸载），
+  新增组 163（doctor 判 junction 不可见、`install --link` 走拷贝）。
+
+## 0.0.98 — 2026-12-01
+
+### 修复：控制台“确认应用”在嵌入沙箱中无反应
+
+- 去掉 `window.confirm` 原生确认框——控制台可能运行在 WebView/侧栏沙箱里，原生对话框被静默忽略，点击按钮只会返回 `false`，表现为“确认应用”毫无反应。按钮本身即用户对当前差异的明确确认，点击后直接进入备份、哈希复核与写入流程。
+- API 返回 401（控制台重启导致旧页面令牌过期）时提示并自动刷新页面，避免旧标签页停留在失效令牌上。
+- 回归：控制台导航探针把 `window.confirm` 模拟为“沙箱中抛错”，确保应用流程不再依赖原生对话框。
+
+## 0.0.97 — 2026-12-01
+
+### 新增：华为码道（CodeArts）宿主接入
+
+- **宿主识别**：`EDITOR_REGISTRY` 新增华为码道条目——配置根 `~/.codearts`，技能根 `~/.codearts/skills`；官方文档中的旧版 `~/.codeartsdoer/skills` 作为兼容技能根只读识别，安装目标仍是 `~/.codearts/skills`。asar 实证 0.2.9 桌面版没有读取全局 `AGENTS.md` 的代码路径，按需加载；其 hook 是 JS/TS 插件，现有声明式安装器不适用，本期不接。
+- **健康检查与修复**：控制台自动纳入宿主清单、技能待链接告警与 skill-link 修复计划；应用计划后静态接入转健康。README 补技能目录与路径说明。
+- **回归**：新增自测组 162（宿主识别、按需加载、待链接、修复计划应用、旧版 `.codeartsdoer` 兼容）。
+
 ## 0.0.96 — 2026-11-28
 
 ### 修复与清债：R7 审查批三（P3 清债九卡）

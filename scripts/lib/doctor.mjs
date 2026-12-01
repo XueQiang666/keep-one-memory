@@ -3,7 +3,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 
 import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
@@ -19,6 +18,7 @@ import { runtimeForEntry } from './receipts.mjs';
 import { gitRun } from './git.mjs';
 import { inspectRegistry, projectPitch } from './registry-read.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
+import { dirManifest } from './deliverable.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -83,7 +83,7 @@ export function deadLocalLinks(memDir, files) {
 // 技能安装位置（从编辑器注册表单点派生）：有 skillSub 的条目才做安装检查。
 // 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错。
 export const SKILL_INSTALL_DIRS = EDITOR_REGISTRY.filter(e => e.skillSub)
-  .map(e => ({ name: e.name, dir: e.dir, sub: e.skillSub, targets: editorSkillTargets(e) }));
+  .map(e => ({ name: e.name, dir: e.dir, sub: e.skillSub, mode: e.skillMode || null, targets: editorSkillTargets(e) }));
 
 // 已知指令文件名：注册表里出现过的文件名 + 项目内常见契约名。
 // 未注册检测只认这些特征，不按目录名硬编码——新增编辑器不需要先改探测表。
@@ -127,41 +127,10 @@ export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
 
 // 目录清单：相对路径 → 内容哈希。doctor 用它做交付物比对——只比 kom.mjs 单文件
 // 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）。
-// 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
-// 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
-// config.defaults.json 例外收进来（B42）：它是运行时读的默认配置（grep 不到就等于装了旧版默认值），
-// 拷贝安装点缺了或改了它，doctor 必须报差异，否则默认值漂移无声无息。
-const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
-const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
-export function isDeliverable(rel) {
-  return DELIVERABLE_FILE_RE.test(rel);
-}
-export function dirManifest(root) {
-  const man = new Map();
-  // 不可读的交付物必须显式上报（Q1-01）：静默漏计会让「拷贝过期 / 多余」的比对结果失真，
-  // 也会把「读不到」伪装成「内容一致」。调用方按 issues 计入体检失败。
-  const unreadable = [];
-  const walk = (dir, rel) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (!rel && !DELIVERABLE_DIRS.has(e.name)) continue;
-        walk(p, r);
-      } else if (e.isFile()) {
-        if (!isDeliverable(r)) continue;
-        const c = readText(p);
-        if (c == null) { unreadable.push(r); continue; }
-        man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
-      }
-    }
-  };
-  walk(root, '');
-  return { man, unreadable };
-}
+// 白名单与 dirManifest 已下沉到 deliverable.mjs：host-write 的 dir-copy 变更要用同一份口径，
+// 而 host-write 不能反向 import doctor（doctor → wire → host-write 会成环）。这里保留再导出，
+// 既有调用方（improve.mjs、自测组）不用改。
+export { DELIVERABLE_DIRS, DELIVERABLE_FILE_RE, dirManifest, isDeliverable, manifestsEqual } from './deliverable.mjs';
 
 function registryDrift(rows) {
   const out = [];
@@ -205,7 +174,7 @@ export function cmdDoctor(args = {}) {
   const selfScan = dirManifest(SKILL_DIR);
   const selfManifest = selfScan.man;
   if (selfScan.unreadable.length) {
-    bad(`本体（${SKILL_DIR}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
+    bad(`技能本体有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
   }
   // 存在性用 lstat 判：它不跟随重解析点，悬空 junction 也算「装了」。
   // exists()(accessSync) 对悬空 junction 返回成功，两者都会让「坏链」显得存在——
@@ -215,7 +184,7 @@ export function cmdDoctor(args = {}) {
   // 注册目录与「发现了但未注册」的目录共用这一份判据：分开写会让未注册副本永远只落一句
   // 「未做新鲜度比对」，而坏掉的那份恰好躲进「不存在则跳过」与「未注册则不比对」的缝里
   // （2026-11-18 实测：.minimax 的链接悬空已久，修复前后 doctor 输出逐字相同）。
-  const checkInstall = (label, inst) => {
+  const checkInstall = (label, inst, mode = null) => {
     let real = null;
     try { real = fs.realpathSync(inst); } catch { /* 悬空或不可解析 */ }
     if (!real) {
@@ -223,6 +192,12 @@ export function cmdDoctor(args = {}) {
       return false;
     }
     if (samePath(real, self)) {
+      // 拷贝型宿主（华为码道）只扫描真实目录：junction 指向仓库/安装包都「装了但看不见」，
+      // 报成 ok 会让用户以为已接入——这正是 2026-12-01 踩的坑。
+      if (mode === 'copy') {
+        bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
+        return false;
+      }
       ok(`${label}：junction/本体 → 仓库内容即时生效`);
       return true;
     }
@@ -245,17 +220,21 @@ export function cmdDoctor(args = {}) {
     }
     if (diffs.length) {
       bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
-      info(`修复：删除该目录后重建 junction → cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
+      info(mode === 'copy'
+        ? `修复：重新拷贝 → kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`
+        : `修复：删除该目录后重建 junction → cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
       return false;
     }
-    ok(`${label}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
+    ok(mode === 'copy'
+      ? `${label}：真实目录拷贝与仓库一致（该宿主只扫描真实目录，属于正常安装形态）`
+      : `${label}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
     return true;
   };
   for (const e of SKILL_INSTALL_DIRS) {
     for (const inst of e.targets) {
       if (!present(inst)) continue;
       const label = e.targets.length > 1 ? `${e.name}（${path.basename(path.dirname(path.dirname(inst)))}）` : e.name;
-      checkInstall(label, inst);
+      checkInstall(label, inst, e.mode);
     }
   }
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」

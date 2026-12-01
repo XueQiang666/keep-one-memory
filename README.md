@@ -17,14 +17,19 @@
 ~/.zcode/skills/keep-one-memory       # ZCode
 ~/.codex/skills/keep-one-memory       # Codex CLI
 ~/.dsh/skills/keep-one-memory         # DSH（也可使用公共 ~/.agents/skills）
+~/.codearts/skills/keep-one-memory    # 华为码道（CodeArts）
 ```
 
-Windows 建议用 junction 指向仓库本体，而不是复制拷贝——`kom doctor` 会比对安装拷贝与仓库的交付物；
-拷贝过期时会提示重建：
+Windows 建议用 junction 指向安装目录，而不是手工复制整仓——`kom doctor` 会逐文件比对安装点与基准；
+过期时直接点名差异文件。
 
 ```bat
 cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-one-memory"
 ```
+
+例外是华为码道：它的桌面版用「真实目录」列技能（`readdirSync` 的 `Dirent.isDirectory()` 对 junction
+为 false），junction 装进去不会出现在技能列表里。码道请用目录拷贝安装——`kom install --link`
+或 `kom console` 的「拷贝 keep-one-memory 技能目录」都只铺运行时交付物，不复制仓库文档与测试噪音。
 
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
@@ -33,6 +38,14 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
 只有 `~/.agents/` 这条读得到。DSH 同时扫描 `~/.dsh/skills` 与 `~/.agents/skills`；公共 Agent 已有有效技能链接时，
 控制台不会重复提示建立 DSH 用户级链接。
+
+华为码道（CodeArts 0.2.9 桌面版）的配置根是 `~/.codearts`，技能配置在
+`~/.codearts/skills-config.json` 的 `extraPaths` 指向 `~/.codearts/skills`。桌面版只在
+`~/.codearts/skills` 下按真实目录枚举技能，因此码道走**目录拷贝安装**，控制台为它生成
+`skill-copy` 修复计划（不是 junction）。未在 `skills.local.json` 登记的技能还可能被客户端
+的已安装列表过滤掉，拷贝后若仍不显示，用客户端「技能与规则 → 导入」走一次官方登记。
+官方文档中的 `~/.codeartsdoer/skills` 属于 IDE/CLI 变体，桌面版不读取。当前未发现读取全局
+`AGENTS.md` 的代码路径，因此只做技能接入与修复，不写全局指针。
 
 美团妙手使用稳定规则入口 `~/.catpaw/AGENTS.md`，技能链接自动写入每个已登录账号的
 `~/.meituan-catpaw/<scope>/skills/keep-one-memory`。`kom hook install --target=miaoshou` 安装并启用

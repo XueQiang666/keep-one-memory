@@ -101,7 +101,9 @@ let uiResponse = Promise.resolve(fixtureUi);
 const context = vm.createContext({
   document,
   location: { search: '', port: '4765' },
-  window: { scrollTo() {}, confirm: () => true },
+  // 模拟 WebView/侧栏沙箱：原生 confirm 被静默禁用。控制台不能依赖它，
+  // 否则“确认应用”点击后只会返回 false，界面看起来毫无反应。
+  window: { scrollTo() {}, confirm: () => { throw new Error('native confirm blocked in sandbox'); } },
   URLSearchParams,
   Date,
   console,

@@ -529,7 +529,8 @@ function G146() {
     const target = path.join(s.tools, '.meituan-catpaw', account, 'skills', 'keep-one-memory');
     let real = '';
     try { real = fs.realpathSync(target); } catch { /* 缺失 */ }
-    assert(`妙手技能链接进入账号 ${account}`, real.toLowerCase() === path.resolve(KOM_DIR_FOR_TEST).toLowerCase(), `${target} → ${real}`);
+    const body = path.resolve(KOM_DIR_FOR_TEST).toLowerCase();
+    assert(`妙手技能链接进入账号 ${account}`, real.toLowerCase() === body, `${target} → ${real}`);
   }
   assert('妙手不把技能链到错误的稳定目录', !fs.existsSync(path.join(s.tools, '.catpaw', 'skills', 'keep-one-memory')), '');
 
@@ -876,8 +877,71 @@ function G161() {
   }
 }
 
+function G162() {
+  group('华为码道宿主识别与目录拷贝修复');
+
+  const s = base();
+  fs.mkdirSync(path.join(s.tools, '.codearts', 'skills'), { recursive: true });
+  const before = consoleState(s);
+  const host = before.state?.hosts.find(h => h.name === '华为码道');
+  assert('华为码道进入控制台宿主清单', before.code === 0 && host?.installed === true, JSON.stringify(host) + before.err);
+  assert('华为码道无全局指令入口按需加载', host?.pointer?.label === '按需加载' && host.pointer.tone === 'info', JSON.stringify(host?.pointer));
+  assert('华为码道技能待拷贝进入健康检查', host?.skill?.label === '待拷贝' && host.attention === true, JSON.stringify(host?.skill));
+
+  const target = path.join(s.tools, '.codearts', 'skills', 'keep-one-memory');
+  const plan = before.state?.repairPlans.find(p => p.hostName === '华为码道');
+  assert('华为码道生成目录拷贝计划', plan?.kind === 'skill-copy' && plan?.changes?.length === 1
+    && plan.changes[0].type === 'dir-copy' && plan.changes[0].target === target, JSON.stringify(plan));
+  assert('华为码道预演说明真实目录拷贝', (plan?.changes?.[0]?.diff || []).some(r => String(r.text).includes('真实目录拷贝')), JSON.stringify(plan?.changes));
+
+  const applied = applyConsoleInSandbox(s, plan ? [plan] : []);
+  assert('华为码道拷贝计划应用成功', applied.code === 0 && applied.result?.ok === true, applied.err + JSON.stringify(applied.result));
+  const st = fs.lstatSync(target);
+  assert('华为码道安装结果是真实目录而非链接', st.isDirectory() && !st.isSymbolicLink(), `symlink=${st.isSymbolicLink()}`);
+  assert('华为码道拷贝包含技能入口', fs.existsSync(path.join(target, 'SKILL.md')) && fs.existsSync(path.join(target, 'scripts', 'kom.mjs')) && fs.existsSync(path.join(target, 'config.defaults.json')), '');
+  assert('华为码道拷贝不携带仓库噪音', !fs.existsSync(path.join(target, '.git')) && !fs.existsSync(path.join(target, 'docs')) && !fs.existsSync(path.join(target, '.scratch')), '');
+  const after = consoleState(s).state?.hosts.find(h => h.name === '华为码道');
+  assert('华为码道拷贝后健康', after?.skill?.label === '拷贝一致' && after?.healthy === true, JSON.stringify(after));
+
+  // 拷贝过期：改一处交付物，控制台必须重新生成计划并整目录重铺。
+  write(path.join(target, 'SKILL.md'), `${read(path.join(target, 'SKILL.md'))}\n<!-- stale -->\n`);
+  const staleState = consoleState(s);
+  const staleHost = staleState.state?.hosts.find(h => h.name === '华为码道');
+  const stalePlan = staleState.state?.repairPlans.find(p => p.hostName === '华为码道' && p.kind === 'skill-copy');
+  assert('华为码道识别拷贝过期', staleHost?.skill?.label === '拷贝过期' && staleHost?.attention === true, JSON.stringify(staleHost?.skill));
+  const reapplied = applyConsoleInSandbox(s, stalePlan ? [stalePlan] : []);
+  assert('华为码道拷贝过期可重铺', reapplied.code === 0 && reapplied.result?.ok === true, reapplied.err + JSON.stringify(reapplied.result));
+  assert('华为码道重铺后内容与仓库一致', !read(path.join(target, 'SKILL.md')).includes('<!-- stale -->'), '');
+
+  // junction 装进去不显示：控制台要识别成不健康，应用后原地换成真实目录。
+  const j = base();
+  fs.mkdirSync(path.join(j.tools, '.codearts', 'skills'), { recursive: true });
+  const jTarget = path.join(j.tools, '.codearts', 'skills', 'keep-one-memory');
+  fs.symlinkSync(KOM_DIR_FOR_TEST, jTarget, 'junction');
+  const jState = consoleState(j);
+  const jHost = jState.state?.hosts.find(h => h.name === '华为码道');
+  assert('华为码道识别 junction 不生效', jHost?.skill?.label === '链接不生效' && jHost?.attention === true, JSON.stringify(jHost?.skill));
+  const jPlan = jState.state?.repairPlans.find(p => p.hostName === '华为码道' && p.kind === 'skill-copy');
+  assert('华为码道为 junction 生成拷贝计划', jPlan?.changes?.length === 1 && jPlan.changes[0].type === 'dir-copy', JSON.stringify(jPlan));
+  const jApplied = applyConsoleInSandbox(j, jPlan ? [jPlan] : []);
+  assert('华为码道 junction 可原地换成真实目录', jApplied.code === 0 && jApplied.result?.ok === true
+    && !fs.lstatSync(jTarget).isSymbolicLink() && fs.existsSync(path.join(jTarget, 'scripts', 'kom.mjs')), jApplied.err + JSON.stringify(jApplied.result));
+
+  // 卸载：拷贝型宿主走 dir-delete，只删自有拷贝。
+  const url = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'console.mjs')).href;
+  const code = `import { getHostUninstallPlan, applyConsolePlans } from ${JSON.stringify(url)}; const p=getHostUninstallPlan(${JSON.stringify(host.id)}); console.log(JSON.stringify({p, r:applyConsolePlans([p])}));`;
+  const un = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: s.proj, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+  assert('华为码道卸载计划可应用', un.status === 0, un.stdout + un.stderr);
+  assert('华为码道卸载移除自有拷贝目录', !fs.existsSync(target), fs.existsSync(target) ? '目录仍在' : '');
+  const removed = consoleState(s).state?.hosts.find(h => h.name === '华为码道');
+  assert('华为码道卸载后回到待拷贝', removed?.skill?.label === '待拷贝' && removed?.skill?.tone === 'warn', JSON.stringify(removed?.skill));
+}
+
 export const groups = [
   { n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }, { n: 143, fn: G143 },
   { n: 144, fn: G144 }, { n: 145, fn: G145 }, { n: 146, fn: G146 }, { n: 147, fn: G147 },
-  { n: 148, fn: G148 }, { n: 160, fn: G160 }, { n: 161, fn: G161 },
+  { n: 148, fn: G148 }, { n: 160, fn: G160 }, { n: 161, fn: G161 }, { n: 162, fn: G162 },
 ];
