@@ -72,7 +72,9 @@ function G103() {
     let real = null;
     try { real = fs.realpathSync(cTarget); } catch { /* 未建 */ }
     const self = (() => { try { return fs.realpathSync(KOM_DIR_FOR_TEST); } catch { return KOM_DIR_FOR_TEST; } })();
-    assert('D1 链接指向技能本体', !!real && path.resolve(real).toLowerCase() === path.resolve(self).toLowerCase(), `${real}（期望 ${self}）`);
+    // 链接源允许两种形态：仓库整目录（未构建）或标准安装包 dist/skill（已构建）
+    const hits = (p) => !!real && path.resolve(real).toLowerCase() === path.resolve(p).toLowerCase();
+    assert('D1 链接指向技能本体', hits(self) || hits(path.join(self, 'dist', 'skill')), `${real}（期望 ${self} 或 dist/skill）`);
     assert('D1 占用路径原样保留', read(path.join(xTarget, 'README-local.md')) === 'user copy\n', '用户拷贝被动过');
     removeLink(cTarget);
     removeLink(xTarget);

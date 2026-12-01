@@ -10,6 +10,7 @@ import path from 'node:path';
 import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 import { copyDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { skillSourceDir, distState } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 
 const MIN_NODE_MAJOR = 18;
@@ -35,9 +36,15 @@ export function skillTarget(e) {
   return skillTargets(e)[0] || '';
 }
 
-// 安装源的「合法接入」判定：仓库本体即技能本体。
-function selfReal() {
-  try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); }
+// 安装源与「合法接入」的判定基准：
+//   src    —— dist/skill（标准安装包，构建且新鲜时）或仓库整目录（未构建时的旧行为）
+//   self   —— 仓库本体
+// 老 junction 指向仓库本体的仍算已接入（兼容），新装的指向 src。
+export function skillSourceInfo() {
+  const dir = skillSourceDir();
+  const real = (() => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } })();
+  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
+  return { dir, real, self, packaged: !samePath(real, self) };
 }
 
 function inspectSkillPath(e, target, installed) {
@@ -58,12 +65,15 @@ function inspectSkillPath(e, target, installed) {
   let real = null;
   try { real = fs.realpathSync(target); } catch { /* 悬空 */ }
   if (!real) return { tone: 'bad', label: '链接失效', detail: '技能链接目标不存在', path: target };
-  const self = selfReal();
-  if (samePath(real, self)) {
+  const src = skillSourceInfo();
+  if (samePath(real, src.self)) {
     return { tone: 'ok', label: '已链接', detail: 'junction / symlink 指向当前仓库本体', path: target };
   }
+  if (samePath(real, src.real) && src.packaged) {
+    return { tone: 'ok', label: '已链接', detail: 'junction 指向标准安装包 dist/skill', path: target };
+  }
   if (!lst.isSymbolicLink()) {
-    const same = manifestsEqual(dirManifest(SKILL_DIR), dirManifest(target));
+    const same = manifestsEqual(dirManifest(src.dir), dirManifest(target));
     return same
       ? { tone: 'ok', label: '拷贝一致', detail: mode === 'copy' ? '真实目录拷贝与当前仓库交付物一致' : '普通拷贝与当前仓库交付物一致', path: target }
       : { tone: 'warn', label: '拷贝过期', detail: '普通拷贝与当前仓库存在差异', path: target };
@@ -154,8 +164,9 @@ export function skillCopyPlan(e, args = { flags: {} }) {
 export function applySkillLink(e, target = skillTarget(e)) {
   if (!target) throw invariantError('未发现可接入的技能目录');
   if (exists(target)) throw invariantError(`技能路径已存在，拒绝覆盖：${target}`);
+  const src = skillSourceInfo();
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.symlinkSync(SKILL_DIR, target, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.symlinkSync(src.dir, target, process.platform === 'win32' ? 'junction' : 'dir');
   return target;
 }
 
@@ -163,14 +174,14 @@ export function applySkillLink(e, target = skillTarget(e)) {
 // 旧版本拷贝（整目录重铺）。只认这三种，用户自己的目录/其他链接一律拒绝覆盖。
 export function applySkillCopy(e, target = skillTarget(e)) {
   if (!target) throw invariantError('未发现可接入的技能目录');
-  const self = selfReal();
+  const src = skillSourceInfo();
   let lst = null;
   try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
   if (lst) {
     if (lst.isSymbolicLink()) {
       let real = null;
       try { real = fs.realpathSync(target); } catch { /* 悬空自有链接也允许替换 */ }
-      if (real && !samePath(real, self)) {
+      if (real && !samePath(real, src.self) && !(src.packaged && samePath(real, src.real))) {
         throw invariantError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
       }
       fs.rmSync(target, { force: true });
@@ -183,7 +194,7 @@ export function applySkillCopy(e, target = skillTarget(e)) {
     }
   }
   fs.mkdirSync(target, { recursive: true });
-  copyDeliverables(SKILL_DIR, target);
+  copyDeliverables(src.dir, target);
   return target;
 }
 
@@ -199,7 +210,8 @@ function skillUnlinkAt(e, target) {
   }
   let real = null;
   try { real = fs.realpathSync(target); } catch { /* 悬空链接也允许移除 */ }
-  const own = !real || samePath(real, selfReal());
+  const src = skillSourceInfo();
+  const own = !real || samePath(real, src.self) || (src.packaged && samePath(real, src.real));
   return { file: target, before: own ? '自有链接' : '其他链接', after: '缺失', changed: own, kind: 'link' };
 }
 
@@ -290,6 +302,16 @@ export function cmdInstall(args) {
     throw invariantError(`技能本体不完整：${path.join(SKILL_DIR, 'scripts', 'kom.mjs')} 不存在——重新解压/克隆后再装`);
   }
   ok(`技能目录：${SKILL_DIR}`);
+  // 安装源先说清楚：dist 新鲜就装标准包，否则退回整仓筛交付物（旧行为）。
+  // 写在这里而不是 --link 里，是因为拷贝计划/控制台也走同一个源，说一次就够。
+  const source = skillSourceInfo();
+  if (source.packaged) {
+    const st = distState();
+    info(`安装源：${source.dir}（标准安装包，${st.meta.count} 个交付物 · v${st.meta.version}）`);
+  } else {
+    const st = distState();
+    info(`安装源：仓库整目录（dist/skill ${st.status === 'stale' ? `已过期：${st.detail}` : '未构建'}；跑 kom build 可产出标准安装包）`);
+  }
   // 「目录在」不等于「已初始化」：空目录也会 exists，按目录判会把「将初始化」说成「已存在」。
   const hadGlobal = exists(GLOBAL_HOME);
   const globalReady = exists(path.join(GLOBAL_HOME, 'profile.md'));

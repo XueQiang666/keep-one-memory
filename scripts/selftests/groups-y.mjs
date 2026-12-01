@@ -529,8 +529,10 @@ function G146() {
     const target = path.join(s.tools, '.meituan-catpaw', account, 'skills', 'keep-one-memory');
     let real = '';
     try { real = fs.realpathSync(target); } catch { /* 缺失 */ }
+    // 源的两种合法形态：仓库整目录，或构建后的标准安装包 dist/skill
     const body = path.resolve(KOM_DIR_FOR_TEST).toLowerCase();
-    assert(`妙手技能链接进入账号 ${account}`, real.toLowerCase() === body, `${target} → ${real}`);
+    const packaged = path.join(body, 'dist', 'skill');
+    assert(`妙手技能链接进入账号 ${account}`, real.toLowerCase() === body || real.toLowerCase() === packaged, `${target} → ${real}`);
   }
   assert('妙手不把技能链到错误的稳定目录', !fs.existsSync(path.join(s.tools, '.catpaw', 'skills', 'keep-one-memory')), '');
 

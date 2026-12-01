@@ -27,6 +27,8 @@ export function usage() {
                              --dir 只接受 .keep-memory 或 docs/memory（记忆层必须能被自动发现）
   kom install [--link] [--dry-run] [--force]  一键接入：Node 预检 + 全局层 + 编辑器指针（+ --link 技能目录链接）
                              幂等；不建项目层；--dry-run 只报告不写；--force 越过临时目录护栏（防死链）
+  kom build [--check]        构建标准安装包 dist/skill：只含运行时交付物，附 dist/skill.manifest.json
+                             链接/拷贝安装与 doctor 比对都以它为源；--check 只校验是否与仓库一致（不一致退出 1）
   kom wire                   （重）写全局指针：装新编辑器 / 改 KOM_HOME / 换机器后重跑
                              自定义入口 KOM_HOME/editors.json（init --global 自动创建含填写样例）
                              KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；

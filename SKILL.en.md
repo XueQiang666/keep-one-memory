@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.99
+version: 0.0.100
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -150,6 +150,7 @@ How `<skill-dir>` is resolved: use the skill base directory injected by the host
 ```bash
 node <skill-dir>/scripts/kom.mjs init --global   # init global layer + pointers in editor instruction files (once)
 node <skill-dir>/scripts/kom.mjs install [--link] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors); no project layer
+node <skill-dir>/scripts/kom.mjs build [--check]  # build the standard install package dist/skill (runtime deliverables + manifest only); --check verifies it still matches the repo; link/copy installs and doctor compare against it
 node <skill-dir>/scripts/kom.mjs init            # project init + registry + repo AGENTS.md pointer (existing layer reused; --dir only .keep-memory or docs/memory)
 node <skill-dir>/scripts/kom.mjs wire            # (re)write global pointers: new editor, changed KOM_HOME, new machine
 node <skill-dir>/scripts/kom.mjs recall          # startup list + git scene + MEMVER + pointer self-check (no tidy)

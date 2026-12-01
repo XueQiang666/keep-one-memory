@@ -88,6 +88,7 @@
 //   batch       批次 / 发布 / 漂移
 //   harvest     现成知识采集
 //   doctor      部署体检
+//   build       构建标准安装包 dist/skill（单一目录 + 清单；安装与体检都以它为源/基准）
 //   console     本地部署控制台（回环服务 / 状态投影 / 预演 / 备份与复核）
 //   team        团队最小面：冲突报告（merge）/ owners 声明 / 协作卫生（doctor --team）
 
@@ -103,6 +104,7 @@ import { cmdConfig } from './lib/config.mjs';
 import { usage } from './lib/usage.mjs';
 import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
+import { cmdBuild } from './lib/build-skill.mjs';
 import { cmdMerge } from './lib/team.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdHook } from './lib/hooks.mjs';
@@ -183,6 +185,7 @@ try {
     case 'ui': cmdUi(args); break;
     case 'console': cmdConsole(args); break;
     case 'doctor': cmdDoctor(args); break;
+    case 'build': cmdBuild(args); break;
     case 'merge': cmdMerge(args); break;
     default: usage(); process.exit(cmd ? 1 : 0);
   }

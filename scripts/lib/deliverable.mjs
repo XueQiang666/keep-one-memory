@@ -13,8 +13,10 @@ import { readText } from './base.mjs';
 // 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
 // config.defaults.json 例外收进来（B42）：它是运行时读的默认配置（grep 不到就等于装了旧版默认值），
 // 拷贝安装点缺了或改了它，比对必须报差异，否则默认值漂移无声无息。
+// package.json 同理（0.0.100）：dist/skill 要能独立跑，version()/drift/pending 都读它；
+// 少了它，装在 dist 里的技能一跑 kom 就丢版本。
 export const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
-export const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
+export const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|package\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
 
 export function isDeliverable(rel) {
   return DELIVERABLE_FILE_RE.test(rel);

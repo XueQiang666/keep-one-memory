@@ -21,6 +21,10 @@ export function safeSelftestRoot(root) {
     && path.basename(real(root)).startsWith('kom-selftest-');
 }
 export const stats = { pass: 0, fail: 0, failures: [], komCalls: 0, flaky: [] };
+// 标准安装包隔离：仓库里可能有一份开发者自己构建的 dist/skill，漏进测试会让 kom build/doctor
+// 的输出随「本机有没有构建」而变（同一条断言在别人机器上就红）。默认指向沙箱内不存在路径，
+// 需要真包的用例（G164）用 KOM_DIST_DIR 显式覆盖。放在模块级，raw spawnSync 展开 process.env 也能继承。
+if (!process.env.KOM_DIST_DIR) process.env.KOM_DIST_DIR = path.join(ROOT, 'dist-skill-absent');
 const T0 = Date.now();
 export function elapsedSecs() { return (Date.now() - T0) / 1000; }
 

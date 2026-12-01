@@ -19,6 +19,7 @@ import { gitRun } from './git.mjs';
 import { inspectRegistry, projectPitch } from './registry-read.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 import { dirManifest } from './deliverable.mjs';
+import { distState, skillSourceDir } from './build-skill.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -170,11 +171,25 @@ export function cmdDoctor(args = {}) {
   console.log('kom doctor — 部署与健康体检');
 
   // 1) 部署新鲜度：junction 即时生效；普通拷贝整目录逐文件比对，过期即报（「写了但没生效」类事故的探测器）
+  // 基准目录：dist/skill（标准安装包）构建且新鲜时以它为准，否则退回仓库整目录。
+  // 两者内容必须一致（不一致时 dist 会被判 stale、不会被选为基准），所以比对结果等价；
+  // 选 dist 的意义是「装的是哪一份」只有一处可查，而不是靠现场把仓库再筛一遍。
   const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
-  const selfScan = dirManifest(SKILL_DIR);
+  const baseDir = skillSourceDir();
+  const baseReal = (() => { try { return fs.realpathSync(baseDir); } catch { return path.resolve(baseDir); } })();
+  const fromDist = !samePath(baseReal, self);
+  const dist = distState();
+  if (dist.status === 'fresh') {
+    ok(`安装基准：dist/skill（${dist.meta.count} 个交付物 · v${dist.meta.version} · ${String(dist.meta.digest).slice(0, 12)}）`);
+  } else if (dist.status === 'missing') {
+    info(`安装基准：仓库整目录（dist/skill 未构建；kom build 可产出标准安装包）`);
+  } else {
+    caution(`安装基准：仓库整目录（dist/skill 已过期：${dist.detail}）`);
+  }
+  const selfScan = dirManifest(baseDir);
   const selfManifest = selfScan.man;
   if (selfScan.unreadable.length) {
-    bad(`技能本体有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
+    bad(`安装基准（${baseDir}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
   }
   // 存在性用 lstat 判：它不跟随重解析点，悬空 junction 也算「装了」。
   // exists()(accessSync) 对悬空 junction 返回成功，两者都会让「坏链」显得存在——
@@ -191,14 +206,16 @@ export function cmdDoctor(args = {}) {
       bad(`${label}：${inst} 链接无法解析（目标不存在或悬空）→ 删除后重建：cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
       return false;
     }
-    if (samePath(real, self)) {
+    if (samePath(real, self) || (fromDist && samePath(real, baseReal))) {
       // 拷贝型宿主（华为码道）只扫描真实目录：junction 指向仓库/安装包都「装了但看不见」，
       // 报成 ok 会让用户以为已接入——这正是 2026-12-01 踩的坑。
       if (mode === 'copy') {
         bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
         return false;
       }
-      ok(`${label}：junction/本体 → 仓库内容即时生效`);
+      ok(samePath(real, self)
+        ? `${label}：junction/本体 → 仓库内容即时生效`
+        : `${label}：junction/本体 → 标准安装包 dist/skill 即时生效`);
       return true;
     }
     const copyScan = dirManifest(inst);

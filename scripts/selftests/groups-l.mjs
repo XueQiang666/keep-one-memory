@@ -222,9 +222,80 @@ function G163() {
   assert('码道 拷贝后 doctor 不再报码道问题', !/✗ 华为码道：.*(只扫描真实目录|已过期)/.test(again.out), again.out);
 }
 
+// ---------- 组 164：标准安装包 dist/skill（构建 / 安装源 / 体检基准）----------
+// 以前每次安装都要现场遍历 148MB 仓库筛交付物，装完还要再哈希比对一遍；现在构建一次
+// dist/skill，链接与拷贝都从它取，doctor 也按它比对——「装的是哪一份」只有一个答案。
+// 关键约束：dist 没构建/已过期时必须退回仓库整目录，不能把安装挡死。
+function G164() {
+  group('标准安装包：dist/skill 构建、安装源与体检基准');
+
+  const s = sandbox({ git: true });
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  const env = { KOM_DIST_DIR: path.join(s.dir, 'dist') };
+  const distSkill = path.join(env.KOM_DIST_DIR, 'skill');
+  const distManifest = path.join(env.KOM_DIST_DIR, 'skill.manifest.json');
+  const claudeSkill = path.join(s.tools, '.claude', 'skills', 'keep-one-memory');
+  const codeartsSkill = path.join(s.tools, '.codearts', 'skills', 'keep-one-memory');
+  fs.mkdirSync(path.join(s.tools, '.claude', 'skills'), { recursive: true });
+  fs.mkdirSync(path.join(s.tools, '.codearts', 'skills'), { recursive: true });
+
+  // ① 未构建：安装源退回仓库整目录，安装照常成功（不能因为没 build 就挡住安装）
+  const legacy = kom(['install', '--link'], s, { env });
+  assertIncludes('未构建时安装源退回仓库整目录', legacy.out, '安装源：仓库整目录');
+  assert('未构建时仍能建链接', fs.existsSync(claudeSkill), legacy.out + legacy.err);
+
+  // ② 构建：单一目录 + 清单；交付物齐全，仓库文件（docs / .git / .scratch）不进包
+  const build = kom(['build'], s, { env });
+  assertIncludes('构建产出标准安装包', build.out, '已构建标准安装包：dist/skill');
+  assert('安装包自带 package.json', fs.existsSync(path.join(distSkill, 'package.json')), '');
+  assert('安装包自带脚本入口', fs.existsSync(path.join(distSkill, 'scripts', 'kom.mjs')), '');
+  assert('安装包不含仓库文件',
+    !fs.existsSync(path.join(distSkill, 'docs')) && !fs.existsSync(path.join(distSkill, '.git'))
+    && !fs.existsSync(path.join(distSkill, '.scratch')), '');
+  const meta = JSON.parse(read(distManifest) || 'null');
+  const repoVersion = JSON.parse(read(path.join(KOM_DIR_FOR_TEST, 'package.json')) || '{}').version;
+  assert('清单记录版本 / 文件数 / 指纹',
+    !!meta && meta.version === repoVersion && meta.count > 100 && /^[a-f0-9]{64}$/.test(meta.digest || ''),
+    JSON.stringify(meta).slice(0, 200));
+  assert('清单与目录文件数一致', !!meta && Object.keys(meta.files).length === meta.count, '');
+
+  const check = kom(['build', '--check'], s, { env });
+  assert('构建后 --check 通过', check.code === 0, check.out + check.err);
+
+  // ③ 安装源切到 dist：链接指向安装包，拷贝也铺安装包（码道那条必须带 package.json）
+  try { fs.rmdirSync(claudeSkill); } catch { fs.rmSync(claudeSkill, { recursive: true, force: true }); }
+  const linked = kom(['install', '--link'], s, { env });
+  assertIncludes('构建后安装源切到 dist/skill', linked.out, '安装源：');
+  assert('链接指向标准安装包',
+    fs.existsSync(claudeSkill) && fs.realpathSync(claudeSkill) === (() => { try { return fs.realpathSync(distSkill); } catch { return ''; } })(),
+    linked.out + linked.err);
+  assert('拷贝装的是标准安装包（自带 package.json）', fs.existsSync(path.join(codeartsSkill, 'package.json')), '');
+
+  // ④ doctor 以安装包为基准，并认「指向安装包的链接」为正常接入
+  const doctor = kom(['doctor'], s, { env });
+  assertIncludes('doctor 以安装包为基准', doctor.out, '安装基准：dist/skill');
+  assertIncludes('doctor 接受指向安装包的链接', doctor.out, '标准安装包 dist/skill 即时生效');
+
+  // ⑤ 过期检测：安装包与仓库不一致必须报出来，且基准自动退回仓库（不能静默用旧包）
+  fs.appendFileSync(path.join(distSkill, 'scripts', 'kom.mjs'), '\n// stale-probe\n');
+  const staleCheck = kom(['build', '--check'], s, { env });
+  assert('安装包过期时 --check 退出 1', staleCheck.code === 1, staleCheck.out + staleCheck.err);
+  const staleDoctor = kom(['doctor'], s, { env });
+  assertIncludes('doctor 点名安装包已过期', staleDoctor.out, 'dist/skill 已过期');
+  assertIncludes('过期时基准退回仓库整目录', staleDoctor.out, '安装基准：仓库整目录');
+
+  // ⑥ 重建后恢复：→ fresh，安装源回到 dist
+  const rebuilt = kom(['build'], s, { env });
+  assertIncludes('重建后恢复可用', rebuilt.out, '已构建标准安装包');
+  assert('重建后 --check 通过', kom(['build', '--check'], s, { env }).code === 0, '');
+}
+
 export const groups = [
   // 组 101：P1-3 规模压测（O6-01）
   { n: 101, fn: G101 },
   // 组 163：华为码道 copy 型宿主的 doctor 与 install 行为
   { n: 163, fn: G163 },
+  // 组 164：标准安装包 dist/skill 的构建、安装源与体检基准
+  { n: 164, fn: G164 },
 ];

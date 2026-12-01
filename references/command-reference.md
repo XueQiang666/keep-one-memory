@@ -48,6 +48,7 @@
 | `init` | 项目初始化：自动探测上层记忆层 / git 根，**沿用已有层的具体位置**（`.keep-memory` 或 `docs/memory`）；`INDEX.md` 丢失但目录有残留时在原位置补回，不另建遮蔽层；多处残留列出候选并拒绝自动选择（先合并或用 `--dir` 指定）。已有层每次执行无覆盖补齐缺失模板与 `log/`，自定义文件原样保留；登记全局 projects，写入仓库 `AGENTS.md` 指针。结尾打印装 SessionStart 钩子的建议并点名检测到的宿主（`--no-hook` 静默；无宿主目录时明说“未检测到”而不是不提） |
 | `init --dir docs/memory` | 记忆层位置只接受 `.keep-memory` 或 `docs/memory`；非法路径直接失败（放到别处 = init 成功但所有命令都找不到项目层）；同一项目根已有另一层时，目标为无残留新位置则失败并指向原位置，目标本身是候选残留层则按指定恢复并告警另一处残留（同根双层会遮蔽，先合并） |
 | `install [--link] [--dry-run] [--force]` | 一键接入：Node ≥18 预检 → 全局层（已有文件不覆盖）→ `wire` 写指针 → （`--link`）为**配置目录已存在**的编辑器建技能目录链接 → 打印下一步。**不建项目层**；幂等；`--dry-run` 不写任何文件；已存在路径一律不覆盖（拷贝/旧 junction 只点名，交给 `doctor` 比对漂移）。`--force` 只用于越过两条护栏：临时 `KOM_HOME` → 真实编辑器配置根、临时技能目录 → 真实配置目录（防死链） |
+| `build [--check]` | 构建标准安装包 `dist/skill`：只铺运行时交付物（`SKILL.md`、`config.defaults.json`、`package.json`、`scripts/**/*.mjs`、`references/**/*.md`、`templates/**`），并写 `dist/skill.manifest.json`（schema / version / builtAt / count / digest / 逐文件哈希）。`dist/` 已由 `.gitignore` 排除，不进版本库。`--check` 只校验不写：未构建或与仓库不一致即退出 1（CI 与安装前自检用）。`install --link`、控制台的链接/拷贝计划、`doctor` 的比对基准都以它为源；安装包缺失或已过期时一律退回仓库整目录，doctor 会把差异点名（不会拿旧包当基准） |
 | `wire` | （重）写全局指针：装新编辑器、改 `KOM_HOME`、换机器后重跑；指针块含「开场读」与「收尾写」两句（`kom log --focus` / `kom focus`），只写开场读会读而不写；`KOM_HOME` 指向临时目录而编辑器配置根真实时拒写（`--force` 确认）；内联 profile「沟通与协作」节前 5 条。除各编辑器自有入口外，还写跨工具通用入口 `~/.agents/AGENTS.md`（注册表末项，`skillSub: skills` → 技能链接落 `~/.agents/skills`）：Kimi 桌面版把品牌目录放在 `D:\KimiData\...` 这类产品私有路径、配置每次启动被重写，只有通用入口与 `~/.agents/skills` 读得到。`wired===0` 时的「支持的入口」清单从 `EDITOR_ENTRIES` 派生，不再写死字符串 |
 | `unwire [--project] [--force]` | 卸载指针块（默认全局层；只拆指针不删记忆数据）；与 `wire` 共用全局写锁与临时 KOM_HOME 护栏，护栏误报时 `--force` 越线 |
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；默认只在当前项目内执行（非项目目录直接退出 1，避免同名目录误退真实项目），按名退册用 `--dir <项目根或记忆层目录>`；`--dry-run` 同时预览块内/块外匹配行、四态生命周期与确认命令，不写盘，只读模式可用；块外旧格式/手工行需 `--force`；只退册不删数据 |
@@ -56,7 +57,7 @@
 
 全局指针中的 Node 脚本路径使用单引号引用：Windows 按 PowerShell、其他平台按 POSIX shell 转义（Windows 不面向 cmd.exe）。项目指针不写本机命令路径，仍引用全局入口。`doctor` 解码引用后继续按 realpath 核对当前本体；旧的含空白未引用路径会提示重跑 `wire`。
 
-**技能目录：`--link` 只覆盖注册表里的相对目录，产品私有路径要手工链。** 链接与拷贝的源都是本仓库整目录，所以改完交付物不需要另做什么，宿主立刻生效（拷贝型宿主除外，需要重新拷一次，`kom doctor` 会比对出差异）。`kom install --link` 遍历 `EDITOR_REGISTRY` 里带 `skillSub` 的条目，目标是 `TOOLS_HOME/<dir>/<skillSub>/keep-one-memory`——这个形状只能表达“配置目录在用户主目录下”的宿主。Kimi 桌面版（Daimon bundle）这类把技能根放在 `D:\KimiData\daimon-share\daimon\skills` 的产品私有路径上的宿主，`--link` 碰不到，需要手工建一次 junction：
+**技能目录：`--link` 只覆盖注册表里的相对目录，产品私有路径要手工链。** 链接与拷贝的源是标准安装包 `dist/skill`（`kom build` 产出；未构建时退回仓库整目录），所以改完交付物要重跑 `kom build`，否则宿主还挂着旧包（`kom doctor` 会报 `junction/本体 → 标准安装包 dist/skill 即时生效`，可直接看出挂的是哪一份）。`kom install --link` 遍历 `EDITOR_REGISTRY` 里带 `skillSub` 的条目，目标是 `TOOLS_HOME/<dir>/<skillSub>/keep-one-memory`——这个形状只能表达“配置目录在用户主目录下”的宿主。Kimi 桌面版（Daimon bundle）这类把技能根放在 `D:\KimiData\daimon-share\daimon\skills` 的产品私有路径上的宿主，`--link` 碰不到，需要手工建一次 junction：
 
 ```bat
 cmd /c mklink /J "%DAIMON_SKILLS_ROOT%\keep-one-memory" "D:\path\to\keep-one-memory"

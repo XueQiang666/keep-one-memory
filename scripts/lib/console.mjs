@@ -19,6 +19,7 @@ import {
 import {
   inspectSkillInstall, skillCopyPlan, skillLinkPlan, skillUnlinkPlan, skillMode,
 } from './install.mjs';
+import { skillSourceDir } from './build-skill.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { applyHostChanges, hostConflict, pathIdentity } from './host-write.mjs';
@@ -142,6 +143,9 @@ function makePlan(host, kind, title, changes, extra = {}) {
 
 function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) {
   const plans = [];
+  // 安装源单点：dist/skill（标准安装包）优先，未构建/已过期时退回仓库整目录。
+  // 一次扫描只取一次——构建后清单会变，取两次会让同一批计划里的源不一致。
+  const source = skillSourceDir();
   for (const host of records) {
     if (!host.installed) continue;
     if (host.entry.skillSub && skillMode(host.entry) === 'copy'
@@ -152,7 +156,7 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
         target: row.file,
         before: row.before,
         after: row.after,
-        source: SKILL_DIR,
+        source,
         // 普通目录覆盖前要锁住身份（预演后被人换成别的目录就拒绝）；不存在/自有链接时为 null。
         beforeStat: row.before === '拷贝过期' ? pathIdentity(row.file) : null,
       }));
@@ -165,7 +169,7 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
       || (host.entry.dynamic === 'miaoshou' && host.skill.tone === 'warn'))) {
       const p = skillLinkPlan(host.entry, args);
       const changes = (p.targets || []).filter(row => row.changed).map(row => ({
-        type: 'link-create', target: row.file, before: row.before, after: row.after, source: SKILL_DIR,
+        type: 'link-create', target: row.file, before: row.before, after: row.after, source,
       }));
       plans.push(makePlan(host, 'skill-link', '建立 keep-one-memory 技能链接', changes, {
         blocked: p.blocked || p.safetyProblem || '',

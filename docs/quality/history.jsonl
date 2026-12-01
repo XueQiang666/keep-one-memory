@@ -70,3 +70,4 @@
 {"version":"0.0.97","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"华为码道 CodeArts 宿主接入：技能识别、控制台健康检查与修复计划"}
 {"version":"0.0.98","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"控制台确认应用修复：移除沙箱中被忽略的 window.confirm，401 自动刷新，回归探针模拟 confirm 抛错"}
 {"version":"0.0.99","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"华为码道真实目录拷贝安装：skillMode/dir-copy/skill-copy 计划与 doctor 分模式判据"}
+{"version":"0.0.100","date":"2026-12-01","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"标准安装包 dist/skill：构建命令、安装源单点、doctor 基准与过期回退"}

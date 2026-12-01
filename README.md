@@ -21,15 +21,25 @@
 ```
 
 Windows 建议用 junction 指向安装目录，而不是手工复制整仓——`kom doctor` 会逐文件比对安装点与基准；
-过期时直接点名差异文件。
+过期时直接点名差异文件。先构建一次标准安装包，链接与拷贝就都从它取：
 
 ```bat
-cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-one-memory"
+node scripts\kom.mjs build
+:: 产出 dist/skill/（单一目录）+ dist/skill.manifest.json（版本 / 文件数 / 指纹）
+
+cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-one-memory\dist\skill"
 ```
+
+`dist/skill/` 只含运行时交付物（`SKILL.md`、`config.defaults.json`、`package.json`、`scripts/`、
+`references/`、`templates/`），不含 docs、自测与 `.git`。仓库里任何交付物一改，`kom build --check`
+就报「已过期」，`kom doctor` 也会把基准退回仓库本体并提示重建——这样「宿主装的是哪一份」只有一处可查。
+没有构建时一切退回旧行为（链接指向仓库本体、拷贝现场筛交付物），安装不会被挡住；
+已指向仓库本体的老链接继续有效（doctor 报 `junction/本体`）。
 
 例外是华为码道：它的桌面版用「真实目录」列技能（`readdirSync` 的 `Dirent.isDirectory()` 对 junction
 为 false），junction 装进去不会出现在技能列表里。码道请用目录拷贝安装——`kom install --link`
-或 `kom console` 的「拷贝 keep-one-memory 技能目录」都只铺运行时交付物，不复制仓库文档与测试噪音。
+或 `kom console` 的「拷贝 keep-one-memory 技能目录」都会从 `dist/skill`（未构建时从仓库）只铺交付物，
+不复制仓库文档与测试噪音。
 
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
