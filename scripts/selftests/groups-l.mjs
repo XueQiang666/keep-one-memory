@@ -155,7 +155,8 @@ function G101() {
     assert(`O6 ${label}给用法提示`, /--scale/.test(bad.err || ''), (bad.err || '').slice(0, 200));
   }
 
-  // ⑥ memVersion 的 fresh 缝：外部改动不推进纪元，缓存会返回旧值；fresh 必须看到新值
+  // ⑥ memVersion 的外部变化失效（CR-008）：外部改动不推进 WRITE_EPOCH，但目录签名变化必须
+  //    让默认读取看到新指纹；fresh 强制重算应与之一致，无变化时仍复用缓存。
   {
     const s2 = sandbox();
     kom(['init', '--global'], s2);
@@ -163,8 +164,10 @@ function G101() {
     const proj = { root: s2.dir, memDir: MEM(s2) };
     const v1 = memVersion(proj).ver;
     fs.appendFileSync(path.join(MEM(s2), 'conventions.md'), '\n- 外部追加 行\n');
-    assert('O6 memVersion 默认走缓存', memVersion(proj).ver === v1, '缓存未命中（测试前提不成立）');
-    assert('O6 memVersion fresh 绕过缓存', memVersion(proj, { fresh: true }).ver !== v1, 'fresh 仍返回旧指纹');
+    const v2 = memVersion(proj).ver;
+    assert('O6 memVersion 外部改动后缓存失效', v2 !== v1, '默认读取仍返回旧指纹');
+    assert('O6 memVersion fresh 重算一致', memVersion(proj, { fresh: true }).ver === v2, 'fresh 与默认读取不一致');
+    assert('O6 memVersion 无变化复用缓存', memVersion(proj).ver === v2, '无变化仍重算出不同指纹');
   }
 
   // ⑦ help 可见

@@ -1,7 +1,7 @@
 # 代码与架构缺陷修复排期（2026-12-02）
 
 - 制定日期：2026-12-02
-- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至三已修复并通过并行／串行全量验收，其余阶段待开工。
+- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至四已修复并通过并行／串行全量验收，阶段五待开工。
 - 来源：当前仓库生产代码系统审查，以及 17 项隔离沙箱定向探针。
 - 实现基线：0.0.102；Git 提交 `a36b1fef3cf90e19c4947594b89c0d62f970b792`（`master`）。
 - 验证基线：`npm run check` 114/114 通过；`npm test` 3734 通过、0 失败、2824 次 kom 子进程调用。
@@ -50,16 +50,16 @@
 | CR-007 | P1 | 部署完整性 | 不可读交付物目录被静默漏计，不完整包可被判新鲜 | 沙箱已复现 | [dirManifest](../../scripts/lib/deliverable.mjs#L28-L61)、[listDeliverables](../../scripts/lib/deliverable.mjs#L64-L80) | 一 | 已修复 0.0.103 |
 | CR-005 | P2 | 状态一致性 | 配置已写入但调参账本失败时不会回滚 | 目录占位已复现 | [setParam](../../scripts/lib/config.mjs#L307-L328)、[unsetParam](../../scripts/lib/config.mjs#L331-L352)、[appendTuning](../../scripts/lib/config.mjs#L374-L390) | 二 | 已修复 0.0.104 |
 | CR-006 | P2 | 用户配置 | 带自定义参数的 kom hook 被安装／卸载逻辑误判为自有条目 | 沙箱已复现 | [KOM_CMD_RE](../../scripts/lib/hooks.mjs#L83-L94)、[planHookUninstall](../../scripts/lib/hooks.mjs#L374-L397) | 三 | 已修复 0.0.105 |
-| CR-008 | P2 | 状态／并发缓存 | 长驻进程的 MEMVER 缓存看不到外部修改 | 沙箱已复现 | [memVersion](../../scripts/lib/memory.mjs#L33-L36)、[控制台 API](../../scripts/lib/console.mjs#L429-L435) | 四 | 待修复 |
+| CR-008 | P2 | 状态／并发缓存 | 长驻进程的 MEMVER 缓存看不到外部修改 | 沙箱已复现 | [memVersion](../../scripts/lib/memory.mjs#L33-L36)、[控制台 API](../../scripts/lib/console.mjs#L429-L435) | 四 | 已修复 0.0.106 |
 | CR-009 | P2 | 可观测性 | reflect 快照吞掉读取失败，零候选与没读到无法区分 | 沙箱已复现 | [buildReflectSnapshot](../../scripts/lib/reflect-read-extra.mjs#L78-L102)、[runProjectReflect](../../scripts/lib/reflect-project.mjs#L259-L277) | 三 | 已修复 0.0.105 |
 | CR-010 | P2 | 架构耦合 | improve 重复实现部署路径逻辑，并向 copy-only 宿主建议 junction | 沙箱已复现 | [deployDrift](../../scripts/lib/improve.mjs#L27-L43)、[ruleDeploy](../../scripts/lib/improve.mjs#L159-L166) | 五 | 待修复 |
 | CR-011 | P2 | 数据丢失 | `batch residue --clear` 会删除其他分区的同前缀行 | 沙箱已复现 | [batchSubResidue](../../scripts/lib/batch.mjs#L379-L401) | 三 | 已修复 0.0.105 |
 | CR-012 | P2 | 只读契约 | `KOM_READ_ONLY=1` 下 `ui --out` 仍可写项目外文件 | 沙箱已复现 | [cmdUi](../../scripts/lib/ui.mjs#L380-L395)、[只读白名单](../../scripts/kom.mjs#L139-L148) | 三 | 已修复 0.0.105 |
-| CR-013 | P2 | 安全／敏感信息 | harvest 脱敏遗漏 GitHub、GitLab、Slack 等常见令牌 | 虚拟令牌已复现 | [REDACT_RULES](../../scripts/lib/harvest.mjs#L50-L82) | 四 | 待修复 |
+| CR-013 | P2 | 安全／敏感信息 | harvest 脱敏遗漏 GitHub、GitLab、Slack 等常见令牌 | 虚拟令牌已复现 | [REDACT_RULES](../../scripts/lib/harvest.mjs#L50-L82) | 四 | 已修复 0.0.106 |
 | CR-014 | P2 | 审计证据 | capture 忽略删除态文件，删除类变化可能无证据 | git 沙箱已复现 | [dirtyFiles](../../scripts/lib/capture.mjs#L62-L98) | 三 | 已修复 0.0.105 |
-| CR-015 | P2 | 跨机器一致性 | 异机批准的偏好因 host 过滤无法内联到本机指针块 | 模拟异机回执已复现 | [approvedPrefHashes](../../scripts/lib/prefs.mjs#L196-L209)、[profileInlinePrefs](../../scripts/lib/wire.mjs#L112-L141) | 四 | 待修复 |
-| CR-016 | P2 | 安全／终端注入 | search 片段原样输出 ANSI／OSC 控制序列 | OSC 52 探针已复现 | [snippet](../../scripts/lib/search.mjs#L79-L123)、[cmdSearch](../../scripts/lib/search.mjs#L493-L600) | 四 | 待修复 |
-| CR-017 | P2 | 边界条件 | `__proto__` 等特殊键可静默丢失并改动对象原型 | 沙箱已复现 | [readDismissedAt](../../scripts/lib/candidates.mjs#L20-L31)、[cmdDismiss](../../scripts/lib/reflect-governance.mjs#L52-L68) | 四 | 待修复 |
+| CR-015 | P2 | 跨机器一致性 | 异机批准的偏好因 host 过滤无法内联到本机指针块 | 模拟异机回执已复现 | [approvedPrefHashes](../../scripts/lib/prefs.mjs#L196-L209)、[profileInlinePrefs](../../scripts/lib/wire.mjs#L112-L141) | 四 | 已修复 0.0.106 |
+| CR-016 | P2 | 安全／终端注入 | search 片段原样输出 ANSI／OSC 控制序列 | OSC 52 探针已复现 | [snippet](../../scripts/lib/search.mjs#L79-L123)、[cmdSearch](../../scripts/lib/search.mjs#L493-L600) | 四 | 已修复 0.0.106 |
+| CR-017 | P2 | 边界条件 | `__proto__` 等特殊键可静默丢失并改动对象原型 | 沙箱已复现 | [readDismissedAt](../../scripts/lib/candidates.mjs#L20-L31)、[cmdDismiss](../../scripts/lib/reflect-governance.mjs#L52-L68) | 四 | 已修复 0.0.106 |
 | CR-018 | P2 | 架构／代码膨胀 | `cmdStatus`、`cmdDoctor` 超大函数与重复遍历／部署逻辑增加回归成本 | 静态确认 | [cmdStatus](../../scripts/lib/recall.mjs#L499-L824)、[cmdDoctor](../../scripts/lib/doctor.mjs#L153-L479) | 五 | 待修复 |
 
 证据边界：故障注入用于验证异常路径，不表示本机实际出现权限或磁盘故障；未报告真实用户数据已损坏。临时沙箱不是长期验收依赖，实施时必须将场景转成仓库内回归测试。
@@ -298,11 +298,11 @@
 
 **覆盖：CR-013、CR-016、CR-017、CR-008、CR-015。默认接续阶段三。**
 
-- [ ] CR-013：扩展 harvest 脱敏规则，覆盖常见令牌前缀和结构化凭据。
-- [ ] CR-016：终端输出层净化 C0／C1／ANSI／OSC 控制字符。
-- [ ] CR-017：判噪表和学习表改用安全对象模型，特殊键不得触发原型 setter。
-- [ ] CR-008：MEMVER 缓存加入外部变化失效机制；写前 CAS 强制重算。
-- [ ] CR-015：审批证明迁到随全局层同步的根文件；存量 `local/` 回执一次性迁移。
+- [x] CR-013：扩展 harvest 脱敏规则，覆盖常见令牌前缀和结构化凭据。
+- [x] CR-016：终端输出层净化 C0／C1／ANSI／OSC 控制字符。
+- [x] CR-017：判噪表和学习表改用安全对象模型，特殊键不得触发原型 setter。
+- [x] CR-008：MEMVER 缓存加入外部变化失效机制；写前 CAS 强制重算。
+- [x] CR-015：审批证明迁到随全局层同步的根文件；存量 `local/` 回执一次性迁移。
 
 **验收**
 
@@ -313,6 +313,8 @@
 5. A 机批准、B 机同步并重写指针后，偏好仍按审批边界内联。
 
 **出阶段条件：** 凭据、终端、对象键、缓存和跨机审批边界均有回归保护。
+
+**实施记录（0.0.106）**：`harvest.mjs` 脱敏规则新增 GitHub／GitLab／Slack／Google／Stripe／npm／Anthropic 令牌与结构化凭据，私钥块保持优先；`base.mjs` 新增终端净化并在 `ok`／`info`／`warn`／`fail` 与 search／reflect 输出统一应用，保留换行、制表与 Unicode 可见文本；`candidates.mjs`／`learned.mjs` 的判噪表与学习表改用 null-prototype 对象，`__proto__` 等键成为自有属性；`memory.mjs` 的 MEMVER 缓存改为目录签名校验，外部编辑自动失效，`assertVersion` 与控制台强制 fresh；`prefs.mjs` 审批回执迁到 `GLOBAL_HOME/pref-approvals.jsonl`，读取不再按 host 过滤，`local/` 存量按内容哈希一次性迁移并保留 marker；纯读派生在根文件缺失时回退旧回执且不写盘。新增组 176–180；同步反转 G151 旧“跨主机不内联”断言并更新 O6 缓存断言。
 
 ### 阶段五：架构收敛
 
@@ -405,7 +407,7 @@
 | 一：部署与拷贝完整性 | CR-007、CR-001、CR-004 | 已完成 | 统一严格遍历与目标保护；构建／安装／控制台复用暂存替换原语；安装失败非零退出 | 组 165–167 先红后绿；并行全量 3755/0（204.8s）；串行全量 3755/0（755.5s）；check 115/115；build --check 通过 | 0.0.103 | Node 18／POSIX 未验证；断电级事务不在承诺范围 |
 | 二：配置与路径边界 | CR-002、CR-005、CR-003 | 已完成 | 配置严格读取；调参 journal 提交／恢复；项目层 realpath 边界与写前复校验 | 组 168–170 先红后绿；并行全量 3786/0（229.9s）；串行全量 3786/0（825.6s）；check 116/116；build --check 通过 | 0.0.104 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
 | 三：行为与可观测性 | CR-006、CR-011、CR-012、CR-009、CR-014 | 已完成 | hook 所有权收紧为精确参数集（含旧版迁移）；批次残留只清目标分区；只读 ui 仅 stdout；reflect 读取失败计数与日志去重；capture 记录删除／重命名证据 | 组 171–175 先红后绿；并行全量 3838/0（209.1s）；串行全量 3838/0（760.5s）；check 117/117；build --check 通过 | 0.0.105 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
-| 四：安全与跨机器 | CR-013、CR-016、CR-017、CR-008、CR-015 | 未启动 | — | — | — | — |
+| 四：安全与跨机器 | CR-013、CR-016、CR-017、CR-008、CR-015 | 已完成 | harvest 补常见令牌与结构化凭据；终端输出统一净化控制序列；判噪／学习表改 null-prototype；MEMVER 缓存加目录签名并写前重算；审批回执迁全局根文件并一次性迁移 local 存量 | 组 176–180 先红后绿；并行全量 3886/0（242.5s）；串行全量 3886/0（780.5s）；check 118/118；build --check 通过 | 0.0.106 | Node 18／POSIX 未验证；断电级原子性不在承诺范围；终端净化只覆盖 kom 自身输出 |
 | 五：架构收敛 | CR-010、CR-018 | 未启动 | — | — | — | — |
 
 ### 5.4 最终交付检查

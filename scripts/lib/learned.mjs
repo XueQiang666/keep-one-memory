@@ -48,18 +48,23 @@ function projectKey(root) {
   return createHash('md5').update(p, 'utf8').digest('hex').slice(0, 10);
 }
 
-// 读 JSON 对象；缺失 / 坏内容按空表处理（摘要与学习表都是可再生缓存，读坏不该阻塞反思）
+// 读 JSON 对象；缺失 / 坏内容按空表处理（摘要与学习表都是可再生缓存，读坏不该阻塞反思）。
+// 返回无原型对象（CR-017）：表键可能是 `__proto__`，不能借赋值触发原型 setter。
 function readObj(p) {
   const raw = readText(p);
-  if (!raw) return {};
+  if (!raw) return Object.create(null);
   try {
     const o = JSON.parse(raw);
-    return o && typeof o === 'object' ? o : {};
-  } catch { return {}; }
+    return o && typeof o === 'object' && !Array.isArray(o) ? objOf(o) : Object.create(null);
+  } catch { return Object.create(null); }
 }
 
 function objOf(v) {
-  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const out = Object.create(null);
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    for (const k of Object.keys(v)) out[k] = v[k];
+  }
+  return out;
 }
 
 // ---------- ① 项目侧导出 ----------
@@ -75,7 +80,7 @@ export function readDismissExport() {
 export function syncDismissExport(proj) {
   if (!proj || !globalMemoryReady()) return { ok: false, reason: 'no-global' };
   const own = readDismissedAt(projectDismissPath(proj));
-  const terms = {};
+  const terms = Object.create(null);
   for (const k of Object.keys(own).sort()) {
     const v = own[k] || {};
     // cross:/dup: 是跨项目模式与并条候选的键，不是缺词，不进回流

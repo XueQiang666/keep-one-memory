@@ -10,7 +10,7 @@ import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EX
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
-import { approvedPrefHashes, ensurePrefBaseline, prefHash } from './prefs.mjs';
+import { approvedPrefHashes, ensurePrefApprovalsMigrated, ensurePrefBaseline, prefHash } from './prefs.mjs';
 import { applyHostChanges } from './host-write.mjs';
 
 // ---------- 指针块（wire）----------
@@ -221,6 +221,9 @@ export function wireGlobal(args = {}) {
   // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
   lockForCommand(GLOBAL_HOME, 'wire');
   ensurePrefBaseline();
+  // 审批回执迁移不依赖是否有可写指针目标：旧安装第一次跑 wire 就该把 local 证明并入根文件，
+  // 否则 B 机同步到根文件之前，A 机的审批仍只在本机可见（CR-015）。
+  ensurePrefApprovalsMigrated();
   if (KOM_HOME_EXPLICIT) {
     const targets = loadEditorEntries().filter(e => exists(e.file) || entryInstalled(e)).map(e => e.file);
     info(`KOM_HOME 已显式指定：${GLOBAL_HOME}（默认 ${path.join(os.homedir(), '.keep-one-memory')}）`);

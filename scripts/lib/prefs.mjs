@@ -34,7 +34,11 @@ export function prefClaimOf(line) {
 }
 
 const PREF_QUEUE_FILE = () => path.join(GLOBAL_HOME, 'local', 'pref-pending.jsonl');
-const PREF_APPROVALS_FILE = () => path.join(GLOBAL_HOME, 'local', 'pref-approvals.jsonl');
+// 审批证明放全局层根文件（CR-015）：local/ 只在本机，A 机批准后 B 机同步不到；
+// 根文件随全局层一起同步，B 机凭同一份回执即可在审批边界内内联。
+const PREF_APPROVALS_FILE = () => path.join(GLOBAL_HOME, 'pref-approvals.jsonl');
+const PREF_APPROVALS_LEGACY = () => path.join(GLOBAL_HOME, 'local', 'pref-approvals.jsonl');
+const PREF_APPROVALS_MIGRATED = () => path.join(GLOBAL_HOME, 'local', 'pref-approvals.migrated');
 const PREF_BASELINE_FILE = () => path.join(GLOBAL_HOME, 'pref-baseline.json');
 
 function hostId() {
@@ -56,6 +60,27 @@ function readRecords(file) {
 function writeRecords(file, rows) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeText(file, rows.length ? `${rows.map(r => JSON.stringify(r)).join('\n')}\n` : '');
+}
+
+// 一次性迁移（CR-015）：旧回执在 local/，新回执在全局根文件。幂等：按 file+hash 去重合并，
+// 写成功后删除旧文件并落迁移标记；标记只防重复写盘，不阻止旧文件再次出现时继续并入。
+export function ensurePrefApprovalsMigrated() {
+  const root = PREF_APPROVALS_FILE();
+  const legacy = PREF_APPROVALS_LEGACY();
+  const marker = PREF_APPROVALS_MIGRATED();
+  if (!exists(legacy)) {
+    if (!exists(marker) && exists(root)) writeText(marker, `${JSON.stringify({ migratedAt: new Date().toISOString(), reason: 'root-already-present' })}\n`);
+    return;
+  }
+  const base = readRecords(root);
+  const seen = new Set(base.map(r => `${r.file}|${r.hash}`));
+  for (const row of readRecords(legacy)) {
+    const key = `${row.file}|${row.hash}`;
+    if (!key.includes('undefined') && !seen.has(key)) { seen.add(key); base.push(row); }
+  }
+  writeRecords(root, base);
+  try { fs.rmSync(legacy, { force: true }); } catch { /* 删不掉旧文件不影响新文件生效 */ }
+  writeText(marker, `${JSON.stringify({ migratedAt: new Date().toISOString(), rows: base.length })}\n`);
 }
 
 function prefSection(args) {
@@ -159,6 +184,7 @@ async function approvePref(id) {
   if (answer !== `approve ${id}`) throw userError('批准口令不匹配，未写入全局偏好');
 
   lockForCommand(GLOBAL_HOME, 'pref approve');
+  ensurePrefApprovalsMigrated();
   const rows = readRecords(queueFile);
   const current = rows.find(r => r.id === id);
   if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) throw userError('待审条目在确认期间已变化，请重新查看');
@@ -199,12 +225,19 @@ export function approvedPrefHashes(file) {
     const baseline = JSON.parse(readText(PREF_BASELINE_FILE()) || 'null');
     if (baseline?.version === 1) for (const hash of baseline.hashes?.[file] || []) out.add(hash);
   } catch { /* 坏基线按零批准处理，不扩大内联面 */ }
-  const raw = readText(PREF_APPROVALS_FILE());
-  for (const line of (raw || '').split(/\r?\n/).filter(l => l.trim())) {
-    try {
-      const row = JSON.parse(line);
-      if (row.file === file && row.host === hostId()) out.add(row.hash);
-    } catch { /* 坏回执不扩大内联面 */ }
+  // 纯读路径（recall／doctor 的派生比对）不得触发迁移：根文件缺失时回退读旧 local 回执，
+  // 迁移只在 wire／审批等写路径执行。两边同时存在时合并识别，按集合自然去重。
+  const sources = [PREF_APPROVALS_FILE()];
+  if (exists(PREF_APPROVALS_LEGACY())) sources.push(PREF_APPROVALS_LEGACY());
+  for (const src of sources) {
+    const raw = readText(src);
+    for (const line of (raw || '').split(/\r?\n/).filter(l => l.trim())) {
+      try {
+        const row = JSON.parse(line);
+        // 审批证明是全局证明（CR-015）：不再要求 host 等于本机；回执同步到 B 机后仍按审批边界内联。
+        if (row.file === file && typeof row.hash === 'string' && row.hash) out.add(row.hash);
+      } catch { /* 坏回执不扩大内联面 */ }
+    }
   }
   return out;
 }

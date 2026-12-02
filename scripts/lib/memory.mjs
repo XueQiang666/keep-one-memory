@@ -21,7 +21,51 @@ import { assertMemDirInsideRoot, findProject, samePath } from './project.mjs';
 // 并随归档体积线性变慢。指纹语义 = 「共享工作状态是否被动过」。
 // 单进程内按 WRITE_EPOCH 复用：一次命令里连续读指纹（assertVersion/freshVerNote/noteVer）
 // 只真正遍历一次，共享层写入后才失效重算；机械状态写不推进纪元。
-const memCache = new Map(); // memDir -> { epoch, value }
+const memCache = new Map(); // memDir -> { epoch, sig, value }
+
+// 轻量目录签名（CR-008）：只 stat 不进内容哈希。外部编辑器/另一台机器在两次命令之间改文件时，
+// 目录项、mtime 或体积会变；签名不等就丢弃缓存重算，避免「控制和写前 CAS 用旧指纹」。
+// 与 memVersion 共用同一套排除规则：点文件、local/、归档（含日志归档）不进签名。
+function memSignature(proj) {
+  const hash = createHash('md5');
+  const skipRootFiles = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE]);
+  const walk = (dir, rel) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch {
+      hash.update(`${rel || '.'}|UNREADABLE_DIR\n`);
+      return;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      if (rel === '' && e.isDirectory() && e.name === 'local') continue;
+      if (rel === '' && e.isFile() && skipRootFiles.has(e.name)) continue;
+      if (rel === 'log' && e.isDirectory() && e.name === LOG_ARCHIVE_DIR) continue;
+      const p = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        hash.update(`${r}|DIR\n`);
+        walk(p, r);
+      } else if (e.isSymbolicLink()) {
+        try {
+          hash.update(`${r}|LINK:${fs.readlinkSync(p)}\n`);
+        } catch {
+          hash.update(`${r}|UNREADABLE_LINK\n`);
+        }
+      } else if (e.isFile()) {
+        try {
+          const st = fs.statSync(p);
+          hash.update(`${r}|${st.size}|${Math.round(st.mtimeMs)}\n`);
+        } catch {
+          hash.update(`${r}|UNREADABLE_STAT\n`);
+        }
+      }
+    }
+  };
+  walk(proj.memDir, '');
+  return hash.digest('hex').slice(0, 12);
+}
 
 // F-21：指纹取归一化内容（剥 BOM、CRLF/CR → LF）。autocrlf 重检出或编辑器批量转换行尾
 // 不应被误判成并行写入；真实内容变化仍会推进指纹。读侧写侧共用这一个哈希点。
@@ -32,8 +76,9 @@ function normalizeForHash(s) {
 // fresh：绕过进程内缓存强制重算。压测要测「写命令真实付多少」，缓存命中会把成本测成 0。
 export function memVersion(proj, { fresh = false } = {}) {
   const cacheKey = path.resolve(proj.memDir);
+  const sig = memSignature(proj);
   const cached = memCache.get(cacheKey);
-  if (!fresh && cached && cached.epoch === WRITE_EPOCH) return cached.value;
+  if (!fresh && cached && cached.epoch === WRITE_EPOCH && cached.sig === sig) return cached.value;
   let hash = createHash('md5');
   let latestMs = 0;
   // 不可读文件不能从指纹里静默消失（Q1-02）：否则外部改动后 cur.ver 不变、assertVersion 放行。
@@ -95,7 +140,7 @@ export function memVersion(proj, { fresh = false } = {}) {
     const latest = latestMs ? (todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`) : '（不可读）';
     value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable, links, files, bytes };
   }
-  memCache.set(cacheKey, { epoch: WRITE_EPOCH, value });
+  memCache.set(cacheKey, { epoch: WRITE_EPOCH, sig, value });
   return value;
 }
 
@@ -401,7 +446,7 @@ export function assertVersion(proj, expected) {
   // 防止空白值被当成期望指纹而静默跳过校验（写保护无声失效）
   const want = String(expected || '').trim();
   if (!want) return;
-  const cur = memVersion(proj);
+  const cur = memVersion(proj, { fresh: true });
   // 有文件读不到时指纹本身不完整，「没变」不能作为放行依据（Q1-02）
   if (cur.unreadable && cur.unreadable.length) {
     throw envError(`无法校验 MEMVER：记忆层有 ${cur.unreadable.length} 个文件读取失败（${cur.unreadable.slice(0, 4).join('、')}${cur.unreadable.length > 4 ? ' …' : ''}）——`

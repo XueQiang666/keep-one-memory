@@ -227,7 +227,7 @@ function G151() {
   assert('R5-03 交互口令批准成功', approved.status === 0, approved.stdout + approved.stderr);
   assert('R5-03 批准后偏好落盘', (read(profile) || '').includes('已批准偏好'));
   assert('R5-03 批准后移出待审队列', !(read(path.join(s.home, 'local', 'pref-pending.jsonl')) || '').includes(id));
-  const receipts = read(path.join(s.home, 'local', 'pref-approvals.jsonl')) || '';
+  const receipts = read(path.join(s.home, 'pref-approvals.jsonl')) || '';
   assert('R5-03 审批回执含主机与哈希', /"host":/.test(receipts) && /"hash":"[a-f0-9]{64}"/.test(receipts), receipts);
 
   write(profile, `${read(profile)}\n- 2026-11-25 · 未批准偏好 [必达]\n`);
@@ -238,11 +238,12 @@ function G151() {
   assert('R5-03 已批准条目进入内联', pointer.includes('已批准偏好'), pointer);
   assert('R5-03 未批准条目即使带必达也不内联', !pointer.includes('未批准偏好'), pointer);
 
-  const receiptFile = path.join(s.home, 'local', 'pref-approvals.jsonl');
+  const receiptFile = path.join(s.home, 'pref-approvals.jsonl');
   write(receiptFile, (read(receiptFile) || '').replace(/"host":"[^"]+"/, '"host":"other-host:other-user"'));
   const rewired = kom(['wire'], s);
   const pointerAfter = read(path.join(s.tools, '.claude', 'CLAUDE.md')) || '';
-  assert('R5-03 跨主机审批回执不内联', rewired.code === 0 && !pointerAfter.includes('已批准偏好'), pointerAfter);
+  // CR-015：审批证明随全局根文件同步，回执里的 host 只是来源记录，不再作为本机判据。
+  assert('R5-03 跨主机审批回执仍按审批边界内联', rewired.code === 0 && pointerAfter.includes('已批准偏好'), pointerAfter);
   assertIncludes('R5-03 测试夹具仍保留已批准正文', read(profile), '已批准偏好');
 }
 

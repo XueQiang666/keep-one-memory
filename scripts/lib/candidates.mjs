@@ -17,14 +17,23 @@ export function globalDismissPath() {
   return path.join(GLOBAL_HOME, 'local', 'reflect', DISMISS_FILE);
 }
 
-// 严格读取：I/O 失败抛出（禁止用空记录覆盖历史）；JSON 内容坏按空表处理
+// 严格读取：I/O 失败抛出（禁止用空记录覆盖历史）；JSON 内容坏按空表处理。
+// 返回无原型对象（CR-017）：`__proto__` 等键只能成为自有属性，不触发原型 setter。
+function safeTable(v) {
+  const out = Object.create(null);
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    for (const k of Object.keys(v)) out[k] = v[k];
+  }
+  return out;
+}
+
 export function readDismissedAt(p) {
   const raw = readForRewrite(p);
-  if (!raw) return {};
+  if (!raw) return Object.create(null);
   try {
     const o = JSON.parse(raw);
-    return o && typeof o.terms === 'object' && o.terms ? o.terms : {};
-  } catch { return {}; }
+    return o && typeof o.terms === 'object' && o.terms ? safeTable(o.terms) : Object.create(null);
+  } catch { return Object.create(null); }
 }
 
 export function writeDismissedAt(p, terms) {

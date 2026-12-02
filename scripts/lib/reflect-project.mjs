@@ -3,7 +3,7 @@
 
 import path from "node:path";
 
-import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, todayStr, userError, warn, writeText } from "./base.mjs";
+import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, sanitizeTerminalText, todayStr, userError, warn, writeText } from "./base.mjs";
 import { fenceStates, glossaryTerms } from "./markdown.mjs";
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from "./memory.mjs";
 import { lockForCommand } from "./lock.mjs";
@@ -273,7 +273,7 @@ export function runProjectReflect(proj, args) {
     supersede,
     unreadable,
   });
-  console.log(report);
+  console.log(sanitizeTerminalText(report));
   // 读取失败不静默消失（F-16）：有跳过的文件时显式交代，「0 候选」与「没读到」可分
   const unreadableScanned = unreadable.files.length + unreadable.logs.length;
   if (unreadableScanned) {

@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.106 — 2026-12-02
+
+### 修复：安全与跨机器加固（审查阶段四）
+
+- **CR-013**：harvest 脱敏规则补齐 GitHub（`ghp_`／`github_pat_` 等）、GitLab（`glpat-`）、Slack（`xox[baprs]-`）、Google（`AIza`）、Stripe（`sk|pk|rk_live|test`）、npm（`npm_`）与 Anthropic（`sk-ant-`）常见令牌前缀，并覆盖 `api_key`／`token`／`secret`／`password` 等结构化凭据赋值；私钥块仍优先整行替换，普通文本 `token bucket`、`sk-learn` 不误伤。
+- **CR-016**：新增终端输出净化层，`ok`／`info`／`warn`／`fail` 与 search／reflect 报告统一移除 OSC、DCS、CSI、单独 ESC、NUL、DEL 与 C1 控制字符，保留换行、制表与 Unicode 可见文本；记忆原文不改写。
+- **CR-017**：判噪表与学习表改用 null-prototype 对象，`__proto__`、`constructor` 等键按自有属性安全读写，不再触发原型 setter；判噪、学习、列表与导出路径一致。
+- **CR-008**：MEMVER 缓存增加记忆层目录签名（相对路径、类型、大小、mtime、链接目标），外部编辑后默认读取即失效；`assertVersion` 与控制台强制 `fresh` 重算，写前校验不再使用陈旧缓存。
+- **CR-015**：审批回执迁到随全局层同步的根文件 `GLOBAL_HOME/pref-approvals.jsonl`，读取不再按 host 过滤；`wire` 与审批命令把存量 `local/pref-approvals.jsonl` 按内容哈希一次性迁移并写 marker。纯读派生（recall／doctor 的内联比对）在根文件缺失时回退读旧 `local/` 回执，不触发迁移写盘。
+- **回归**：新增组 176–180，先在旧实现上 17 通过／24 失败判红，再逐项转绿；同步反转 G151“跨主机不内联”旧断言并更新 O6 缓存断言。组 176–180 47/0，相关旧组 117/151/163、43/47/74/77/101 全绿；check 118/118。并行全量 3886/0（242.5s）；串行全量 3886/0（780.5s）；build --check 通过。
+
 ## 0.0.105 — 2026-12-02
 
 ### 修复：行为正确性与可观测性（审查阶段三）

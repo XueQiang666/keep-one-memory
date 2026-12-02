@@ -148,7 +148,7 @@ function lastSearch(proj) {
 
 export function collectUiData(proj) {
   const today = todayStr();
-  const mv = memVersion(proj);
+  const mv = memVersion(proj, { fresh: true });
   const life = scanEntryLifecycle(proj);
   const { searchRows } = presentedEntryMap(proj);
   const presented = readPresented(proj, ACTIVE_DAYS);

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_DEBUG, PROJECT_FILES, exists, isPlaceholderLine, readText, todayStr, userError } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_DEBUG, PROJECT_FILES, exists, isPlaceholderLine, readText, sanitizeTerminalText, todayStr, userError } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
@@ -597,7 +597,7 @@ export function cmdSearch(args) {
     output += `\n# 继续查看：用 --scope decisions|logs|batches|archive 收窄类别、增减关键词重试，或直接打开各条「路径」；本次最大来源 ${top ? `${top[0]}（${top[1]} 条）` : '无'}`;
   }
   output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:指纹> 即记一次命中（status 据此区分活记忆/冷记忆；旧行号写法仍认）';
-  console.log(output);
+  console.log(sanitizeTerminalText(output));
   // 观测落盘（M1/M2）：聚合进 metrics、明细进 presented；两者都是附赠信号，不阻塞检索。
   // 只读模式不写（与既有契约一致）；eval 走 searchMemory 不经过这里，因此不会污染展示账。
   if (proj && !readOnlyMode()) {
