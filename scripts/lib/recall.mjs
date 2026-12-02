@@ -499,6 +499,10 @@ function aliasCoverage(md, { adr = false } = {}) {
 
 export function cmdStatus(args = {}) {
   console.log('keep-one-memory 状态');
+  // CR-019：分节之间原先靠「就地往同一个 ctx 上挂字段」传值（statusGlobal 挂 today、
+  // statusProject 挂 mv/terms/...），谁给谁供数只能靠读函数体反推，改顺序就静默拿到
+  // undefined。现在每节把自己算出来的东西 return 出去，由 runSections 统一并入 ctx；
+  // 输出顺序与退出码不变（节仍按数组顺序执行）。
   const ctx = { args };
   runSections([statusGlobal], ctx);
 
@@ -555,7 +559,7 @@ function statusGlobal(ctx) {
   } else {
     warn('全局记忆未初始化 → kom init --global');
   }
-  ctx.today = today;
+  return { today };
 }
 
 function statusProject(ctx) {
@@ -682,7 +686,7 @@ function statusProject(ctx) {
   const obsHealth = readHealth(proj);
   info(`观测健康（近 ${obsHealth.days} 天）：跳写 ${obsHealth.totals.skipped} · 写失败 ${obsHealth.totals.writeFailures} · 连续失败最大 ${obsHealth.maxStreak} · 当前坏行 ${obsHealth.totals.badLines} · 不可读 ${obsHealth.totals.readFailures}`);
   if (obsHealth.issues.length) warn(`观测健康明细：${formatHealthIssues(obsHealth)}——修复账本权限/锁竞争/坏行后，删除 local/reflect/health.jsonl 可清空观测`);
-  Object.assign(ctx, { mv, terms, decisions, deprCount, decKB, loops, pending, logs });
+  return { mv, terms, decisions, deprCount, decKB, loops, pending, logs };
 }
 
 function statusSignals(ctx) {

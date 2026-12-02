@@ -24,5 +24,11 @@ export function createReport() {
 }
 
 export function runSections(sections, context) {
-  for (const section of sections) section(context);
+  // CR-019：节可以返回一个对象，表示「本节算出的、后续节要用的东西」，统一并入 context。
+  // 早先的写法是在节函数体里直接改 context 的字段，调用顺序一变就静默拿到 undefined；
+  // 返回值合并把「谁供数、谁用数」变成显式契约。返回非对象（undefined / 计数器等）时忽略。
+  for (const section of sections) {
+    const produced = section(context);
+    if (produced && typeof produced === 'object' && !Array.isArray(produced)) Object.assign(context, produced);
+  }
 }

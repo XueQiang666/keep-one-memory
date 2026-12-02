@@ -15,10 +15,9 @@
 // 幂等靠「命令特征」判定，不引入自定义字段：settings.json 的 schema 归宿主所有，
 // 多写一个键可能被校验丢弃，反而不幂等。特征限定到「生成形态」（以 --format=json|plain 结尾）：
 // 用户若在同一 hook 里加了 --cwd 等参数，视为自定义，安装/卸载都不动它，避免静默抹掉参数。
-import fs from 'node:fs';
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, invariantError, miaoshouProfiles, ok, readForRewrite, userError, warn, writeText } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, invariantError, miaoshouProfiles, ok, readForRewrite, realOrNull, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { applyHostChanges } from './host-write.mjs';
 import { applyMiaoshouChanges, inspectMiaoshouHook, miaoshouExtensionRoots, planMiaoshouInstall, planMiaoshouUninstall } from './hooks-miaoshou.mjs';
@@ -90,9 +89,9 @@ const CAPTURE_CMD_RE = new RegExp(
 );
 
 // 存在性必须 realpath：accessSync 对悬空 junction 返回成功（0.0.39 的同款坑）。
+// realOrNull 一次性覆盖「不存在」与「悬空」两种不可用（CR-019 单点）。
 function pathUsable(p) {
-  try { fs.lstatSync(p); } catch { return false; }
-  try { fs.realpathSync(p); return true; } catch { return false; }
+  return realOrNull(p) !== null;
 }
 
 function quoteHookArg(value, t) {

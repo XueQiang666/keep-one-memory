@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -152,9 +152,9 @@ function deploymentSection(r) {
   // 基准目录：dist/skill（标准安装包）构建且新鲜时以它为准，否则退回仓库整目录。
   // 两者内容必须一致（不一致时 dist 会被判 stale、不会被选为基准），所以比对结果等价；
   // 选 dist 的意义是「装的是哪一份」只有一处可查，而不是靠现场把仓库再筛一遍。
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
+  const self = realOrResolve(SKILL_DIR);
   const baseDir = skillSourceDir();
-  const baseReal = (() => { try { return fs.realpathSync(baseDir); } catch { return path.resolve(baseDir); } })();
+  const baseReal = realOrResolve(baseDir);
   const fromDist = !samePath(baseReal, self);
   const dist = distState();
   if (dist.status === 'fresh') {
@@ -174,53 +174,57 @@ function deploymentSection(r) {
   const present = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
   // 单个安装点：状态判定统一来自 deploy-inspect.mjs（CR-010），doctor 只负责渲染成
   // 人可读的告警/修复文案。注册目录与「发现了但未注册」的目录共用这一份判据。
-  const renderInstall = (label, inst, mode, st) => {
-    if (!st || st.label === '未安装' || st.label === '待链接' || st.label === '待拷贝') return;
-    if (st.label === '已链接') {
-      if (st.real && samePath(st.real, self)) {
-        r.ok(`${label}：junction/本体 → 仓库内容即时生效`);
-      } else if (st.real && fromDist && samePath(st.real, baseReal)) {
-        r.ok(`${label}：junction/本体 → 标准安装包 dist/skill 即时生效`);
-      } else {
-        r.ok(`${label}：junction → ${st.real || '未知目标'}`);
-      }
-      return;
+  //
+  // CR-019：原先是一串 if 级联（10 个 label 各一段），新增 label 时极易漏改或改错分支，
+  // 且「哪几种状态是静默的」藏在第一个 if 里看不出来。改成 状态 → 渲染函数 的表：
+  // 静默态显式列出，未知 label 一律落进「拷贝过期」兜底（与旧实现的兜底语义一致）。
+  // 文案逐字保留——自测组按这些字面量断言（groups-y / groups-aa / groups-ae / groups-af）。
+  const SILENT_LABELS = new Set(['未安装', '待链接', '待拷贝']);
+  const renderLinked = (label, inst, mode, st) => {
+    if (st.real && samePath(st.real, self)) {
+      r.ok(`${label}：junction/本体 → 仓库内容即时生效`);
+    } else if (st.real && fromDist && samePath(st.real, baseReal)) {
+      r.ok(`${label}：junction/本体 → 标准安装包 dist/skill 即时生效`);
+    } else {
+      r.ok(`${label}：junction → ${st.real || '未知目标'}`);
     }
-    if (st.label === '拷贝一致') {
+  };
+  const RENDERERS = {
+    '已链接': renderLinked,
+    '拷贝一致': (label, inst, mode) => {
       r.ok(mode === 'copy'
         ? `${label}：真实目录拷贝与仓库一致（该宿主只扫描真实目录，属于正常安装形态）`
         : `${label}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
-      return;
-    }
-    if (st.label === '链接失效') {
+    },
+    '链接失效': (label, inst, mode) => {
       r.bad(`${label}：${inst} 链接无法解析（目标不存在或悬空）→ 删除后重建：${deployFix(inst, mode)}`);
-      return;
-    }
-    if (st.label === '链接不生效') {
+    },
+    '链接不生效': (label, inst) => {
       r.bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
-      return;
-    }
-    if (st.label === '无法校验') {
+    },
+    '无法校验': (label, inst, mode, st) => {
       const list = (st.unreadable || []).slice(0, 4).join('、');
       r.bad(`${label}：${inst} 有 ${(st.unreadable || []).length} 个交付物无法校验（读取失败：${list}${(st.unreadable || []).length > 4 ? ' …' : ''}）`);
-      return;
-    }
-    if (st.label === '路径被文件占用') {
+    },
+    '路径被文件占用': (label, inst) => {
       r.bad(`${label}：${inst} 路径被普通文件占用，拒绝删除或覆盖`);
-      return;
-    }
-    if (st.label === '非自有目录') {
+    },
+    '非自有目录': (label, inst) => {
       r.bad(`${label}：${inst} 缺 scripts/kom.mjs，安装不完整`);
-      return;
-    }
-    if (st.label === '指向其他目录') {
+    },
+    '指向其他目录': (label, inst, mode, st) => {
       r.bad(`${label}：${inst} 是链接指向其他目录（${st.real || '无法解析'}），不是 keep-one-memory 的拷贝或 junction → 保留不动；确认不再需要后手工删除，再执行 kom install --link`);
-      return;
-    }
+    },
     // 拷贝过期：装了但与当前交付物不一致，按差异报告。
-    const diffs = st.diffs || [];
-    r.bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
-    r.info(`修复：${deployFix(inst, mode)}`);
+    '拷贝过期': (label, inst, mode, st) => {
+      const diffs = st.diffs || [];
+      r.bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
+      r.info(`修复：${deployFix(inst, mode)}`);
+    },
+  };
+  const renderInstall = (label, inst, mode, st) => {
+    if (!st || SILENT_LABELS.has(st.label)) return;
+    (RENDERERS[st.label] || RENDERERS['拷贝过期'])(label, inst, mode, st);
   };
   for (const row of inspectDeploymentRows()) {
     if (!row.installed) continue;
@@ -256,12 +260,10 @@ function deploymentSection(r) {
         ? '技能副本已按上一行结论处理；注册（editors.json）只是让 kom wire 一并维护指针'
         : '如需接入：在 editors.json 注册后重跑 kom wire'));
   }
-
-  return r.state;
 }
 
 function pointerSection(r) {
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
+  const self = realOrResolve(SKILL_DIR);
   // 2) 指针块版本：有块但缺 recall 行 = 旧单行版，能力没接上；
   //    块里写死的是本机脚本绝对路径——换机/移库后指向空气，doctor 必须点名（重跑 kom wire 修复）
   for (const e of loadEditorEntries()) {
@@ -287,10 +289,8 @@ function pointerSection(r) {
       // 「存在」不等于「指向当前本体」：旧副本仍在盘上时 exists 仍为真，
       // 必须与运行时 realpath(SKILL_DIR) 比对才能测出「指向过期副本」（C-01）
       const expected = path.join(self, 'scripts', 'kom.mjs');
-      let expectReal = expected;
-      try { expectReal = fs.realpathSync(expected); } catch { /* self 已是 realpath，保留原值 */ }
-      let actual = null;
-      try { actual = fs.realpathSync(scriptPath); } catch { /* 路径失效，下面按不存在处理 */ }
+      const expectReal = realOrResolve(expected); // self 已是 realpath，解析失败时按原值比
+      const actual = realOrNull(scriptPath); // 路径失效（悬空/不存在）时下面按不存在处理
       if (!actual) {
         r.bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
       } else {
@@ -319,8 +319,6 @@ function pointerSection(r) {
         ? `${pr.editor}：内联偏好块缺版本标记（旧格式）→ 重跑 kom wire`
         : `${pr.editor}：内联偏好有多余旧条目（profile 已无可内联项但块内仍有旧内联）→ 重跑 kom wire`);
   }
-
-  return r.state;
 }
 
 function globalSection(r) {
@@ -352,8 +350,6 @@ function globalSection(r) {
       }
     }
   }
-
-  return r.state;
 }
 
 function projectSection(r) {
@@ -468,8 +464,6 @@ function projectSection(r) {
     if (orphan) r.bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 在原位置补回（多处残留先合并）`);
     else r.info('当前位置不在项目记忆内（全局检查照常）');
   }
-
-  return r.state;
 }
 
 export function cmdDoctor(args = {}) {

@@ -1,7 +1,7 @@
 # 代码与架构缺陷修复排期（2026-12-02）
 
 - 制定日期：2026-12-02
-- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至五已修复并通过并行／串行全量验收；2026-12-02 复审修复（0.0.108）已补终端净化、部署诊断、dist 重建与回执字段校验。
+- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至五已修复并通过并行／串行全量验收；2026-12-02 复审修复（0.0.108）已补终端净化、部署诊断、dist 重建与回执字段校验；复审遗留低风险项（CR-019）于 0.0.109 收敛。
 - 来源：当前仓库生产代码系统审查，以及 17 项隔离沙箱定向探针。
 - 实现基线：0.0.102；Git 提交 `a36b1fef3cf90e19c4947594b89c0d62f970b792`（`master`）。
 - 验证基线：`npm run check` 114/114 通过；`npm test` 3734 通过、0 失败、2824 次 kom 子进程调用。
@@ -61,6 +61,7 @@
 | CR-016 | P2 | 安全／终端注入 | search 片段原样输出 ANSI／OSC 控制序列 | OSC 52 探针已复现 | [snippet](../../scripts/lib/search.mjs#L79-L123)、[cmdSearch](../../scripts/lib/search.mjs#L493-L600) | 四 | 已修复 0.0.106 |
 | CR-017 | P2 | 边界条件 | `__proto__` 等特殊键可静默丢失并改动对象原型 | 沙箱已复现 | [readDismissedAt](../../scripts/lib/candidates.mjs#L20-L31)、[cmdDismiss](../../scripts/lib/reflect-governance.mjs#L52-L68) | 四 | 已修复 0.0.106 |
 | CR-018 | P2 | 架构／代码膨胀 | `cmdStatus`、`cmdDoctor` 超大函数与重复遍历／部署逻辑增加回归成本 | 静态确认 | [cmdStatus](../../scripts/lib/recall.mjs#L499-L530)、[cmdDoctor](../../scripts/lib/doctor.mjs#L465-L493)、[deliverableReadError](../../scripts/lib/deliverable.mjs#L7-L13) | 五 | 已修复 0.0.107 |
+| CR-019 | P3 | 架构／重复实现 | 复审 Standards 轴遗留的五处重复实现：残留分区循环、doctor 渲染级联、status 共享 `ctx` 隐式顺序、配置事务恢复双份、`realpathSync` 兜底手抄 | 静态确认 | [batch.mjs](../../scripts/lib/batch.mjs)、[doctor.mjs](../../scripts/lib/doctor.mjs)、[recall.mjs](../../scripts/lib/recall.mjs)、[config.mjs](../../scripts/lib/config.mjs)、[io.mjs](../../scripts/lib/io.mjs) | 复审修复 | 已修复 0.0.109 |
 
 证据边界：故障注入用于验证异常路径，不表示本机实际出现权限或磁盘故障；未报告真实用户数据已损坏。临时沙箱不是长期验收依赖，实施时必须将场景转成仓库内回归测试。
 
@@ -422,9 +423,19 @@
 - **CR-015 补强**：回执迁移按字段校验（非空 `file`／`hash`），删除 `undefined` 字符串哨兵；待审队列仍用通用行读取。
 - **回归证据**：组 185–189 先红（旧实现 G185 3／4、G186 2、G187 2、G188 1、G189 2 失败），修后 20/0；相关旧组 14／81／151 与复审组共 103/0；并行全量 3934/0（394.3s）；串行全量 3934/0（907.3s）；check 126/126；build --check 通过（156 交付物 v0.0.108，指纹 8057174e00eb）。
 
+### 5.6 复审遗留低风险项（CR-019，0.0.109）
+
+- **来源**：0.0.108 两轴复审的 Standards 轴遗留项——无行为缺陷，全部是“同一语义抄了两三遍”的实现重复，任一处漏改就会让读写落在不同区间。
+- **闭环残留分区单点**：`batch.mjs` 新增 `residueSection()`（`sectionBounds` + `RESIDUE_HEAD_RE = /^##\s*闭环残留\s*$/`），`residueLines`／`addResidueLine`／`batchAddCard`／`batchSubResidue --clear` 四处复用；缺分区时仍自愈追加。标题正则走 `\s*` 与全仓 `sectionBounds(lines, /^##\s*<标题>/)` 口径一致，`## 闭环残留（旧）` 不命中，且不再在 `markdown.mjs` 之外内联分区边界正则（G46 守卫）。
+- **doctor 渲染表驱动**：`renderInstall` 的十路 `if` 级联改为 `SILENT_LABELS` + `RENDERERS` 表，未知状态落进“拷贝过期”兜底；所有用户可见文案逐字不变（G191 与旧组 y／aa／ae／af 共同守）。
+- **status 分节返回值**：`statusGlobal`／`statusProject` 改为 `return` 自己算出的字段，`runSections` 统一 `Object.assign(context, produced)`；不再由各节就地往共享 `ctx` 挂属性，输出顺序与退出码不变。
+- **配置事务恢复单点**：删除 `setParam`／`unsetParam` 内重复的 `recoverConfigTransaction`，只留命令入口（`cmdConfig` set／unset，锁内、CAS 之前）与 `commitConfigChange` catch 回滚。曾试把入口恢复挪到 CAS 之后以解 G193 的指纹冲突，但会让“崩溃后不重读直接重试”失效（G169 变红），已回退——测试侧改为按真实崩溃序列（先读、后崩）构造现场。
+- **realpath 兜底单点**：`io.mjs` 新增 `realOrResolve`（失败退回 `path.resolve`）与 `realOrNull`（失败返回 null）两档语义，`base.mjs` 再导出；`deliverable`／`deploy-inspect`／`doctor`／`host-write`／`install`／`wire`／`hooks` 里的 `try { realpathSync } catch` 全部替换（G194 守卫八个文件不再含 `realpathSync(`）。
+- **回归证据**：新增组 190–194，首轮 G191（doctor 漏 import `realOrNull`／`realOrResolve`）、G193（源码计数把定义行算进去；行为级现场构造顺序不对）红，修后 61/0；并行全量 3995/0（310.4s）；串行全量 3995/0（976.3s）；check 127/127；build --check 通过（157 交付物 v0.0.109，指纹 2b3f1c787b56）。
+
 ### 5.4 最终交付检查
 
-- [x] CR-001～CR-018 逐项验收完成；未完成项有明确阻塞与残留，不标作已修复。
+- [x] CR-001～CR-019 逐项验收完成；未完成项有明确阻塞与残留，不标作已修复。
 - [x] 相关故障注入、特殊文件类型、重复执行、异常输入和恢复路径测试进入现有自测。
 - [x] 语法、并行全量、串行全量与 `git diff --check` 通过，并回填实际结果。
 - [x] 已验证平台与未验证平台分别列明。

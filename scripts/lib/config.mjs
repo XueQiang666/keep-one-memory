@@ -284,6 +284,9 @@ function restoreConfigFile(file, before) {
 }
 
 // 下一次写命令先恢复未完成事务：崩溃发生在两次提交之间时，账实都回到事务前。
+// CR-019：只由命令入口（cmdBatch 式的 cmdConfig set/unset）调用一次——setParam / unsetParam
+// 自己再恢复一遍属于重复动作，且让「恢复发生在锁内、CAS 之前」这条时序在两层各写一份。
+// commitConfigChange 的 catch 里那处恢复是回滚语义，不能删。
 export function recoverConfigTransaction(proj) {
   const txn = readConfigTransaction(proj);
   if (!txn) return false;
@@ -378,7 +381,7 @@ export function setParam(proj, key, rawValue, basis) {
   const b = assertBasis(basis, 'kom config set');
   const value = parseCliValue(key, meta, rawValue);
   checkValue(key, meta, value, 'kom config set');
-  recoverConfigTransaction(proj);
+  // 恢复未完成事务由 cmdConfig 在锁内、CAS 之前统一做（CR-019），这里不重复。
   const file = projectConfigPath(proj);
   const configBefore = readForRewrite(file);
   const doc = parseProjectConfig(file, proj, configBefore);
@@ -403,7 +406,6 @@ export function unsetParam(proj, key, basis) {
     throw userError(`参数 ${key} 是跨项目参数（scope=global），项目配置里本来就不该有它`);
   }
   const b = assertBasis(basis, 'kom config unset');
-  recoverConfigTransaction(proj);
   const file = projectConfigPath(proj);
   const configBefore = readForRewrite(file);
   const doc = parseProjectConfig(file, proj, configBefore);
@@ -482,7 +484,9 @@ export function cmdConfig(args) {
   if (sub === 'set') {
     const proj = requireProject();
     lockForCommand(proj.memDir, 'config'); // 写锁：config.json 是读-改-写共享文件（与 focus/log 同契约）
-    recoverConfigTransaction(proj); // 先恢复上次崩溃留下的半状态，再按恢复后的现场做 CAS
+    // 先恢复上次崩溃留下的半状态，再按恢复后的现场做 CAS：恢复会把 config.json 改回事务前内容，
+    // 指纹随之回到崩溃前读侧看到的那一版——「读→崩→重试」因此不必强制重读，与 CR-005 的承诺一致。
+    recoverConfigTransaction(proj);
     // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
     assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
@@ -497,7 +501,7 @@ export function cmdConfig(args) {
   if (sub === 'unset') {
     const proj = requireProject();
     lockForCommand(proj.memDir, 'config');
-    recoverConfigTransaction(proj);
+    recoverConfigTransaction(proj); // 与 set 同序：先恢复半状态，再 CAS
     assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
     const r = unsetParam(proj, key, args.options.basis);

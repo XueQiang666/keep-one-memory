@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, stripComments, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { findProject } from './project.mjs';
@@ -326,8 +326,7 @@ export function inspectPointerEntry(entry, installed = true) {
   } else if (scriptPath.startsWith('"') && scriptPath.endsWith('"')) {
     scriptPath = scriptPath.slice(1, -1);
   }
-  let actual = null;
-  try { actual = fs.realpathSync(scriptPath); } catch { /* 失效 */ }
+  const actual = realOrNull(scriptPath);
   if (!actual) return { tone: 'bad', label: '路径失效', detail: `recall 脚本不存在：${scriptPath}`, path: pathLabel };
   const expected = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
   const same = process.platform === 'win32'

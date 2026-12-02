@@ -11,6 +11,7 @@ import {
   keepOrCleanSandbox, TOOLS_HOME, GLOBAL_FILES, DAY_MS, PROJECT_FILES,
 } from './runtime.mjs';
 import { EDITOR_REGISTRY, EDITOR_ENTRIES, miaoshouProfiles, editorSkillTargets, editorInstalled } from './editors.mjs';
+import { realOrResolve } from './io.mjs';
 
 // 再导出：既有调用方仍从 base.mjs 取这些符号，拆分不动 70+ 调用方。
 export {
@@ -20,7 +21,7 @@ export {
 };
 export {
   readText, readForRewrite, readTextOrThrow, writeErrMsg, WRITE_EPOCH,
-  writeText, writeTextQuiet, exists, faultPoint, pidAlive,
+  writeText, writeTextQuiet, exists, faultPoint, pidAlive, realOrResolve, realOrNull,
 } from './io.mjs';
 
 const SAFE_COMMAND_TOKEN_RE = /^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$/u;
@@ -150,8 +151,7 @@ export function isDegradable(e) { return !!(e && e.komDegradable === true); }
 
 // 路径是否落在系统临时目录内。realpath 解析后再比，符号链接绕不过去。
 export function underTmp(p) {
-  const real = (x) => { try { return fs.realpathSync(x); } catch { return path.resolve(x); } };
-  const rel = path.relative(real(os.tmpdir()), real(p));
+  const rel = path.relative(realOrResolve(os.tmpdir()), realOrResolve(p));
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 

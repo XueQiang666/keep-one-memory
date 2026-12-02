@@ -31,6 +31,18 @@ export function writeErrMsg(e, p) {
   return `写入失败：${p}\n  ${e.message}`;
 }
 
+// 解析重解析点（junction / symlink）到真实路径。两档语义必须分开，混用会把「悬空链接」
+// 当成「指向别处」或反过来（CR-019，原先 deliverable / deploy-inspect / doctor / host-write
+// 各自抄了一份 try-catch，且兜底值不一致：有的 resolve、有的原样返回）。
+//   realOrResolve —— 解析失败时退回 path.resolve(p)，用于「和谁比是不是同一个目录」；
+//   realOrNull    —— 解析失败返回 null，用于「这条链接到底能不能解析开」。
+export function realOrResolve(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+export function realOrNull(p) {
+  try { return fs.realpathSync(p); } catch { return null; }
+}
+
 let writeSeq = 0;
 function writeTempPath(p) {
   return path.join(path.dirname(p), `.${path.basename(p)}.tmp-${process.pid}-${++writeSeq}`);

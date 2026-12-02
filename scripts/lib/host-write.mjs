@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 
-import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, userError, writeText } from './base.mjs';
+import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, realOrNull, userError, writeText } from './base.mjs';
 import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { samePath } from './project.mjs';
 
@@ -44,8 +44,7 @@ export function assertHostChangesCurrent(changes) {
         continue;
       }
       if (current.isSymbolicLink()) {
-        let real = null;
-        try { real = fs.realpathSync(change.target); } catch { /* 悬空自有链接也允许换成拷贝 */ }
+        const real = realOrNull(change.target); // 悬空自有链接也允许换成拷贝
         if (real && !samePath(real, change.source || SKILL_DIR)) {
           throw hostConflict(`拷贝目标在预演后变成了指向其他位置的链接，已拒绝覆盖：${change.target}`);
         }
@@ -172,8 +171,7 @@ export function verifyHostChange(change) {
   } else if (change.type === 'file-delete') {
     if (exists(change.target)) throw new Error(`删除复核失败：${change.target}`);
   } else if (change.type === 'link-create') {
-    let real = null;
-    try { real = fs.realpathSync(change.target); } catch { /* 失效 */ }
+    const real = realOrNull(change.target);
     if (!real || !samePath(real, change.source)) throw new Error(`链接复核失败：${change.target}`);
   } else if (change.type === 'link-delete') {
     try { fs.lstatSync(change.target); throw new Error(`链接删除复核失败：${change.target}`); }

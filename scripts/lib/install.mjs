@@ -7,7 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, warn } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, realOrNull, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir, distState } from './build-skill.mjs';
@@ -109,8 +109,7 @@ function skillUnlinkAt(e, target) {
     const own = man.has('scripts/kom.mjs');
     return { file: target, before: own ? '自有拷贝' : '其他目录', after: own ? '缺失' : '其他目录', changed: own, kind: 'dir' };
   }
-  let real = null;
-  try { real = fs.realpathSync(target); } catch { /* 悬空链接也允许移除 */ }
+  const real = realOrNull(target); // 悬空链接也允许移除
   const src = skillSourceInfo();
   const own = !real || samePath(real, src.self) || (src.packaged && samePath(real, src.real));
   return { file: target, before: own ? '自有链接' : '其他链接', after: '缺失', changed: own, kind: 'link' };

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, editorInstalled, editorSkillTargets } from './base.mjs';
+import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, editorInstalled, editorSkillTargets, realOrNull, realOrResolve } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir } from './build-skill.mjs';
 import { samePath } from './project.mjs';
@@ -33,8 +33,8 @@ export function skillTarget(e) {
 // 老 junction 指向仓库本体的仍算已接入（兼容），新装的指向 src。
 export function skillSourceInfo() {
   const dir = skillSourceDir();
-  const real = (() => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } })();
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
+  const real = realOrResolve(dir);
+  const self = realOrResolve(SKILL_DIR);
   return { dir, real, self, packaged: !samePath(real, self) };
 }
 
@@ -53,8 +53,7 @@ export function inspectSkillPath(e, target, installed) {
   if (mode === 'copy' && lst.isSymbolicLink()) {
     return { tone: 'warn', label: '链接不生效', detail: '该宿主只扫描真实目录，junction 不会出现在技能列表', path: target };
   }
-  let real = null;
-  try { real = fs.realpathSync(target); } catch { /* 悬空 */ }
+  const real = realOrNull(target);
   if (!real) return { tone: 'bad', label: '链接失效', detail: '技能链接目标不存在', path: target };
   const src = skillSourceInfo();
   if (samePath(real, src.self)) {

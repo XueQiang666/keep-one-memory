@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { readText, SKILL_DIR, userError } from './base.mjs';
+import { readText, SKILL_DIR, realOrNull, realOrResolve, userError } from './base.mjs';
 import { samePath } from './project.mjs';
 
 // 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
@@ -97,10 +97,9 @@ export function assertSkillCopyTarget(source, target, expectedIdentity = null, {
   catch (err) { if (err.code !== 'ENOENT') throw err; }
   if (!lst) return null;
   if (lst.isSymbolicLink()) {
-    let real = null;
-    try { real = fs.realpathSync(target); } catch { /* 悬空自有链接允许替换 */ }
-    const sourceReal = (() => { try { return fs.realpathSync(source); } catch { return path.resolve(source); } })();
-    const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
+    const real = realOrNull(target); // 悬空自有链接允许替换
+    const sourceReal = realOrResolve(source);
+    const self = realOrResolve(SKILL_DIR);
     if (real && !samePath(real, sourceReal) && !samePath(real, self)) {
       throw userError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
     }

@@ -10,7 +10,7 @@ import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from 
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
-import { QUOTE_LINE_RE, SECTION_BOUNDARY_RE, sectionBounds } from './markdown.mjs';
+import { QUOTE_LINE_RE, sectionBounds } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, runRegistryPath } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -174,30 +174,30 @@ export function setCardMark(b, id, mark) {
   b.lines[i] = b.lines[i].replace(/^- \[( |x|~)\]/, `- [${mark}]`);
 }
 
+// 「闭环残留」分区边界单点（CR-019）：residueLines / addResidueLine / batch residue --clear
+// 原先各自手抄「找分区头 + 向后找下一个分区」，三份实现一旦有一份漏了围栏或标题变体就会
+// 互相打架（写入与清除落在不同区间）。标题判定必须保持精确匹配：`## 闭环残留（旧）` 不是本分区。
+const RESIDUE_HEAD_RE = /^##\s*闭环残留\s*$/;
+export function residueSection(b) {
+  return sectionBounds(b.lines, RESIDUE_HEAD_RE);
+}
+
 // 「闭环残留」分区内的条目行
 export function residueLines(b) {
-  const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
-  if (start === -1) return [];
-  let end = b.lines.length;
-  for (let i = start + 1; i < b.lines.length; i++) {
-    if (SECTION_BOUNDARY_RE.test(b.lines[i])) { end = i; break; }
-  }
-  return b.lines.slice(start + 1, end).filter(l => l.trim().startsWith('- '));
+  const sec = residueSection(b);
+  if (!sec) return [];
+  return b.lines.slice(sec.start, sec.end).filter(l => l.trim().startsWith('- '));
 }
 
 export function addResidueLine(b, id, text) {
-  const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
-  if (start === -1) {
+  const sec = residueSection(b);
+  if (!sec) {
     // 分区被手工删除时自愈重建（与 appendLog 缺分区补回同一哲学）：退化成插在第一个分区标题
     // 之前会把残留甩到「卡片」上方（F-24），宁可补回分区头。
     b.lines.push('', '## 闭环残留', '', `- ${id}：${oneline(text)}（${todayStr()}）`);
     return;
   }
-  let insertAt = b.lines.length;
-  for (let i = start + 1; i < b.lines.length; i++) {
-    if (SECTION_BOUNDARY_RE.test(b.lines[i])) { insertAt = i; break; }
-  }
-  b.lines.splice(insertAt, 0, `- ${id}：${oneline(text)}（${todayStr()}）`);
+  b.lines.splice(sec.end, 0, `- ${id}：${oneline(text)}（${todayStr()}）`);
 }
 
 // 批次流转内的焦点刷新：setFocus 缺失接力棒时只返回 false，事务里必须当成写失败回滚，
@@ -262,8 +262,8 @@ export function batchAddCard(proj, id, desc) {
   if (!b) throw userError('没有进行中的批次，先 kom batch new <名称>');
   if (b.cards.some(c => c.id === id)) throw userError(`卡号重复：${id}`);
   const d = oneline(desc);
-  const closeIdx = b.lines.findIndex(l => l.trim() === '## 闭环残留');
-  b.lines.splice(closeIdx === -1 ? b.lines.length : closeIdx, 0, `- [ ] ${id}${d ? ` ${d}` : ''}`);
+  const sec = residueSection(b);
+  b.lines.splice(sec ? sec.head : b.lines.length, 0, `- [ ] ${id}${d ? ` ${d}` : ''}`);
   saveBatch(b);
 }
 
@@ -379,20 +379,16 @@ function batchSubResidue(proj, b, args) {
   if (args.flags.clear) {
     // 只清「闭环残留」分区内、目标卡号前缀的条目（CR-011）。旧实现过滤整份 b.lines，
     // 会把其他分区里同前缀的行一起删掉；分区外一行都不动。
-    const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
+    const sec = residueSection(b);
     let removed = 0;
-    if (start !== -1) {
-      let end = b.lines.length;
-      for (let i = start + 1; i < b.lines.length; i++) {
-        if (SECTION_BOUNDARY_RE.test(b.lines[i])) { end = i; break; }
-      }
+    if (sec) {
       const prefix = `- ${id}：`;
-      const kept = b.lines.slice(start + 1, end).filter(l => {
+      const kept = b.lines.slice(sec.start, sec.end).filter(l => {
         if (!l.trim().startsWith(prefix)) return true;
         removed++;
         return false;
       });
-      b.lines.splice(start + 1, end - start - 1, ...kept);
+      b.lines.splice(sec.start, sec.end - sec.start, ...kept);
     }
     saveBatch(b);
     // 与其它写子命令同一契约：清残留也是一次写——刷新活跃时间并续 last-read 指纹，

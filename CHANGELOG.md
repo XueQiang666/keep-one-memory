@@ -3,6 +3,17 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.109 — 2026-12-02
+
+### 重构：复审遗留的五项低风险重复（审查 CR-019）
+
+- **闭环残留分区单点**：`batch.mjs` 新增 `residueSection()`（`sectionBounds` + 精确 `^##\s*闭环残留\s*$`），`residueLines`／`addResidueLine`／`batchAddCard`／`batchSubResidue --clear` 四处不再各抄一遍“找分区头 + 找下一个二级标题”的循环；缺分区时仍按原逻辑自愈追加。正则保持 `\s*$` 精确收尾，`## 闭环残留（旧）` 这类同名前缀标题不会被误命中；标题里的空白走 `\s*` 与全仓 `sectionBounds(lines, /^##\s*<标题>/)` 口径一致，也不再在 `markdown.mjs` 之外内联分区边界正则。
+- **doctor 渲染表驱动**：`renderInstall` 的十路 `if` 级联改为「状态 → 渲染函数」表，静默态（未安装／待链接／待拷贝）显式列出，未知状态落进“拷贝过期”兜底；所有文案逐字保留。
+- **status 分节返回值**：`statusGlobal`／`statusProject` 改为 `return` 自己算出的字段，`runSections` 统一并入 `ctx`，不再由各节就地往共享 `ctx` 上挂属性；输出顺序与退出码不变。
+- **配置事务恢复单点**：`setParam`／`unsetParam` 内重复的 `recoverConfigTransaction` 删除，只保留命令入口（`cmdConfig` 的 set／unset，均在锁内、CAS 之前）与 `commitConfigChange` 的 catch 回滚路径。恢复仍排在 CAS 之前：它会把 `config.json` 改回事务前内容、指纹随之回到崩溃前读侧看到的那一版，因此“读 → 崩 → 直接重试”不必强制重读；挪到 CAS 之后会让这条既有承诺失效（实验确认 G169 变红）。
+- **realpath 兜底单点**：`io.mjs` 新增 `realOrResolve`（失败退回 `path.resolve`）与 `realOrNull`（失败返回 null）两档语义，`base.mjs` 再导出；`deliverable`／`deploy-inspect`／`doctor`／`host-write`／`install`／`wire`／`hooks` 里手抄的 `try { realpathSync } catch { resolve }` 全部替换。
+- **回归**：新增组 190–194，先红后绿（首轮 G191／G193 红，根因分别是 doctor 漏 import 与测试自身的调用点计数/时序）；并行全量 3995/0（310.4s）；串行全量 3995/0（976.3s）；check 127/127；build --check 通过（157 交付物 v0.0.109，指纹 2b3f1c787b56）。
+
 ## 0.0.108 — 2026-12-02
 
 ### 修复：复审发现的安全与边界回归
