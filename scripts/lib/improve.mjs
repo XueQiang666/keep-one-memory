@@ -6,12 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, TOOLS_HOME, safeCommandToken, todayStr } from './base.mjs';
+import { safeCommandToken, todayStr } from './base.mjs';
 import { cfgInt, readTuning } from './config.mjs';
 import { appendMetric, readMetrics } from './metrics.mjs';
 import { crossDismissCandidates } from './learned.mjs';
 import { requireProject } from './project.mjs';
-import { dirManifest, SKILL_INSTALL_DIRS } from './doctor.mjs';
+import { deployFix, inspectDeploymentRows } from './deploy-inspect.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 import { readHealth } from './health.mjs';
 import {
@@ -22,25 +22,23 @@ import {
 
 // ---------- 证据面 ----------
 
-// 部署新鲜度（doctor 维度的只读子集）：安装拷贝与仓库 manifest 比对，只报差异计数。
-// 权威实现在 doctor.mjs（有逐文件清单与修复指引）；这里只要「有没有漂移」一条证据。
+// 部署新鲜度（doctor 维度的只读子集）：状态一律来自共享 deploy-inspect.mjs，
+// 与 doctor／console／install 同源；这里只把未生效的安装点转成提案证据。
 function deployDrift() {
-  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
-  const selfScan = dirManifest(SKILL_DIR);
-  const selfMan = selfScan.man;
   const out = [];
-  for (const e of SKILL_INSTALL_DIRS) {
-    const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
-    if (!fs.existsSync(inst)) continue;
-    let real = null;
-    try { real = fs.realpathSync(inst); } catch { /* 读不了按过期算 */ }
-    if (real && real === self) continue; // junction：即时生效
-    const copyScan = dirManifest(inst);
-    const copyMan = copyScan.man;
-    let diffs = selfScan.unreadable.length + copyScan.unreadable.length;
-    for (const [rel, h] of selfMan) if (copyMan.get(rel) !== h) diffs++;
-    for (const rel of copyMan.keys()) if (!selfMan.has(rel)) diffs++;
-    if (diffs) out.push({ name: e.name, inst, diffs });
+  for (const row of inspectDeploymentRows()) {
+    if (!row.installed) continue;
+    for (const st of row.targets) {
+      if (!st.path || !fs.existsSync(st.path)) continue;
+      if (st.tone !== 'warn' && st.tone !== 'bad') continue;
+      out.push({
+        name: row.name,
+        inst: st.path,
+        mode: row.mode,
+        label: st.label,
+        diffs: (st.diffs || []).length,
+      });
+    }
   }
   return out;
 }
@@ -160,10 +158,10 @@ const ruleTuningUnmeasured = (ev) => {
 
 const ruleDeploy = (ev) => ev.deploy.map(d => ({
   id: 'IMP-DEPLOY',
-  title: `${d.name} 安装拷贝已过期（${d.diffs} 处差异）`,
-  evidence: `doctor 维度：${d.inst} 与仓库 manifest 差异 ${d.diffs} 处`,
-  action: `删除该目录后重建 junction：cmd /c mklink /J "${d.inst}" "<技能目录>"（普通拷贝会随仓库演进静默漂移）`,
-  accept: 'kom doctor 输出无该目录的过期告警',
+  title: `${d.name} 部署未生效：${d.label}`,
+  evidence: `共享部署检查：${d.inst} 状态=${d.label}${d.diffs ? `，与仓库 manifest 差异 ${d.diffs} 处` : ''}`,
+  action: deployFix(d.inst, d.mode),
+  accept: 'kom doctor 输出无该安装点的未生效告警',
   rollback: '—（部署修复无回滚需求）',
 }));
 

@@ -665,12 +665,14 @@ function G62() {
   // 注册表单点：入口表与安装检查表都从 EDITOR_REGISTRY 派生
   {
     const baseSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'base.mjs')) || '';
+    const edSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'editors.mjs')) || '';
     const docSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'doctor.mjs')) || '';
-    assert('A1 编辑器注册表存在', /export const EDITOR_REGISTRY = \[/.test(baseSrc), baseSrc.slice(0, 200));
-    assert('A1 入口表由注册表派生', /EDITOR_REGISTRY\.filter/.test(baseSrc) && /export const EDITOR_ENTRIES/.test(baseSrc));
-    assert('A1 安装检查表由注册表派生', /EDITOR_REGISTRY\.filter/.test(docSrc) && /export const SKILL_INSTALL_DIRS/.test(docSrc));
-    assert('A1 Qoder/WorkBuddy 注册表含 AGENTS.md 入口', baseSrc.includes("'.qoder-cn'") && baseSrc.includes("'.workbuddy'") && baseSrc.includes("'.qoder-cn/AGENTS.md'"));
-    assert('A1 CodeBuddy 在注册表且指向规则文件', baseSrc.includes("'.codebuddy'") && baseSrc.includes('.codebuddy/rules/RULE.mdc'));
+    assert('A1 编辑器注册表存在', /export const EDITOR_REGISTRY = \[/.test(edSrc), edSrc.slice(0, 200));
+    assert('A1 base 继续再导出注册表', /EDITOR_REGISTRY\b/.test(baseSrc) && /from '\.\/editors\.mjs'/.test(baseSrc), baseSrc.slice(0, 200));
+    assert('A1 入口表由注册表派生', /EDITOR_REGISTRY\.filter/.test(edSrc) && /export const EDITOR_ENTRIES/.test(edSrc));
+    assert('A1 部署检查走共享 inspector', /inspectDeploymentRows/.test(docSrc) && !/SKILL_INSTALL_DIRS/.test(docSrc));
+    assert('A1 Qoder/WorkBuddy 注册表含 AGENTS.md 入口', edSrc.includes("'.qoder-cn'") && edSrc.includes("'.workbuddy'") && edSrc.includes("'.qoder-cn/AGENTS.md'"));
+    assert('A1 CodeBuddy 在注册表且指向规则文件', edSrc.includes("'.codebuddy'") && edSrc.includes('.codebuddy/rules/RULE.mdc'));
   }
 }
 

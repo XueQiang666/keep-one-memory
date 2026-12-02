@@ -1,7 +1,7 @@
 # 代码与架构缺陷修复排期（2026-12-02）
 
 - 制定日期：2026-12-02
-- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至四已修复并通过并行／串行全量验收，阶段五待开工。
+- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至五已修复并通过并行／串行全量验收。
 - 来源：当前仓库生产代码系统审查，以及 17 项隔离沙箱定向探针。
 - 实现基线：0.0.102；Git 提交 `a36b1fef3cf90e19c4947594b89c0d62f970b792`（`master`）。
 - 验证基线：`npm run check` 114/114 通过；`npm test` 3734 通过、0 失败、2824 次 kom 子进程调用。
@@ -52,7 +52,7 @@
 | CR-006 | P2 | 用户配置 | 带自定义参数的 kom hook 被安装／卸载逻辑误判为自有条目 | 沙箱已复现 | [KOM_CMD_RE](../../scripts/lib/hooks.mjs#L83-L94)、[planHookUninstall](../../scripts/lib/hooks.mjs#L374-L397) | 三 | 已修复 0.0.105 |
 | CR-008 | P2 | 状态／并发缓存 | 长驻进程的 MEMVER 缓存看不到外部修改 | 沙箱已复现 | [memVersion](../../scripts/lib/memory.mjs#L33-L36)、[控制台 API](../../scripts/lib/console.mjs#L429-L435) | 四 | 已修复 0.0.106 |
 | CR-009 | P2 | 可观测性 | reflect 快照吞掉读取失败，零候选与没读到无法区分 | 沙箱已复现 | [buildReflectSnapshot](../../scripts/lib/reflect-read-extra.mjs#L78-L102)、[runProjectReflect](../../scripts/lib/reflect-project.mjs#L259-L277) | 三 | 已修复 0.0.105 |
-| CR-010 | P2 | 架构耦合 | improve 重复实现部署路径逻辑，并向 copy-only 宿主建议 junction | 沙箱已复现 | [deployDrift](../../scripts/lib/improve.mjs#L27-L43)、[ruleDeploy](../../scripts/lib/improve.mjs#L159-L166) | 五 | 待修复 |
+| CR-010 | P2 | 架构耦合 | improve 重复实现部署路径逻辑，并向 copy-only 宿主建议 junction | 沙箱已复现 | [inspectDeploymentRows](../../scripts/lib/deploy-inspect.mjs#L114-L132)、[ruleDeploy](../../scripts/lib/improve.mjs#L159-L166) | 五 | 已修复 0.0.107 |
 | CR-011 | P2 | 数据丢失 | `batch residue --clear` 会删除其他分区的同前缀行 | 沙箱已复现 | [batchSubResidue](../../scripts/lib/batch.mjs#L379-L401) | 三 | 已修复 0.0.105 |
 | CR-012 | P2 | 只读契约 | `KOM_READ_ONLY=1` 下 `ui --out` 仍可写项目外文件 | 沙箱已复现 | [cmdUi](../../scripts/lib/ui.mjs#L380-L395)、[只读白名单](../../scripts/kom.mjs#L139-L148) | 三 | 已修复 0.0.105 |
 | CR-013 | P2 | 安全／敏感信息 | harvest 脱敏遗漏 GitHub、GitLab、Slack 等常见令牌 | 虚拟令牌已复现 | [REDACT_RULES](../../scripts/lib/harvest.mjs#L50-L82) | 四 | 已修复 0.0.106 |
@@ -60,7 +60,7 @@
 | CR-015 | P2 | 跨机器一致性 | 异机批准的偏好因 host 过滤无法内联到本机指针块 | 模拟异机回执已复现 | [approvedPrefHashes](../../scripts/lib/prefs.mjs#L196-L209)、[profileInlinePrefs](../../scripts/lib/wire.mjs#L112-L141) | 四 | 已修复 0.0.106 |
 | CR-016 | P2 | 安全／终端注入 | search 片段原样输出 ANSI／OSC 控制序列 | OSC 52 探针已复现 | [snippet](../../scripts/lib/search.mjs#L79-L123)、[cmdSearch](../../scripts/lib/search.mjs#L493-L600) | 四 | 已修复 0.0.106 |
 | CR-017 | P2 | 边界条件 | `__proto__` 等特殊键可静默丢失并改动对象原型 | 沙箱已复现 | [readDismissedAt](../../scripts/lib/candidates.mjs#L20-L31)、[cmdDismiss](../../scripts/lib/reflect-governance.mjs#L52-L68) | 四 | 已修复 0.0.106 |
-| CR-018 | P2 | 架构／代码膨胀 | `cmdStatus`、`cmdDoctor` 超大函数与重复遍历／部署逻辑增加回归成本 | 静态确认 | [cmdStatus](../../scripts/lib/recall.mjs#L499-L824)、[cmdDoctor](../../scripts/lib/doctor.mjs#L153-L479) | 五 | 待修复 |
+| CR-018 | P2 | 架构／代码膨胀 | `cmdStatus`、`cmdDoctor` 超大函数与重复遍历／部署逻辑增加回归成本 | 静态确认 | [cmdStatus](../../scripts/lib/recall.mjs#L499-L530)、[cmdDoctor](../../scripts/lib/doctor.mjs#L465-L493)、[deliverableReadError](../../scripts/lib/deliverable.mjs#L7-L13) | 五 | 已修复 0.0.107 |
 
 证据边界：故障注入用于验证异常路径，不表示本机实际出现权限或磁盘故障；未报告真实用户数据已损坏。临时沙箱不是长期验收依赖，实施时必须将场景转成仓库内回归测试。
 
@@ -320,10 +320,10 @@
 
 **覆盖：CR-010、CR-018。必须在行为修复完成后执行。**
 
-- [ ] CR-010：提取共享部署 inspector，复用 `editorSkillTargets` 与 `skillMode`。
-- [ ] CR-018：拆分 `cmdStatus`、`cmdDoctor`，收敛重复遍历和部署逻辑。
-- [ ] CR-018：统一 `dirManifest`／`listDeliverables` 遍历器，失败语义单点定义。
-- [ ] CR-018：收窄 `base.mjs` 公共层职责，至少拆分编辑器注册表与文件／错误原语。
+- [x] CR-010：提取共享部署 inspector，复用 `editorSkillTargets` 与 `skillMode`。
+- [x] CR-018：拆分 `cmdStatus`、`cmdDoctor`，收敛重复遍历和部署逻辑。
+- [x] CR-018：统一 `dirManifest`／`listDeliverables` 遍历器，失败语义单点定义。
+- [x] CR-018：收窄 `base.mjs` 公共层职责，至少拆分编辑器注册表与文件／错误原语。
 
 **验收**
 
@@ -333,6 +333,8 @@
 4. 重复实现收敛后，CR-007、CR-001、CR-010 的回归继续通过。
 
 **出阶段条件：** 宿主接入、部署检查和状态报表不再依赖多套平行实现。
+
+**实施记录（0.0.107）**：新增 `deploy-inspect.mjs`，把 `skillMode`／`skillTargets`／`inspectSkillPath`／`inspectSkillInstall` 收敛为唯一判据；`inspectDeploymentRows()` 每次实时枚举 `editorSkillTargets`，妙手多账号根不再冻结；doctor 用共享行渲染原文案，improve 用同一行生成 `IMP-DEPLOY` 并经 `deployFix` 区分 copy／link，console 与 install 复用同一状态。`base.mjs` 拆出 `runtime.mjs`／`editors.mjs`／`io.mjs` 并以活绑定再导出 `WRITE_EPOCH`；`recall.mjs` 的 `cmdStatus` 拆为 global／project／signals／queues 四段，`doctor.mjs` 的 `cmdDoctor` 拆为 deployment／pointer／global／project 四节，统一由 `report.mjs` 的 `createReport`／`runSections` 驱动；`deliverableReadError` 统一 `dirManifest`／`listDeliverables` 的不可读文案。新增组 181–184。
 
 ## 四、专项核查与横向约束
 
@@ -408,16 +410,16 @@
 | 二：配置与路径边界 | CR-002、CR-005、CR-003 | 已完成 | 配置严格读取；调参 journal 提交／恢复；项目层 realpath 边界与写前复校验 | 组 168–170 先红后绿；并行全量 3786/0（229.9s）；串行全量 3786/0（825.6s）；check 116/116；build --check 通过 | 0.0.104 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
 | 三：行为与可观测性 | CR-006、CR-011、CR-012、CR-009、CR-014 | 已完成 | hook 所有权收紧为精确参数集（含旧版迁移）；批次残留只清目标分区；只读 ui 仅 stdout；reflect 读取失败计数与日志去重；capture 记录删除／重命名证据 | 组 171–175 先红后绿；并行全量 3838/0（209.1s）；串行全量 3838/0（760.5s）；check 117/117；build --check 通过 | 0.0.105 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
 | 四：安全与跨机器 | CR-013、CR-016、CR-017、CR-008、CR-015 | 已完成 | harvest 补常见令牌与结构化凭据；终端输出统一净化控制序列；判噪／学习表改 null-prototype；MEMVER 缓存加目录签名并写前重算；审批回执迁全局根文件并一次性迁移 local 存量 | 组 176–180 先红后绿；并行全量 3886/0（242.5s）；串行全量 3886/0（780.5s）；check 118/118；build --check 通过 | 0.0.106 | Node 18／POSIX 未验证；断电级原子性不在承诺范围；终端净化只覆盖 kom 自身输出 |
-| 五：架构收敛 | CR-010、CR-018 | 未启动 | — | — | — | — |
+| 五：架构收敛 | CR-010、CR-018 | 已完成 | 共享部署 inspector（live 目标枚举、copy／link 修复分流）；status／doctor 分节与统一报表计数；交付物不可读文案单点；base 拆出运行时／注册表／IO 原语并保持活绑定 | 组 181–184 先红后绿（27 断言）；相关旧组 1557/0；并行全量 3914/0（318.6s）；串行全量 3914/0（1113.7s）；check 124/124；build --check 通过 | 0.0.107 | Node 18／POSIX 未验证；阶段五只收敛实现，不承诺性能提升 |
 
 ### 5.4 最终交付检查
 
-- [ ] CR-001～CR-018 逐项验收完成；未完成项有明确阻塞与残留，不标作已修复。
-- [ ] 相关故障注入、特殊文件类型、重复执行、异常输入和恢复路径测试进入现有自测。
-- [ ] 语法、并行全量、串行全量与 `git diff --check` 通过，并回填实际结果。
-- [ ] 已验证平台与未验证平台分别列明。
-- [ ] 帮助、参考资料、版本号与实际行为一致。
-- [ ] 无真实记忆、编辑器配置或安装副本的非预期改动。
+- [x] CR-001～CR-018 逐项验收完成；未完成项有明确阻塞与残留，不标作已修复。
+- [x] 相关故障注入、特殊文件类型、重复执行、异常输入和恢复路径测试进入现有自测。
+- [x] 语法、并行全量、串行全量与 `git diff --check` 通过，并回填实际结果。
+- [x] 已验证平台与未验证平台分别列明。
+- [x] 帮助、参考资料、版本号与实际行为一致。
+- [x] 无真实记忆、编辑器配置或安装副本的非预期改动。
 
 ## 六、未覆盖范围与待确认清单
 

@@ -3,6 +3,14 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.107 — 2026-12-02
+
+### 重构：部署检查与状态报表收敛（审查阶段五）
+
+- **CR-010**：新增共享部署 inspector，doctor／improve／console／install 统一使用 live `editorSkillTargets` 与 `skillMode`；妙手动态多账号根每次重新枚举，copy-only 宿主只收到拷贝建议，link 宿主才出现 junction 命令。
+- **CR-018**：`cmdStatus` 与 `cmdDoctor` 拆为分节检查器，`report.mjs` 统一问题／警告计数与退出码；`dirManifest`／`listDeliverables` 共用 `deliverableReadError`；`base.mjs` 收敛为组装层，注册表、运行时与文件／错误原语下沉到 `editors.mjs`／`runtime.mjs`／`io.mjs`，`WRITE_EPOCH` 保持活绑定。
+- **回归**：新增组 181–184，先红后绿；相关旧组 1557/0；check 124/124；并行全量 3914/0（318.6s）；串行全量 3914/0（1113.7s）；build --check 通过。
+
 ## 0.0.106 — 2026-12-02
 
 ### 修复：安全与跨机器加固（审查阶段四）

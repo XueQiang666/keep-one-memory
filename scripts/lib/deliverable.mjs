@@ -59,11 +59,17 @@ function scanDeliverables(root, { hash }) {
   return { man, files, unreadable };
 }
 
+// 交付物读取失败的唯一错误构造：目录遍历（doctor/构建）与单文件拷贝（install）
+// 共用同一份截断与文案，避免两处各自拼一份、一处改一处漏。
+export function deliverableReadError(root, unreadable, { dir = false } = {}) {
+  const list = (unreadable || []).slice(0, 4).join('、');
+  const tail = (unreadable || []).length > 4 ? ' …' : '';
+  return new Error(`${dir ? '交付物目录无法完整读取' : '交付物无法完整读取'}：${root}（${list}${tail}）`);
+}
+
 export function assertReadableDeliverables(root) {
   const scan = dirManifest(root);
-  if (scan.unreadable.length) {
-    throw new Error(`交付物无法完整读取：${root}（${scan.unreadable.slice(0, 4).join('、')}${scan.unreadable.length > 4 ? ' …' : ''}）`);
-  }
+  if (scan.unreadable.length) throw deliverableReadError(root, scan.unreadable);
   return scan;
 }
 
@@ -80,9 +86,7 @@ export function manifestsEqual(a, b) {
 // 交付物相对路径清单（POSIX 分隔符），顺序稳定，便于日志与断言。
 export function listDeliverables(root) {
   const scan = scanDeliverables(root, { hash: false });
-  if (scan.unreadable.length) {
-    throw new Error(`交付物目录无法完整读取：${root}（${scan.unreadable.slice(0, 4).join('、')}${scan.unreadable.length > 4 ? ' …' : ''}）`);
-  }
+  if (scan.unreadable.length) throw deliverableReadError(root, scan.unreadable, { dir: true });
   return scan.files;
 }
 

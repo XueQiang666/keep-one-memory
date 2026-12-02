@@ -124,7 +124,7 @@ function G2() {
     const md = read(path.join(s.tools, '.agents', 'AGENTS.md')) || '';
     assert('wire 写入通用 .agents/AGENTS.md 指针', md.includes('keep-one-memory:start') && md.includes('收尾要写'), md.slice(0, 200));
     // 注册表断言（从 A1 组搬来：groups-f.mjs 已到 60KB 预警线）
-    const baseSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'base.mjs')) || '';
+    const baseSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'editors.mjs')) || '';
     assert('注册表同时登记通用 .agents 与 Kimi Code 入口',
       baseSrc.includes("'.agents/AGENTS.md'") && baseSrc.includes("'.kimi-code/AGENTS.md'"), baseSrc.slice(0, 200));
   }

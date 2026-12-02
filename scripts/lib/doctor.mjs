@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorSkillTargets, escapeRe, exists, info, ok, readText, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -20,6 +20,8 @@ import { inspectRegistry, projectPitch } from './registry-read.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 import { dirManifest } from './deliverable.mjs';
 import { distState, skillSourceDir } from './build-skill.mjs';
+import { deployFix, inspectDeploymentRows, inspectSkillPath } from './deploy-inspect.mjs';
+import { createReport, runSections } from './report.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
 
@@ -80,11 +82,6 @@ export function deadLocalLinks(memDir, files) {
   }
   return out;
 }
-
-// 技能安装位置（从编辑器注册表单点派生）：有 skillSub 的条目才做安装检查。
-// 对象数组而非扁平三元组：扁平数组靠下标三元组对齐（i/i+1/i+2），增删任一项就整体错位且不报错。
-export const SKILL_INSTALL_DIRS = EDITOR_REGISTRY.filter(e => e.skillSub)
-  .map(e => ({ name: e.name, dir: e.dir, sub: e.skillSub, mode: e.skillMode || null, targets: editorSkillTargets(e) }));
 
 // 已知指令文件名：注册表里出现过的文件名 + 项目内常见契约名。
 // 未注册检测只认这些特征，不按目录名硬编码——新增编辑器不需要先改探测表。
@@ -150,26 +147,7 @@ function registryDrift(rows) {
   return out;
 }
 
-export function cmdDoctor(args = {}) {
-  if (args.flags && args.flags.team && args.flags['fix-credentials']) {
-    throw userError('--team 与 --fix-credentials 不能同时使用：前者只读，后者写全局登记册');
-  }
-  // 团队面独立成一条体检线：它只看 git 协作卫生（个人层入库 / 点文件 / 冲突 / owners），
-  // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
-  if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
-  let issues = 0;
-  let warnings = 0;
-  const bad = (m) => { warn(m); issues++; };
-  const caution = (m) => { warn(m); warnings++; };
-  if (args.flags && args.flags['fix-credentials']) {
-    if (!exists(GLOBAL_HOME)) bad(`全局记忆不存在（${GLOBAL_HOME}），无法修复 remote 凭据`);
-    else {
-      const fixed = sanitizeRegisteredRemotes();
-      ok(fixed ? `已脱敏全局登记册 ${fixed} 行 remote 凭据` : '全局登记册无需脱敏');
-    }
-  }
-  console.log('kom doctor — 部署与健康体检');
-
+function deploymentSection(r) {
   // 1) 部署新鲜度：junction 即时生效；普通拷贝整目录逐文件比对，过期即报（「写了但没生效」类事故的探测器）
   // 基准目录：dist/skill（标准安装包）构建且新鲜时以它为准，否则退回仓库整目录。
   // 两者内容必须一致（不一致时 dist 会被判 stale、不会被选为基准），所以比对结果等价；
@@ -180,97 +158,110 @@ export function cmdDoctor(args = {}) {
   const fromDist = !samePath(baseReal, self);
   const dist = distState();
   if (dist.status === 'fresh') {
-    ok(`安装基准：dist/skill（${dist.meta.count} 个交付物 · v${dist.meta.version} · ${String(dist.meta.digest).slice(0, 12)}）`);
+    r.ok(`安装基准：dist/skill（${dist.meta.count} 个交付物 · v${dist.meta.version} · ${String(dist.meta.digest).slice(0, 12)}）`);
   } else if (dist.status === 'missing') {
-    info(`安装基准：仓库整目录（dist/skill 未构建；kom build 可产出标准安装包）`);
+    r.info(`安装基准：仓库整目录（dist/skill 未构建；kom build 可产出标准安装包）`);
   } else {
-    caution(`安装基准：仓库整目录（dist/skill 已过期：${dist.detail}）`);
+    r.caution(`安装基准：仓库整目录（dist/skill 已过期：${dist.detail}）`);
   }
   const selfScan = dirManifest(baseDir);
-  const selfManifest = selfScan.man;
   if (selfScan.unreadable.length) {
-    bad(`安装基准（${baseDir}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
+    r.bad(`安装基准（${baseDir}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
   }
   // 存在性用 lstat 判：它不跟随重解析点，悬空 junction 也算「装了」。
   // exists()(accessSync) 对悬空 junction 返回成功，两者都会让「坏链」显得存在——
   // 只有 realpathSync 会抛 ENOENT，所以「解析得开」必须单独判一次。
   const present = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
-  // 单个安装点：junction/本体 即时生效；普通拷贝整目录比对；解析不开就是坏链。
-  // 注册目录与「发现了但未注册」的目录共用这一份判据：分开写会让未注册副本永远只落一句
-  // 「未做新鲜度比对」，而坏掉的那份恰好躲进「不存在则跳过」与「未注册则不比对」的缝里
-  // （2026-11-18 实测：.minimax 的链接悬空已久，修复前后 doctor 输出逐字相同）。
-  const checkInstall = (label, inst, mode = null) => {
-    let real = null;
-    try { real = fs.realpathSync(inst); } catch { /* 悬空或不可解析 */ }
-    if (!real) {
-      bad(`${label}：${inst} 链接无法解析（目标不存在或悬空）→ 删除后重建：cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
-      return false;
-    }
-    if (samePath(real, self) || (fromDist && samePath(real, baseReal))) {
-      // 拷贝型宿主（华为码道）只扫描真实目录：junction 指向仓库/安装包都「装了但看不见」，
-      // 报成 ok 会让用户以为已接入——这正是 2026-12-01 踩的坑。
+  // 单个安装点：状态判定统一来自 deploy-inspect.mjs（CR-010），doctor 只负责渲染成
+  // 人可读的告警/修复文案。注册目录与「发现了但未注册」的目录共用这一份判据。
+  const renderInstall = (label, inst, mode, st) => {
+    if (!st || st.label === '未安装' || st.label === '待链接' || st.label === '待拷贝') return;
+    if (st.label === '已链接') {
       if (mode === 'copy') {
-        bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
-        return false;
+        r.bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
+        return;
       }
-      ok(samePath(real, self)
-        ? `${label}：junction/本体 → 仓库内容即时生效`
-        : `${label}：junction/本体 → 标准安装包 dist/skill 即时生效`);
-      return true;
+      if (st.real && samePath(st.real, self)) {
+        r.ok(`${label}：junction/本体 → 仓库内容即时生效`);
+      } else if (st.real && fromDist && samePath(st.real, baseReal)) {
+        r.ok(`${label}：junction/本体 → 标准安装包 dist/skill 即时生效`);
+      } else {
+        r.ok(`${label}：junction → ${st.real || '未知目标'}`);
+      }
+      return;
     }
-    const copyScan = dirManifest(inst);
-    const copyMan = copyScan.man;
-    if (copyScan.unreadable.length) {
-      bad(`${label}：${inst} 有 ${copyScan.unreadable.length} 个交付物无法校验（读取失败：${copyScan.unreadable.slice(0, 4).join('、')}${copyScan.unreadable.length > 4 ? ' …' : ''}）`);
-      return false;
+    if (st.label === '拷贝一致') {
+      r.ok(mode === 'copy'
+        ? `${label}：真实目录拷贝与仓库一致（该宿主只扫描真实目录，属于正常安装形态）`
+        : `${label}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
+      return;
     }
-    if (!copyMan.has('scripts/kom.mjs')) {
-      bad(`${label}：${inst} 缺 scripts/kom.mjs，安装不完整`);
-      return false;
+    if (st.label === '链接失效') {
+      r.bad(`${label}：${inst} 链接无法解析（目标不存在或悬空）→ 删除后重建：${deployFix(inst, mode)}`);
+      return;
     }
-    const diffs = [];
-    for (const [rel, h] of selfManifest) {
-      if (copyMan.get(rel) !== h) diffs.push(rel);
+    if (st.label === '链接不生效') {
+      r.bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
+      return;
     }
-    for (const rel of copyMan.keys()) {
-      if (!selfManifest.has(rel)) diffs.push(`${rel}（多余）`);
+    if (st.label === '无法校验') {
+      const list = (st.unreadable || []).slice(0, 4).join('、');
+      r.bad(`${label}：${inst} 有 ${(st.unreadable || []).length} 个交付物无法校验（读取失败：${list}${(st.unreadable || []).length > 4 ? ' …' : ''}）`);
+      return;
     }
-    if (diffs.length) {
-      bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
-      info(mode === 'copy'
-        ? `修复：重新拷贝 → kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`
-        : `修复：删除该目录后重建 junction → cmd /c mklink /J "${inst}" "${SKILL_DIR}"`);
-      return false;
+    if (st.label === '路径被文件占用') {
+      r.bad(`${label}：${inst} 路径被普通文件占用，拒绝删除或覆盖`);
+      return;
     }
-    ok(mode === 'copy'
-      ? `${label}：真实目录拷贝与仓库一致（该宿主只扫描真实目录，属于正常安装形态）`
-      : `${label}：普通拷贝与仓库一致（建议改 junction 以免漂移）`);
-    return true;
+    if (st.label === '非自有目录') {
+      r.bad(`${label}：${inst} 缺 scripts/kom.mjs，安装不完整`);
+      return;
+    }
+    // 拷贝过期 / 指向其他目录：都是「装了但与当前交付物不一致」，按同一口径报告差异。
+    const diffs = st.diffs || [];
+    r.bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
+    r.info(`修复：${deployFix(inst, mode)}`);
   };
-  for (const e of SKILL_INSTALL_DIRS) {
-    for (const inst of e.targets) {
-      if (!present(inst)) continue;
-      const label = e.targets.length > 1 ? `${e.name}（${path.basename(path.dirname(path.dirname(inst)))}）` : e.name;
-      checkInstall(label, inst, e.mode);
+  for (const row of inspectDeploymentRows()) {
+    if (!row.installed) continue;
+    if (!row.targets.length) {
+      if (row.entry.dynamic === 'miaoshou') r.info('美团妙手：待检测账号（未发现账号级 skills 目录）');
+      continue;
+    }
+    for (const st of row.targets) {
+      if (!present(st.path)) continue;
+      const label = row.targets.length > 1
+        ? `${row.name}（${path.basename(path.dirname(path.dirname(st.path)))}）`
+        : row.name;
+      renderInstall(label, st.path, row.mode, st);
     }
   }
+
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
   for (const e of EDITOR_REGISTRY) {
     if (e.file || !e.skillSub) continue;
     if (!exists(path.join(TOOLS_HOME, e.dir))) continue;
-    info(`${e.name}：无全局指令入口（按需加载：靠 skill 触发或项目指针）`);
+    r.info(`${e.name}：无全局指令入口（按需加载：靠 skill 触发或项目指针）`);
   }
   // 发现到配置目录但未注册的编辑器：装了技能副本就照常做新鲜度比对——注册只决定
   // kom wire 要不要维护指针，不决定该不该检查。「未注册」本身仍是提示，不阻断。
   const customDirs = loadEditorEntries().map(e => e.dir || path.dirname(e.file));
   for (const d of discoverUnregisteredEditors(TOOLS_HOME, customDirs)) {
-    if (d.hasSkill) checkInstall(`${path.basename(d.dir)}（未注册）`, path.join(d.dir, 'skills', 'keep-one-memory'));
-    info(`发现未注册的编辑器配置目录 ${d.dir}（${d.via}）——`
+    if (d.hasSkill) {
+      const inst = path.join(d.dir, 'skills', 'keep-one-memory');
+      renderInstall(`${path.basename(d.dir)}（未注册）`, inst, 'link', inspectSkillPath({ skillMode: 'link' }, inst, true));
+    }
+    r.info(`发现未注册的编辑器配置目录 ${d.dir}（${d.via}）——`
       + (d.hasSkill
         ? '技能副本已按上一行结论处理；注册（editors.json）只是让 kom wire 一并维护指针'
         : '如需接入：在 editors.json 注册后重跑 kom wire'));
   }
 
+  return r.state;
+}
+
+function pointerSection(r) {
+  const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
   // 2) 指针块版本：有块但缺 recall 行 = 旧单行版，能力没接上；
   //    块里写死的是本机脚本绝对路径——换机/移库后指向空气，doctor 必须点名（重跑 kom wire 修复）
   for (const e of loadEditorEntries()) {
@@ -278,8 +269,8 @@ export function cmdDoctor(args = {}) {
     const content = readText(e.file) || '';
     const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
     if (!m) continue;
-    if (!m[1].includes('recall')) bad(`${e.name}：指针块是旧单行版（缺 recall 命令行）→ 重跑 kom wire`);
-    else ok(`${e.name}：指针块已是双行版`);
+    if (!m[1].includes('recall')) r.bad(`${e.name}：指针块是旧单行版（缺 recall 命令行）→ 重跑 kom wire`);
+    else r.ok(`${e.name}：指针块已是双行版`);
     // 非贪婪匹配到「 recall」为止：安装路径可能含空格，[^`\s]+ 会在空格处截断造成误报
     const pm = m[1].match(/`node (.+?) recall`/);
     if (pm) {
@@ -291,7 +282,7 @@ export function cmdDoctor(args = {}) {
       }
       // 兼容读取旧的无引用路径，但包含空白的旧命令不可直接执行，必须提示重写。
       if (scriptPath === pm[1] && /\s/.test(scriptPath)) {
-        bad(`${e.name}：指针块脚本命令路径未引用（${scriptPath}）→ 重跑 kom wire`);
+        r.bad(`${e.name}：指针块脚本命令路径未引用（${scriptPath}）→ 重跑 kom wire`);
       }
       // 「存在」不等于「指向当前本体」：旧副本仍在盘上时 exists 仍为真，
       // 必须与运行时 realpath(SKILL_DIR) 比对才能测出「指向过期副本」（C-01）
@@ -301,73 +292,81 @@ export function cmdDoctor(args = {}) {
       let actual = null;
       try { actual = fs.realpathSync(scriptPath); } catch { /* 路径失效，下面按不存在处理 */ }
       if (!actual) {
-        bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
+        r.bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
       } else {
         const same = samePath(actual, expectReal);
         if (!same) {
-          bad(`${e.name}：指针块脚本指向旧副本（${scriptPath} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
+          r.bad(`${e.name}：指针块脚本指向旧副本（${scriptPath} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
         }
       }
     } else if (m[1].includes('recall')) {
       // 指针块里有 recall 却解析不出 `node … recall` 命令行：手写 / 旧格式，C-01 的 realpath 比对
       // 会整段跳过（Q3-05）。不能因为「块存在」就报体检通过，必须提示重跑 wire。
-      bad(`${e.name}：指针块里的 recall 命令行格式无法识别（应为本工具生成的 \`node <路径> recall\`）→ 重跑 kom wire`);
+      r.bad(`${e.name}：指针块里的 recall 命令行格式无法识别（应为本工具生成的 \`node <路径> recall\`）→ 重跑 kom wire`);
     }
   }
   // 记忆文件路径死链（P0 事故形态）：指针指向的 profile/coding-style 不存在 = 必达通道断路，
   // 旧体检只验脚本路径测不到——doctor 必须把两个必经点都盖住
   for (const pr of pointerPathProblems()) {
-    bad(`${pr.editor}：指针块记忆路径已失效（${pr.path}）→ 重跑 kom wire`);
+    r.bad(`${pr.editor}：指针块记忆路径已失效（${pr.path}）→ 重跑 kom wire`);
   }
   // 内联偏好是 profile 的复制品（铁律 8 的唯一例外）：块内版本与当前派生值不一致
   // = 必达通道在送旧结论。只报告不自动改——写权归 wire，避免并发写编辑器配置。
   for (const pr of inlinePrefProblems()) {
-    bad(pr.kind === 'stale'
+    r.bad(pr.kind === 'stale'
       ? `${pr.editor}：内联偏好已过期（块内版本与当前 profile 不一致）→ 重跑 kom wire`
       : pr.kind === 'legacy'
         ? `${pr.editor}：内联偏好块缺版本标记（旧格式）→ 重跑 kom wire`
         : `${pr.editor}：内联偏好有多余旧条目（profile 已无可内联项但块内仍有旧内联）→ 重跑 kom wire`);
   }
 
+  return r.state;
+}
+
+function globalSection(r) {
   // 3) 全局层
   if (!exists(GLOBAL_HOME)) {
-    bad(`全局记忆不存在（${GLOBAL_HOME}）→ kom init --global`);
+    r.bad(`全局记忆不存在（${GLOBAL_HOME}）→ kom init --global`);
   } else {
     const missing = GLOBAL_FILES.filter(f => !exists(path.join(GLOBAL_HOME, f)));
-    if (missing.length) bad(`全局层文件缺失：${missing.join(', ')} → kom init --global 补齐（不覆盖已有）`);
-    else ok(`全局层 4 文件齐全：${GLOBAL_HOME}`);
+    if (missing.length) r.bad(`全局层文件缺失：${missing.join(', ')} → kom init --global 补齐（不覆盖已有）`);
+    else r.ok(`全局层 4 文件齐全：${GLOBAL_HOME}`);
     const ej = readText(path.join(GLOBAL_HOME, 'editors.json'));
     if (ej != null) {
-      try { JSON.parse(ej); ok('editors.json 可解析'); } catch (e) { bad(`editors.json 解析失败：${e.message}`); }
+      try { JSON.parse(ej); r.ok('editors.json 可解析'); } catch (e) { r.bad(`editors.json 解析失败：${e.message}`); }
     }
     const registry = inspectRegistry();
     const leaks = registry.rows.filter(r => r.credentialLeak);
     if (leaks.length) {
-      bad(`全局登记册有 ${leaks.length} 行 remote 含凭据（仅列位置，不回显原文）`);
-      for (const row of leaks.slice(0, 10)) info(`  projects.md:${row.line} · ${row.name}`);
-      info('修复：kom doctor --fix-credentials；同时轮换已暴露 token，或改用 git credential helper');
+      r.bad(`全局登记册有 ${leaks.length} 行 remote 含凭据（仅列位置，不回显原文）`);
+      for (const row of leaks.slice(0, 10)) r.info(`  projects.md:${row.line} · ${row.name}`);
+      r.info('修复：kom doctor --fix-credentials；同时轮换已暴露 token，或改用 git credential helper');
     } else {
-      ok('全局登记册 remote 凭据扫描通过');
+      r.ok('全局登记册 remote 凭据扫描通过');
     }
     for (const item of registryDrift(registry.rows)) {
       if (item.kind === 'remote') {
-        caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} remote「${item.row.remote}」≠ 实际「${item.actual}」`);
+        r.caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} remote「${item.row.remote}」≠ 实际「${item.actual}」`);
       } else {
-        caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} 定位缺失，建议「${item.actual}」`);
+        r.caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} 定位缺失，建议「${item.actual}」`);
       }
     }
   }
 
+  return r.state;
+}
+
+function projectSection(r) {
   // 4) 项目层（当前目录向上）
   const proj = findProject(CWD);
   if (proj) {
-    ok(`项目记忆：${proj.memDir}`);
+    r.ok(`项目记忆：${proj.memDir}`);
     const obsHealth = readHealth(proj);
     if (obsHealth.issues.length) {
-      caution(`观测健康：${formatHealthIssues(obsHealth)}`);
-      info('修复：检查 local/reflect/ 下对应账本的权限、目录占位、并发锁与坏 JSONL 行；主命令不受影响，修复后可删除 local/reflect/health.jsonl 清空观测');
+      r.caution(`观测健康：${formatHealthIssues(obsHealth)}`);
+      r.info('修复：检查 local/reflect/ 下对应账本的权限、目录占位、并发锁与坏 JSONL 行；主命令不受影响，修复后可删除 local/reflect/health.jsonl 清空观测');
     } else {
-      info(`观测健康（近 ${obsHealth.days} 天）：跳写 0 · 写失败 0 · 当前坏行 0 · 不可读 0`);
+      r.info(`观测健康（近 ${obsHealth.days} 天）：跳写 0 · 写失败 0 · 当前坏行 0 · 不可读 0`);
     }
     const presentHookTargets = new Set(presentTargets().map(target => target.id));
     for (const target of HOOK_TARGETS) {
@@ -376,7 +375,7 @@ export function cmdDoctor(args = {}) {
       const runtime = runtimeForEntry(target.id, proj, {
         installed: true, configured: hook.start?.state === 'ok', readOnly: !!target.readOnly,
       });
-      info(`${target.name} 运行回执：${runtime.label}${runtime.ageDays == null ? '' : `（证据 ${runtime.ageDays} 天）`}——${runtime.detail}`);
+      r.info(`${target.name} 运行回执：${runtime.label}${runtime.ageDays == null ? '' : `（证据 ${runtime.ageDays} 天）`}——${runtime.detail}`);
     }
     // 读侧断电探测：hook 没装、或装了但被宿主忽略，两种失效都只留下「lastver 很久没更新」这一条证据——
     // 注入内容不落会话存档（2026-11-18 实测），事后搜不到，只能靠这条记账。
@@ -390,60 +389,60 @@ export function cmdDoctor(args = {}) {
     if (readTs === null) {
       // 不知道：旧档最后一次事件不是开场读，读记录早被覆盖。
       // 不指控（冤枉老用户比不说更糟），但给出口——存量项目正是靠这一条才知道有 hook 这回事。
-      info('读侧状态未知（记账里最后一次事件不是开场读，读记录已被覆盖）：如未装 hook，可 kom hook install');
+      r.info('读侧状态未知（记账里最后一次事件不是开场读，读记录已被覆盖）：如未装 hook，可 kom hook install');
     } else if (!readTs) {
       // 从未记账 = 最普遍的空通道：技能装了、hook 没装。只在「有记账且过期」时说话，
       // 等于新项目永远听不到提示。空脚手架不报——刚 init 全是模板，先让用户开始记东西。
       if (hasRealMemory(proj.memDir)) {
-        caution('读侧从未记账：hook 未装，或开场 recall/boot 被忽略 → kom hook install'
+        r.caution('读侧从未记账：hook 未装，或开场 recall/boot 被忽略 → kom hook install'
           + '（也可每次开场手动 kom recall；确认不用 hook 可忽略此提示）');
       }
     } else {
       const gap = Math.floor((Date.now() - readTs) / DAY_MS);
       if (gap > HOOK_STALE_DAYS) {
-        caution(`读侧 ${gap} 天未跑（最近 ${new Date(readTs).toISOString().slice(0, 10)} · kom ${(lv.readCmd || lv.cmd) || 'recall'}）：`
+        r.caution(`读侧 ${gap} 天未跑（最近 ${new Date(readTs).toISOString().slice(0, 10)} · kom ${(lv.readCmd || lv.cmd) || 'recall'}）：`
           + 'hook 可能未装或被忽略 → kom hook install；确认不用 hook 可忽略此提示');
       }
     }
     // 同根双层：旧版 init 会在 docs/memory 项目里另建 .keep-memory，两层都“健康”但只读得到一层
     for (const d of shadowedMemDirs(proj.root, proj.memDir)) {
-      bad(`同一项目根另有记忆层 ${d}，被 ${proj.memDir} 遮蔽（发现顺序 .keep-memory 优先）→ 合并或移除其中一层`);
+      r.bad(`同一项目根另有记忆层 ${d}，被 ${proj.memDir} 遮蔽（发现顺序 .keep-memory 优先）→ 合并或移除其中一层`);
     }
     if (exists(path.join(proj.memDir, 'harvest'))) {
-      bad('旧版候选区 .keep-memory/harvest/ 仍在 → 整体挪到 .keep-memory/local/harvest/（status 也会提醒）');
+      r.bad('旧版候选区 .keep-memory/harvest/ 仍在 → 整体挪到 .keep-memory/local/harvest/（status 也会提醒）');
     }
     const root = proj.root;
     const rel = path.relative(root, proj.memDir).split(path.sep).join('/') || '.';
     const gi = readText(path.join(root, '.gitignore'));
     if (gi == null) {
-      info(`提示：仓库没有 .gitignore；kom init 会写入 ${rel}/local/ 等排除行`);
+      r.info(`提示：仓库没有 .gitignore；kom init 会写入 ${rel}/local/ 等排除行`);
     } else {
       const have = new Set(gi.split(/\r?\n/).map(l => l.trim()));
       const need = localIgnoreEntries(rel).filter(x => !have.has(x));
-      if (need.length) bad(`.gitignore 缺 kom 排除行：${need.join('、')} → 重跑 kom init 自动补`);
-      else ok('.gitignore 排除行齐全');
+      if (need.length) r.bad(`.gitignore 缺 kom 排除行：${need.join('、')} → 重跑 kom init 自动补`);
+      else r.ok('.gitignore 排除行齐全');
     }
     const ga = readText(path.join(proj.memDir, '.gitattributes'));
     if (!ga || !ga.split(/\r?\n/).some(l => l.trim() === 'log/*.md merge=union')) {
-      bad(`${rel}/.gitattributes 缺 log/*.md union 合并行（分支并发合并日志用）→ 重跑 kom init 自动补`);
+      r.bad(`${rel}/.gitattributes 缺 log/*.md union 合并行（分支并发合并日志用）→ 重跑 kom init 自动补`);
     } else {
-      ok('记忆层 .gitattributes 就位（log/*.md 分支并发 union 合并）');
+      r.ok('记忆层 .gitattributes 就位（log/*.md 分支并发 union 合并）');
     }
     const lu = (readText(path.join(proj.memDir, 'open-loops.md')) || '').match(/最后更新[：:]\s*(\d{4}-\d{2}-\d{2})/);
     if (lu) {
       const gap = daysBetween(lu[1], todayStr());
-      if (gap > 14) bad(`接力棒「最后更新」停在 ${lu[1]}（${gap} 天前）——若项目仍活跃，该刷新焦点了`);
-      else info(`接力棒最后更新：${lu[1]}`);
+      if (gap > 14) r.bad(`接力棒「最后更新」停在 ${lu[1]}（${gap} 天前）——若项目仍活跃，该刷新焦点了`);
+      else r.info(`接力棒最后更新：${lu[1]}`);
     }
     // 失效入口检查（P2 确定性有效性检查的子集，R3 卡）：项目层 Markdown 内联链接指向本机
     // 不存在的文件/目录即报死链。只查「本地路径存在性」这一可可靠判断的事项：
     // 外链（http/https/mailto）、纯锚点、代码围栏内一律不查，不联网。
     const dead = deadLocalLinks(proj.memDir, ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md']);
     for (const d of dead.slice(0, 10)) {
-      bad(`记忆内链接死链：${d.file}:${d.line} → ${d.target}（目标不存在）`);
+      r.bad(`记忆内链接死链：${d.file}:${d.line} → ${d.target}（目标不存在）`);
     }
-    if (dead.length > 10) bad(`另有 ${dead.length - 10} 个死链未逐条列出`);
-    if (!dead.length) ok('记忆层内联链接无死链');
+    if (dead.length > 10) r.bad(`另有 ${dead.length - 10} 个死链未逐条列出`);
+    if (!dead.length) r.ok('记忆层内联链接无死链');
     // 批次接力体检：多个批次自称在途且无指针 = 需人工 adopt；单孤儿跑 batch 子命令即自愈，只提示；
     // 指针有效时非当前批次的谎报文件（旧版 close 存档）降为提示
     const bDir = path.join(proj.memDir, 'batches');
@@ -453,27 +452,42 @@ export function cmdDoctor(args = {}) {
     const curName = readText(path.join(bDir, '.current'))?.trim() || '';
     const liars = inFlight.filter(f => f !== curName);
     if (!curName && liars.length > 1) {
-      bad(`有 ${liars.length} 个批次文件自称「进行中」（${liars.join('、')}）：确认唯一在途后 kom batch adopt <文件名>`);
+      r.bad(`有 ${liars.length} 个批次文件自称「进行中」（${liars.join('、')}）：确认唯一在途后 kom batch adopt <文件名>`);
     } else if (!curName && liars.length === 1) {
-      info(`进行中批次 ${liars[0]} 待认领（.current 缺失）：任意 kom batch 子命令会自动认领`);
+      r.info(`进行中批次 ${liars[0]} 待认领（.current 缺失）：任意 kom batch 子命令会自动认领`);
     } else if (curName && liars.length) {
-      info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：把头部改为「已关闭」可消除提示`);
+      r.info(`批次文件 ${liars.join('、')} 自称「进行中」但不是当前批次（.current=${curName}）：把头部改为「已关闭」可消除提示`);
     }
     // 接力棒漂移（RT-4）：与 status 同一检查面、同一口径，但 doctor 计入 issues（退出码 1）——
     // 体检是「部署是否可信」的闸，接力棒声明与权威现值打架就算不健康。
     // 单项可用 kom config set drift.skip <项> 关掉（回滚口径），关掉的不报也不计数。
     const drift = collectDrift(proj);
-    for (const it of drift.items) bad(formatDriftItem(it, drift.file));
+    for (const it of drift.items) r.bad(formatDriftItem(it, drift.file));
   } else {
     const orphan = findOrphanMemDir(CWD);
-    if (orphan) bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 在原位置补回（多处残留先合并）`);
-    else info('当前位置不在项目记忆内（全局检查照常）');
+    if (orphan) r.bad(`记忆目录 ${orphan} 存在但缺 INDEX.md（锚文件丢失）→ kom init 在原位置补回（多处残留先合并）`);
+    else r.info('当前位置不在项目记忆内（全局检查照常）');
   }
 
-  if (issues || warnings) {
-    info(`问题 ${issues} 项 / 警告 ${warnings} 条，见上方 ! 行`);
-    if (issues) process.exitCode = 1;
-  } else {
-    ok('体检通过：未发现问题');
+  return r.state;
+}
+
+export function cmdDoctor(args = {}) {
+  if (args.flags && args.flags.team && args.flags['fix-credentials']) {
+    throw userError('--team 与 --fix-credentials 不能同时使用：前者只读，后者写全局登记册');
   }
+  // 团队面独立成一条体检线：它只看 git 协作卫生（个人层入库 / 点文件 / 冲突 / owners），
+  // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
+  if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
+  const report = createReport();
+  if (args.flags && args.flags['fix-credentials']) {
+    if (!exists(GLOBAL_HOME)) report.bad(`全局记忆不存在（${GLOBAL_HOME}），无法修复 remote 凭据`);
+    else {
+      const fixed = sanitizeRegisteredRemotes();
+      report.ok(fixed ? `已脱敏全局登记册 ${fixed} 行 remote 凭据` : '全局登记册无需脱敏');
+    }
+  }
+  console.log('kom doctor — 部署与健康体检');
+  runSections([deploymentSection, pointerSection, globalSection, projectSection], report);
+  report.finish({ failOnIssues: true });
 }

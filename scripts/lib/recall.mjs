@@ -19,6 +19,7 @@ import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
 import { scaleStatusBlock } from './scale.mjs';
+import { runSections } from './report.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
 import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
 import { pendingNote, unclosedNote } from './capture.mjs';
@@ -497,8 +498,22 @@ function aliasCoverage(md, { adr = false } = {}) {
 }
 
 export function cmdStatus(args = {}) {
-  const today = todayStr();
   console.log('keep-one-memory 状态');
+  const ctx = { args };
+  runSections([statusGlobal], ctx);
+
+  const proj = findProject(CWD);
+  if (!proj) {
+    warn('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
+    process.exitCode = exists(GLOBAL_HOME) ? 0 : 1;
+    return;
+  }
+  ctx.proj = proj;
+  runSections([statusProject, statusSignals, statusQueues], ctx);
+}
+
+function statusGlobal(ctx) {
+  const today = todayStr();
   console.log(`  全局目录：${GLOBAL_HOME}`);
   if (exists(GLOBAL_HOME)) {
     const missing = GLOBAL_FILES.filter(f => !exists(path.join(GLOBAL_HOME, f)));
@@ -540,13 +555,11 @@ export function cmdStatus(args = {}) {
   } else {
     warn('全局记忆未初始化 → kom init --global');
   }
+  ctx.today = today;
+}
 
-  const proj = findProject(CWD);
-  if (!proj) {
-    warn('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
-    process.exitCode = exists(GLOBAL_HOME) ? 0 : 1;
-    return;
-  }
+function statusProject(ctx) {
+  const { proj, args } = ctx;
   console.log(`  项目记忆：${proj.memDir}`);
   const missing = PROJECT_FILES.filter(f => !exists(path.join(proj.memDir, f)));
   if (missing.length) warn(`文件缺失：${missing.join(', ')}`);
@@ -669,6 +682,11 @@ export function cmdStatus(args = {}) {
   const obsHealth = readHealth(proj);
   info(`观测健康（近 ${obsHealth.days} 天）：跳写 ${obsHealth.totals.skipped} · 写失败 ${obsHealth.totals.writeFailures} · 连续失败最大 ${obsHealth.maxStreak} · 当前坏行 ${obsHealth.totals.badLines} · 不可读 ${obsHealth.totals.readFailures}`);
   if (obsHealth.issues.length) warn(`观测健康明细：${formatHealthIssues(obsHealth)}——修复账本权限/锁竞争/坏行后，删除 local/reflect/health.jsonl 可清空观测`);
+  Object.assign(ctx, { mv, terms, decisions, deprCount, decKB, loops, pending, logs });
+}
+
+function statusSignals(ctx) {
+  const { proj, today, terms, decisions, deprCount, decKB, loops, pending, logs } = ctx;
   info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
   // 别名覆盖（RQ-1）：只观测不门禁——让「没写」在输出里出现，剩下的靠纪律
   const aliasCov = ALIAS_FILES.map(([f, adr]) => ({
@@ -743,7 +761,10 @@ export function cmdStatus(args = {}) {
   const rrem = reflectReminder(proj);
   if (rrem) warn(rrem);
   if (deprCount) warn(`决策有 ${deprCount} 条 [已废弃] 未轮转：kom tidy 机械搬入 ${DECISIONS_ARCHIVE_FILE}（查取舍时不必翻尸体，原文永不删）`);
+}
 
+function statusQueues(ctx) {
+  const { proj, args } = ctx;
   // 提升队列：项目层标 [待提升] 的条目机械列出。「是否同一模式、够不够第 3 次复现」是语义判断，
   // 交给 agent；这里只保证队列跨会话可见、不靠记忆（2026-09 实测：提升规则设计了 17 天没人执行）
   const promo = [];
