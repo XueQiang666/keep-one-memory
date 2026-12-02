@@ -13,14 +13,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { SKILL_DIR, envError, exists, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
-import { holdsLock, lockForCommand } from './lock.mjs';
+import { SKILL_DIR, envError, info, invariantError, isDegradable, nowStamp, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
+import { lockForCommand } from './lock.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 
 export const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
 export const PROJECT_CONFIG_NAME = 'config.json';
 export const TUNING_FILE = 'local/reflect/tuning.jsonl';
+export const CONFIG_TXN_FILE = 'local/reflect/config-txn.json';
 // 每行 ≈200B；2000 行足够五年日常调参，且不会让账本本身变成需要治理的对象
 export const TUNING_MAX_LINES = 2000;
 const TYPES = new Set(['int', 'number', 'bool', 'string', 'string-list']);
@@ -108,8 +109,7 @@ export function configDegradeNote(proj) {
 }
 const oneLine = (e) => String((e && e.message) || e).replace(/\s+/g, ' ').trim();
 
-function parseProjectConfig(file, proj) {
-  const raw = readText(file);
+function parseProjectConfig(file, proj, raw = readText(file)) {
   if (raw == null) return {};
   if (!raw.trim()) return {};
   let doc;
@@ -251,21 +251,81 @@ function checkValue(key, meta, value, where) {
 
 // ---------- 写 ----------
 
-function rawProjectDoc(proj) {
-  const file = projectConfigPath(proj);
-  if (!exists(file)) return {};
-  // 已经 parseProjectConfig 校验过；这里只重取原文做「读-改-写」
-  return parseProjectConfig(file, proj);
-}
-
-function writeProjectDoc(proj, doc) {
-  const file = projectConfigPath(proj);
+function projectDocBody(doc) {
   const keys = Object.keys(doc).sort();
-  const body = keys.length
+  return keys.length
     ? `{\n${keys.map(k => `  ${JSON.stringify(k)}: ${JSON.stringify(doc[k])}`).join(',\n')}\n}\n`
     : '{}\n';
-  writeText(file, body);
-  clearOverrideCache(proj);
+}
+
+export function configTxnPath(proj) {
+  return path.join(proj.memDir, CONFIG_TXN_FILE);
+}
+
+function readConfigTransaction(proj) {
+  const file = configTxnPath(proj);
+  const raw = readForRewrite(file);
+  if (raw == null) return null;
+  let txn;
+  try { txn = JSON.parse(raw); }
+  catch (e) { throw envError(`调参事务记录损坏：${file}\n  不自动覆盖未知状态，请人工核对 config.json 与 ${TUNING_FILE}`, { cause: e }); }
+  const textOrNull = v => v === null || typeof v === 'string';
+  if (!txn || txn.schema !== 1 || !Object.prototype.hasOwnProperty.call(txn, 'configBefore')
+    || !Object.prototype.hasOwnProperty.call(txn, 'tuningBefore')
+    || !textOrNull(txn.configBefore) || !textOrNull(txn.tuningBefore)) {
+    throw envError(`调参事务记录格式非法：${file}\n  不自动覆盖未知状态，请人工核对 config.json 与 ${TUNING_FILE}`);
+  }
+  return txn;
+}
+
+function restoreConfigFile(file, before) {
+  if (before === null) fs.rmSync(file, { force: true });
+  else writeText(file, before);
+}
+
+// 下一次写命令先恢复未完成事务：崩溃发生在两次提交之间时，账实都回到事务前。
+export function recoverConfigTransaction(proj) {
+  const txn = readConfigTransaction(proj);
+  if (!txn) return false;
+  try {
+    restoreConfigFile(tuningPath(proj), txn.tuningBefore);
+    restoreConfigFile(projectConfigPath(proj), txn.configBefore);
+    fs.rmSync(configTxnPath(proj), { force: true });
+    clearOverrideCache(proj);
+    return true;
+  } catch (e) {
+    throw envError(`调参事务恢复失败：${configTxnPath(proj)}\n  原配置与账本可能处于半状态，已保留事务记录供人工恢复`, { cause: e });
+  }
+}
+
+function makeTuningRow(proj, { key, from, to, basis, unset = false }) {
+  const row = { ts: nowStamp(), date: todayStr(), key, from, to, basis };
+  if (unset) row.unset = true;
+  return row;
+}
+
+function nextTuningText(prev, row) {
+  let next = `${prev || ''}${JSON.stringify(row)}\n`;
+  const lines = next.split('\n').filter(Boolean);
+  if (lines.length > TUNING_MAX_LINES) next = `${lines.slice(-TUNING_MAX_LINES).join('\n')}\n`;
+  return next;
+}
+
+function commitConfigChange(proj, { key, row, configBefore, configAfter, tuningBefore }) {
+  const txnFile = configTxnPath(proj);
+  writeText(txnFile, `${JSON.stringify({ schema: 1, key, row, configBefore, tuningBefore })}\n`);
+  try {
+    writeText(projectConfigPath(proj), configAfter);
+    writeText(tuningPath(proj), nextTuningText(tuningBefore, row));
+    fs.rmSync(txnFile, { force: true });
+    clearOverrideCache(proj);
+  } catch (err) {
+    try { recoverConfigTransaction(proj); }
+    catch (recoveryErr) {
+      err.message += `；自动恢复失败，事务记录保留在 ${txnFile}：${recoveryErr.message}`;
+    }
+    throw err;
+  }
 }
 
 function parseCliValue(key, meta, raw) {
@@ -318,13 +378,17 @@ export function setParam(proj, key, rawValue, basis) {
   const b = assertBasis(basis, 'kom config set');
   const value = parseCliValue(key, meta, rawValue);
   checkValue(key, meta, value, 'kom config set');
-  const old = cfg(proj, key);
-  const doc = rawProjectDoc(proj);
+  recoverConfigTransaction(proj);
+  const file = projectConfigPath(proj);
+  const configBefore = readForRewrite(file);
+  const doc = parseProjectConfig(file, proj, configBefore);
+  const old = Object.prototype.hasOwnProperty.call(doc, key) ? doc[key] : meta.value;
   doc[key] = value;
   assertRelations(k => (Object.prototype.hasOwnProperty.call(doc, k) ? doc[k] : def.params[k].value));
-  writeProjectDoc(proj, doc);
+  const row = makeTuningRow(proj, { key, from: old, to: value, basis: b });
+  const tuningBefore = readForRewrite(tuningPath(proj));
+  commitConfigChange(proj, { key, row, configBefore, configAfter: projectDocBody(doc), tuningBefore });
   markWriter(proj, 'config', 'config');
-  const row = appendTuning(proj, { key, from: old, to: value, basis: b });
   return { old, value, row };
 }
 
@@ -339,15 +403,19 @@ export function unsetParam(proj, key, basis) {
     throw userError(`参数 ${key} 是跨项目参数（scope=global），项目配置里本来就不该有它`);
   }
   const b = assertBasis(basis, 'kom config unset');
-  const doc = rawProjectDoc(proj);
+  recoverConfigTransaction(proj);
+  const file = projectConfigPath(proj);
+  const configBefore = readForRewrite(file);
+  const doc = parseProjectConfig(file, proj, configBefore);
   const had = Object.prototype.hasOwnProperty.call(doc, key);
   if (!had) return { changed: false, value: def.params[key].value };
   const old = doc[key];
   delete doc[key];
   assertRelations(k => (Object.prototype.hasOwnProperty.call(doc, k) ? doc[k] : def.params[k].value));
-  writeProjectDoc(proj, doc);
+  const row = makeTuningRow(proj, { key, from: old, to: def.params[key].value, basis: b, unset: true });
+  const tuningBefore = readForRewrite(tuningPath(proj));
+  commitConfigChange(proj, { key, row, configBefore, configAfter: projectDocBody(doc), tuningBefore });
   markWriter(proj, 'config', 'config');
-  appendTuning(proj, { key, from: old, to: def.params[key].value, basis: b, unset: true });
   return { changed: true, old, value: def.params[key].value };
 }
 
@@ -369,25 +437,6 @@ export function readTuning(proj) {
     } catch { /* 坏行跳过，不让一行脏数据毁掉整本账 */ }
   }
   return rows;
-}
-
-function appendTuning(proj, { key, from, to, basis, unset = false }) {
-  // R7-12：库函数自主抢的锁随函数返回释放（finally），不再持有到进程退出——
-  // 被长驻进程复用时会把同键写命令堵到进程结束；外层已持锁（holdsLock）则沿用不抢。
-  const ownLock = holdsLock(proj.memDir) ? null : lockForCommand(proj.memDir, 'config');
-  try {
-    const p = tuningPath(proj);
-    const prev = readForRewrite(p) || '';
-    const row = { ts: nowStamp(), date: todayStr(), key, from, to, basis };
-    if (unset) row.unset = true;
-    let next = `${prev}${JSON.stringify(row)}\n`;
-    const lines = next.split('\n').filter(Boolean);
-    if (lines.length > TUNING_MAX_LINES) next = `${lines.slice(-TUNING_MAX_LINES).join('\n')}\n`;
-    writeText(p, next);
-    return row;
-  } finally {
-    ownLock?.release();
-  }
 }
 
 // ---------- CLI ----------
@@ -433,6 +482,7 @@ export function cmdConfig(args) {
   if (sub === 'set') {
     const proj = requireProject();
     lockForCommand(proj.memDir, 'config'); // 写锁：config.json 是读-改-写共享文件（与 focus/log 同契约）
+    recoverConfigTransaction(proj); // 先恢复上次崩溃留下的半状态，再按恢复后的现场做 CAS
     // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
     assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
@@ -447,6 +497,7 @@ export function cmdConfig(args) {
   if (sub === 'unset') {
     const proj = requireProject();
     lockForCommand(proj.memDir, 'config');
+    recoverConfigTransaction(proj);
     assertVersionForWrite(proj, args.options['if-ver']);
     const key = resolveKey(def, rest[0]);
     const r = unsetParam(proj, key, args.options.basis);

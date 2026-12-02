@@ -1,7 +1,7 @@
 # 代码与架构缺陷修复排期（2026-12-02）
 
 - 制定日期：2026-12-02
-- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一 CR-007／CR-001／CR-004 已修复并通过并行／串行全量验收，其余阶段待开工。
+- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一、二已修复并通过并行／串行全量验收，其余阶段待开工。
 - 来源：当前仓库生产代码系统审查，以及 17 项隔离沙箱定向探针。
 - 实现基线：0.0.102；Git 提交 `a36b1fef3cf90e19c4947594b89c0d62f970b792`（`master`）。
 - 验证基线：`npm run check` 114/114 通过；`npm test` 3734 通过、0 失败、2824 次 kom 子进程调用。
@@ -44,11 +44,11 @@
 | ID | 等级 | 分类 | 缺陷与影响 | 证据状态 | 主要位置 | 修复批次 | 状态 |
 |---|---|---|---|---|---|---|---|
 | CR-001 | P1 | 逻辑错误／数据覆盖 | 控制台把占用技能路径的普通文件判为过期拷贝并删除 | 沙箱已复现 | [inspectSkillPath](../../scripts/lib/install.mjs#L50-L81)、[buildRepairPlans](../../scripts/lib/console.mjs#L151-L162)、[applyHostChange](../../scripts/lib/host-write.mjs#L153-L170) | 一 | 已修复 0.0.103 |
-| CR-002 | P1 | 配置／数据覆盖 | 不可读 `config.json` 被当空配置覆盖，既有参数丢失 | 注入 EACCES 已复现 | [parseProjectConfig](../../scripts/lib/config.mjs#L111-L149)、[setParam](../../scripts/lib/config.mjs#L307-L328) | 二 | 待修复 |
-| CR-003 | P1 | 安全／路径边界 | 符号链接记忆层可把记忆写入重定向到项目外 | junction 沙箱已复现 | [findProject](../../scripts/lib/project.mjs#L22-L35)、[cmdFocus](../../scripts/lib/loops.mjs#L171-L181) | 二 | 待修复 |
+| CR-002 | P1 | 配置／数据覆盖 | 不可读 `config.json` 被当空配置覆盖，既有参数丢失 | 注入 EACCES 已复现 | [parseProjectConfig](../../scripts/lib/config.mjs#L111-L149)、[setParam](../../scripts/lib/config.mjs#L307-L328) | 二 | 已修复 0.0.104 |
+| CR-003 | P1 | 安全／路径边界 | 符号链接记忆层可把记忆写入重定向到项目外 | junction 沙箱已复现 | [findProject](../../scripts/lib/project.mjs#L22-L35)、[cmdFocus](../../scripts/lib/loops.mjs#L171-L181) | 二 | 已修复 0.0.104 |
 | CR-004 | P1 | 健壮性／安装 | 拷贝安装先删旧副本，复制失败后仍退出 0 | 注入 EIO 已复现 | [applySkillCopy](../../scripts/lib/install.mjs#L175-L198)、[cmdInstall](../../scripts/lib/install.mjs#L291-L345) | 一 | 已修复 0.0.103 |
 | CR-007 | P1 | 部署完整性 | 不可读交付物目录被静默漏计，不完整包可被判新鲜 | 沙箱已复现 | [dirManifest](../../scripts/lib/deliverable.mjs#L28-L61)、[listDeliverables](../../scripts/lib/deliverable.mjs#L64-L80) | 一 | 已修复 0.0.103 |
-| CR-005 | P2 | 状态一致性 | 配置已写入但调参账本失败时不会回滚 | 目录占位已复现 | [setParam](../../scripts/lib/config.mjs#L307-L328)、[unsetParam](../../scripts/lib/config.mjs#L331-L352)、[appendTuning](../../scripts/lib/config.mjs#L374-L390) | 二 | 待修复 |
+| CR-005 | P2 | 状态一致性 | 配置已写入但调参账本失败时不会回滚 | 目录占位已复现 | [setParam](../../scripts/lib/config.mjs#L307-L328)、[unsetParam](../../scripts/lib/config.mjs#L331-L352)、[appendTuning](../../scripts/lib/config.mjs#L374-L390) | 二 | 已修复 0.0.104 |
 | CR-006 | P2 | 用户配置 | 带自定义参数的 kom hook 被安装／卸载逻辑误判为自有条目 | 沙箱已复现 | [KOM_CMD_RE](../../scripts/lib/hooks.mjs#L74-L77)、[planHookUninstall](../../scripts/lib/hooks.mjs#L361-L383) | 三 | 待修复 |
 | CR-008 | P2 | 状态／并发缓存 | 长驻进程的 MEMVER 缓存看不到外部修改 | 沙箱已复现 | [memVersion](../../scripts/lib/memory.mjs#L33-L36)、[控制台 API](../../scripts/lib/console.mjs#L429-L435) | 四 | 待修复 |
 | CR-009 | P2 | 可观测性 | reflect 快照吞掉读取失败，零候选与没读到无法区分 | 沙箱已复现 | [buildReflectSnapshot](../../scripts/lib/reflect-read-extra.mjs#L76-L85)、[runProjectReflect](../../scripts/lib/reflect-project.mjs#L250-L252) | 三 | 待修复 |
@@ -256,10 +256,10 @@
 
 **覆盖：CR-002、CR-005、CR-003。默认接续阶段一。**
 
-- [ ] CR-002：配置读改写统一严格读取；不可读配置拒写，不得按空对象覆盖。
-- [ ] CR-005：配置与调参账本写入具备回滚或可恢复提交点；`setParam`／`unsetParam` 同一窗口一并覆盖。
-- [ ] CR-003：项目记忆层发现和写前校验加入 realpath 边界检查。
-- [ ] CR-003：项目外记忆层不支持（已裁）：越界一律 fail closed 并给出迁移提示。
+- [x] CR-002：配置读改写统一严格读取；不可读配置拒写，不得按空对象覆盖。
+- [x] CR-005：配置与调参账本写入具备回滚或可恢复提交点；`setParam`／`unsetParam` 同一窗口一并覆盖。
+- [x] CR-003：项目记忆层发现和写前校验加入 realpath 边界检查。
+- [x] CR-003：项目外记忆层不支持（已裁）：越界一律 fail closed 并给出迁移提示。
 
 **验收**
 
@@ -269,6 +269,8 @@
 4. 写命令在发现后到写入前再次校验边界，避免检查后替换。
 
 **出阶段条件：** 配置不因读取失败丢失，记忆写入不能越出项目根。
+
+**实施记录（0.0.104）**：`config.mjs` 写路径改用严格读取，并以 `local/reflect/config-txn.json` 记录事务前配置与账本；提交失败自动恢复，进程中断后下一次 `config set`／`unset` 先恢复再 CAS。`project.mjs` 统一 realpath 边界校验，`findProject`、孤儿恢复、`init` 与 `assertVersionForWrite` 均复用；项目内合法链接保留，项目外与悬空链接拒收。新增组 168–170 及三个故障注入夹具。事务恢复不承诺断电级原子性，但覆盖单文件原子写之间的可恢复窗口。
 
 ### 阶段三：行为正确性与可观测性
 
@@ -399,7 +401,7 @@
 | 阶段 | 覆盖项 | 状态 | 实际变更摘要 | 验证结果／证据 | 版本／提交 | 残留 |
 |---|---|---|---|---|---|---|
 | 一：部署与拷贝完整性 | CR-007、CR-001、CR-004 | 已完成 | 统一严格遍历与目标保护；构建／安装／控制台复用暂存替换原语；安装失败非零退出 | 组 165–167 先红后绿；并行全量 3755/0（204.8s）；串行全量 3755/0（755.5s）；check 115/115；build --check 通过 | 0.0.103 | Node 18／POSIX 未验证；断电级事务不在承诺范围 |
-| 二：配置与路径边界 | CR-002、CR-005、CR-003 | 未启动 | — | — | — | — |
+| 二：配置与路径边界 | CR-002、CR-005、CR-003 | 已完成 | 配置严格读取；调参 journal 提交／恢复；项目层 realpath 边界与写前复校验 | 组 168–170 先红后绿；并行全量 3786/0（229.9s）；串行全量 3786/0（825.6s）；check 116/116；build --check 通过 | 0.0.104 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
 | 三：行为与可观测性 | CR-006、CR-011、CR-012、CR-009、CR-014 | 未启动 | — | — | — | — |
 | 四：安全与跨机器 | CR-013、CR-016、CR-017、CR-008、CR-015 | 未启动 | — | — | — | — |
 | 五：架构收敛 | CR-010、CR-018 | 未启动 | — | — | — | — |

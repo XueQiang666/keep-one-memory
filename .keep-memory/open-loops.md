@@ -11,9 +11,10 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 阶段一 ✅(0.0.103，fb5f212，CR-007/CR-001/CR-004 已验收且已提交未推送) → 下一步阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）（2026-12-02）
+- [ ] 阶段二 ✅(0.0.104，CR-002/CR-005/CR-003 已验收，待提交) → 下一步阶段三 CR-006→CR-011→CR-012→CR-009→CR-014（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）（2026-12-02）
 
 ## 下一步
+- （接自焦点 2026-12-02）阶段一 ✅(0.0.103，fb5f212，CR-007/CR-001/CR-004 已验收且已提交未推送) → 下一步阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）
 - （接自焦点 2026-12-02）阶段一 ✅(0.0.103，CR-007/CR-001/CR-004 已验收，提交见 git log) → 下一步阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）
 - （接自焦点 2026-12-02）阶段一 ✅(0.0.103，CR-007/CR-001/CR-004 已验收，待提交) → 下一步阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）
 - （接自焦点 2026-12-02）阶段一 CR-007/CR-001/CR-004 已修复 0.0.103（并行全量 3755/0；串行全量复验中）→ 串行通过后回填提交，再接阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）
@@ -80,7 +81,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.103（阶段一 CR-007／CR-001／CR-004 已验收，提交见 git log）；上一版本功能提交 a36b1fe 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
+- 版本 0.0.104（阶段二 CR-002／CR-005／CR-003 已验收，提交见 git log）；上一版本功能提交 a36b1fe 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）

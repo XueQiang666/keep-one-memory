@@ -12,7 +12,7 @@ import { gitBranch, gitRun } from './git.mjs';
 import { tryAcquireLock, withBestEffortLock } from './lock.mjs';
 import { firstOpenItem } from './markdown.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
-import { findProject, samePath } from './project.mjs';
+import { assertMemDirInsideRoot, findProject, samePath } from './project.mjs';
 
 // 记忆层指纹（MEMVER）：memDir 下共享工作状态的（相对路径+内容哈希）汇总哈希 + 最近修改时刻。
 // 用内容而不是 mtime：云盘同步落地会改 mtime，用 mtime 会把「同步到了」误判成「并行写入」。
@@ -427,6 +427,7 @@ export function assertVersion(proj, expected) {
 // 云盘同步回灌后他机的「写后自续」会把指纹喂平（expected == current），单靠指纹比对是 fail-open。
 // host 缺失（旧版本点文件 / 首次落盘前）按本机处理，保持向后兼容。
 export function assertVersionForWrite(proj, explicitVer) {
+  assertMemDirInsideRoot(proj.root, proj.memDir);
   const want = String(explicitVer || '').trim();
   if (!want) {
     const info = readLastVerInfo(proj);

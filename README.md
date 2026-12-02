@@ -111,6 +111,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 ```
 
 `init` 幂等：已有记忆层沿用不覆盖；项目记忆层只接受 `.keep-memory/` 或 `--dir docs/memory`。
+项目层通过符号链接／junction 解析到项目根外时一律拒收并给迁移提示；项目内合法链接仍可用。
 
 ## 记忆层结构
 

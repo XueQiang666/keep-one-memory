@@ -8,7 +8,7 @@ import { CWD, GLOBAL_HOME, KOM_HOME_EXPLICIT, TEMPLATES, exists, info, ok, today
 import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
 import { suggestHookInstall } from './hooks.mjs';
-import { MEM_DIR_RELS, findOrphanMemProject, findProject, memDirHasFiles, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
+import { MEM_DIR_RELS, assertMemDirInsideRoot, findOrphanMemProject, findProject, memDirHasFiles, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
 import { registerProject } from './registry.mjs';
 import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectAgents } from './wire.mjs';
 
@@ -93,6 +93,7 @@ export function cmdInit(args) {
   const memDir = explicitDir
     ? path.resolve(root, explicitDir)
     : (inherited ? inherited.memDir : path.resolve(root, MEM_DIR_RELS[0]));
+  assertMemDirInsideRoot(root, memDir);
   // 同根双层：两种位置都在发现范围内，同时存在时 .keep-memory 优先——另一层永远读不到。
   // 显式要新位置而旧层还在 → 拒绝并给「沿用/先移走」两条路；默认路径发现旧层 → 只点名（不阻塞修复）
   if (explicitDir) {

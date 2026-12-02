@@ -18,12 +18,53 @@ export function memRelPrefix(proj) {
   return `${path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.'}/`;
 }
 
+function realPathAllowMissing(target) {
+  const suffix = [];
+  let cur = path.resolve(target);
+  while (true) {
+    try { return path.join(fs.realpathSync(cur), ...suffix.reverse()); }
+    catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      // 悬空链接无法证明目标仍在项目内，必须 fail closed，不能按“不存在”放行。
+      let st = null;
+      try { st = fs.lstatSync(cur); } catch (lerr) { if (lerr.code !== 'ENOENT') throw lerr; }
+      if (st && st.isSymbolicLink()) throw e;
+      const parent = path.dirname(cur);
+      if (parent === cur) throw e;
+      suffix.push(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+// 项目层只允许落在项目根内；链接/junction 也必须解析到项目内。
+export function assertMemDirInsideRoot(root, memDir) {
+  let rootReal;
+  let memReal;
+  try {
+    rootReal = fs.realpathSync(root);
+    memReal = realPathAllowMissing(memDir);
+  } catch (e) {
+    throw envError(`无法校验记忆层路径边界：${memDir}\n  ${e.message}\n  请修复链接或把记忆目录迁回项目内后重试`, { cause: e });
+  }
+  const rel = path.relative(rootReal, memReal);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw envError(`拒绝项目外记忆层：${memDir} → ${memReal}（项目根 ${rootReal}）\n`
+      + '  kom 不支持项目外记忆层；请把记忆目录迁回项目内的 .keep-memory 或 docs/memory 后重试');
+  }
+  return true;
+}
+
 // 从 start 向上查找项目记忆目录（.keep-memory 优先，其次 docs/memory）
 export function findProject(start) {
   let dir = path.resolve(start);
   while (true) {
     for (const rel of MEM_DIR_RELS) {
-      if (exists(path.join(dir, rel, 'INDEX.md'))) return { root: dir, memDir: path.join(dir, rel) };
+      const memDir = path.join(dir, rel);
+      if (exists(path.join(memDir, 'INDEX.md'))) {
+        assertMemDirInsideRoot(dir, memDir);
+        return { root: dir, memDir };
+      }
     }
     // git 仓库根是项目根的上限：嵌套仓库/独立子仓库不能向上继承外层记忆层。
     // 先查记忆层再查 .git，保证仓库根自己的记忆层仍能命中；非 git 目录维持原行为。
@@ -116,6 +157,7 @@ export function findOrphanMemProject(start) {
       let isDir = false;
       try { isDir = fs.statSync(cand).isDirectory(); } catch { continue; }
       if (!isDir || exists(path.join(cand, 'INDEX.md'))) continue;
+      assertMemDirInsideRoot(dir, cand);
       candidates.push({ root: dir, memDir: cand, hasFiles: memDirHasFiles(cand) });
     }
     if (exists(path.join(dir, '.git'))) break;
