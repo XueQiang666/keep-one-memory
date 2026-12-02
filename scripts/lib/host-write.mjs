@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 
 import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, userError, writeText } from './base.mjs';
-import { copyDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { samePath } from './project.mjs';
 
 export function hostConflict(statusOrMessage, message) {
@@ -50,6 +50,9 @@ export function assertHostChangesCurrent(changes) {
           throw hostConflict(`拷贝目标在预演后变成了指向其他位置的链接，已拒绝覆盖：${change.target}`);
         }
         continue;
+      }
+      if (!current.isDirectory()) {
+        throw hostConflict(`拷贝目标被普通文件占用，已拒绝覆盖：${change.target}`);
       }
       if (!change.beforeStat || pathIdentity(change.target) !== change.beforeStat) {
         throw hostConflict(`拷贝目标在预演后被外部创建或替换，已拒绝覆盖：${change.target}`);
@@ -159,14 +162,7 @@ export function applyHostChange(change) {
   } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
   else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
   else if (change.type === 'dir-copy') {
-    const cur = lstatOrNull(change.target);
-    if (cur) {
-      // 符号链接只摘链接（rmSync 不跟随重解析点，目标内容不动）；普通目录整树清掉再铺。
-      if (cur.isSymbolicLink()) fs.rmSync(change.target, { force: true });
-      else fs.rmSync(change.target, { recursive: true, force: true });
-    }
-    fs.mkdirSync(change.target, { recursive: true });
-    copyDeliverables(change.source || SKILL_DIR, change.target);
+    copyDeliverablesAtomically(change.source || SKILL_DIR, change.target, { expectedIdentity: change.beforeStat || null });
   } else throw userError(`未知变更类型：${change.type}`);
 }
 

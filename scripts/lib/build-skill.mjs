@@ -16,7 +16,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { SKILL_DIR, fail, info, ok, readText, warn, writeText } from './base.mjs';
-import { copyDeliverables, dirManifest, listDeliverables } from './deliverable.mjs';
+import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, listDeliverables } from './deliverable.mjs';
 
 // 安装包根目录。KOM_DIST_DIR 只为自测/多副本场景留的口子（默认 <技能目录>/dist）。
 export function distPaths() {
@@ -95,13 +95,14 @@ export function invalidateDistCache() {
   distCache = null;
 }
 
-// 构建：先清目录再铺（不做增量——增量会留下仓库已删掉的旧文件，正好是 doctor 报“多余”的来源）。
+// 构建：暂存后整目录换入（不做增量——增量会留下仓库已删掉的旧文件；换入失败保留旧包）。
 export function buildSkillDist() {
   const { root, skill, manifest } = distPaths();
+  assertReadableDeliverables(SKILL_DIR);
   fs.mkdirSync(root, { recursive: true });
-  fs.rmSync(skill, { recursive: true, force: true });
-  const count = copyDeliverables(SKILL_DIR, skill);
+  copyDeliverablesAtomically(SKILL_DIR, skill);
   const scan = dirManifest(skill);
+  const count = scan.man.size;
   if (scan.unreadable.length) {
     throw new Error(`构建后仍有 ${scan.unreadable.length} 个交付物不可读：${scan.unreadable.slice(0, 4).join('、')}`);
   }

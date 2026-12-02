@@ -26,7 +26,8 @@ import {
 // 权威实现在 doctor.mjs（有逐文件清单与修复指引）；这里只要「有没有漂移」一条证据。
 function deployDrift() {
   const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return SKILL_DIR; } })();
-  const selfMan = dirManifest(SKILL_DIR).man;
+  const selfScan = dirManifest(SKILL_DIR);
+  const selfMan = selfScan.man;
   const out = [];
   for (const e of SKILL_INSTALL_DIRS) {
     const inst = path.join(TOOLS_HOME, e.dir, e.sub, 'keep-one-memory');
@@ -34,8 +35,9 @@ function deployDrift() {
     let real = null;
     try { real = fs.realpathSync(inst); } catch { /* 读不了按过期算 */ }
     if (real && real === self) continue; // junction：即时生效
-    const copyMan = dirManifest(inst).man;
-    let diffs = 0;
+    const copyScan = dirManifest(inst);
+    const copyMan = copyScan.man;
+    let diffs = selfScan.unreadable.length + copyScan.unreadable.length;
     for (const [rel, h] of selfMan) if (copyMan.get(rel) !== h) diffs++;
     for (const rel of copyMan.keys()) if (!selfMan.has(rel)) diffs++;
     if (diffs) out.push({ name: e.name, inst, diffs });

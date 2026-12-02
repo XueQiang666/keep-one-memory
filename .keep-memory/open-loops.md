@@ -11,9 +11,17 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 等用户令是否提交 0.0.102；华为码道拷贝已过期（5 处）待 install --link 重铺；通用 .agents 技能链接仍未建（2026-12-02）
+- [ ] 阶段一 ✅(0.0.103，CR-007/CR-001/CR-004 已验收，提交见 git log) → 下一步阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）（2026-12-02）
 
 ## 下一步
+- （接自焦点 2026-12-02）阶段一 ✅(0.0.103，CR-007/CR-001/CR-004 已验收，待提交) → 下一步阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）
+- （接自焦点 2026-12-02）阶段一 CR-007/CR-001/CR-004 已修复 0.0.103（并行全量 3755/0；串行全量复验中）→ 串行通过后回填提交，再接阶段二 CR-002→CR-005→CR-003（依据 docs/plan/2026-12-02-code-review.md §三/§5.2）
+- （接自焦点 2026-12-02）等用户令开工阶段一：CR-007→CR-001→CR-004；三项裁定已入卡（CR-003 fail closed、CR-015 根文件、CR-012 仅 --out -），开工令未下，代码未动
+- （接自焦点 2026-12-02）等用户令：按复审建议先修文档瑕疵（CR-005 级别与 unsetParam 覆盖面优先），再按阶段一 CR-007→CR-001→CR-004 开工；接力棒旧顺序（CR-004 在末位）以文档 5.2 为准
+- （接自焦点 2026-12-02）等待用户决定是否按审查报告 P1 批次修复（CR-007→CR-001→CR-002→CR-005→CR-003→CR-004）
+- （接自焦点 2026-12-02）等用户令是否提交 0.0.102；华为码道拷贝已过期（5 处）待 install --link 重铺；通用 .agents 技能链接仍未建
+- （接自焦点 2026-12-02）重启或刷新码道确认技能列表显示 keep-one-memory；之后可修 INDEX.md 死链与接力棒旧条目漂移
+- （接自焦点 2026-12-02）0.0.102 已提交推送（a36b1fe）；下一步可选：修 INDEX.md 死链与接力棒旧条目漂移
 - （接自焦点 2026-12-02）等用户令是否提交 0.0.101；可选下一步：脚本全表也下沉，入口再瘦身
 - （接自焦点 2026-12-02）等用户令：后续是否把仍指向仓库本体的老 junction 统一改挂 dist/skill；或继续日常迭代（既有两条告警：INDEX.md 死链、接力棒旧条目漂移）
 - （接自焦点 2026-12-01）等用户确认 0.0.100 是否提交推送；后续可考虑把已指向仓库本体的老 junction 统一改挂 dist/skill
@@ -71,7 +79,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.92（K-D01–K-D03 已落地）；上一版本功能提交 e8c6d90 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
+- 版本 0.0.103（阶段一 CR-007／CR-001／CR-004 已验收，提交见 git log）；上一版本功能提交 a36b1fe 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）

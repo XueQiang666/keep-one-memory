@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { readText } from './base.mjs';
+import { readText, SKILL_DIR, userError } from './base.mjs';
+import { samePath } from './project.mjs';
 
 // 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
 // 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
@@ -26,11 +27,18 @@ export function isDeliverable(rel) {
 // 不可读的交付物必须显式上报（Q1-01）：静默漏计会让「拷贝过期 / 多余」的比对结果失真，
 // 也会把「读不到」伪装成「内容一致」。调用方按 unreadable 计入失败。
 export function dirManifest(root) {
+  return scanDeliverables(root, { hash: true });
+}
+
+// 清单与拷贝共用一个遍历器：目录失败也必须是显式证据，不能伪装成空目录。
+function scanDeliverables(root, { hash }) {
   const man = new Map();
+  const files = [];
   const unreadable = [];
   const walk = (dir, rel) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { unreadable.push(rel || '.'); return; }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const e of entries) {
       const p = path.join(dir, e.name);
@@ -38,16 +46,25 @@ export function dirManifest(root) {
       if (e.isDirectory()) {
         if (!rel && !DELIVERABLE_DIRS.has(e.name)) continue;
         walk(p, r);
-      } else if (e.isFile()) {
-        if (!isDeliverable(r)) continue;
+      } else if (e.isFile() && isDeliverable(r)) {
+        files.push(r);
+        if (!hash) continue;
         const c = readText(p);
-        if (c == null) { unreadable.push(r); continue; }
-        man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
+        if (c == null) unreadable.push(r);
+        else man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
       }
     }
   };
   walk(root, '');
-  return { man, unreadable };
+  return { man, files, unreadable };
+}
+
+export function assertReadableDeliverables(root) {
+  const scan = dirManifest(root);
+  if (scan.unreadable.length) {
+    throw new Error(`交付物无法完整读取：${root}（${scan.unreadable.slice(0, 4).join('、')}${scan.unreadable.length > 4 ? ' …' : ''}）`);
+  }
+  return scan;
 }
 
 // 两份清单是否完全一致（含「都读得全」这一条）：读不全就不算一致，
@@ -62,22 +79,80 @@ export function manifestsEqual(a, b) {
 
 // 交付物相对路径清单（POSIX 分隔符），顺序稳定，便于日志与断言。
 export function listDeliverables(root) {
-  const out = [];
-  const walk = (dir, rel) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (!rel && !DELIVERABLE_DIRS.has(e.name)) continue;
-        walk(p, r);
-      } else if (e.isFile() && isDeliverable(r)) out.push(r);
+  const scan = scanDeliverables(root, { hash: false });
+  if (scan.unreadable.length) {
+    throw new Error(`交付物目录无法完整读取：${root}（${scan.unreadable.slice(0, 4).join('、')}${scan.unreadable.length > 4 ? ' …' : ''}）`);
+  }
+  return scan.files;
+}
+
+// 直接安装与控制台共用的目标保护：普通文件、用户目录和外站链接都不可覆盖。
+export function assertSkillCopyTarget(source, target, expectedIdentity = null) {
+  let lst = null;
+  try { lst = fs.lstatSync(target); }
+  catch (err) { if (err.code !== 'ENOENT') throw err; }
+  if (!lst) return null;
+  if (lst.isSymbolicLink()) {
+    let real = null;
+    try { real = fs.realpathSync(target); } catch { /* 悬空自有链接允许替换 */ }
+    const sourceReal = (() => { try { return fs.realpathSync(source); } catch { return path.resolve(source); } })();
+    const self = (() => { try { return fs.realpathSync(SKILL_DIR); } catch { return path.resolve(SKILL_DIR); } })();
+    if (real && !samePath(real, sourceReal) && !samePath(real, self)) {
+      throw userError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
     }
-  };
-  walk(root, '');
-  return out;
+    return lst;
+  }
+  if (!lst.isDirectory()) throw userError(`技能路径被普通文件占用，拒绝覆盖：${target}`);
+  const scan = dirManifest(target);
+  if (scan.unreadable.length) throw userError(`目标拷贝存在不可读内容，拒绝覆盖：${target}`);
+  if (!scan.man.has('scripts/kom.mjs')) throw userError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
+  if (expectedIdentity && pathIdentity(target) !== expectedIdentity) {
+    throw userError(`拷贝目标在预演后被外部创建或替换，拒绝覆盖：${target}`);
+  }
+  return lst;
+}
+
+function pathIdentity(target) {
+  const st = fs.lstatSync(target);
+  return `${st.dev}:${st.ino}:${st.mtimeMs}`;
+}
+
+// 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。
+export function copyDeliverablesAtomically(source, target, opts = {}) {
+  assertReadableDeliverables(source);
+  assertSkillCopyTarget(source, target, opts.expectedIdentity);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const stage = fs.mkdtempSync(path.join(path.dirname(target), `.${path.basename(target)}-staging-`));
+  const backup = `${stage}.old`;
+  let movedOld = false;
+  let installed = false;
+  try {
+    copyDeliverables(source, stage);
+    const src = dirManifest(source);
+    if (!manifestsEqual(src, dirManifest(stage))) throw new Error(`暂存拷贝校验失败：${target}`);
+    // 暂存期间目标可能被替换，换入前必须重新过同一道所有权与身份检查。
+    const hadTarget = !!assertSkillCopyTarget(source, target, opts.expectedIdentity);
+    if (hadTarget) {
+      fs.renameSync(target, backup);
+      movedOld = true;
+    }
+    try {
+      fs.renameSync(stage, target);
+      installed = true;
+    } catch (err) {
+      if (movedOld) {
+        try { fs.renameSync(backup, target); movedOld = false; }
+        catch (restoreErr) { err.message += `；恢复旧副本失败，保留在 ${backup}：${restoreErr.message}`; }
+      }
+      throw err;
+    }
+  } finally {
+    try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* 尽力清理 */ }
+    if (installed && movedOld) {
+      try { fs.rmSync(backup, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch { /* 新副本已生效，备份只占磁盘 */ }
+    }
+  }
+  return target;
 }
 
 // 只把交付物铺到目标目录：宿主技能目录里多出来的仓库文件（docs、.git、测试样例）

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
-import { copyDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir, distState } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 
@@ -73,7 +73,18 @@ function inspectSkillPath(e, target, installed) {
     return { tone: 'ok', label: '已链接', detail: 'junction 指向标准安装包 dist/skill', path: target };
   }
   if (!lst.isSymbolicLink()) {
-    const same = manifestsEqual(dirManifest(src.dir), dirManifest(target));
+    if (!lst.isDirectory()) {
+      return { tone: 'bad', label: '路径被文件占用', detail: '技能路径是普通文件，拒绝删除或覆盖', path: target };
+    }
+    const sourceScan = dirManifest(src.dir);
+    const targetScan = dirManifest(target);
+    if (sourceScan.unreadable.length || targetScan.unreadable.length) {
+      return { tone: 'bad', label: '无法校验', detail: '交付物或安装点存在不可读内容，拒绝自动覆盖', path: target };
+    }
+    if (!targetScan.man.has('scripts/kom.mjs')) {
+      return { tone: 'bad', label: '非自有目录', detail: '目标目录不是 keep-one-memory 的拷贝，拒绝覆盖', path: target };
+    }
+    const same = manifestsEqual(sourceScan, targetScan);
     return same
       ? { tone: 'ok', label: '拷贝一致', detail: mode === 'copy' ? '真实目录拷贝与当前仓库交付物一致' : '普通拷贝与当前仓库交付物一致', path: target }
       : { tone: 'warn', label: '拷贝过期', detail: '普通拷贝与当前仓库存在差异', path: target };
@@ -174,28 +185,7 @@ export function applySkillLink(e, target = skillTarget(e)) {
 // 旧版本拷贝（整目录重铺）。只认这三种，用户自己的目录/其他链接一律拒绝覆盖。
 export function applySkillCopy(e, target = skillTarget(e)) {
   if (!target) throw invariantError('未发现可接入的技能目录');
-  const src = skillSourceInfo();
-  let lst = null;
-  try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
-  if (lst) {
-    if (lst.isSymbolicLink()) {
-      let real = null;
-      try { real = fs.realpathSync(target); } catch { /* 悬空自有链接也允许替换 */ }
-      if (real && !samePath(real, src.self) && !(src.packaged && samePath(real, src.real))) {
-        throw invariantError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
-      }
-      fs.rmSync(target, { force: true });
-    } else if (lst.isDirectory()) {
-      const man = dirManifest(target).man;
-      if (!man.has('scripts/kom.mjs')) throw invariantError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
-      fs.rmSync(target, { recursive: true, force: true });
-    } else {
-      throw invariantError(`技能路径被同名文件占用，拒绝覆盖：${target}`);
-    }
-  }
-  fs.mkdirSync(target, { recursive: true });
-  copyDeliverables(src.dir, target);
-  return target;
+  return copyDeliverablesAtomically(skillSourceInfo().dir, target);
 }
 
 function skillUnlinkAt(e, target) {
@@ -305,6 +295,7 @@ export function cmdInstall(args) {
   // 安装源先说清楚：dist 新鲜就装标准包，否则退回整仓筛交付物（旧行为）。
   // 写在这里而不是 --link 里，是因为拷贝计划/控制台也走同一个源，说一次就够。
   const source = skillSourceInfo();
+  assertReadableDeliverables(source.dir);
   if (source.packaged) {
     const st = distState();
     info(`安装源：${source.dir}（标准安装包，${st.meta.count} 个交付物 · v${st.meta.version}）`);
@@ -331,7 +322,12 @@ export function cmdInstall(args) {
   // 3) 可选：技能目录链接（--link）
   if (args.flags.link) {
     console.log('# 技能目录链接（--link）');
-    printLinkRows(linkSkillDirs(args), dry);
+    const rows = linkSkillDirs(args);
+    printLinkRows(rows, dry);
+    const failed = rows.filter(row => row.state === 'failed');
+    if (failed.length) {
+      throw invariantError(`${failed.length} 个技能目标接入失败：${failed.map(row => row.target).join('、')}`);
+    }
   } else {
     info('未加 --link：技能目录需自行放/链接到编辑器的 skills 目录（见 README「安装」）');
   }
