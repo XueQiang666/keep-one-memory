@@ -91,7 +91,7 @@ export function listDeliverables(root) {
 }
 
 // 直接安装与控制台共用的目标保护：普通文件、用户目录和外站链接都不可覆盖。
-export function assertSkillCopyTarget(source, target, expectedIdentity = null) {
+export function assertSkillCopyTarget(source, target, expectedIdentity = null, { allowIncomplete = false } = {}) {
   let lst = null;
   try { lst = fs.lstatSync(target); }
   catch (err) { if (err.code !== 'ENOENT') throw err; }
@@ -109,7 +109,8 @@ export function assertSkillCopyTarget(source, target, expectedIdentity = null) {
   if (!lst.isDirectory()) throw userError(`技能路径被普通文件占用，拒绝覆盖：${target}`);
   const scan = dirManifest(target);
   if (scan.unreadable.length) throw userError(`目标拷贝存在不可读内容，拒绝覆盖：${target}`);
-  if (!scan.man.has('scripts/kom.mjs')) throw userError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
+  // build 重建自身损坏的 dist 时允许缺 scripts/kom.mjs；install 仍要求完整指纹。
+  if (!allowIncomplete && !scan.man.has('scripts/kom.mjs')) throw userError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
   if (expectedIdentity && pathIdentity(target) !== expectedIdentity) {
     throw userError(`拷贝目标在预演后被外部创建或替换，拒绝覆盖：${target}`);
   }
@@ -124,7 +125,7 @@ function pathIdentity(target) {
 // 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。
 export function copyDeliverablesAtomically(source, target, opts = {}) {
   assertReadableDeliverables(source);
-  assertSkillCopyTarget(source, target, opts.expectedIdentity);
+  assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const stage = fs.mkdtempSync(path.join(path.dirname(target), `.${path.basename(target)}-staging-`));
   const backup = `${stage}.old`;
@@ -135,7 +136,7 @@ export function copyDeliverablesAtomically(source, target, opts = {}) {
     const src = dirManifest(source);
     if (!manifestsEqual(src, dirManifest(stage))) throw new Error(`暂存拷贝校验失败：${target}`);
     // 暂存期间目标可能被替换，换入前必须重新过同一道所有权与身份检查。
-    const hadTarget = !!assertSkillCopyTarget(source, target, opts.expectedIdentity);
+    const hadTarget = !!assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
     if (hadTarget) {
       fs.renameSync(target, backup);
       movedOld = true;

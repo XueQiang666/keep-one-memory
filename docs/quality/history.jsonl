@@ -78,3 +78,4 @@
 {"version":"0.0.105","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"阶段三行为正确性与可观测性"}
 {"version":"0.0.106","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"阶段四安全与跨机器加固"}
 {"version":"0.0.107","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"阶段五架构收敛与部署检查"}
+{"version":"0.0.108","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"复审修复：终端净化、部署诊断、dist 重建与回执校验"}

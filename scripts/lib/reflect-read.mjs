@@ -42,8 +42,8 @@ function missLinesIn(proj, days, scan = null) {
   for (const f of scanned) {
     const md = readText(path.join(logDir, f));
     // 与快照类同口径（CR-009）：目录里列出的文件读不到也要计数，不能当成零条 miss。
-    // 文件名供汇总去重：同一份日志会被缺词路径也扫一次。解析逻辑与上一条同。
-    if (!md) {
+    // readText 返回 null 只表示读失败；空文件是合法的零条日志，不算不可读。
+    if (md === null) {
       if (scan) {
         scan.unreadable = (scan.unreadable || 0) + 1;
         (scan.unreadableFiles ||= []).push(f);

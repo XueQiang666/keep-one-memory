@@ -57,6 +57,12 @@ function readRecords(file) {
   }).filter(Boolean);
 }
 
+// 审批回执专用：必须带非空 file/hash 才算一条证明（CR-015 复审修复）。
+// 待审队列仍用通用 readRecords（队列行在批准前没有 hash）。
+function readApprovalRecords(file) {
+  return readRecords(file).filter(r => typeof r.file === 'string' && r.file && typeof r.hash === 'string' && r.hash);
+}
+
 function writeRecords(file, rows) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeText(file, rows.length ? `${rows.map(r => JSON.stringify(r)).join('\n')}\n` : '');
@@ -72,11 +78,11 @@ export function ensurePrefApprovalsMigrated() {
     if (!exists(marker) && exists(root)) writeText(marker, `${JSON.stringify({ migratedAt: new Date().toISOString(), reason: 'root-already-present' })}\n`);
     return;
   }
-  const base = readRecords(root);
+  const base = readApprovalRecords(root);
   const seen = new Set(base.map(r => `${r.file}|${r.hash}`));
-  for (const row of readRecords(legacy)) {
+  for (const row of readApprovalRecords(legacy)) {
     const key = `${row.file}|${row.hash}`;
-    if (!key.includes('undefined') && !seen.has(key)) { seen.add(key); base.push(row); }
+    if (!seen.has(key)) { seen.add(key); base.push(row); }
   }
   writeRecords(root, base);
   try { fs.rmSync(legacy, { force: true }); } catch { /* 删不掉旧文件不影响新文件生效 */ }
@@ -190,7 +196,7 @@ async function approvePref(id) {
   if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) throw userError('待审条目在确认期间已变化，请重新查看');
   const entry = current.entry;
   appendPrefEntry(current.file, entry, current.sec);
-  writeRecords(PREF_APPROVALS_FILE(), [...readRecords(PREF_APPROVALS_FILE()), {
+  writeRecords(PREF_APPROVALS_FILE(), [...readApprovalRecords(PREF_APPROVALS_FILE()), {
     id, file: current.file, hash: prefHash(entry), host: hostId(),
     approvedAt: new Date().toISOString(), sourceProject: current.sourceProject,
   }]);

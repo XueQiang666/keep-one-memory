@@ -177,10 +177,6 @@ function deploymentSection(r) {
   const renderInstall = (label, inst, mode, st) => {
     if (!st || st.label === '未安装' || st.label === '待链接' || st.label === '待拷贝') return;
     if (st.label === '已链接') {
-      if (mode === 'copy') {
-        r.bad(`${label}：${inst} 是 junction，但该宿主只扫描真实目录（Dirent.isDirectory() 对它为 false），技能列表里不会出现 → 删除后重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`);
-        return;
-      }
       if (st.real && samePath(st.real, self)) {
         r.ok(`${label}：junction/本体 → 仓库内容即时生效`);
       } else if (st.real && fromDist && samePath(st.real, baseReal)) {
@@ -217,7 +213,11 @@ function deploymentSection(r) {
       r.bad(`${label}：${inst} 缺 scripts/kom.mjs，安装不完整`);
       return;
     }
-    // 拷贝过期 / 指向其他目录：都是「装了但与当前交付物不一致」，按同一口径报告差异。
+    if (st.label === '指向其他目录') {
+      r.bad(`${label}：${inst} 是链接指向其他目录（${st.real || '无法解析'}），不是 keep-one-memory 的拷贝或 junction → 保留不动；确认不再需要后手工删除，再执行 kom install --link`);
+      return;
+    }
+    // 拷贝过期：装了但与当前交付物不一致，按差异报告。
     const diffs = st.diffs || [];
     r.bad(`${label}：${inst} 是普通拷贝且已过期（与仓库差异 ${diffs.length} 处：${diffs.slice(0, 4).join('、')}${diffs.length > 4 ? ' …' : ''}）`);
     r.info(`修复：${deployFix(inst, mode)}`);

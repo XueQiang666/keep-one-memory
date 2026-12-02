@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, editorInstalled, editorSkillTargets } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
-import { skillSourceDir, distState } from './build-skill.mjs';
+import { skillSourceDir } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 
 // 技能接入方式：link（junction，即时生效）/ copy（真实目录拷贝）。
@@ -132,12 +132,13 @@ export function inspectDeploymentRows() {
 }
 
 // 统一修复建议（CR-010）：copy 宿主只给拷贝命令，link 宿主才给 junction 命令。
-export function deployFix(target, mode = 'link') {
-  const p = target && target.path ? target.path : target;
+// 「指向其他目录」是所有权问题：不能靠 mklink 覆盖，必须人工确认后删除再重装。
+export function deployFix(target, mode = 'link', label = '') {
+  if (label === '指向其他目录') {
+    return `保留不动；确认不再需要后手工删除，再执行 kom install --link`;
+  }
   if (mode === 'copy') {
     return `重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`;
   }
-  return `删除该目录后重建 junction：cmd /c mklink /J "${p || '<目标>'}" "${SKILL_DIR}"`;
+  return `删除该目录后重建 junction：cmd /c mklink /J "${target || '<目标>'}" "${SKILL_DIR}"`;
 }
-
-export { distState };

@@ -121,6 +121,11 @@ import { cmdTidy } from './lib/tidy.mjs';
 import { cmdUi } from './lib/ui.mjs';
 import { cmdConsole } from './lib/console.mjs';
 import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
+import { installTerminalGuard } from './lib/terminal.mjs';
+
+// 全命令统一终端净化（CR-016 复审修复）：argv 解析或错误输出之前就装上，
+// 覆盖 console.* 与 process.stdout/stderr 的所有直接写入。
+installTerminalGuard();
 
 const argv = process.argv.slice(2);
 // 用法查询先于严格解析拦截：--help 被当未知开关拒收（退出 1）会逼人翻源码

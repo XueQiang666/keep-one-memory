@@ -239,7 +239,8 @@ export function findMissingTerms(proj, scan = null) {
     const md = readText(path.join(logDir, f));
     // 目录里列出的文件读不到（权限/占用）不是「不存在」：计入 unreadable（CR-009 直读类路径）。
     // 同时留下文件名：日志会被缺词与漏检两条路径各读一次，汇总时必须去重，不能算成两份。
-    if (!md) {
+    // readText 返回 null 才表示读失败；空文件是合法的零条日志，不算不可读。
+    if (md === null) {
       if (scan) {
         scan.unreadable = (scan.unreadable || 0) + 1;
         (scan.unreadableFiles ||= []).push(f);

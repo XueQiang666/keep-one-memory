@@ -160,7 +160,7 @@ const ruleDeploy = (ev) => ev.deploy.map(d => ({
   id: 'IMP-DEPLOY',
   title: `${d.name} 部署未生效：${d.label}`,
   evidence: `共享部署检查：${d.inst} 状态=${d.label}${d.diffs ? `，与仓库 manifest 差异 ${d.diffs} 处` : ''}`,
-  action: deployFix(d.inst, d.mode),
+  action: deployFix(d.inst, d.mode, d.label),
   accept: 'kom doctor 输出无该安装点的未生效告警',
   rollback: '—（部署修复无回滚需求）',
 }));
