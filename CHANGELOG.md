@@ -3,6 +3,21 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.102 — 2026-12-02
+
+### 新增：Step Code 宿主接入
+
+- **为什么**：StepFun Step Code 桌面版把全局指令与用户级技能都放在 `~/.stepcode/agent` 下，
+  注册表没有这一行时，`kom wire` / `install --link` / `kom doctor` 都不会维护它。
+- **接入**：注册表新增 `dir: '.stepcode'`、`file: '.stepcode/agent/AGENTS.md'`、`skillSub: 'agent/skills'`。
+  内核先读 agentDir 下的 `AGENTS.md` 作为全局上下文，用户级技能从 `agent/skills` 自动发现。
+- **安装形态**：内核枚举技能目录时对符号链接改用 `statSync` 兜底，junction 可直接用，不需要码道式目录拷贝。
+  它还会自动扫描 `~/.agents/skills` 与 `~/.claude/skills`，通用入口装过的技能同样可见。
+- **hooks**：没有文件式 hooks 配置，等价自动化只能由扩展的 `tool_call` / `tool_result` / `input`
+  事件实现；本次不接，`hook --target` 清单不变。
+- **文档与自测**：README 中英与 `references/command-reference.md` 同步；组 A 新增「wire 写入
+  `~/.stepcode/agent/AGENTS.md`」的回归断言。
+
 ## 0.0.101 — 2026-12-02
 
 ### 优化：SKILL.md 入口结构（细节下沉 references）

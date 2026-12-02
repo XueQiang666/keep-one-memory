@@ -130,6 +130,16 @@ function G2() {
   }
 
   {
+    // Step Code：全局入口在 agent 子目录（~/.stepcode/agent/AGENTS.md），wire 要能自动建文件
+    const s = sandbox();
+    fs.mkdirSync(path.join(s.tools, '.stepcode', 'agent'), { recursive: true });
+    kom(['init', '--global'], s);
+    kom(['wire'], s);
+    const md = read(path.join(s.tools, '.stepcode', 'agent', 'AGENTS.md')) || '';
+    assert('wire 写入 Step Code agent/AGENTS.md 指针', md.includes('keep-one-memory:start') && md.includes('收尾要写'), md.slice(0, 200));
+  }
+
+  {
     // 目录也不存在 → 不创建（不给未安装的编辑器留文件）
     const s = sandbox();
     editorFiles(s);

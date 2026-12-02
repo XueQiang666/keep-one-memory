@@ -18,6 +18,7 @@
 ~/.codex/skills/keep-one-memory       # Codex CLI
 ~/.dsh/skills/keep-one-memory         # DSH（也可使用公共 ~/.agents/skills）
 ~/.codearts/skills/keep-one-memory    # 华为码道（CodeArts）
+~/.stepcode/agent/skills/keep-one-memory  # Step Code
 ```
 
 Windows 建议用 junction 指向安装目录，而不是手工复制整仓——`kom doctor` 会逐文件比对安装点与基准；
@@ -44,7 +45,8 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
 `~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`、`~/.codebuddy/rules/RULE.mdc`、
-`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.catpaw/AGENTS.md`、`~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
+`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.catpaw/AGENTS.md`、`~/.dsh/AGENTS.md`、
+`~/.stepcode/agent/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
 最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
 只有 `~/.agents/` 这条读得到。DSH 同时扫描 `~/.dsh/skills` 与 `~/.agents/skills`；公共 Agent 已有有效技能链接时，
 控制台不会重复提示建立 DSH 用户级链接。
@@ -56,6 +58,13 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 的已安装列表过滤掉，拷贝后若仍不显示，用客户端「技能与规则 → 导入」走一次官方登记。
 官方文档中的 `~/.codeartsdoer/skills` 属于 IDE/CLI 变体，桌面版不读取。当前未发现读取全局
 `AGENTS.md` 的代码路径，因此只做技能接入与修复，不写全局指针。
+
+Step Code（StepFun 桌面版）的 agent 根是 `~/.stepcode/agent`：全局指令读
+`~/.stepcode/agent/AGENTS.md`，用户级技能目录是 `~/.stepcode/agent/skills`。junction 可直接使用——
+内核枚举目录时会对符号链接目录改用 `stat` 兜底，不像码道只认真实目录。它还会自动扫描
+`~/.agents/skills` 与 `~/.claude/skills`，所以通用入口装过的技能也能看到。当前没有文件式 hooks
+配置，等价的自动化只能由扩展的 `tool_call` / `tool_result` / `input` 事件实现，因此 kom 只做
+指针与技能接入，不伪造 hook。
 
 美团妙手使用稳定规则入口 `~/.catpaw/AGENTS.md`，技能链接自动写入每个已登录账号的
 `~/.meituan-catpaw/<scope>/skills/keep-one-memory`。`kom hook install --target=miaoshou` 安装并启用

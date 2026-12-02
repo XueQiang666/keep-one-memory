@@ -19,6 +19,7 @@ Place this repository as a skill in your host's skills directory, preferably nam
 ~/.claude/skills/keep-one-memory      # Claude Code
 ~/.zcode/skills/keep-one-memory       # ZCode
 ~/.codex/skills/keep-one-memory       # Codex CLI
+~/.stepcode/agent/skills/keep-one-memory  # Step Code
 ```
 
 On Windows, prefer a junction to the repository instead of a copy — `kom doctor` compares
@@ -32,9 +33,17 @@ Then `kom wire` writes the "read global memory first" pointer into installed edi
 user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 `~/.zcode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md`,
 `~/.qwenworkcn/QWEN.md`, `~/.codebuddy/rules/RULE.mdc`, `~/.qoder-cn/AGENTS.md`,
-`~/.kimi-code/AGENTS.md`, `~/.catpaw/AGENTS.md`, `~/.agents/AGENTS.md`). An existing directory counts as installed.
+`~/.kimi-code/AGENTS.md`, `~/.catpaw/AGENTS.md`, `~/.stepcode/agent/AGENTS.md`,
+`~/.agents/AGENTS.md`). An existing directory counts as installed.
 The last one is the cross-tool entry: hosts that keep their brand directory in a product-private
 path and rewrite it on every launch (Kimi desktop) can only read `~/.agents/`.
+
+Step Code (StepFun desktop) keeps its agent root at `~/.stepcode/agent`: it reads
+`~/.stepcode/agent/AGENTS.md` as global instructions and discovers user skills under
+`~/.stepcode/agent/skills`. Junctions work there — the kernel falls back to `stat` for symlinked
+directories — and it also scans `~/.agents/skills` and `~/.claude/skills`. It has no file-based
+hooks configuration; equivalent automation would require a `tool_call` / `tool_result` / `input`
+extension, so kom only wires the pointer and skill directory.
 
 Meituan MiaoShou uses `~/.catpaw/AGENTS.md` as its stable rule entry and discovers each account's
 `~/.meituan-catpaw/<scope>/skills/keep-one-memory`. `kom hook install --target=miaoshou` installs and enables

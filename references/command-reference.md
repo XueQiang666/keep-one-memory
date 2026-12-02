@@ -78,6 +78,13 @@ cmd /c mklink /J "%DAIMON_SKILLS_ROOT%\keep-one-memory" "D:\path\to\keep-one-mem
 不碰 Desktop 内部 `catdesk-session-hooks.json`。仅有账号目录、尚未生成 `~/.catpaw` 时，控制台与 `install --link`
 仍识别妙手并建立稳定规则入口。
 
+**Step Code（StepFun 桌面版）走普通链接形状。** agent 根是 `~/.stepcode/agent`：全局指令读
+`~/.stepcode/agent/AGENTS.md`，技能目标是 `~/.stepcode/agent/skills/keep-one-memory`
+（注册表 `skillSub: agent/skills`）。内核枚举技能目录时对符号链接改用 `statSync` 兜底，所以 junction
+可直接用，不像码道必须真实目录拷贝；它还自动扫描 `~/.agents/skills` 与 `~/.claude/skills`。当前没有
+文件式 hooks 配置，等价的自动化只能由扩展的 `tool_call` / `tool_result` / `input` 事件实现，`hook`
+目标清单不含它。
+
 ## 开场与健康度
 
 | 命令 | 说明 |

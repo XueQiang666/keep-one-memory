@@ -106,6 +106,12 @@ export const EDITOR_REGISTRY = [
   // 官方文档里的 ~/.codeartsdoer/skills 属于 IDE / CLI 变体，桌面版不读，不再登记成备选根
   // （备选根会让「只有旧路径有链接」被误判成已接入）。当前版本也没有全局 AGENTS.md 入口。
   { name: '华为码道', dir: '.codearts', file: null, skillSub: 'skills', skillMode: 'copy' },
+  // Step Code（StepFun 桌面版）：agent 根 ~/.stepcode/agent，内核先读 agentDir 下的
+  // AGENTS.md 作为全局指令；用户级技能目录是 agent/skills（DefaultResourceLoader 自动发现），
+  // 另外还会扫 ~/.agents/skills 与 ~/.claude/skills。它没有文件式 hooks 配置，等价自动化只能
+  // 由扩展的 tool_call / tool_result / input 事件实现，所以这里只接指针与技能。
+  // junction 可用：内核 readdir 的 Dirent 对符号链接目录改用 statSync 兜底（与码道不同）。
+  { name: 'Step Code', dir: '.stepcode', file: '.stepcode/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'agent/skills' },
   // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
   // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
   // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的
