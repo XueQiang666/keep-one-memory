@@ -71,10 +71,23 @@ if (EDITOR_HOOK_LINK_PROBLEM) throw invariantError(`宿主注册表错配：${ED
 
 const DSH_HOOK_PLUGIN = '@deepseek-ai/dsh-hooks-claude-code';
 
-const KOM_CMD_RE = /kom\.mjs['"]?\s+boot\b[^\n]*--format=(?:json|plain)\s*$/;
+// 命令形态只认安装器当前生成的精确参数集（CR-006）：
+//   boot    [--entry=<已知宿主>] --format=json|plain
+//   capture [--entry=<已知宿主>] --hook
+// 可选 --entry 是为旧版（0.0.79 之前）装下的 hook 留迁移路径；用户在 boot 之后加 --cwd 等任何
+// 参数都视为自定义命令，安装/卸载/status 一律不碰。宽正则 `[^\n]*--format` 会把自定义命令
+// 当成 kom 的删掉，注释与行为曾经相反。
+const HOOK_ENTRY_IDS = HOOK_TARGETS
+  .map(t => String(t.id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|');
+const KOM_CMD_RE = new RegExp(
+  `kom\\.mjs['"]?\\s+boot\\s+(?:--entry=(${HOOK_ENTRY_IDS})\\s+)?--format=(?:json|plain)\\s*$`,
+);
 // 散场取证：SessionEnd 调 capture --hook（读 stdin 的 cwd，记「这一场没写日志」）。
 // SessionEnd 不能阻塞也不能唤醒模型，所以输出一概不依赖宿主展示——证据落 pending，下一次开场点名。
-const CAPTURE_CMD_RE = /kom\.mjs['"]?\s+capture\b[^\n]*--hook\s*$/;
+const CAPTURE_CMD_RE = new RegExp(
+  `kom\\.mjs['"]?\\s+capture\\s+(?:--entry=(${HOOK_ENTRY_IDS})\\s+)?--hook\\s*$`,
+);
 
 // 存在性必须 realpath：accessSync 对悬空 junction 返回成功（0.0.39 的同款坑）。
 function pathUsable(p) {

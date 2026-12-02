@@ -385,11 +385,10 @@ export function cmdUi(args) {
   const defaultOut = path.join(proj.memDir, 'local', 'reports', `kom-ui-${todayStr()}.html`);
   let target = outArg === '-' ? '-' : path.resolve(outArg || defaultOut);
 
+  // 只读契约（CR-012）：只允许把面板打到 stdout；默认产物、项目内外的任何路径都拒绝，
+  // 不再用「默认产物在记忆层内」做条件——项目外路径同样是一次文件写入。
   if (readonly && target !== '-') {
-    const inside = target === path.resolve(proj.memDir) || target.startsWith(`${path.resolve(proj.memDir)}${path.sep}`);
-    if (inside) {
-      throw userError('KOM_READ_ONLY=1：ui 默认产物在记忆层内，只读模式请用 --out 指到项目外（或 --out - 打 stdout）');
-    }
+    throw userError('KOM_READ_ONLY=1：ui 只读模式只允许 --out -（输出到 stdout），不写任何文件');
   }
 
   const t0 = Date.now();

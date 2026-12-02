@@ -62,7 +62,11 @@ export function enumerateEntries(proj, scan = null, snapshot = null) {
   let files = 0;
   for (const f of LIFECYCLE_SCAN_FILES) {
     const md = snapshot ? snapshot.text(f) : readText(path.join(proj.memDir, f));
-    if (md == null) continue;
+    if (md == null) {
+      // 读取失败与「文件不存在」分开计数（CR-009）：快照的 unreadable 只在真错误时为真。
+      if (scan && snapshot && snapshot.unreadable(f)) scan.unreadable = (scan.unreadable || 0) + 1;
+      continue;
+    }
     files++;
     if (scan) scan.files++;
     const units = snapshot ? snapshot.units(f) : searchUnits(md, { adr: f === 'decisions.md' });

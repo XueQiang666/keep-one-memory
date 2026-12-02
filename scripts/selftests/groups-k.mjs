@@ -1164,14 +1164,14 @@ function G95() {
   const html3 = fs.existsSync(out3) ? fs.readFileSync(out3, 'utf8') : '';
   assertIncludes('O5 空项目说明无记录', html3, '无记录');
 
-  // 只读模式：缺省路径在 memDir 内 → 拒收；显式到外部 → 放行
+  // 只读模式：只允许 --out -（stdout）；缺省与显式路径一律拒收（CR-012 owner 裁定）
   const ro = kom(['ui'], s, { env: { KOM_READ_ONLY: '1' } });
   assert('O5 只读缺省拒收', ro.code === 1, ro.out + ro.err);
-  assertIncludes('O5 只读提示 --out', ro.err, '--out');
+  assertIncludes('O5 只读提示 --out -', ro.err, '--out -');
   const roOut = path.join(s.dir, 'ro.html');
   const ro2 = kom(['ui', '--out', roOut], s, { env: { KOM_READ_ONLY: '1' } });
-  assert('O5 只读显式外部放行', ro2.code === 0, ro2.out + ro2.err);
-  assert('O5 只读产物落盘', fs.existsSync(roOut));
+  assert('O5 只读显式外部也拒收', ro2.code === 1, ro2.out + ro2.err);
+  assert('O5 只读不落盘', !fs.existsSync(roOut));
 
   // help 可见
   assertIncludes('O5 help 有 ui', kom(['--help'], s).out, 'kom ui');

@@ -16,17 +16,26 @@ import { scanEntryLifecycle, formatLifecycleSection } from "./lifecycle.mjs";
 import { findMissLedger, REFLECT_SCAN_FILES } from "./reflect-read.mjs";
 import { buildReflectSnapshot, findDuplicateGroups, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
 
-function scanLine(scan, missDays, life = null) {
+function scanLine(scan, missDays, life = null, unreadable = null) {
   if (!scan) return null;
   const z = { files: 0, entries: 0 };
   const b = { dup: z, stale: z, missing: z, miss: z, cold: z, ...scan };
+  const failed = unreadable || { files: [], logs: [] };
+  const badTotal = failed.files.length + failed.logs.length;
+  const bad = badTotal > 0
+    ? ` · 读取失败 ${badTotal} 文件`
+      + (badTotal
+        ? `（${[...failed.files, ...failed.logs.map(f => `日志 ${f}`)].join('、')}）`
+        : '')
+    : '';
   return `扫描量：重复结论 ${b.dup.files} 文件/${b.dup.entries} 条目 · 老化 ${b.stale.files} 文件/${b.stale.entries} 条目`
     + ` · 缺词 ${b.missing.files} 日报/${b.missing.entries} 术语 · 漏检近 ${missDays} 天 ${b.miss.files} 日报/${b.miss.entries} 条 miss`
     + (b.miss.autoPending ? `（含自动起账待裁决 ${b.miss.autoPending}）` : '')
     + (b.cold && (b.cold.files || b.cold.entries) ? ` · 冷条目 ${b.cold.files} 文件/${b.cold.entries} 条目` : '')
     + (b.supersede ? ` · supersedes ${b.supersede.files} 文件/${b.supersede.entries} 单元` : '')
     + (b.global ? ` · 全局时效 ${b.global.files} 文件/${b.global.entries} 条目` : '')
-    + (life ? ` · 冷阈值 ${life.coldDays} 天` : '');
+    + (life ? ` · 冷阈值 ${life.coldDays} 天` : '')
+    + bad;
 }
 
 function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { total: 0, top: [] }, scan = null, limits = {}) {
@@ -36,8 +45,16 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
   const learnedSkipped = (missing && missing.learnedSkipped) || 0;
   const gaps = limits.supersede || [];
   const lines = [`# kom reflect — 确定性反思候选（${todayStr()}）`, ''];
-  const sl = scanLine(scan, missDays, limits.lifecycle);
+  const sl = scanLine(scan, missDays, limits.lifecycle, limits.unreadable);
   if (sl) lines.push(sl, '');
+  const unreadableTotal = limits.unreadable
+    ? limits.unreadable.files.length + limits.unreadable.logs.length
+    : 0;
+  if (unreadableTotal) {
+    lines.push(`注意：本次有 ${unreadableTotal} 个文件读取失败，候选结果不含这些文件；`
+      + '「零候选」不能证明它们没有问题，先修复权限/占用再跑。');
+    lines.push('');
+  }
   if (!dups.length && !stale.length && !missingTerms.length && !missLedger.total && !gaps.length) {
     // 被判噪 / 停用词拦下的词不是「没发现」：零候选里必须能看出「过滤掉了多少」
     const suppressed = [];
@@ -239,17 +256,30 @@ export function runProjectReflect(proj, args) {
   // 判噪回流（M4）：把本项目判噪词表刷新进全局摘要（中心聚合只读这份摘要，不读别人的 local/）。
   // 尽力而为：全局未初始化或抢不到锁都只是本轮不回流，判噪本身已落项目表。
   try { syncDismissExport(proj); } catch { /* 回流失败不影响反思 */ }
+  // 读取失败不静默消失（F-16 / CR-009）：快照按文件去重后的失败清单 + 日志直读失败清单。
+  // 同一文件被四个检测器各读一次只报一次；缺词与漏检两条路径扫同一批日志，按文件名取并集，
+  // 否则一份坏日志会被算成两份。
+  const failedFiles = snapshot.failed();
+  const logFailures = new Set([
+    ...(scan.missing.unreadableFiles || []),
+    ...(scan.miss.unreadableFiles || []),
+  ]);
+  const unreadable = { files: failedFiles.map(x => x.file), logs: [...logFailures] };
   const report = buildReport(dups, stale, missing, dismissedCount, missed, scan, {
     staleDays: cfgInt(proj, 'reflect.staleDays'),
     missDays: cfgInt(proj, 'reflect.missLedgerDays'),
     lastReplay,
     lifecycle: life,
     supersede,
+    unreadable,
   });
   console.log(report);
   // 读取失败不静默消失（F-16）：有跳过的文件时显式交代，「0 候选」与「没读到」可分
-  const unreadableScanned = (scan.dup.unreadable || 0) + (scan.stale.unreadable || 0) + (scan.missing.unreadable || 0);
-  if (unreadableScanned) warn(`反思扫描跳过 ${unreadableScanned} 个读取失败的文件——「0 候选」不含这些文件，先修复权限/占用再跑`);
+  const unreadableScanned = unreadable.files.length + unreadable.logs.length;
+  if (unreadableScanned) {
+    const names = [...unreadable.files, ...unreadable.logs.map(f => `日志 ${f}`)].join('、');
+    warn(`反思扫描跳过 ${unreadableScanned} 个读取失败的文件（${names}）——「0 候选」不含这些文件，先修复权限/占用再跑`);
+  }
   // 指标账本（M1）：候选数与扫描量都要留史——只留当日快照答不了「这一版比上一版好吗」
   try {
     appendMetric(proj, {
@@ -260,7 +290,7 @@ export function runProjectReflect(proj, args) {
       scanned: {
         dup: scan.dup.files || 0, stale: scan.stale.files || 0,
         missing: scan.missing.files || 0, miss: scan.miss.files || 0,
-        supersede: scan.supersede.files || 0,
+        supersede: scan.supersede.files || 0, unreadable: unreadableScanned,
       },
     });
   } catch { /* 指标落盘失败不阻塞反思 */ }

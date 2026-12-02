@@ -41,6 +41,24 @@ const relOf = (proj) => path.relative(proj.root, proj.memDir).split(path.sep).jo
 
 // 今日未提交变更：git 能答就用 git（避免把 init 当天创建的模板误当「干过活」），
 // 非 git 项目退化为 mtime ≥ 今日 0 点。local/ 与点文件不算共享记忆。
+// 只接受共享记忆层内的相对路径；local/、点目录（含 .keep-memory 自身之外的点段）不算。
+function memoryRel(proj, raw) {
+  if (!raw) return null;
+  const abs = path.resolve(proj.root, raw);
+  const inner = path.relative(proj.memDir, abs).split(path.sep).join('/');
+  if (!inner || inner.startsWith('..')) return null;
+  if (inner === PENDING_DIR || inner.startsWith(`${PENDING_DIR}/`)) return null;
+  if (inner.split('/').some(seg => seg.startsWith('.'))) return null;
+  return inner;
+}
+
+function mtimeOf(abs) {
+  try {
+    const st = fs.statSync(abs);
+    return st.isFile() ? Math.round(st.mtimeMs) : null;
+  } catch { return null; }
+}
+
 function dirtyFiles(proj, todayStart) {
   const rel = relOf(proj);
   if (!rel) return [];
@@ -50,17 +68,33 @@ function dirtyFiles(proj, todayStart) {
   if (out != null) {
     for (const line of out.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      const raw = line.slice(3).trim().split(' -> ').pop();
-      if (!raw) continue;
-      const abs = path.resolve(proj.root, raw);
-      const inner = path.relative(proj.memDir, abs).split(path.sep).join('/');
-      if (!inner || inner.startsWith('..') || inner === PENDING_DIR || inner.startsWith(`${PENDING_DIR}/`)) continue;
-      if (inner.split('/').some(seg => seg.startsWith('.'))) continue;
-      try {
-        const st = fs.statSync(abs);
-        if (!st.isFile()) continue;
-        rows.push({ path: inner, mtime: Math.round(st.mtimeMs) });
-      } catch { /* 删除态条目没有文件可记，忽略 */ }
+      // 状态码占前两列（X=暂存区，Y=工作区）；删除、重命名、新增不能都靠 stat 猜（CR-014）。
+      const code = line.slice(0, 2);
+      const rest = line.slice(3).trim();
+      if (!rest) continue;
+      const renamed = code.includes('R') || code.includes('C');
+      const [oldRaw, newRaw] = renamed && rest.includes(' -> ')
+        ? rest.split(' -> ')
+        : ['', rest];
+      const inner = memoryRel(proj, newRaw);
+      if (!inner) continue;
+      // D：文件已不在工作树，保留「删过」这条证据，不 stat、不因异常丢掉。
+      if (code.includes('D')) { rows.push({ path: inner, deleted: true }); continue; }
+      const mtime = mtimeOf(path.resolve(proj.root, newRaw));
+      if (mtime == null) {
+        // 重命名目标在识别时已消失：同样按删除态留证；普通状态仍按旧口径忽略。
+        if (renamed) {
+          const oldInner = memoryRel(proj, oldRaw);
+          rows.push({ path: inner, deleted: true, ...(oldInner ? { renamedFrom: oldInner } : {}) });
+        }
+        continue;
+      }
+      const row = { path: inner, mtime };
+      if (renamed) {
+        const oldInner = memoryRel(proj, oldRaw);
+        if (oldInner) row.renamedFrom = oldInner;
+      }
+      rows.push(row);
     }
     return rows;
   }
@@ -207,7 +241,8 @@ export function cmdCapture(args) {
     const touched = sessionStart == null
       ? true // 开场读时间未知（老记录/未装 boot）：退回「今日有证据就算」，保守但不会漏
       // git 提交时间只到秒：与开场同秒的旧提交会被 --since 收进来，故起点后移 1 秒
-      : files.some(f => f.mtime >= sessionStart) || commitsSince(proj, new Date(sessionStart + 1000).toISOString()) > 0;
+      : files.some(f => (typeof f.mtime === 'number' ? f.mtime >= sessionStart : true))
+        || commitsSince(proj, new Date(sessionStart + 1000).toISOString()) > 0;
     if (!touched) {
       info('本场没有共享记忆写入：不落散场证据');
       return;

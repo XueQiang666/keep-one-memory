@@ -1,7 +1,7 @@
 # 代码与架构缺陷修复排期（2026-12-02）
 
 - 制定日期：2026-12-02
-- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一、二已修复并通过并行／串行全量验收，其余阶段待开工。
+- 状态：审查完成并经 owner 复审（2026-12-02）；三项待确认已裁（CR-003 fail closed、CR-015 根文件、CR-012 仅 stdout）；阶段一至三已修复并通过并行／串行全量验收，其余阶段待开工。
 - 来源：当前仓库生产代码系统审查，以及 17 项隔离沙箱定向探针。
 - 实现基线：0.0.102；Git 提交 `a36b1fef3cf90e19c4947594b89c0d62f970b792`（`master`）。
 - 验证基线：`npm run check` 114/114 通过；`npm test` 3734 通过、0 失败、2824 次 kom 子进程调用。
@@ -49,14 +49,14 @@
 | CR-004 | P1 | 健壮性／安装 | 拷贝安装先删旧副本，复制失败后仍退出 0 | 注入 EIO 已复现 | [applySkillCopy](../../scripts/lib/install.mjs#L175-L198)、[cmdInstall](../../scripts/lib/install.mjs#L291-L345) | 一 | 已修复 0.0.103 |
 | CR-007 | P1 | 部署完整性 | 不可读交付物目录被静默漏计，不完整包可被判新鲜 | 沙箱已复现 | [dirManifest](../../scripts/lib/deliverable.mjs#L28-L61)、[listDeliverables](../../scripts/lib/deliverable.mjs#L64-L80) | 一 | 已修复 0.0.103 |
 | CR-005 | P2 | 状态一致性 | 配置已写入但调参账本失败时不会回滚 | 目录占位已复现 | [setParam](../../scripts/lib/config.mjs#L307-L328)、[unsetParam](../../scripts/lib/config.mjs#L331-L352)、[appendTuning](../../scripts/lib/config.mjs#L374-L390) | 二 | 已修复 0.0.104 |
-| CR-006 | P2 | 用户配置 | 带自定义参数的 kom hook 被安装／卸载逻辑误判为自有条目 | 沙箱已复现 | [KOM_CMD_RE](../../scripts/lib/hooks.mjs#L74-L77)、[planHookUninstall](../../scripts/lib/hooks.mjs#L361-L383) | 三 | 待修复 |
+| CR-006 | P2 | 用户配置 | 带自定义参数的 kom hook 被安装／卸载逻辑误判为自有条目 | 沙箱已复现 | [KOM_CMD_RE](../../scripts/lib/hooks.mjs#L83-L94)、[planHookUninstall](../../scripts/lib/hooks.mjs#L374-L397) | 三 | 已修复 0.0.105 |
 | CR-008 | P2 | 状态／并发缓存 | 长驻进程的 MEMVER 缓存看不到外部修改 | 沙箱已复现 | [memVersion](../../scripts/lib/memory.mjs#L33-L36)、[控制台 API](../../scripts/lib/console.mjs#L429-L435) | 四 | 待修复 |
-| CR-009 | P2 | 可观测性 | reflect 快照吞掉读取失败，零候选与没读到无法区分 | 沙箱已复现 | [buildReflectSnapshot](../../scripts/lib/reflect-read-extra.mjs#L76-L85)、[runProjectReflect](../../scripts/lib/reflect-project.mjs#L250-L252) | 三 | 待修复 |
+| CR-009 | P2 | 可观测性 | reflect 快照吞掉读取失败，零候选与没读到无法区分 | 沙箱已复现 | [buildReflectSnapshot](../../scripts/lib/reflect-read-extra.mjs#L78-L102)、[runProjectReflect](../../scripts/lib/reflect-project.mjs#L259-L277) | 三 | 已修复 0.0.105 |
 | CR-010 | P2 | 架构耦合 | improve 重复实现部署路径逻辑，并向 copy-only 宿主建议 junction | 沙箱已复现 | [deployDrift](../../scripts/lib/improve.mjs#L27-L43)、[ruleDeploy](../../scripts/lib/improve.mjs#L159-L166) | 五 | 待修复 |
-| CR-011 | P2 | 数据丢失 | `batch residue --clear` 会删除其他分区的同前缀行 | 沙箱已复现 | [batchSubResidue](../../scripts/lib/batch.mjs#L375-L387) | 三 | 待修复 |
-| CR-012 | P2 | 只读契约 | `KOM_READ_ONLY=1` 下 `ui --out` 仍可写项目外文件 | 沙箱已复现 | [cmdUi](../../scripts/lib/ui.mjs#L380-L405)、[只读白名单](../../scripts/kom.mjs#L139-L148) | 三 | 待修复 |
+| CR-011 | P2 | 数据丢失 | `batch residue --clear` 会删除其他分区的同前缀行 | 沙箱已复现 | [batchSubResidue](../../scripts/lib/batch.mjs#L379-L401) | 三 | 已修复 0.0.105 |
+| CR-012 | P2 | 只读契约 | `KOM_READ_ONLY=1` 下 `ui --out` 仍可写项目外文件 | 沙箱已复现 | [cmdUi](../../scripts/lib/ui.mjs#L380-L395)、[只读白名单](../../scripts/kom.mjs#L139-L148) | 三 | 已修复 0.0.105 |
 | CR-013 | P2 | 安全／敏感信息 | harvest 脱敏遗漏 GitHub、GitLab、Slack 等常见令牌 | 虚拟令牌已复现 | [REDACT_RULES](../../scripts/lib/harvest.mjs#L50-L82) | 四 | 待修复 |
-| CR-014 | P2 | 审计证据 | capture 忽略删除态文件，删除类变化可能无证据 | git 沙箱已复现 | [dirtyFiles](../../scripts/lib/capture.mjs#L44-L65) | 三 | 待修复 |
+| CR-014 | P2 | 审计证据 | capture 忽略删除态文件，删除类变化可能无证据 | git 沙箱已复现 | [dirtyFiles](../../scripts/lib/capture.mjs#L62-L98) | 三 | 已修复 0.0.105 |
 | CR-015 | P2 | 跨机器一致性 | 异机批准的偏好因 host 过滤无法内联到本机指针块 | 模拟异机回执已复现 | [approvedPrefHashes](../../scripts/lib/prefs.mjs#L196-L209)、[profileInlinePrefs](../../scripts/lib/wire.mjs#L112-L141) | 四 | 待修复 |
 | CR-016 | P2 | 安全／终端注入 | search 片段原样输出 ANSI／OSC 控制序列 | OSC 52 探针已复现 | [snippet](../../scripts/lib/search.mjs#L79-L123)、[cmdSearch](../../scripts/lib/search.mjs#L493-L600) | 四 | 待修复 |
 | CR-017 | P2 | 边界条件 | `__proto__` 等特殊键可静默丢失并改动对象原型 | 沙箱已复现 | [readDismissedAt](../../scripts/lib/candidates.mjs#L20-L31)、[cmdDismiss](../../scripts/lib/reflect-governance.mjs#L52-L68) | 四 | 待修复 |
@@ -276,11 +276,11 @@
 
 **覆盖：CR-006、CR-011、CR-012、CR-009、CR-014。默认接续阶段二。**
 
-- [ ] CR-006：hook 所有权判定改为精确命令形态或自有元数据，自定义参数必须保留。
-- [ ] CR-011：残留清除只作用于“闭环残留”分区。
-- [ ] CR-012：只读模式 `ui` 仅允许 `--out -`，其余目标一律拒写。
-- [ ] CR-009：reflect 快照保留读取错误并纳入扫描报告。
-- [ ] CR-014：capture 记录删除态和重命名态，不因 `stat` 失败漏报。
+- [x] CR-006：hook 所有权判定改为精确命令形态或自有元数据，自定义参数必须保留。
+- [x] CR-011：残留清除只作用于“闭环残留”分区。
+- [x] CR-012：只读模式 `ui` 仅允许 `--out -`，其余目标一律拒写。
+- [x] CR-009：reflect 快照保留读取错误并纳入扫描报告。
+- [x] CR-014：capture 记录删除态和重命名态，不因 `stat` 失败漏报。
 
 **验收**
 
@@ -291,6 +291,8 @@
 5. 删除、重命名、新增和混合 porcelain 状态都有正确证据。
 
 **出阶段条件：** 用户配置、批次内容、只读契约和审计证据均可机械验证。
+
+**实施记录（0.0.105）**：`hooks.mjs` 把 boot／capture 的所有权正则收紧为安装器生成的精确形态（可选 `--entry=<注册表宿主>` 供旧版迁移），`--format` 前出现任何其他参数即视为用户自定义，安装、卸载、status 都不碰；`batch.mjs` 先定位“闭环残留”分区，只在区间内按卡号前缀清除；`ui` 只读模式一律拒绝非 `--out -` 目标；`reflect` 快照按文件记录读取错误，`scan.unreadable` 与报告“读取失败 N 文件（名单）”显式呈现，快照类与日志直读类路径都计数（日志按文件名去重），部分／全部不可读仍打印扫描量；`capture` 按 porcelain 状态码记录删除态 `{ path, deleted: true }` 与重命名来源，不再用 `stat` 过滤删除。新增组 171–175 与 `read-failure.cjs` 故障注入夹具，覆盖 JSON／TOML／PowerShell 三形态、boot／capture 自定义参数、旧版迁移、多分区、只读 stdout、部分／全部不可读与日志去重、删除／重命名／新增／混合状态。
 
 ### 阶段四：安全与跨机器加固
 
@@ -402,7 +404,7 @@
 |---|---|---|---|---|---|---|
 | 一：部署与拷贝完整性 | CR-007、CR-001、CR-004 | 已完成 | 统一严格遍历与目标保护；构建／安装／控制台复用暂存替换原语；安装失败非零退出 | 组 165–167 先红后绿；并行全量 3755/0（204.8s）；串行全量 3755/0（755.5s）；check 115/115；build --check 通过 | 0.0.103 | Node 18／POSIX 未验证；断电级事务不在承诺范围 |
 | 二：配置与路径边界 | CR-002、CR-005、CR-003 | 已完成 | 配置严格读取；调参 journal 提交／恢复；项目层 realpath 边界与写前复校验 | 组 168–170 先红后绿；并行全量 3786/0（229.9s）；串行全量 3786/0（825.6s）；check 116/116；build --check 通过 | 0.0.104 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
-| 三：行为与可观测性 | CR-006、CR-011、CR-012、CR-009、CR-014 | 未启动 | — | — | — | — |
+| 三：行为与可观测性 | CR-006、CR-011、CR-012、CR-009、CR-014 | 已完成 | hook 所有权收紧为精确参数集（含旧版迁移）；批次残留只清目标分区；只读 ui 仅 stdout；reflect 读取失败计数与日志去重；capture 记录删除／重命名证据 | 组 171–175 先红后绿；并行全量 3838/0（209.1s）；串行全量 3838/0（760.5s）；check 117/117；build --check 通过 | 0.0.105 | Node 18／POSIX 未验证；断电级原子性不在承诺范围 |
 | 四：安全与跨机器 | CR-013、CR-016、CR-017、CR-008、CR-015 | 未启动 | — | — | — | — |
 | 五：架构收敛 | CR-010、CR-018 | 未启动 | — | — | — | — |
 

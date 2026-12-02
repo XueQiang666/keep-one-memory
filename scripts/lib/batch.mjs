@@ -377,14 +377,30 @@ function batchSubResidue(proj, b, args) {
   const text = oneline(args.positional.slice(1).join(' '));
   if (!id) throw userError('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');
   if (args.flags.clear) {
-    b.lines = b.lines.filter(l => !l.startsWith(`- ${id}：`));
+    // 只清「闭环残留」分区内、目标卡号前缀的条目（CR-011）。旧实现过滤整份 b.lines，
+    // 会把其他分区里同前缀的行一起删掉；分区外一行都不动。
+    const start = b.lines.findIndex(l => l.trim() === '## 闭环残留');
+    let removed = 0;
+    if (start !== -1) {
+      let end = b.lines.length;
+      for (let i = start + 1; i < b.lines.length; i++) {
+        if (SECTION_BOUNDARY_RE.test(b.lines[i])) { end = i; break; }
+      }
+      const prefix = `- ${id}：`;
+      const kept = b.lines.slice(start + 1, end).filter(l => {
+        if (!l.trim().startsWith(prefix)) return true;
+        removed++;
+        return false;
+      });
+      b.lines.splice(start + 1, end - start - 1, ...kept);
+    }
     saveBatch(b);
     // 与其它写子命令同一契约：清残留也是一次写——刷新活跃时间并续 last-read 指纹，
     // 否则紧随其后的 batch add/done 会因指纹未续而被自己拒写
     touchActivity(proj);
     noteVer(proj, 'write', 'batch residue');
     markWriter(proj, 'batch', 'memory'); // 写者登记同 new（G1）
-    ok(`已清除 ${id} 的残留${freshVerNote(proj)}`);
+    ok(`已清除 ${id} 的残留 ${removed} 条（仅「闭环残留」分区）${freshVerNote(proj)}`);
     return;
   }
   if (!text) throw userError('用法：kom batch residue <卡号> "<说明>"（或 --clear 清除）');

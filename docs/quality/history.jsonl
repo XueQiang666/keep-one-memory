@@ -75,3 +75,4 @@
 {"version":"0.0.102","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Step Code 宿主接入：注册表 + 指针/技能部署，检索行为不变"}
 {"version":"0.0.103","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"阶段一部署完整性与拷贝事务"}
 {"version":"0.0.104","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"阶段二配置写侧与记忆层路径边界"}
+{"version":"0.0.105","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"阶段三行为正确性与可观测性"}
