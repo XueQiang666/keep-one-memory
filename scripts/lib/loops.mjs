@@ -30,15 +30,20 @@ export function setFocusReady(proj) {
   return null;
 }
 
-// 条目本体（归档与判重同尺）：剥列表标记/勾选框/「（接自焦点 …）」快照前缀与尾部日期。
+// 条目本体（归档与判重同尺）：剥列表标记/勾选框/「（接自焦点 …）」快照前缀、尾部日期与显式到期标记。
 // 两边同尺后做整条相等比较——子串相等不等于同一条（CR-1）。
 function itemBody(text) {
-  return String(text).trim()
+  let body = String(text).trim()
     .replace(/^(?:-|\d+\.)\s*\[(?: |x|X|~)\]\s*/, '')
     .replace(/^(?:-|\d+\.)\s+/, '')
-    .replace(/^(?:（接自焦点[^）]*）\s*)+/, '')
-    .replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '')
-    .trim();
+    .replace(/^(?:（接自焦点[^）]*）\s*)+/, '');
+  // 尾部可能同时带日期与 due 标记，循环剥到底，保证判重同尺
+  for (;;) {
+    const next = body.replace(/\s*(?:（\d{4}-\d{2}-\d{2}）|\(due:\d{4}-\d{2}-\d{2}\))\s*$/, '');
+    if (next === body) break;
+    body = next;
+  }
+  return body.trim();
 }
 
 // 完成态判定单点（B77）在 markdown.mjs（结构契约层）定义，此处 re-export 保持旧调用点不变：

@@ -326,6 +326,15 @@
       "label": "「待跟进」桩降级天数",
       "why": "桩不匹配任何转存形态会永驻棒上，14 天窗口后机械兜底"
     },
+    "tidy.intentDueDays": {
+      "value": 7,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "「下一步」意图默认到期天数",
+      "why": "超过一周未推进的下一步大概率已失效；按条目日期推导，显式 (due:YYYY-MM-DD) 优先；含待验收/待拍板的活环不移"
+    },
     "reflect.stopwords": {
       "value": [
         "the", "and", "for", "with", "this", "that", "from", "not", "are", "was", "have", "has", "had",
