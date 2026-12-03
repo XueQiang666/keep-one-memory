@@ -37,7 +37,7 @@ function G117() {
     bloat: ['base', 'jsonl', 'lock', 'project', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
-    drift: ['base', 'batch-state', 'config', 'markdown', 'reflect-read'],
+    drift: ['base', 'batch-state', 'config', 'git', 'markdown', 'reflect-read'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'normalize', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'project', 'registry-read', 'text-sim'],
     hits: ['base', 'engine', 'health', 'jsonl', 'markdown', 'paths', 'project', 'search'],
