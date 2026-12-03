@@ -12,6 +12,8 @@
 - **修复**：三处引用同步改为真实 SHA——主 CI `.github/workflows/ci.yml`、发布仓模板 `docs/release/ci.yml`、工作流模板 `templates/github/kom-memory-check.yml`。
 - **防复发**：新增 `scripts/check-actions.mjs` 与 `.github/actions-lock.json`。默认模式离线比对——扫描 `.github/workflows/`、`docs/release/`、`templates/`、`action.yml` 里所有 `uses: owner/repo@ref`，每个 ref 必须形如 40 位 SHA 且登记在锁文件里，未登记即失败；`--refresh` 才联网向 GitHub API 逐条确认真实存在并回写锁文件（同一 action@sha 只问一次，任一失败则锁文件保持原样）。CI 因此不依赖外网与 API 配额。`npm run check` 已改为先跑语法检查再跑它。
 - **踩坑**：本机 Node 24 直接 `fetch` api.github.com 报 `unable to verify the first certificate`，需 `node --use-system-ca`——这是本机证书链问题，不是脚本问题，CI runner 上无此现象。
+- **重导出会删掉发布仓的 .git**（同日发现并修）：`scripts/export-release.mjs` 覆盖上一次导出时用 `fs.rmSync(out, {recursive:true})` 整目录删——而发布目录首次导出后就 `git init` 过，整目录删等于连版本历史一起抹掉，下次提交成了孤儿仓。改为逐项删除并跳过 `.git`。
+- **真机结果**：发布仓 CI 第 1 次（0.0.111）六个 job 全红，第 2 次（0.0.112，`14f4b87`）六个 job 全绿——ubuntu-latest / windows-latest × Node 18 / 20 / 22，`doctor`、`build`、`build --check` 三步全过。这是本项目第一次在真实 GitHub Actions 上跑通。
 
 ## 0.0.111 — 2026-12-03
 
