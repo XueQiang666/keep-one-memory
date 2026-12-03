@@ -41,3 +41,7 @@ jobs:
       # 两者考的不是同一件事（跨域召回 vs 表示差异鲁棒性），分数不可互相替代。
       - name: 召回基准（norm-12 归一化专项）
         run: node scripts/bench-gate.mjs --from docs/quality/bench/norm-12.jsonl --baseline docs/quality/bench/norm-12.baseline.json
+      # 任务连续性基准（HM-02）：测「中断后新会话能否从开场注入接上任务」，与召回口径不同。
+      # 先只报告不阻断（不带 --gate），观察一周稳定后再转门控。
+      - name: 任务连续性基准（报告模式）
+        run: node scripts/bench-continuity.mjs --baseline docs/quality/bench/continuity-short.baseline.json

@@ -12,7 +12,7 @@
 | 类别 | 内容 | 是否进安装包 |
 | --- | --- | --- |
 | 运行时 | `SKILL.md`、`config.defaults.json`、`package.json`、`scripts/kom.mjs`、`scripts/lib/**`、`references/**`、`templates/**` | 是（112 个） |
-| 开发设施 | `scripts/selftest*.mjs`、`scripts/selftests/**`、`bench-gate`、`bench-convert`、`check`、`quality-record`、`wrapup-stats`、`export-release` | 否（45 个） |
+| 开发设施 | `scripts/selftest*.mjs`、`scripts/selftests/**`、`bench-gate`、`bench-convert`、`bench-continuity`、`check`、`quality-record`、`wrapup-stats`、`export-release` | 否（46 个） |
 | 仓库文件 | `README`、`CHANGELOG`、`LICENSE`、`docs/`、`.scratch/`、`.keep-memory/`、`research/`、`action.yml` | 否 |
 
 组 195（`scripts/selftests/groups-ah.mjs`）守卫这条边界：新增 dev 脚本若没登记前缀，自测会红。

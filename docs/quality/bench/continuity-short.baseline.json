@@ -1,0 +1,7 @@
+{
+  "set": "continuity-short",
+  "hit": 1,
+  "falseAlarm": 0,
+  "recordedAt": "2026-12-03",
+  "note": "首跑：30 题（12 真实脱敏 + 18 合成），只测 boot 注入面（焦点 / 下一步前 12 / 现场 / 7 天日志摘要）。报告模式观察一周后再转 --gate 门控；改题集必须同步改 baseline 并记账"
+}
