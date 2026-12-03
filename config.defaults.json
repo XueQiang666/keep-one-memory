@@ -1,0 +1,430 @@
+{
+  "schema": 1,
+  "about": "kom 参数默认值（唯一来源）。scope=project 的参数可在 <项目>/.keep-memory/config.json 覆盖；scope=global 的参数只能改这里（跨项目单点，改完走提交与评审）。代码里不得再写同义字面量，组 78 有扫描断言。",
+  "params": {
+    "reflect.staleDays": {
+      "value": 14,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "[待确认] 老化阈值（天）",
+      "why": "与 memory-hygiene 的「超过 7 天必须问掉」同源，这里取双周节奏"
+    },
+    "reflect.tokenMinFiles": {
+      "value": 3,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 50,
+      "label": "缺词候选：ASCII 标识符最少日报文件数",
+      "why": "只出现 1–2 次的多为临时变量名；3 次以上才像项目术语"
+    },
+    "reflect.quotedMinFiles": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 50,
+      "label": "缺词候选：「」引用术语最少日报文件数",
+      "why": "「」是人工强调信号，门槛可比裸标识符低一档"
+    },
+    "reflect.missingCap": {
+      "value": 15,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 200,
+      "label": "缺词候选最多列出条数",
+      "why": "候选只供人工评估，一次列太多会让整份报告被无视"
+    },
+    "reflect.missLedgerDays": {
+      "value": 30,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "漏检账本回看窗口（天）",
+      "why": "与「同一漏检 30 天内不重复」的复发率口径同源"
+    },
+    "reflect.replayTopK": {
+      "value": 5,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 20,
+      "label": "漏检重放判定「已修复」的前 K 位",
+      "why": "排位太靠后才算修复会把「要翻页才能看到」记成已修复；太靠前又漏掉排序尾部的改善"
+    },
+    "lifecycle.coldDays": {
+      "value": 90,
+      "type": "int",
+      "scope": "project",
+      "min": 7,
+      "max": 3650,
+      "label": "冷条目阈值（天，无检索展示且未废弃）",
+      "why": "默认与展示账保留期（budget.presentedKeepDays）对齐：窗口内的展示必在账上，「账上没有」才等价于「没被看见」；调大超过账期后窗口外记录已被裁剪，冷判定会注明口径差"
+    },
+    "lifecycle.coldCap": {
+      "value": 20,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 200,
+      "label": "冷条目最多列出条数",
+      "why": "展示账为空时全部满龄条目都会被判冷，不封顶会把报告冲成一堵墙；候选只供人工判断"
+    },
+    "improve.windowDays": {
+      "value": 90,
+      "type": "int",
+      "scope": "project",
+      "min": 7,
+      "max": 365,
+      "label": "improve 提案回看 metrics 的窗口（天）",
+      "why": "太短看不到趋势（同套题相邻两行都凑不齐），太长会把早就失效的对比捞回来"
+    },
+    "improve.staleMin": {
+      "value": 3,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 50,
+      "label": "[待确认] 积压多少条才进提案",
+      "why": "一两条待确认是日常节奏，天天提案会让提案贬值；攒到一批再裁定"
+    },
+    "runtime.receiptStaleDays": {
+      "value": 7,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "宿主运行回执过期阈值（天）",
+      "why": "配置存在不等于运行成功；超过阈值的最近回执显示证据过期，并给重开会话或重装钩子出口"
+    },
+    "health.windowDays": {
+      "value": 7,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "观测健康回看窗口（天）",
+      "why": "status / doctor / improve 共用同一近窗，避免同一故障在不同入口出现不同计数"
+    },
+    "health.failureThreshold": {
+      "value": 1,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1000,
+      "label": "观测健康进入 improve 提案的失败阈值",
+      "why": "默认 1 让第一次写失败就可见；坏行与锁跳写单独计数，不混成零事件"
+    },
+    "budget.healthLedgerKB": {
+      "value": 64,
+      "type": "int",
+      "scope": "project",
+      "min": 4,
+      "max": 4096,
+      "label": "观测健康账体积上限（KB）",
+      "why": "健康账只记结果与错误码、不记正文；超限丢最旧事件，最新故障永保留"
+    },
+    "budget.logInjectKB": {
+      "value": 8,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "单篇日志开场注入上限（KB）",
+      "why": "结论多在文末分区，超限只读文末，不整篇注入"
+    },
+    "budget.nextInjectItems": {
+      "value": 12,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 200,
+      "label": "「下一步」开场注入上限（条）",
+      "why": "新条目在顶部，底部旧账按需 search/tidy 收口"
+    },
+    "budget.batonDigestKB": {
+      "value": 6,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "接力棒摘要注入阈值（KB）",
+      "why": "必读集里唯一没有天然上限的工作内存，超过即改摘要注入"
+    },
+    "budget.logTailLines": {
+      "value": 80,
+      "type": "int",
+      "scope": "project",
+      "min": 10,
+      "max": 2000,
+      "label": "日志超限时只读文末行数",
+      "why": "近期流水才有现场价值；上限拦的是无意识全量注入"
+    },
+    "budget.loopsKB": {
+      "value": 12,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "接力棒软预算（KB，告警线）",
+      "why": "12 条 × 1.3KB ≈ 15.7KB 的经验值；软预算只告警不硬拦"
+    },
+    "budget.loopsHardKB": {
+      "value": 14,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "接力棒硬预算（KB，触发机械转存）",
+      "why": "必须 ≥ 软预算；否则会出现「没超预算却一直被 tidy 搬」的错觉"
+    },
+    "budget.loopsNextHardKB": {
+      "value": 8,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "「下一步」分区硬预算（KB）",
+      "why": "整棒超限时优先收它，从最旧条目起转存"
+    },
+    "budget.loopsSceneHardKB": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "「备注 / 现场状态」分区硬预算（KB）",
+      "why": "现场只有最新一条有用；旧日期条目转存，无日期行保留"
+    },
+    "budget.loadKB": {
+      "value": 20,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 2048,
+      "label": "开场实际注入载荷软预算（KB）",
+      "why": "按最终渲染文本计量；超限先压补充摘要与提醒，焦点、当前日志尾部与围栏不截断，无法压入时显式告警"
+    },
+    "budget.decisionsWarnKB": {
+      "value": 48,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 4096,
+      "label": "决策库体积预警线（KB）",
+      "why": "只告警不轮转；活决策的归并属语义判断"
+    },
+    "budget.logDailyCapKB": {
+      "value": 16,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 4096,
+      "label": "单日日志转存阈值（KB）",
+      "why": "只搬「完成」分区最早条目，结论/未竟不动"
+    },
+    "budget.logTotalKB": {
+      "value": 512,
+      "type": "int",
+      "scope": "project",
+      "min": 16,
+      "max": 102400,
+      "label": "日报总体积阈值（KB，触发月度合并）",
+      "why": "按体积而非天数兜底：长期不开工的项目不该被天数催着合并"
+    },
+    "budget.logMergeDays": {
+      "value": 90,
+      "type": "int",
+      "scope": "project",
+      "min": 7,
+      "max": 3650,
+      "label": "日报合并年龄阈值（天）",
+      "why": "90 天前的日报已不是现场，合并后 search 命中不变"
+    },
+    "budget.logMergeMinAgeDays": {
+      "value": 30,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 3650,
+      "label": "体积触发合并时的最小日报年龄（天）",
+      "why": "防止为凑体积把最近一个月的现场日志并进月报"
+    },
+    "budget.harvestLines": {
+      "value": 120,
+      "type": "int",
+      "scope": "project",
+      "min": 10,
+      "max": 5000,
+      "label": "harvest 单文件输出上限（行）",
+      "why": "交接材料是给人读的摘要，不是把原文再抄一遍"
+    },
+    "budget.metricsLines": {
+      "value": 5000,
+      "type": "int",
+      "scope": "project",
+      "min": 100,
+      "max": 100000,
+      "label": "metrics.jsonl 保留行数",
+      "why": "每行 ≈120B，5000 行 ≈600KB，覆盖一年以上日常使用"
+    },
+    "budget.presentedKB": {
+      "value": 256,
+      "type": "int",
+      "scope": "project",
+      "min": 16,
+      "max": 4096,
+      "label": "presented.jsonl 体积上限（KB）",
+      "why": "local/ 没有别的轮转机制，这个文件必须自带裁剪"
+    },
+    "budget.missesKB": {
+      "value": 64,
+      "type": "int",
+      "scope": "project",
+      "min": 4,
+      "max": 4096,
+      "label": "misses.jsonl 体积上限（KB）",
+      "why": "自动行 ≈80B 且同日同查询去重，64KB ≈800 行，足够数月漏检样本；local/ 无其他轮转，必须自带裁剪"
+    },
+    "budget.missesKeepDays": {
+      "value": 180,
+      "type": "int",
+      "scope": "project",
+      "min": 7,
+      "max": 3650,
+      "label": "misses.jsonl 保留天数",
+      "why": "P1 判据要攒「真实漏检 ≥20 例」，窗口须明显长于 missLedgerDays 的 30 天回看；半年外的失败样本对当下裁决无参考价值"
+    },
+    "budget.presentedKeepDays": {
+      "value": 90,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 3650,
+      "label": "presented.jsonl 保留天数",
+      "why": "展示信号只服务近季度归因，更老的记录没有分析价值"
+    },
+    "tidy.days": {
+      "value": 3,
+      "type": "int",
+      "scope": "project",
+      "min": 0,
+      "max": 365,
+      "label": "tidy 默认转存年龄（天）",
+      "why": "覆盖停等节奏与周末间隙；0 表示全量转存"
+    },
+    "tidy.stubDays": {
+      "value": 14,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "「待跟进」桩降级天数",
+      "why": "桩不匹配任何转存形态会永驻棒上，14 天窗口后机械兜底"
+    },
+    "reflect.stopwords": {
+      "value": [
+        "the", "and", "for", "with", "this", "that", "from", "not", "are", "was", "have", "has", "had",
+        "but", "all", "can", "out", "get", "one", "two", "new", "now", "old", "see", "way", "who", "its",
+        "his", "her", "him", "yes", "yet", "did", "how", "why", "per", "via", "use", "used",
+        "http", "https", "localhost", "www", "com", "cn", "org", "md", "json", "yaml", "yml", "todo",
+        "fix", "feat", "chore", "docs", "test", "tests", "echo", "true", "false", "null", "const"
+      ],
+      "type": "string-list",
+      "scope": "global",
+      "label": "缺词扫描的通用词 / 工程杂词停用表",
+      "why": "通用技术名词不该进 glossary；项目专属噪声用 --dismiss，不在这里加（否则一次改动影响所有项目）"
+    },
+    "cross.simMin": {
+      "value": 0.4,
+      "type": "number",
+      "scope": "global",
+      "min": 0,
+      "max": 1,
+      "label": "跨项目模式候选相似度下限",
+      "why": "与 SIMILARITY_TIERS.related 同档；组 78 断言默认值不漂移"
+    },
+    "cross.promotedMin": {
+      "value": 0.55,
+      "type": "number",
+      "scope": "global",
+      "min": 0,
+      "max": 1,
+      "label": "跨项目模式去重相似度（已提名的不重复提）",
+      "why": "与 SIMILARITY_TIERS.rewrite 同档（同一句话的改写）"
+    },
+    "cross.pairwiseMaxEntries": {
+      "value": 2000,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 100000,
+      "label": "两两相似度比较的条目上限（跨项目聚类 / 全局并条）",
+      "why": "O(n²) 无上限会秒级卡顿；超限显式降级并报「已截断 N 条」。2000 是临时护栏，等真实大登记册样本再定值（挂账 2026-11-18-04 CR-7）"
+    },
+    "global.timelinessDays": {
+      "value": 30,
+      "type": "int",
+      "scope": "global",
+      "min": 1,
+      "max": 3650,
+      "label": "全局 [待验证] 老化阈值（天）",
+      "why": "全局条目跨项目共享，验证周期比项目内 [待确认] 长"
+    },
+    "global.dupSim": {
+      "value": 0.55,
+      "type": "number",
+      "scope": "global",
+      "min": 0,
+      "max": 1,
+      "label": "全局同主题并条候选相似度",
+      "why": "与 SIMILARITY_TIERS.rewrite 同档；更低会把同主题不同结论混成一堆"
+    },
+    "global.deprecatedThreshold": {
+      "value": 8,
+      "type": "int",
+      "scope": "global",
+      "min": 1,
+      "max": 200,
+      "label": "全局 [已废弃] 轮转触发条数",
+      "why": "太少就搬会让归档文件碎成一堆，也增加写风险"
+    },
+    "global.budgetKB": {
+      "value": 12,
+      "type": "int",
+      "scope": "global",
+      "min": 1,
+      "max": 1024,
+      "label": "全局单文件软预算（KB）",
+      "why": "全局层是每会话全量注入，不是档案柜"
+    },
+    "learned.minProjects": {
+      "value": 2,
+      "type": "int",
+      "scope": "global",
+      "min": 2,
+      "max": 10,
+      "label": "判噪回流进学习表所需项目数",
+      "why": "1 个项目只是本项目取舍；2 个项目才说明跨项目都是噪声。样本太小，不用比例"
+    },
+    "drift.skip": {
+      "value": [],
+      "type": "string-list",
+      "scope": "project",
+      "allowEmpty": true,
+      "label": "接力棒漂移检查的关闭项",
+      "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone），其余项目不受影响；空列表 = 全开"
+    }
+  },
+  "fixed": [
+    { "name": "RECALL_DEDUPE_MS", "value": "10 分钟", "why": "事件去重窗口，不是可调预算：改小会把会话数灌成调用数" },
+    { "name": "LOOPS_NEXT_KEEP_MIN", "value": 1, "why": "契约：至少留一条「下一步」，全搬走等于清空接力棒" },
+    { "name": "LOG_DAILY_KEEP_MIN", "value": 3, "why": "防抖：连续 tidy 不把「完成」分区搬空" },
+    { "name": "GLOBAL_DUP_MIN_LEN", "value": 20, "why": "算法护栏：短片段相似度天然偏高，不属调参面" },
+    { "name": "chunk 4–12 字", "value": "4–12", "why": "eval 查询切分是度量口径，改了就与历史分数不可比" }
+  ]
+}

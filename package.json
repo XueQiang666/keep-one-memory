@@ -1,0 +1,15 @@
+{
+  "name": "keep-one-memory",
+  "version": "0.0.111",
+  "private": true,
+  "description": "跨编辑器 / 跨会话统一记忆的零依赖 Node 技能包",
+  "type": "module",
+  "license": "MIT",
+  "author": "XueQiang <brokensnow@163.com>",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "doctor": "node scripts/kom.mjs doctor"
+  }
+}

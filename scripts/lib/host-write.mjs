@@ -1,0 +1,245 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+
+import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, realOrNull, userError, writeText } from './base.mjs';
+import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { samePath } from './project.mjs';
+
+export function hostConflict(statusOrMessage, message) {
+  const status = typeof statusOrMessage === 'number' ? statusOrMessage : 409;
+  const err = new Error(typeof statusOrMessage === 'number' ? message : statusOrMessage);
+  err.httpStatus = status;
+  return err;
+}
+
+export function pathIdentity(target) {
+  try {
+    const st = fs.lstatSync(target);
+    return `${st.dev}:${st.ino}:${st.mtimeMs}`;
+  } catch { return null; }
+}
+
+function lstatOrNull(target) {
+  try { return fs.lstatSync(target); } catch { return null; }
+}
+
+export function assertHostChangesCurrent(changes) {
+  for (const change of changes) {
+    if (change.type === 'file-write' || change.type === 'file-delete') {
+      if (readForRewrite(change.target) !== change.before) {
+        throw hostConflict(`目标在预演后被外部修改，已拒绝应用：${change.target}`);
+      }
+      continue;
+    }
+    const current = lstatOrNull(change.target);
+    if (change.type === 'dir-copy') {
+      // 目录拷贝的三种可覆盖情形（其余一律冲突，不静默覆盖用户自己的目录）：
+      //   1) 目标不存在（预演时也不存在）；
+      //   2) 目标是自有链接（码道这类宿主不认 junction，原地换成真实拷贝正是修复动作）；
+      //   3) 目标是预演时那个普通目录（拷贝过期 → 覆盖）。
+      if (!current) {
+        if (change.beforeStat) throw hostConflict(`拷贝目标在预演后已被外部移除，已拒绝应用：${change.target}`);
+        continue;
+      }
+      if (current.isSymbolicLink()) {
+        const real = realOrNull(change.target); // 悬空自有链接也允许换成拷贝
+        if (real && !samePath(real, change.source || SKILL_DIR)) {
+          throw hostConflict(`拷贝目标在预演后变成了指向其他位置的链接，已拒绝覆盖：${change.target}`);
+        }
+        continue;
+      }
+      if (!current.isDirectory()) {
+        throw hostConflict(`拷贝目标被普通文件占用，已拒绝覆盖：${change.target}`);
+      }
+      if (!change.beforeStat || pathIdentity(change.target) !== change.beforeStat) {
+        throw hostConflict(`拷贝目标在预演后被外部创建或替换，已拒绝覆盖：${change.target}`);
+      }
+      continue;
+    }
+    if (change.type === 'link-create' && current) {
+      throw hostConflict(`链接目标在预演后被外部创建，已拒绝应用：${change.target}`);
+    }
+    if (change.type === 'link-delete' && current && !current.isSymbolicLink()) {
+      throw hostConflict(`删除目标在预演后已不是符号链接，已拒绝应用：${change.target}`);
+    }
+    if ((change.type === 'link-delete' || change.type === 'dir-delete') && !current) {
+      throw hostConflict(`删除目标在预演后已被外部移除，已拒绝应用：${change.target}`);
+    }
+    if (change.type === 'dir-delete' && change.beforeStat && pathIdentity(change.target) !== change.beforeStat) {
+      throw hostConflict(`目录目标在预演后已被替换，已拒绝递归删除：${change.target}`);
+    }
+  }
+}
+
+export function createHostBackup(changes, plans, label = 'host') {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dir = path.join(GLOBAL_HOME, 'local', `${label}-backup`, `${stamp}-${randomBytes(4).toString('hex')}`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const manifest = { createdAt: new Date().toISOString(), plans: plans.map(p => p.id || String(p)), targets: [] };
+  let seq = 0;
+  const backupTree = (target, dest, rel, links) => {
+    for (const row of fs.readdirSync(target, { withFileTypes: true })) {
+      const src = path.join(target, row.name);
+      const out = path.join(dest, row.name);
+      const childRel = rel ? `${rel}/${row.name}` : row.name;
+      if (row.isSymbolicLink()) {
+        let type = 'file';
+        try {
+          if (fs.statSync(src).isDirectory()) type = process.platform === 'win32' ? 'junction' : 'dir';
+        } catch {
+          throw userError(`目录删除包含悬空符号链接，无法安全备份：${src}`);
+        }
+        links.push({ rel: childRel, target: fs.readlinkSync(src), type });
+      } else if (row.isDirectory()) {
+        fs.mkdirSync(out, { recursive: true });
+        backupTree(src, out, childRel, links);
+      } else if (row.isFile()) {
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.copyFileSync(src, out);
+      }
+    }
+  };
+  try {
+    for (const change of changes) {
+      if (change.type.startsWith('file')) {
+        const name = `${String(++seq).padStart(2, '0')}-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}-${path.basename(change.target)}`;
+        if (change.before !== null) writeText(path.join(dir, name), change.before);
+        manifest.targets.push({ type: change.type, target: change.target, backup: change.before === null ? null : name });
+      } else if (change.type === 'dir-delete' && exists(change.target)) {
+        const name = `${String(++seq).padStart(2, '0')}-dir-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}`;
+        const dest = path.join(dir, name);
+        fs.mkdirSync(dest, { recursive: true });
+        change.backupLinks = [];
+        backupTree(change.target, dest, '', change.backupLinks);
+        change.backupRoot = dir;
+        change.backupDir = name;
+        manifest.targets.push({ type: change.type, target: change.target, backup: name, links: change.backupLinks });
+      } else if (change.type === 'dir-copy') {
+        // 覆盖已有目标前先留退路：自有链接只记 readlink（几字节），普通目录整树备份。
+        const cur = lstatOrNull(change.target);
+        if (cur && cur.isSymbolicLink()) {
+          let type = 'file';
+          try { if (fs.statSync(change.target).isDirectory()) type = process.platform === 'win32' ? 'junction' : 'dir'; } catch { /* 悬空：按 file 记 */ }
+          change.backupLink = { target: fs.readlinkSync(change.target), type };
+          manifest.targets.push({ type: change.type, target: change.target, link: change.backupLink });
+        } else if (cur && cur.isDirectory()) {
+          const name = `${String(++seq).padStart(2, '0')}-dir-${createHash('sha1').update(change.target).digest('hex').slice(0, 10)}`;
+          const dest = path.join(dir, name);
+          fs.mkdirSync(dest, { recursive: true });
+          change.backupLinks = [];
+          backupTree(change.target, dest, '', change.backupLinks);
+          change.backupRoot = dir;
+          change.backupDir = name;
+          manifest.targets.push({ type: change.type, target: change.target, backup: name, links: change.backupLinks });
+        } else {
+          manifest.targets.push({ type: change.type, target: change.target, source: change.source || SKILL_DIR });
+        }
+      } else {
+        manifest.targets.push({ type: change.type, target: change.target, source: change.source || SKILL_DIR });
+      }
+    }
+  } catch (err) {
+    // R7-10：备份半途失败（悬空符号链接 / 备份盘写失败）——半成品目录没有 manifest，
+    // 回滚审计链断裂且 GLOBAL_HOME/local/ 会积累孤儿目录；尽力清理（带重试：刚写入的
+    // 文件会被杀软/索引器短暂占住，与 base.mjs 临时件清理同口径），失败不掩盖主错误。
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch { /* 尽力而为 */ }
+    err.message = `${err.message}\n备份创建失败，已清理半成品目录：${dir}`;
+    throw err;
+  }
+  writeText(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return { dir, manifest };
+}
+
+export function applyHostChange(change) {
+  if (change.type === 'file-write') writeText(change.target, change.after);
+  else if (change.type === 'file-delete') fs.rmSync(change.target, { force: true });
+  else if (change.type === 'link-create') {
+    fs.mkdirSync(path.dirname(change.target), { recursive: true });
+    fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+  } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
+  else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
+  else if (change.type === 'dir-copy') {
+    copyDeliverablesAtomically(change.source || SKILL_DIR, change.target, { expectedIdentity: change.beforeStat || null });
+  } else throw userError(`未知变更类型：${change.type}`);
+}
+
+export function verifyHostChange(change) {
+  if (change.type === 'file-write') {
+    if (readForRewrite(change.target) !== change.after) throw new Error(`写入复核失败：${change.target}`);
+  } else if (change.type === 'file-delete') {
+    if (exists(change.target)) throw new Error(`删除复核失败：${change.target}`);
+  } else if (change.type === 'link-create') {
+    const real = realOrNull(change.target);
+    if (!real || !samePath(real, change.source)) throw new Error(`链接复核失败：${change.target}`);
+  } else if (change.type === 'link-delete') {
+    try { fs.lstatSync(change.target); throw new Error(`链接删除复核失败：${change.target}`); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+  } else if (change.type === 'dir-delete') {
+    if (exists(change.target)) throw new Error(`目录删除复核失败：${change.target}`);
+  } else if (change.type === 'dir-copy') {
+    const cur = lstatOrNull(change.target);
+    // 宿主列表只认真实目录：复核必须确认它不是重解析点，否则「应用成功但宿主仍看不见」。
+    if (!cur || !cur.isDirectory() || cur.isSymbolicLink()) throw new Error(`拷贝复核失败（不是真实目录）：${change.target}`);
+    const src = dirManifest(change.source || SKILL_DIR);
+    const dst = dirManifest(change.target);
+    if (!manifestsEqual(src, dst)) {
+      const miss = [...src.man.keys()].filter(k => !dst.man.has(k)).length;
+      const diff = [...src.man].filter(([k, v]) => dst.man.has(k) && dst.man.get(k) !== v).length;
+      const extra = [...dst.man.keys()].filter(k => !src.man.has(k)).length;
+      throw new Error(`拷贝复核失败（缺 ${miss} · 异 ${diff} · 多 ${extra}）：${change.target}`);
+    }
+  }
+}
+
+export function rollbackHostChanges(changes) {
+  for (const change of [...changes].reverse()) {
+    try {
+      if (change.type === 'file-write' || change.type === 'file-delete') {
+        if (change.before === null) fs.rmSync(change.target, { force: true });
+        else writeText(change.target, change.before);
+      } else if (change.type === 'link-create') fs.rmSync(change.target, { force: true });
+      else if (change.type === 'link-delete') {
+        fs.mkdirSync(path.dirname(change.target), { recursive: true });
+        fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+      } else if (change.type === 'dir-delete' || change.type === 'dir-copy') {
+        const cur = lstatOrNull(change.target);
+        if (cur) {
+          if (cur.isSymbolicLink()) fs.rmSync(change.target, { force: true });
+          else fs.rmSync(change.target, { recursive: true, force: true });
+        }
+        if (change.backupLink) {
+          fs.mkdirSync(path.dirname(change.target), { recursive: true });
+          fs.symlinkSync(change.backupLink.target, change.target, change.backupLink.type);
+        } else if (change.backupRoot && change.backupDir) {
+          fs.mkdirSync(change.target, { recursive: true });
+          fs.cpSync(path.join(change.backupRoot, change.backupDir), change.target, { recursive: true });
+          for (const link of change.backupLinks || []) {
+            const out = path.join(change.target, ...link.rel.split('/'));
+            fs.mkdirSync(path.dirname(out), { recursive: true });
+            fs.symlinkSync(link.target, out, link.type);
+          }
+        }
+      }
+    } catch { /* 外层保留备份路径 */ }
+  }
+}
+
+export function applyHostChanges(changes, opts = {}) {
+  assertHostChangesCurrent(changes);
+  const backup = createHostBackup(changes, opts.plans || [], opts.label || 'host');
+  const applied = [];
+  try {
+    for (const change of changes) {
+      applyHostChange(change);
+      applied.push(change);
+    }
+    for (const change of changes) verifyHostChange(change);
+    return backup;
+  } catch (err) {
+    rollbackHostChanges(applied);
+    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项；备份保留在：${backup.dir}`;
+    throw err;
+  }
+}

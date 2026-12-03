@@ -1,0 +1,4 @@
+# 发布仓库的本地产物（构建缓存 / CI 全局层 / 导出标记）
+/dist/
+/.ci-kom-home/
+/.kom-release.json

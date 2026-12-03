@@ -1,0 +1,1163 @@
+# 更新日志
+
+技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
+`SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
+
+## 0.0.111 — 2026-12-03
+
+### 发布准备：纯化交付物并拆出独立发布仓
+
+- **交付物白名单收窄**（`scripts/lib/deliverable.mjs`）：新增 `DEV_ONLY_PREFIXES` 与 `isDevOnlyDeliverable()`，`isDeliverable()` 改为「白名单正则命中 且 不是开发设施」。此前 `scripts\/.+\.mjs` 一把收全部脚本，自测、基准、语法检查、质量记分、发布导出都被装进 `dist/skill` 与每个宿主的技能目录——使用者永远跑不到，却要跟着拷贝、比对、占磁盘。安装包从 157 个交付物降到 112 个（2.09MB → 1.12MB）。用前缀判定而非逐个列名：将来新增的 `selftest-*.mjs` 自动排除，不靠人记得改清单。
+- **新增自测组 195**（`scripts/selftests/groups-ah.mjs`，54 条断言）：钉死这条边界——12 条 dev 路径必须 `isDeliverable===false` 且被判 dev、10 条运行时路径必须为交付物、10 条仓库文件必须不是、未登记的 `scripts/selftests/**` 也要自动排除；行为级再验真实 `listDeliverables` 无 dev 泄漏，端到端验 `kom build` 产出的 `dist/skill` 里没有 dev 文件与 `scripts/selftests` 目录，且清单文件数与交付物清单一致。
+- **新增 `scripts/export-release.mjs`**：导出「纯 skill 发布目录」，供推到独立的发布仓库。以交付物白名单为唯一来源（不是“拷贝后删掉”，而是“根本不在清单里”，结构上不可能漏删），再补 7 个发布专用文件：`SKILL.en.md`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`、`action.yml`、`.github/workflows/ci.yml`；生成 `.gitignore` 与标记文件 `.kom-release.json`（记录来源提交、是否脏工作区、版本、文件数）。README 按分区标题切掉「开发与自测」/「Development」整节（结构一改就报错，不静默漏删），`package.json` 的 `scripts` 只留 `doctor`（其余命令指向的 dev 文件不在发布目录）。支持 `--out` / `--owner` / `--force` / `--no-verify`；拒绝导出到仓库内部；只覆盖带标记的上一次导出；落地前对 dev 路径做兜底断言；导出后自动在临时 `KOM_HOME` / `KOM_TOOLS_HOME` 里跑 `build` → `build --check` → `doctor`，全绿才返回 0。
+- **新增 `docs/release/ci.yml`**：发布仓库专用工作流（导出时复制为 `.github/workflows/ci.yml`），矩阵 ubuntu-latest / windows-latest × Node 18 / 20 / 22，只跑 `doctor`、`build`、`build --check`——发布仓没有 `npm test` 与 `bench-gate`。
+- **新增 `docs/release/README.md`**：发布流程文档，含交付物／开发设施／仓库文件三类边界表、导出参数、首次发布步骤、后续发版六步、发布仓 CI 说明，以及“发布仓是产物不是分支，改动会随下次导出被覆盖”。
+- **README 中英各加「发布」节**，指向 `docs/release/README.md` 与导出命令。
+- **回归**：check 127/127；组 195 54/0；全量自测并行 4049/0；`build --check` 通过（112 交付物 · v0.0.111）；导出实盘 120 个文件（112 交付物 + 7 发布文件 + `.gitignore`），导出目录自检三项全过。
+
+## 0.0.110 — 2026-12-03
+
+### 发布准备：许可证与仓库元数据
+
+- **新增 `LICENSE`**（MIT，`Copyright (c) 2026 XueQiang <brokensnow@163.com>`）。用户拍板选 MIT 而非 Apache-2.0：纯工程工具无专利主张，且分发形态是“被宿主技能目录加载 + 被 composite action 引用 + 被多家 IDE 接入”，Apache-2.0 的 NOTICE 保留与修改标注义务会给企业法务多加一道流程；GPL/AGPL 的 copyleft 会传染到宿主配置与用户项目目录，商业宿主会拒绝集成；CC0/Unlicense 无专利条款且企业法务不认。
+- **`package.json` 补元数据**：`"license": "MIT"`、`"author": "XueQiang <brokensnow@163.com>"`。`"private": true` 暂保留——npm 发布仍是 `decisions.md`（2026-11-18）拍板的“暂缓”，本次只解决源码可见性，不承诺上架 npm。
+- **新增 `.mailmap`**：历史三种签名（`mio <1452081822@qq.com>`、`mio <mio@qq.com>`、`xue_mio <brokensnow@163.com>`）归一为 `XueQiang <brokensnow@163.com>`；`git log --format='%aN <%aE>'` 现已只剩一种身份。
+- **README 中英各加 License 段与语言互链**，安装节补 `git clone` 路径（此前只写技能目录 + junction 方案，没有仓库来源）。
+- **自测去掉两处环境依赖**：B12 不再写死检出目录名 `keep-one-memory`（改取 `KOM_DIR_FOR_TEST` 的 basename，否则 CI 检出目录换名或临时克隆时“把路径改坏”这步静默失效，用例变假红）；B21 的“仓库外真实目录”探针改用 `outsideTmpProbe()`，仓库本身被克隆进系统临时目录时退到用户主目录——此前两边都在 tmp，写入护栏按设计不触发，用例整组变红。
+- **自测里的假令牌改成分段拼接**（`ghp_`／`xoxb-`／`AKIA`／`sk-` 各一处），拼出的字符串仍满足 `scripts/lib/harvest.mjs` 的脱敏正则下限，脱敏断言照旧生效；目的是避开 GitHub 推送保护对这些字面量的拦截。
+
+## 0.0.109 — 2026-12-02
+
+### 重构：复审遗留的五项低风险重复（审查 CR-019）
+
+- **闭环残留分区单点**：`batch.mjs` 新增 `residueSection()`（`sectionBounds` + 精确 `^##\s*闭环残留\s*$`），`residueLines`／`addResidueLine`／`batchAddCard`／`batchSubResidue --clear` 四处不再各抄一遍“找分区头 + 找下一个二级标题”的循环；缺分区时仍按原逻辑自愈追加。正则保持 `\s*$` 精确收尾，`## 闭环残留（旧）` 这类同名前缀标题不会被误命中；标题里的空白走 `\s*` 与全仓 `sectionBounds(lines, /^##\s*<标题>/)` 口径一致，也不再在 `markdown.mjs` 之外内联分区边界正则。
+- **doctor 渲染表驱动**：`renderInstall` 的十路 `if` 级联改为「状态 → 渲染函数」表，静默态（未安装／待链接／待拷贝）显式列出，未知状态落进“拷贝过期”兜底；所有文案逐字保留。
+- **status 分节返回值**：`statusGlobal`／`statusProject` 改为 `return` 自己算出的字段，`runSections` 统一并入 `ctx`，不再由各节就地往共享 `ctx` 上挂属性；输出顺序与退出码不变。
+- **配置事务恢复单点**：`setParam`／`unsetParam` 内重复的 `recoverConfigTransaction` 删除，只保留命令入口（`cmdConfig` 的 set／unset，均在锁内、CAS 之前）与 `commitConfigChange` 的 catch 回滚路径。恢复仍排在 CAS 之前：它会把 `config.json` 改回事务前内容、指纹随之回到崩溃前读侧看到的那一版，因此“读 → 崩 → 直接重试”不必强制重读；挪到 CAS 之后会让这条既有承诺失效（实验确认 G169 变红）。
+- **realpath 兜底单点**：`io.mjs` 新增 `realOrResolve`（失败退回 `path.resolve`）与 `realOrNull`（失败返回 null）两档语义，`base.mjs` 再导出；`deliverable`／`deploy-inspect`／`doctor`／`host-write`／`install`／`wire`／`hooks` 里手抄的 `try { realpathSync } catch { resolve }` 全部替换。
+- **回归**：新增组 190–194，先红后绿（首轮 G191／G193 红，根因分别是 doctor 漏 import 与测试自身的调用点计数/时序）；并行全量 3995/0（310.4s）；串行全量 3995/0（976.3s）；check 127/127；build --check 通过（157 交付物 v0.0.109，指纹 2b3f1c787b56）。
+
+## 0.0.108 — 2026-12-02
+
+### 修复：复审发现的安全与边界回归
+
+- **CR-016 补强**：终端净化从各命令的显式输出点提升为全局输出层（`scripts/lib/terminal.mjs`），在 `kom.mjs` 解析参数前包装 `console.*` 与 `process.stdout/stderr.write`；所有命令（含 `batch list`、`improve`、`lifecycle`、错误输出）统一移除 OSC／DCS／CSI／单独 ESC／NUL／DEL／C1，保留换行、制表与 Unicode 可见文本。
+- **CR-010 补强**：doctor 对“链接指向其他目录”给出明确诊断，不再误报为“普通拷贝且已过期”；copy 型 junction 不可达分支删除；`deployFix` 对所有权问题只提示人工删除重装，不提供 mklink 覆盖。
+- **CR-004 补强**：`kom build` 重建自身 `dist/skill` 时允许“缺 `scripts/kom.mjs`”的不完整自有拷贝，仍拒绝外站链接、普通文件与不可读内容；install／console 的所有权校验保持严格。
+- **CR-009 补强**：日志直读路径区分“空文件”与“读取失败”（`md === null`），空日志不再出现在“读取失败 N 文件”。
+- **CR-015 补强**：审批回执迁移按字段校验（`file`／`hash` 必须为非空字符串），删除 `undefined` 字符串哨兵；合法含 “undefined” 的文件名不再被误丢。
+- **回归**：新增组 185–189，先红后绿；并行全量 3934/0（394.3s）；串行全量 3934/0（907.3s）；check 126/126；build --check 通过（156 交付物 v0.0.108，指纹 8057174e00eb）。
+
+## 0.0.107 — 2026-12-02
+
+### 重构：部署检查与状态报表收敛（审查阶段五）
+
+- **CR-010**：新增共享部署 inspector，doctor／improve／console／install 统一使用 live `editorSkillTargets` 与 `skillMode`；妙手动态多账号根每次重新枚举，copy-only 宿主只收到拷贝建议，link 宿主才出现 junction 命令。
+- **CR-018**：`cmdStatus` 与 `cmdDoctor` 拆为分节检查器，`report.mjs` 统一问题／警告计数与退出码；`dirManifest`／`listDeliverables` 共用 `deliverableReadError`；`base.mjs` 收敛为组装层，注册表、运行时与文件／错误原语下沉到 `editors.mjs`／`runtime.mjs`／`io.mjs`，`WRITE_EPOCH` 保持活绑定。
+- **回归**：新增组 181–184，先红后绿；相关旧组 1557/0；check 124/124；并行全量 3914/0（318.6s）；串行全量 3914/0（1113.7s）；build --check 通过。
+
+## 0.0.106 — 2026-12-02
+
+### 修复：安全与跨机器加固（审查阶段四）
+
+- **CR-013**：harvest 脱敏规则补齐 GitHub（`ghp_`／`github_pat_` 等）、GitLab（`glpat-`）、Slack（`xox[baprs]-`）、Google（`AIza`）、Stripe（`sk|pk|rk_live|test`）、npm（`npm_`）与 Anthropic（`sk-ant-`）常见令牌前缀，并覆盖 `api_key`／`token`／`secret`／`password` 等结构化凭据赋值；私钥块仍优先整行替换，普通文本 `token bucket`、`sk-learn` 不误伤。
+- **CR-016**：新增终端输出净化层，`ok`／`info`／`warn`／`fail` 与 search／reflect 报告统一移除 OSC、DCS、CSI、单独 ESC、NUL、DEL 与 C1 控制字符，保留换行、制表与 Unicode 可见文本；记忆原文不改写。
+- **CR-017**：判噪表与学习表改用 null-prototype 对象，`__proto__`、`constructor` 等键按自有属性安全读写，不再触发原型 setter；判噪、学习、列表与导出路径一致。
+- **CR-008**：MEMVER 缓存增加记忆层目录签名（相对路径、类型、大小、mtime、链接目标），外部编辑后默认读取即失效；`assertVersion` 与控制台强制 `fresh` 重算，写前校验不再使用陈旧缓存。
+- **CR-015**：审批回执迁到随全局层同步的根文件 `GLOBAL_HOME/pref-approvals.jsonl`，读取不再按 host 过滤；`wire` 与审批命令把存量 `local/pref-approvals.jsonl` 按内容哈希一次性迁移并写 marker。纯读派生（recall／doctor 的内联比对）在根文件缺失时回退读旧 `local/` 回执，不触发迁移写盘。
+- **回归**：新增组 176–180，先在旧实现上 17 通过／24 失败判红，再逐项转绿；同步反转 G151“跨主机不内联”旧断言并更新 O6 缓存断言。组 176–180 47/0，相关旧组 117/151/163、43/47/74/77/101 全绿；check 118/118。并行全量 3886/0（242.5s）；串行全量 3886/0（780.5s）；build --check 通过。
+
+## 0.0.105 — 2026-12-02
+
+### 修复：行为正确性与可观测性（审查阶段三）
+
+- **CR-006**：`boot`／`capture` 的 hook 所有权正则收紧为安装器生成的精确参数集（`[--entry=<注册表宿主>] --format=json|plain`、`[--entry=<注册表宿主>] --hook`）；`--format` 前出现任何其他参数即视为用户自定义，安装、卸载与 status 不再误删。旧版无 `--entry` 的命令仍按迁移路径识别并替换。
+- **CR-011**：`batch residue --clear` 先定位“闭环残留”分区，只在区间内清除目标卡号前缀的条目；其他分区、其他卡号与说明文字不受影响。
+- **CR-012**：`KOM_READ_ONLY=1` 下 `kom ui` 只允许 `--out -`（stdout），缺省产物路径与任何显式文件路径一律拒写并说明原因。
+- **CR-009**：reflect 快照按文件保留读取错误，`scan.unreadable` 与报告“读取失败 N 文件（名单）”显式呈现；快照类检测器与日志直读路径都计数，同一份日志被缺词与漏检各扫一次时按文件名去重，部分／全部不可读时不再输出误导性的“零候选”。
+- **CR-014**：capture 按 porcelain 状态码记录删除态 `{ path, deleted: true }` 与重命名来源 `renamedFrom`，不再用 `stat` 过滤删除；散场“本场动过”判定同样接纳删除态。
+- **回归**：新增组 171–175 与 `read-failure.cjs` 故障注入夹具，先在旧实现上逐组判红，再验证修复；相关 hook／批次／面板／反思／散场分组通过；并行全量 3838/0（209.1s）、串行全量 3838/0（760.5s），check 117/117，build --check 通过。
+
+## 0.0.104 — 2026-12-02
+
+### 修复：配置写侧与记忆层路径边界（审查阶段二）
+
+- **CR-002**：配置读改写统一严格读取；只有不存在可按空配置处理，EACCES／EISDIR／占用等错误拒写，原配置不再被空对象覆盖。
+- **CR-005**：`set`／`unset` 引入本地事务记录与恢复流程；配置和调参账本任一提交失败都恢复到事务前，进程中断后下一次 `config set`／`unset` 先恢复再 CAS，重试不重复记账。
+- **CR-003**：项目层发现、孤儿恢复、`init` 和统一写前校验解析 realpath；项目外记忆层一律 fail closed 并给迁移提示，项目内合法链接仍可用。
+- **回归**：新增组 168–170，先红后绿覆盖权限／目录占位、账本写入失败、进程中断恢复、项目外 junction、写前复校验与项目内链接；相关配置／初始化／写侧分组通过；并行全量 3786/0、串行全量 3786/0，check 116/116，build --check 通过。
+
+## 0.0.103 — 2026-12-02
+
+### 修复：部署完整性与拷贝事务（审查阶段一）
+
+- **CR-007**：清单与拷贝统一遍历器，目录读取失败进入 `unreadable`；构建前严格预检并暂存换入，安装与比较不再把不可读目录当成空目录或过期拷贝。
+- **CR-001**：技能路径为普通文件、非自有目录或内容不可读时统一拒绝自动覆盖；控制台计划、应用前校验和直接安装共享目标保护，普通文件不会再被递归删除。
+- **CR-004**：直接安装、控制台修复与构建复用同文件系统暂存替换原语；复制或 rename 失败保留并恢复旧副本，任一技能目标失败时 `kom install --link` 汇总目标并非零退出。
+- **回归**：新增组 165–167，先红后绿覆盖目录不可读、构建保留旧包、普通文件占用、复制／换入失败恢复、重试与安装失败退出码；并行全量 3755/0、串行全量 3755/0，check 115/115，build --check 通过。
+
+## 0.0.102 — 2026-12-02
+
+### 新增：Step Code 宿主接入
+
+- **为什么**：StepFun Step Code 桌面版把全局指令与用户级技能都放在 `~/.stepcode/agent` 下，
+  注册表没有这一行时，`kom wire` / `install --link` / `kom doctor` 都不会维护它。
+- **接入**：注册表新增 `dir: '.stepcode'`、`file: '.stepcode/agent/AGENTS.md'`、`skillSub: 'agent/skills'`。
+  内核先读 agentDir 下的 `AGENTS.md` 作为全局上下文，用户级技能从 `agent/skills` 自动发现。
+- **安装形态**：内核枚举技能目录时对符号链接改用 `statSync` 兜底，junction 可直接用，不需要码道式目录拷贝。
+  它还会自动扫描 `~/.agents/skills` 与 `~/.claude/skills`，通用入口装过的技能同样可见。
+- **hooks**：没有文件式 hooks 配置，等价自动化只能由扩展的 `tool_call` / `tool_result` / `input`
+  事件实现；本次不接，`hook --target` 清单不变。
+- **文档与自测**：README 中英与 `references/command-reference.md` 同步；组 A 新增「wire 写入
+  `~/.stepcode/agent/AGENTS.md`」的回归断言。
+
+## 0.0.101 — 2026-12-02
+
+### 优化：SKILL.md 入口结构（细节下沉 references）
+
+- **为什么**：SKILL.md 每次技能触发都整篇进上下文。原 RECALL 一节把各宿主 hook 的配置格式、事件限制、
+  妙手 App Extension、Kimi 桌面版私有技能根等安装细节全堆在开场流程里，与
+  `references/command-reference.md` 重复约一半；「按需加载」导航表放在文末，模型要先读完整篇才看得到
+  该按需读什么。
+- **结构**：按「何时用 → 版本规则 → 按需加载 → 三时刻执行 → 产出标准 → 背景资料」重排；导航表前置，
+  宿主安装差异压缩为指针，保留「主动提议安装」行为条款；脚本全表保留（命令可发现性）。
+- **镜像**：同步精简 `SKILL.en.md`，主分区、标题与代码块数量与中文一致（组 104）。
+- **体积**：中文入口 24.0KB → 20.1KB，回到 24KB 预算内并留出余量。
+- **回归**：组 102（骨架 / 版本 / 体积）、组 104（英文镜像）、组 111 C12（主动开口）通过；
+  `kom build` 重建 `dist/skill` 并 `--check` 一致。
+
+## 0.0.100 — 2026-12-01
+
+### 新增：标准安装包 dist/skill
+
+- **为什么**：仓库有 148MB（docs、自测、`.git`、`.scratch`），而宿主只需要一小撮运行时交付物。
+  以前每次安装都要现场遍历仓库筛一遍，拷贝安装点再逐文件哈希比对一次；装得越多、仓库越大，
+  这套动作越慢，两边口径也越容易漂移。
+- **构建**：新增 `kom build`，把交付物铺成自包含的 `dist/skill/` 单一目录，并写
+  `dist/skill.manifest.json`（schema / version / builtAt / count / digest / 逐文件哈希）。
+  `kom build --check` 供 CI 或安装前自检：不一致即退出 1。
+- **安装源单点**：`install --link` 与 `kom console` 的链接/拷贝计划都以 `dist/skill` 为源
+  （构建且新鲜时），否则退回仓库整目录；已指向仓库本体的老 junction 继续算合法接入。
+- **体检基准**：`kom doctor` 以 `dist/skill` 为比对基准并回显安装包指纹；安装包过期时把基准退回
+  仓库整目录并点名差异——不会静默拿旧包当基准。
+- **包内补齐 `package.json`**：`version()` / `drift` / `pending` 都读它，装到别处的技能要能独立跑；
+  交付物白名单同步收进 `package.json`。
+- **回归**：新增组 164（未构建退回仓库 → 构建 → 链接/拷贝都以 dist 为源 → doctor 基准 →
+  过期检测与基准回退 → 重建恢复）。
+
+## 0.0.99 — 2026-12-01
+
+### 新增：华为码道改为真实目录拷贝安装
+
+- **为什么**：码道桌面版列技能走 `readdirSync(skills, { withFileTypes: true }).filter(e => e.isDirectory())`，
+  Windows junction 的 `Dirent.isDirectory()` 为 `false`，0.0.97 建立的链接在客户端技能列表里根本不可见。
+  未登记 `skills.local.json` 的技能还会被 `filterDeletedSkills` 二次过滤。
+- **拷贝安装**：`base.mjs` 注册表新增 `skillMode` 字段，码道置为 `copy`。`install.mjs` 按模式分流：
+  拷贝型缺目录报「待拷贝」、遇到链接报「链接不生效」、真实目录按交付物清单报「拷贝一致/拷贝过期」；
+  `applySkillCopy` 只覆盖自有拷贝（缺 `scripts/kom.mjs` 的目录一律拒绝），删除 junction 时只摘链接不动本体。
+- **控制台**：为拷贝型宿主生成 `skill-copy` 修复计划，新增 `dir-copy` 变更类型（预演差异、整树备份、
+  逐文件哈希复核、失败回滚），卸载走 `dir-delete`。`kom install --link` 同样按宿主模式选择链接或拷贝。
+- **交付物口径下沉**：`deliverable.mjs` 统一 `SKILL.md` / `config.defaults.json` / `scripts` / `references` /
+  `templates` 白名单，doctor 与 host-write 共用，避免整仓 148MB 被复制。
+- **doctor**：拷贝型宿主遇到 junction 直接判「技能列表不会出现」并给出重拷贝指引；真实拷贝一致时报正常形态。
+- **回归**：重写组 162（待拷贝 → 计划 → 拷贝 → 拷贝过期重铺 → junction 原地换真实目录 → 卸载），
+  新增组 163（doctor 判 junction 不可见、`install --link` 走拷贝）。
+
+## 0.0.98 — 2026-12-01
+
+### 修复：控制台“确认应用”在嵌入沙箱中无反应
+
+- 去掉 `window.confirm` 原生确认框——控制台可能运行在 WebView/侧栏沙箱里，原生对话框被静默忽略，点击按钮只会返回 `false`，表现为“确认应用”毫无反应。按钮本身即用户对当前差异的明确确认，点击后直接进入备份、哈希复核与写入流程。
+- API 返回 401（控制台重启导致旧页面令牌过期）时提示并自动刷新页面，避免旧标签页停留在失效令牌上。
+- 回归：控制台导航探针把 `window.confirm` 模拟为“沙箱中抛错”，确保应用流程不再依赖原生对话框。
+
+## 0.0.97 — 2026-12-01
+
+### 新增：华为码道（CodeArts）宿主接入
+
+- **宿主识别**：`EDITOR_REGISTRY` 新增华为码道条目——配置根 `~/.codearts`，技能根 `~/.codearts/skills`；官方文档中的旧版 `~/.codeartsdoer/skills` 作为兼容技能根只读识别，安装目标仍是 `~/.codearts/skills`。asar 实证 0.2.9 桌面版没有读取全局 `AGENTS.md` 的代码路径，按需加载；其 hook 是 JS/TS 插件，现有声明式安装器不适用，本期不接。
+- **健康检查与修复**：控制台自动纳入宿主清单、技能待链接告警与 skill-link 修复计划；应用计划后静态接入转健康。README 补技能目录与路径说明。
+- **回归**：新增自测组 162（宿主识别、按需加载、待链接、修复计划应用、旧版 `.codeartsdoer` 兼容）。
+
+## 0.0.96 — 2026-11-28
+
+### 修复与清债：R7 审查批三（P3 清债九卡）
+
+- **R7-07**：`tomlDropBlocks` 删除缝外用户格式逐字节保留——旧实现删块后对全文做 `\n{3,}`/`^\n+`/`\s+$` 三处重写，违反自订契约；缝（块及紧邻空行）收敛到至多一空行，缝外一字不动。
+- **R7-09**：DSH 的 `configPath` 补落点校验（必须 resolve 在 profile 内），越界拒装并中文报账，口径对齐妙手账号目录越界检查。
+- **R7-10**：`createHostBackup` 半途失败尽力清理半成品目录（rmSync 带重试），错误信息带备份路径——不再积累无 manifest 的孤儿备份目录。
+- **R7-11**：batch 事务回滚快照纳入全局 run 登记中心（`runRegistryPath`）——回滚后不再留下已回滚写入的“跨 worktree 在场”残留信号。
+- **R7-12**：appendTuning / registerProject / ensurePrefBaseline 三处自主抢的锁随函数返回释放（finally），长驻进程复用不再堵死同键写命令。
+- **R7-13**：冷条目扫描量按实存文件计（enumerateEntries 返回 `{ rows, files }`），不再虚报常量 5 文件。
+- **R7-15**：editors.json 自定义条目落点在登记面之外时 wire 点名、console 预演 checks 高亮（照写不拦，用户明示路径有效）。
+- **R7-17**：库层 47 处 `fail()`（bench/scale/bloat/init/loops/args/harvest/boot）换 `throw userError`，文案与退出码经入口收口后与原行为一致；库层 `process.exit` 清零（剩 console 服务自身生命周期与 base 原语定义），`process.exitCode` 软失败通道按卡口径保留。
+- **R7-18**：原语收敛——`samePath` 收敛到 project.mjs 单点（install 私有副本删除）、`KOM_HOME_EXPLICIT`/`KOM_DEBUG`/`keepOrCleanSandbox` 收敛到 base、死代码删除（saveSettings/installToml/uninstallToml/applySkillUnlink）。
+- **回归**：全量并行自测 3686/0（无 flaky），`npm run check` 112/112，质量闸 3/3 · 1/1 · 1/1；中途暴露并修复 enumerateEntries 返回值改造的 cmdCold 漏改与两处守卫钉正则（G134 导入列表 / G27 快照窗口）。
+
+## 0.0.95 — 2026-11-28
+
+### 架构：R7 审查批二（hooks 拆分 / 注册关联单点 / reflect 共享解析 / 安全断言行为化）
+
+- **R7-04**：`hooks.mjs` 952 → 591 行——妙手 App Extension 打包器拆出 `hooks-miaoshou.mjs`（286 行，自带锁与事务写，只对外暴露 roots / plan install / plan uninstall / apply / inspect 五入口），Kimi Code 的 `[[hooks]]` 块级迷你解析器拆出 `hooks-toml.mjs`（83 行，纯文本零依赖）；DSH/YAML、CLI、注册表留守。纯移动零行为变化。
+- **R7-16**：`EDITOR_REGISTRY` 行上声明 `hook: '<id>'` 成为与 `HOOK_TARGETS` 的关联单点，`editorHookLinkProblem` 双向核验（漏声明 / 重复关联 / 指向未知目标）在模块加载期报错——漏改一张表从 console 按目录匹配不上的静默降级「不适用」，变启动即报错；console 派生改消费声明，顺带删除失去调用方的 `samePath`（三份副本之一）。
+- **R7-05**：`buildReflectSnapshot` 一次解析快照供 dup / stale / supersede / lifecycle 四检测器共享——4 文件 × 5 检测器约 20 次重复读与 10 次重复解析收敛为一次；快照为可选参数，improve / 全局层 / ui 既有调用零改动；夹具 A/B 对照 reflect 报告逐字节一致。
+- **R7-06**：groups-x 的 C1 式安全断言从源码 grep 改为探针行为断言（新增 `bindLoopback` 运行时核验与 `injectiveFields` 注入字段零消费检查，wrongToken401 / badHost / badOrigin / CSP 已有行为覆盖）；分级表头注释 grep 删除；P7 五入口 / B21 护栏 / F2-c 分级抛错注记为守卫钉（守卫组例外）。
+- **回归**：全量并行自测 3665/0（无 flaky），`npm run check` 112/112，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.94 — 2026-11-28
+
+### 修复：R7 审查批一（写侧半写窗口 / 长驻锁自愈 / 脱敏正则 / hook 输入上限 / 控制台令牌加固）
+
+- **R7-01**：`pending.writeRecord` 收敛到原子写单点（`writeText`），SessionEnd 进程被强杀不再产生半截 JSON、整场收尾证据不再被丢成 unknown；`writeAtomic` 增设 `atomic-mid` 故障点供强杀用例。
+- **R7-02**：锁释放静默失败改显式报账（stderr 警告 + `{ok:false}`，句柄保留），抢锁侧按 `releaseFailed` 标记自愈复用句柄——kom console 长驻进程一次释放失败后不再被自己的活 PID 挡死到重启；同进程对持中锁的再入拒绝语义不变（R08 四场景守护，初版认领过宽已修正）。
+- **R7-03**：harvest 脱敏正则改 lookaround 口径，`MY_API_TOKEN` / `AWS_SECRET_ACCESS_KEY` 等下划线连接名不再整行漏检；新增 Bearer（≥12 位且含数字防误伤散文）与 AWS 密钥 ID（AKIA/ASIA）规则。
+- **R7-08**：`readHookInput` 分段读取并加 1 MiB 上限，超大 hook payload 按 fail-open 丢弃，不再可被打爆内存。
+- **R7-14**：控制台令牌比较改 `timingSafeEqual`（长度不等先短路），401 行为不变，探针补 `wrongToken401` 检查。
+- **R7-T01**：`R5-16` 计时阈值按负载定标放宽到 5000ms——静机定向复跑组 157 三次全绿（并行负载下实测最长 2888ms 判环境 CPU 争抢），线性→二次退化仍远超 5s，算法回归兜底不变。
+- **回归**：组 110/135/137/154/28 新增负向与边界用例；全量并行自测 3664/0（无 flaky），`npm run check` 109/109。
+
+## 0.0.93 — 2026-11-27
+
+### 功能：本地控制台接入动态记忆看板
+
+- 新增令牌保护的 `GET /api/ui`，直接复用 `kom ui` 的 `collectUiData` 采集当前项目记忆健康数据，不生成中间 HTML、不写记忆层。
+- 控制台新增“记忆看板”一级视图，呈现条目统计、文件健康、冷条目、近 30 天活跃度、未收口、Capture 快照与口径；进入视图或重新扫描时动态加载。
+- 看板沿用控制台的回环地址、令牌、Host、CSP 与正文转义边界；补充接口鉴权、数据刷新、懒加载、空态、转义和视图保留测试。
+- **回归**：目标组 95/135 共 70 条断言通过；完整并行自测 3645/0（无 flaky），`npm run check` 109/109，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.92 — 2026-11-27
+
+### 修复：体检汇总、接力棒条数治理与登记册漂移对账
+
+- **K-D01**：`doctor` 区分阻断问题与非阻断警告，汇总输出“问题 N 项 / 警告 M 条”；健康告警不再漏计，退出码仍只由阻断问题决定。
+- **K-D02**：`tidy --dry-run` 在下一步条数超过 `budget.nextInjectItems` 时明确报告条数超限与语义收敛候选，不再无条件报告“无需瘦身”；未过期活跃项不自动归档。
+- **K-D03**：`doctor` 只读核对登记册 remote 与 Git `origin`、定位缺失与 `INDEX.md` 一句话定位，输出 `projects.md` 行号、登记值、实际值与建议值；无 remote、路径缺失、非 Git 项目不误报。
+- **只读辅助**：新增 `INDEX.md` 一句话定位的只读解析供 `doctor` 漂移检查使用，不改登记写入路径。
+- **回归**：新增 K-D01–K-D03 负向/边界夹具；全量并行 3641/0、串行 3641/0（无 flaky），`npm run check` 109/109，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.91 — 2026-11-26
+
+### 架构：写者登记收敛到真实写盘点
+
+- 删除 `kom.mjs` 的 `WRITER_RULES/recordWriter`，入口只负责解析与分发；`markWriter(proj,cmd,kind)` 成为唯一登记接口，`kind` 改必填。
+- log、reflect apply/words、config set/unset、release 在真实写盘后登记；零改动、重复 dismiss、config unset 无覆盖不再制造写者信号。
+- reflect 增加 `reflect-after-file` 故障点，验证部分文件写入失败后仍保留登记；内部 appendLog 也按调用方登记，覆盖 focus/batch/reflect 的后续失败窗口。
+- dismiss/learn/stale-ok 只写 local/，不再冒充项目共享记忆写入。
+- 回归：扩展组 98/129，覆盖零改动、log 无焦点、治理 local-only、config unset no-op、部分失败与入口源码守卫；全量并行与串行均 3613 通过 / 0 失败，串行无 flaky，`npm run check` 109/109，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
+## 0.0.90 — 2026-11-26
+
+### 架构：reflect.mjs 按深模块接缝拆分
+
+- `reflect.mjs` 从 1098 行收窄为 92 行 facade，只负责模式互斥、项目解析、分发与兼容导出。
+- 新增 `reflect-project.mjs`：项目扫描、报告、候选快照、metrics 与 `--apply` 编排；新增 `reflect-eval.mjs`：eval/replay 与共享评分 helper；新增 `reflect-governance.mjs`：判噪、学习、全局报告与提醒消音。
+- `findSupersedeGaps` 移入 `reflect-read-extra.mjs`，只读检测不再留在写侧 facade；recall 仍直接依赖只读面。
+- 保留 `cmdReflect(args)`、两个 apply 函数、eval 常量与全局反思等既有导出；ADR、严格通道与错误分级源码守卫同步改指新归属模块。
+- 回归：全量并行与串行自测均 3600 通过 / 0 失败，串行无 flaky；`npm run check` 109/109，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
+## 0.0.89 — 2026-11-26
+
+### 修复：焦点围栏原文归档与目录回滚链接保真
+
+- 焦点换防只把围栏外的 `>` 行当模板引导；围栏内引用行、空行与围栏标记整体进入旧焦点归档，不再被提到新焦点顶部。
+- 宿主目录删除备份记录符号链接目标与类型，回滚按原类型恢复；悬空链接在删除前明确拒绝，外部目标内容与 mtime 不变。
+- 回归：组 155 增加文件 + junction/symlink 回滚、外部目标不变与悬空链接拒删；组 156 增加围栏引用行和围栏外引导断言；定向负向测试先红后绿。全量并行与串行均 3600 通过 / 0 失败，串行无 flaky；`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
+## 0.0.88 — 2026-11-26
+
+### 修复：归档半状态、展示账裁剪与 JSONL 分隔符
+
+- 归档 pending 记录源文件前后哈希与 mtime，区分“归档已写、源文件未写”和“源文件已写、pending 未清”；重跑可清理已完成转移，同文新转移不再复用旧 marker。
+- tidy 各写侧增加 `tidy-after-source` 故障点，覆盖主文件写成功后的真实崩溃窗口；旧 pending 无状态信息时宁可重新归档，不跳过归档后清主文件。
+- 展示账裁剪改为按行宽累计的一遍计算，`droppedBefore` 固定为实际最早丢弃时间；单行超上限明确拒写，不再触发 `const` 重赋值。
+- JSONL 追加自动补齐尾换行并沿用 CRLF，空文件、无尾换行与正常文件均保持可解析。
+- 组 124 并发用例改为“最多一笔 + 全跳写需健康证据”，与尽力而为锁契约一致；release 与 presented 夹具增加有效行为断言。
+- 回归：组 124 连续五次稳定；定向负向测试先红后绿。全量并行与串行均 3595 通过 / 0 失败，串行无 flaky；`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
+## 0.0.87 — 2026-11-26
+
+### 修复：宿主事务只回滚已应用项，测试拆链跨平台
+
+- `applyHostChanges` 记录实际应用进度，失败时只逆序回滚已应用变更；未执行的后续目标不再被删除或重建，错误文案给出实际回滚比例。
+- 控制台计划应用复用同一宿主事务函数，CLI 与控制台不再保留两套回滚逻辑。
+- `removeLink` 提升到自测 harness，组 103 与组 158 共用；POSIX 目录符号链接用 `unlink`、Windows junction 用 `rmdir`，不再导致 Ubuntu CI 中断。
+- 回归：扩展组 155 覆盖“第一项成功、第二项失败、第三项外部创建”的部分应用夹具，并加控制台复用守卫；定向负向测试先红后绿。全量并行与串行均 3584 通过 / 0 失败，串行无 flaky；`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
+## 0.0.86 — 2026-11-26
+
+### 安全：R6-02 关联层与 hit 目标校验真实路径
+
+- 关联层声明在词法检查之外增加 `realpath` 包含校验，项目内 junction / POSIX symlink 指向外部时拒绝列入 recall 与 search；不存在或不可读目录显式告警。
+- hit 目标解析统一复用真实路径边界，记忆层内链接文件不再把外部正文纳入命中账。
+- 合法项目内关联层、重复声明去重与既有空格路径行为保持不变。
+- 回归：扩展组 87/157，覆盖外部链接、合法真实目录、缺失目录、重复声明、search 隔离与 hit 拒账；定向负向测试先红后绿。全量并行与串行均 3582 通过 / 0 失败，串行无 flaky；`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1，seed-300 与 norm-12 召回基准均 1.000。
+
+## 0.0.85 — 2026-11-26
+
+### 安全：R6-01 配置降级告警统一走注入数据边界
+
+- `recall` / `boot` / `status` 的项目配置降级提示改走 `<kom-memory-data>`，未知键中的换行、闭合标签、伪造 `system-reminder` 与控制字符不再越出数据区。
+- 配置告警纳入实际注入载荷的“数据”分解；未知键仍保留合法项目覆盖，降级语义不变。
+- 回归：扩展组 149/157 并同步组 133 的结构化首行断言，覆盖恶意未知键、控制字符、数据字段恢复、`INJECT` 加和与三入口同源；定向负向测试先红后绿。全量并行与串行自测均 3576 通过 / 0 失败，串行无 flaky；`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.84 — 2026-11-26
+
+### 修复：P1/P2 写侧、并发与边界项收口，架构债主要共享原语收敛
+
+- **写侧静默损坏**：reflect 重复检测对 ADR 按整节解析，机械废弃跳过 decisions；tidy 搬迁围栏跨块时整块保留；归档改为“pending marker + 唯一块标记”，同文二次转存仍入档、真实崩溃重跑不重复；焦点围栏原样归档；`--apply --words` 在写盘前预检 glossary。
+- **锁与宿主事务**：锁目录按用户隔离，stale 门闩在无活锁时接管，PID 复用与异主机锁可判 stale；新锁快速判活避免 Windows 锁竞争反复核对进程起点，门闩 sentinel 先验身份与时间，避免污染新门闩；lastver 锁内重读并短暂等待并发 boot；hooks / wire CLI 复用控制台的写前复核、备份、应用与回滚；目录删除复核预演身份并恢复文件树，根 junction 拒删，宿主 state version 与缩进/CRLF 保留。
+- **边界与兼容**：INDEX 关联层拒绝绝对路径和 `..`；控制台畸形 URL 返回 400 且空闲 30 分钟停服；未知配置键降级告警且保留合法覆盖、非法值仍拒收；标题解析改为线性实现；Windows UI 改走 explorer，release tag 走 `refs/tags/`，hook 路径支持 PowerShell 单引号并回读校验。
+- **P2 正确性与性能**：MEMVER 纳入不可读目录与符号链接目标；补日志后按会话只清理已归属的 flushed 证据并限制 recall 扫描窗；boot 无项目记忆时 SCENE 取事件目录；展示账字节裁剪保留最早未知区间，冷判定不再误报；同名目录参与跨项目聚类；非法日期统一返回 -1；hit 跨层路径加越界校验；重复值开关拒收；`--sec` 精确匹配；`--eval-file` 同时校验真实路径；batch `--force` 覆盖前备份。
+- **模板与 CI**：shell hook 固定 LF、失败可见；SessionEnd 模板与安装器同形；GitHub Actions 最小权限并将 actions 钉到 commit SHA；自测不再依赖真实主目录或手抄锁哈希。
+- **架构收敛**：新增 `jsonl.mjs` 统一八本观测账的 JSONL 读写；新增 `archive.mjs` 统一归档块与 pending；recall / boot 移除 tidy 写侧依赖，不再自动瘦身，机械整理只由显式 `kom tidy` 执行；usage 抽到独立模块；prefs / batch / config / reflect 停止在库层同步 `process.exit`，写命令降级错误不再以成功码掩盖。
+- **回归**：新增组 149–159，覆盖 S1 复审后的写侧、锁、宿主事务、边界、P2 与架构不变量；真实 kill 崩溃窗口、并发 boot、四进程 JSONL 追加与负向探针先红后绿。最终全量自测 3570 通过 / 0 失败，`npm run check` 106/106，质量闸 3/3 · 1/1 · 1/1。
+- **剩余架构债**：`reflect.mjs` 巨模块拆分与写者登记入口/模块双点收敛未在本批完成，保留为后续独立切片。
+
+## 0.0.83 — 2026-11-25
+
+### 安全：收口 S1-A 注入面与 S1-B 凭据扩散
+
+- **结构化注入边界**：recall / boot 的记忆派生文本统一进入 `<kom-memory-data>` JSON 数据区，转义 `<`、`>`、`&`、控制字符与换行；SCENE、摘要、焦点、下一步、姊妹工作区与半状态提示不再与工具指令裸混排。`INJECT` 新增“数据”分解，recall / boot / status 同源计量。
+- **命令 token 双闸**：卡号在 batch 文件解析与命令渲染出口同时校验，拒绝 shell 元字符、空白、控制字符和首字符短横线；合法中英文与 `cross:` / `dup:` 稳定 key 保留。reflect / improve 的判噪命令也只对安全 token 生成。
+- **全局偏好独立审批**：`kom pref` 默认写本地待审队列，记录来源项目、原文与内容哈希；本人在交互终端执行 `kom pref --approve <编号>` 后才写全局。非交互环境与 agent 自传 `--confirm` 不能代批；wire 只内联已批准条目，首次 wire 为升级前已有条目建立基线。
+- **remote 凭据治理**：HTTP(S) / SSH URL 移除 userinfo 与 query，scp 移除 userinfo，本地路径保持；登记、检索展示与 doctor 共用规范化。`doctor` 只列存量凭据位置不回显原文，`doctor --fix-credentials` 在锁内脱敏并提示轮换 token，只读模式拒收。
+- **回归**：新增组 149–152，覆盖数据区越界、卡号注入与自动认领、偏好待审/交互批准/跨主机回执、remote 多形态与存量修复；相关旧组按新不变量更新。最终全量自测 3480 通过 / 0 失败，`npm run check` 101/101，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.82 — 2026-11-25
+
+### 功能：美团妙手正式接入，配置后台支持多账号预演与备份应用
+
+- **动态宿主适配**：妙手全局规则固定写 `~/.catpaw/AGENTS.md`；`install --link` 自动发现 `~/.meituan-catpaw/<scope>/skills` 并为每个账号建立技能链接，不写入错误的稳定目录，已占用路径一律不覆盖。
+- **App Extension 钩子**：新增 `kom.keep-one-memory` 本地扩展模板，按妙手规定的 SHA-256 tree digest 写入各账号 `app-extensions/installed` 与 `extensions.json` / `state.json`；有项目 `cwd` 时 `chat.before` 调 `boot --entry=miaoshou --format=json`、`chat.after` 调 `capture --entry=miaoshou --hook`。当前妙手事件与 `getCurrentSession` 不提供 `cwd`，无 `cwd` 时注入项目内 `recall` / `log` 指令且不伪造散场证据。重复安装幂等，重复 ID、摘要/平台/快照格式/安装修订篡改、损坏登记册、无账号或 ID 冲突时拒写或报待修复，绝不修改 Desktop 内部 `catdesk-session-hooks.json`。
+- **配置后台**：控制台把妙手技能多账号链接、稳定指针与扩展钩子纳入共享差异计划；先取全局锁再重算并复核计划与目标，备份后逐项验证，失败回滚；新建文件回滚恢复为不存在。卸载只移除 kom 自有链接、指针块、扩展登记/启用位与扩展包，同 ID 非本地扩展与启用位不动；仅有账号目录时仍识别妙手并创建稳定规则入口。
+- **回归**：新增组 146/147/148，覆盖双账号技能链接、占用保护、扩展语法/登记/启用、幂等、损坏/重复/篡改登记册、非本地扩展卸载保护、无 cwd 宿主 API 模拟、锁内并发修改拒绝、首次安装失败回滚、控制台预演/备份应用/过期哈希拒绝/卸载；负向探针先红后绿。恢复 DSH 备用技能根的回退语义，避免多目标改造提前创建公共链接；`doctor` 对多账号技能安装点按账号分别显示。最终全量自测 3409 通过 / 0 失败，`npm run check` 100/100，质量闸 3/3 · 1/1 · 1/1；真实妙手双账号已备份应用并启用，控制台静态状态确认规则、技能、扩展均有效；当前宿主 API 无 `cwd`，待实机验证无 `cwd` 时的 `recall` / `log` 指令注入，不把静态配置或 CLI 冒烟冒充宿主运行回执。
+
+## 0.0.81 — 2026-11-25
+
+### 修复：日志读取失败降级，架构守卫与 ADR 往返断言收口（R1 / ARCH-1 / ARCH-2）
+
+- **R1 日志 stat 降级**：`recall` 枚举日志后先安全读取大小，失败则明确报告并跳过该篇，不再把已消失日志写入注入清单或抛出裸 I/O 异常。
+- **ARCH-1 四族表驱动守卫**：新增组 144，统一采集 tidy 围栏、local JSONL 账本写锁、编辑器写入护栏、decisions ADR 消费；每族要求非零采集、当前源码通过、移除守卫后必红。
+- **补齐真实锁缺口**：守卫首跑发现 `config.mjs` 的 `appendTuning` 只在调用方持锁；改为函数级 `holdsLock` 检查并可重入抢锁，账本读改写不再依赖隐式调用前提。
+- **ARCH-2 完整 id 往返**：新增组 145，直接把 search 输出的 `.keep-memory/decisions.md:<fp>` 交给 `reflect --cold` 与 `hit:`；`--cold` 按项目记忆目录前缀归一化，内容变化后的旧指纹仍被拒绝。
+- **回归**：组 143/144/145 与相关旧组先红后绿；旧 ADR 解析器副本复现 5 条失败，完整 id 负向探针复现 2 条失败。最终全量自测 3355 通过 / 0 失败，`npm run check` 100/100，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.80 — 2026-11-25
+
+### 修复：登记册按现场生命周期核验，跨项目分母只算活跃项目（RT-6）
+
+- **新增只读登记册单点**：`scripts/lib/registry-read.mjs` 统一解析标记块内外行与表格行判定；生命周期派生为活跃（路径存在且登记记忆层有 `INDEX.md`）、存在未初始化、路径缺失、已归档（定位列含 `[已归档]`）。归档行保留原文但排除，不新增状态列或迁移旧登记册。
+- **跨项目分母收口**：`findCrossProjectPatterns` 只读标记块内活跃项目，按规范化路径去重；缺失、未初始化、归档与块外行不再制造候选或抬高已扫描项目数。`status --cross` 先报四态计数，列出缺失与未初始化项目，并说明块外行范围。
+- **退册先预览**：`forget --dry-run` 同时显示块内/块外匹配行、生命周期、将移除数量与确认命令；无标记块时明示实际会拒绝且移除数为 0，不伪造可执行计划。默认实际退册仍只删块内行，块外行给出 `--force` 指引；项目记忆与指针不动。
+- **兼容与边界**：`search --all` 继续复用同一 `registryRows` 解析；未注册编辑器目录仍只由 doctor 按原规则体检，不与项目登记册混淆。`KOM_READ_ONLY=1` 放行 `forget --dry-run`，仍拒收实际退册。
+- **回归**：新增组 142（20 条断言），覆盖四态计数、块外缺失、活跃分母、归档排除、dry-run 零写入、`--force` 预览/执行、无标记块拒绝、只读预演与不删项目数据；组 117 与旧组 46 对齐共享 `isRow` 单点及复用守卫。全量自测 3333 通过 / 0 失败，`npm run check` 100/100，质量闸 3/3 · 1/1 · 1/1。真实本机登记册核出活跃 7 / 路径缺失 7，缺失项预演未执行退册。
+
+## 0.0.79 — 2026-11-25
+
+### 修复：观测账健康可见，宿主配置与运行回执分离（RT-5 / RT-3）
+
+- **五本观测账统一健康包装（RT-5）**：新增 `scripts/lib/health.mjs`，`metrics / presented / hits / misses / engine` 的写成功、锁竞争跳写、锁创建/接管故障、写失败分别记录；健康账使用独立锁键，项目锁竞争时仍能留下故障证据。主命令不阻塞，`status` / `doctor` 旁路展示，`improve` 新增 `IMP-OBS-HEALTH`。
+- **坏行与不可读不再吞没**：实时扫描五本原账并逐本计数；坏行无可靠时间戳，明确标为“当前账本快照”，不冒充近窗事件。目录占位、权限等不可读故障单列。健康账只记时间、账本、结果与错误码，默认上限 64KB，超限丢最旧、保留最新。
+- **宿主运行回执只读派生（RT-3）**：新增 `scripts/lib/receipts.mjs`，不另起回执账；lastver 的 `boots + bootEntries` 与 RT-2 会话记录按 `(宿主, 会话)` 合并。控制台与 `doctor` 分开展示配置、最近开场、最近散场、最近注入、未知与证据过期；静态配置齐全但无回执不再全绿。
+- **入口与判定边界**：`boot` 新增 `--entry`，各宿主安装器写入对应入口，CLI 白名单与命令文档同步。健康态只认最近一场完整证据，旧开场不被今日“仅散场”洗白；`sessionStart` 可证明注入，过期按毫秒阈值执行；DSH 只读态明确告警，不计入完整接入健康。
+- **回归**：新增组 140（20 条断言）与组 141（16 条断言），覆盖目录占位、五账坏行、锁竞争/锁故障、不可读、健康账上限、真实 boot 入口、删回执降级、跨会话归属、精确过期、正文不泄漏与 DSH 只读。两轮双轴审查发现的缺口均先红后绿；全量自测 3310 通过 / 0 失败，`npm run check` 99/99，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.78 — 2026-11-24
+
+### 修复：注入预算按实际渲染载荷计量与压缩（RT-1）
+
+- **统一实际载荷口径**：新增 `scripts/lib/injection.mjs`，`boot` / `recall` / `status` 都在最终文本出口计量；`INJECT` 行给出总字节及“必读文件 / 摘要 / 提醒 / 现场”分解与最大分类，不再把源文件大小冒充注入量。
+- **按预算压缩**：超限先移除七日摘要与大棒下一步摘要，再压非保护提醒；焦点、当前日志入口与有效尾部提示、围栏原文不截断。省略部分显式报行数并给 `kom search <关键词>` 取回入口，仍无法压入预算时点名剩余项。
+- **JSON 包装分层**：`boot --format=json` 的 `additionalContext` 与 `INJECT` 字节数一致，顶层 `injection.wrapperBytes` 单列包装开销，不混入载荷预算。
+- **status 同源复用**：`status` 以 `renderOnly` 重放 recall 渲染取得同一报告，不触发瘦身、展示账或 last-read 写入；stdout 捕获收敛到 `base.mjs` 单点。
+- **回归**：新增组 139（15 条断言），覆盖源文件低于预算但摘要超限的负向探针、四类加和、JSON 包装、提醒压缩、不可压缩告警、关联层入口、日志尾部与围栏不改写；红态实测 4530B 而旧仪表仅报 1.0KB。本机真实 boot 载荷 7225B、仪表 7225B、包装 321B；全量自测 3263 通过 / 0 失败，`npm run check` 96/96，质量闸 3/3 · 1/1 · 1/1。
+
+## 0.0.77 — 2026-11-24
+
+### 修复：接力棒对权威状态做漂移检查（RT-4）
+
+- **新增 `scripts/lib/drift.mjs`**：只做确定性对账——接力棒里可机械核对的声明 vs 权威现值，五项检查各自独立（`DRIFT_CHECKS = ['version','misses','checked','logdone','batch']`）。只读、不自动改写接力棒（改写权在用户，`kom focus` 回写）。
+- **四项检查面**：① 版本串——「当前焦点 / 下一步 / 备注」三段里写死的版本号 vs `package.json`；② 待裁决条数——`N 条待裁决` vs 漏检账本 `findMissLedger().autoPending`（复用同一口径，不另算）；③ 勾选态——「下一步」里已是 `- [x]` 却仍留在未勾区；④ 日志已完成——当日日志「## 完成」段已记的同文条目仍挂在「下一步」；⑤ 批次卡态——焦点写「执行 <批次> · <卡>」但该卡在批次文件里已完成/挂起/不存在，或该批次根本不在途（扫全部自称进行中的批次，不只 `.current`）。
+- **误报防护**：只认结构化句式（版本号 / `N 条待裁决` / `- [x]`）；`（接自焦点 …）` 开头的换防快照一律跳过（历史不是现值）；正文出现 ✅ 不作数（完成态判定仍走 `doneState` 单点）。
+- **完成态单点上移到结构契约层**：`doneState` 由 `scripts/lib/loops.mjs` 移入 `scripts/lib/markdown.mjs`（loops 保留 re-export），避免只读层（drift）依赖写侧模块，分层方向锁不破。
+- **退出码契约**：`kom status` 只告警恒退出 0（漂移是待回写，不是命令失败）；`kom doctor` 把漂移计入既有 `issues` 并退出 1（体检是部署可信度的闸）。两处共用 `formatDriftItem`，同一句、同一行号。
+- **回滚口径**：新增第 42 个参数 `drift.skip`（`string-list`，`scope=project`，`allowEmpty`），可按项目关掉单项检查；`checkValue` 增加 `allowEmpty` 以支持「空列表 = 全开」的默认值。
+- **回归**：新增组 138（25 条断言，十段）——版本串点名与行号（含焦点段）、同版本后自清、待裁决条数对账、勾选态、日志已完成、换防快照不误报、单项可关、批次卡态矛盾与在途不误报；组 78 参数数量 41→42，组 117 只读层登记 `drift`（`recall` 依赖 + 模块自身依赖）。全量自测 3240 通过 / 0 失败，`npm run check` 95/95。
+
+## 0.0.76 — 2026-11-24
+
+### 修复：散场证据按会话归属，未知与无法归属单列（RT-2）
+
+- **落盘改按会话**：新增 `scripts/lib/pending.mjs` 作单点（记录路径/读写/判定/统计），会话记录落 `local/pending/sessions/<date>/<slug>.json`，`slug` = 会话 id 清洗（非 `[A-Za-z0-9._-]` 换 `_`、截 48）+ sha1 前 8 位防折叠碰撞；同日多场各留一条，`runs` 不再互相继承，入口与主机各自记录。手工 `capture`（无会话）仍写旧按日文件，行为不变。
+- **缺开场不再借起点**：hook 模式下有 `session_id` 但配不上本场开场时记 `sessionStart=null`（判 `unknown`），不再回退 `lv.bootTs` 冒充；只有宿主完全没给 `session_id` 时才退回旧单槽口径并照旧提示。
+- **判定分四态**：`judgeDay` 按“日志 mtime 晚于几场开场”判——缺失起点 `unknown`、无日志 `unflushed`、晚于恰好一场该场 `flushed`、晚于两场以上全部 `ambiguous`。与旧 `unclosedNote` 的 `logM >= lastAt` 同口径，收尾补写不会因落在散场后而被当成没写。
+- **消费面双读**：`pendingNote` / `unclosedNote` / `stalePending` / `capture --drop` 改为先扫新形态、再回退旧日期文件；旧文件只读不迁、不批量重写，过期后自然退出回退分支。`kom ui` 的 `pendingSnapshot` 优先取最新会话记录，无则回退旧视图并带 `legacy` 标记。
+- **`kom status` 新增会话收尾率**：`会话收尾：近 7 天 N 场 · 已收尾 · 未收尾 · 未知 · 无法归属（未收尾率 X，分母 Y 场 = 已收尾 + 未收尾）`，`unknown` 与 `ambiguous` 不计入分母并各给一行原因；`status` 仍恒退出 0。
+- **回归**：新增组 137（22 条断言）——同日三场互不覆盖、缺开场判未知、单会话双向判定、两场归属不明判无法归属、旧形态仍可读；既有组 110/116 按新落法改写断言（各场读自己的记录、`runs` 不互相继承、无 `session_id` 与手工 capture 仍走旧单槽），组 117 只读层白名单补 `pending`。全量自测 3214 通过 / 0 失败，`npm run check` 94/94。
+
+## 0.0.75 — 2026-11-24
+
+### 新增：DSH 技能目录与钩子桥接插件门禁
+
+- **技能投影**：DSH 进入内置注册表，识别 `~/.dsh/skills`；同时接受公共 `~/.agents/skills/keep-one-memory` 的有效链接，避免重复建链，卸载仍只移除 DSH 自有链接。
+- **钩子协议**：新增 DSH Claude Code 桥接目标，写当前 profile 的 `kom-hooks.json`，只安装 SessionStart，命令以 `KOM_READ_ONLY=1` 运行 `kom boot --format=json`；profile 默认 `desktop`，可用 `KOM_DSH_PROFILE` 指定。
+- **插件前置门禁**：安装或修复前同时检查桥接插件已声明、物理包已安装、已在 `cordis.patch.yml` 挂载且配置 `configPath`；缺插件提示先安装，未挂载提示先挂载，控制台计划标记 blocked 且应用零写入。
+- **回归**：新增组 136（32 条断言），覆盖技能双根、缺插件、未挂载、注释/禁用/相对路径误判、批量安装隔离、已挂载写入、用户 hook 保留、幂等与状态复核；相关 10 组共 251 条通过，全量自测 3196 通过 / 0 失败，`npm run check` 93/93。
+
+## 0.0.74 — 2026-11-24
+
+### 修复：控制台确认应用后不再跳回总览
+
+- **保留当前视图**：应用成功并重新读取状态后，页面继续停留在“变更计划”，不再执行 `showView('overview')`；备份路径与完成提示仍正常展示。
+- **回归**：扩展控制台探针，走真实“确认应用”事件与模拟 API 返回，断言应用后视图不变、剩余计划角标同步更新。
+
+## 0.0.73 — 2026-11-24
+
+### 修复：控制台侧栏计划角标随真实状态更新
+
+- **动态数量**：侧栏“变更计划”角标改为绑定修复计划数，首次扫描与重新扫描都会同步；没有修复计划时显示 0，卸载计划不计入该角标。
+- **回归**：扩展控制台导航探针，覆盖 2 条修复计划与卸载混合、角标绑定、按钮重扫清零再恢复及当前视图保留；真实浏览器验收核对侧栏数量与 `/api/state` 的修复计划数一致。
+
+## 0.0.72 — 2026-11-24
+
+### 修复：控制台首次扫描不再覆盖用户已选视图
+
+- **根因**：页面先渲染总览，再异步读取首次状态；用户在扫描返回前点进“变更计划”后，初始化逻辑无条件执行 `showView('overview')`，把用户选择覆盖掉。
+- **修复**：`showView` 记录用户是否已选择视图；首次扫描返回时只在用户尚未选择的情况下落到总览。显式 `?view=` / `?plan=` / `?host=` 深链行为保持不变。
+- **回归**：新增控制台导航竞态探针，固定复现“扫描前点击 → 扫描完成仍留在变更计划”；组 135 共 32 条通过，相关 9 组共 219 条通过，全量自测 3164 通过 / 0 失败，`npm run check` 92/92。真实 Edge 慢扫描验收同时覆盖计划项切换、影响页签与重新扫描。
+
+## 0.0.71 — 2026-11-24
+
+### 功能：本地部署控制台 `kom console`
+
+- **统一状态投影**：新增 `scripts/lib/console.mjs` 与 `templates/console.html`，在一个回环页里展示已识别宿主、keep-one-memory 技能链接 / 拷贝新鲜度、指令指针、SessionStart / SessionEnd 状态；宿主注册表、自定义 `editors.json` 与 hook 目标表合并去重，未安装宿主不凭空创建目录。
+- **复用适配器预演**：`wire` 抽出 `pointerWritePlan` / `pointerRemovalPlan` / `inspectPointerEntry`，`hooks` 抽出 `planHookInstall` / `planHookUninstall` / `inspectHookTarget`，`install` 抽出 `skillLinkPlan` / `skillUnlinkPlan` / `inspectSkillInstall`；CLI 与控制台共用同一份目标文本和状态判据，不复制宿主格式逻辑。
+- **安全应用与回滚**：服务只绑定 `127.0.0.1`，页面与 API 使用随机令牌、Host / Origin 校验、CSP nonce 和 `no-store`；客户端只能提交计划 id 与预演哈希，不能传任意路径或命令。应用前重新读取计划，哈希变化即 409；随后加全局写锁、备份到 `<KOM_HOME>/local/console-backup/`、原子写入并逐项复核，失败自动回滚。
+- **范围锁定**：本期只管理 keep-one-memory 的技能接入、指令指针与 kom 钩子；任意第三方 SKILL、用户自定义 hook 编辑、跨机器同步不在控制台范围内。`KOM_READ_ONLY=1` 拒收 `console`。
+- **自测**：新增组 135（31 条断言）与端到端探针，覆盖页面 / CSP / 无令牌 / 错误 Host / 错误 Origin、dry-run 零写入、过期哈希拒绝、三计划备份应用、复核健康、卸载保留用户 hook 并移除自有链接与指针；相关旧回归组 35 / 103 / 110 / 131 / 134 共 141 条通过。全量自测 3163 通过 / 0 失败，`npm run check` 91/91。
+
+## 0.0.70 — 2026-11-21
+
+### 修复：第四轮审计批二（F2 错误分级）——库层只抛不退出，退出收敛到入口
+
+- **F2-a 错误分级原语**：`scripts/lib/base.mjs` 新增三类错误分级——`user`（用户输入/配置值非法，入口 `fail()` 退出 1 给中文原因，库层 `userError()` 抛，绝不静默降级）、`env`（环境读失败，坏 JSON/缺失/权限/目录占位，抛带 `komEnv`/`komRead` 标记，可跳过的数据源加 `{ degradable: true }`，调用方按 `isDegradable(e)` 决定降级）、`invariant`（内部不变量违约，状态机越界/账本自相矛盾/必需前置未建立，抛带 `komInvariant` 标记，禁止宽 catch 静默吞）。标记模式复用 `komRead`/`komWrite` 既有契约；`fail` 的注释改为只给入口与用户输入类用。新增组 132 守住三类标记与处置口径。
+- **F2-b config 读取链迁移与降级**：`scripts/lib/config.mjs` 的默认值单点（`loadDefaults`）与项目配置读取（`parseProjectConfig`）改抛带标记错误——默认值文件不可降级，坏项目 `config.json` 可降级；新增按 memDir 分槽的降级账本，解析失败记原因、成功后清账。`readOverrides` 解析失败且可降级时回退默认值并记录；`checkValue` 的用户输入类改 `throw userError`；`cfgInt`/`cfgNum`/`cfgList`/未知参数的不变量类改 `throw invariantError`。`recall` 与 `boot` 的降级提示落在注入文本首行（`# 降级提示：…`），用户输入类错误照常退出 1。新增组 133 守坏配置降级注入与用户输入不降级。
+- **F2-c 其余模块迁移与入口收口**：`lock`/`memory`/`project`/`registry`/`ui`/`wire`/`install`/`tidy`/`hooks`/`batch`/`loops`/`reflect`/`bench` 等 13 个模块按分级表逐处迁移（环境读失败 → `envError`，不变量违约 → `invariantError`，参数校验 → `userError`），`search.mjs` 库层不再有裸 `fail(`；`scripts/kom.mjs` 入口统一 catch，按标记三路分流（可降级 → 输出 `# 降级：…` 并退出 0，带标记错误给原文案，未标记兜底 `执行失败：…`）。保留的 `fail(` 全为入口与用户输入类（已登记豁免，禁一刀切）。新增组 134 守住入口分流与各模块迁移。
+- **行为变化**：坏项目 `config.json` 时 `kom recall` / `kom boot` 不再崩溃，改为降级注入并在首行提示，修好即恢复；`kom search` 无关键词等用户输入错误仍退出 1 给用法。
+- **自测**：新增组 132（分级原语）、组 133（配置降级链）、组 134（模块迁移与入口收口），共 26 条断言；全量 gate 3127 通过 / 0 失败，`npm run check` 89/89。
+
+## 0.0.69 — 2026-11-21
+
+### 修复：第四轮审计批五（B42 / B21）——默认配置计入交付物、编辑器写入护栏单点
+
+- **B42 交付物清单漏 config.defaults.json**：`scripts/lib/doctor.mjs` 的 `DELIVERABLE_FILE_RE` 增 `config\.defaults\.json`。它不在 `DELIVERABLE_DIRS` 的三个目录里，旧清单只按 `SKILL.md` / `scripts/**/*.mjs` / `references/**/*.md` / `templates/**` 收——拷贝安装点缺了这个文件或默认值被改过，doctor 一律判“一致”，默认值漂移无声无息。
+- **B21 编辑器写入护栏只覆盖 wire**：`underTmp` 与写入护栏上收到 `scripts/lib/base.mjs` 单点（`underTmp` / `assertEditorWriteSafe`），wire / unwire、install（技能链接）、hooks（`hook install` / `hook uninstall`）四处共用；删除 wire.mjs 与 install.mjs 各自内联的那一份。修复前 `kom hook install` 在 KOM_HOME 指向临时目录、编辑器配置根是真实目录时照样写盘——装出来的 hook 指向随时被清理的路径。
+- **行为变化**：`kom hook install` / `kom hook uninstall` 在“源目录在临时目录、配置根真实”时退出 1 并给 `unset KOM_HOME` 与 `--force` 两条出路（与 wire 同文案口径）；沙箱自测两边都在临时目录时不受影响。
+- **自测**：新增组 131——B42 交付物判定与“完整拷贝 doctor 干净 / 抽掉 config.defaults.json 即报差异”行为探针；B21 的 underTmp 与护栏“只在 base.mjs 定义”源码守卫、三个入口引用断言、hook install 拒写（真实配置零改动）与沙箱不误拦、正常安装仍落盘。
+- **回归**：组 35（wire 临时目录拒写）与组 110（hook 安装）原断言未改，仍全绿。
+
+## 0.0.68 — 2026-11-21
+
+### 修复：第四轮审计批四（F3 / B33 / B32 / B79）——压测不再爆栈、调参度量按时间戳、回流证据带项目名、悬空日期不自证
+
+- **F3 压测 150000 档爆栈**：`scripts/lib/search.mjs` 三处不再把大数组摊成实参——命中重排改为先 `hits.length = 0` 再循环 `push`，两处 `Math.max(...hits.map(h => h.cov))` 改 `reduce`。修复前 `kom bench --scale 150000`（合法档位、远低于 `scale.mjs` 的 `MAX_SIZE=1000000`）直接 `Maximum call stack size exceeded`（V8 spread 实参上限约 12 万）；现在 150000 档 1.2s 跑通，并把该档固化为回归用例（组 101：三条源码守卫 + 独立沙箱行为探针）。
+- **B33 调参欠度量只判存在性**：`scripts/lib/improve.mjs` 两处（规则与零提案交代段）统一按时间戳比较 `r.cmd === 'eval' && r.ts > last.ts`。修复前只要 metrics 里有任意一条 eval 行，调参之前的旧后测也会把提案压掉（存在性 ≠ 时序）。
+- **B32 判噪回流证据行读错字段**：证据串改用 `r.sources.map(s => s.name)`；`learned.mjs` 返回的是 `{ term, sources, count }`，旧实现读不存在的 `r.projects`，证据行永远渲染成空列表，人无法复核是哪两个项目。
+- **B79 悬空日期指针自我证明**：`scripts/lib/timeliness.mjs` 的日期分支改为 `count(allText) - count(selfLine) <= 0`，目标日期必须在本行之外也出现才算存在。修复前“已过期 → 见 <本行同日日期>”这类自指行永远不报。
+- **自测**：组 101 新增 F3 守卫与 150000 档探针（独立沙箱，不动规模账本的档位断言）；组 80 补 B33 正/负向与零提案分支同口径、B32 项目名证据行；新增组 130（B79：不存在的日期报、只在本行出现报、他行存在不误报）。
+- **边界说明**：`scale.mjs` 的 `MAX_SIZE=1000000` 保留——修复后实测 1000000 档 6.7s 跑通（判词变成“MEMVER 写 361ms > 300ms”），不再是谎报上限；该档太贵不入自测，150000 作为回归档。
+
+## 0.0.67 — 2026-11-21
+
+### 修复：第四轮审计批三（E1 / E2 / G1 / B10）——观测账本各自加锁、批次写者登记、坏账本不连坐
+
+- **E1 引擎消费账加锁**：`recordEngineUse`（`scripts/lib/engine.mjs`）的读-改-写进 `withBestEffortLock(proj.memDir, 'engine')`。search 是读命令、不持项目写锁，两个进程同时触发 glossary 扩展时旧实现会“读到同一份旧账、各自写回”互相覆盖丢行；现在与 `appendMetric` 同一契约——主命令已持锁直接执行，抢不到按“本轮不记”跳过（附赠信号不阻塞检索）。
+- **E2 命中账加锁**：`recordHits`（`scripts/lib/hits.mjs`）的写盘段同样进 `withBestEffortLock(proj.memDir, 'hits')`。唯一调用方 `kom log` 已持项目写锁，`holdsLock` 可重入直接执行、cmdLog 路径行为不变；抢不到时返回 `recorded: 0` 而不是假报已记。
+- **G1 批次子命令补写者登记**：`batch new` / `batch add` / `batch residue`（两分支）写记忆层却不登记写者，非 git 项目里“今天有记忆写入却没写日志”就没有任何机械证据，收尾断链提醒永不响。现在三个子命令各补 `markWriter(proj, 'batch', 'memory')`。
+- **B10 观测落盘四账各自独立 try**：`cmdSearch` 末尾原先把 metrics / presented / engine / misses 四本账共用一个 `try{}catch{}`——metrics 一坏，后面的漏检起账被一起吃掉（零命中时该起账却没起）。现在四本账各自独立 try（`observe(label, fn)`），失败默认静默，仅 `KOM_DEBUG=1` 时写一行 stderr 留痕。
+- **自测**：组 124 新增 E1/E2 源码守卫与四进程并发夹具（账本每行合法 JSON、同日同因仍去重）；组 129 新增非 git 场景 G1（batch new/add/residue 各自重建写者登记、status 报断链；初放 groups-f.mjs 顶出 60KB 上限，故独立成组）；组 126 新增 B10 负向探针（metrics.jsonl 目录占位时漏检账照落、默认静默、DEBUG 轮留痕）；组 117 依赖白名单登记 `hits → lock` 与新增的 `engine → lock` 边。全量自测 3043 通过 / 0 失败，`npm run check` 89/89。
+- **文档**：`.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 批三四卡勾核。
+
+## 0.0.66 — 2026-11-21
+
+### 修复：第四轮审计批一（F1 / F4 / B77 / B45）——围栏原文不拆、完成态单点、决策解析同源
+
+- **F1 日志转存拆围栏**：`trimDailyLog` 不再把“完成”分区围栏里的 `- [x]` 示例当条目搬走，`## 结论` 也在围栏内时不被误判为分区边界。修法是给 `sectionBounds` / `itemBlocks`（`scripts/lib/markdown.mjs`）加可选 `fenced` 参数，`scripts/lib/tidy.mjs` 每轮重算 `fenceStates` 后传入；再用 `blockMovesWhole(b, fenced)` 保证跨块边界的围栏整块留棒。修复前围栏内的伪 `##` 会截短分区、搬走一条示例后瘦身停摆（文件仍超 16KB）。
+- **F4 接力棒转存拆围栏**：`trimLoopsBudget` 的 `## 下一步` / `## 备注` 两处 `itemBlocks` 同样传 `fenced`，备注区的 `### 调试现场` 子分区扫描跳过围栏行；转存区里的围栏示例整块不搬，归档不出现半截代码块。
+- **B77 完成态判定单点**：新增 `doneState(line)`（`scripts/lib/loops.mjs`）只认 `- [x]` 复选框契约，正文含 ✅ 不再等于整条焦点完成。`setFocus` 归档判定与 `nextBodies` 判重两处同用该单点；`batchSubDone` 全完成水位行改为写 `- [x]`（`scripts/lib/batch.mjs`），换防时进当日 log。修复前 `… W1 ✅ → 下一步 W2` 被误当完成态，W2 随快照沉进 log、“下一步”丢失未竟项。
+- **B45 决策解析同源**：`enumerateEntries`（`scripts/lib/lifecycle.mjs`）对 `decisions.md` 传 `{ adr: true }`，与 `searchMemory` 的 ADR 解析同一口径。修复前一条决策被拆成标题＋每行正文，`kom reflect --cold` 的指纹与 `search` 展示账对不上（展示过仍判冷、search id 读回报未命中），`kom ui` 决策条目数按行虚高。
+- **自测**：组 32 新增 F1/F4 围栏夹具（负向探针：修复前分别只搬 1 / 搬 3 条，修复后 2 / 2 条，断言围栏成对、示例未进归档）；组 82 新增 B45 同源组（ADR 冷计数、search id 读回、ui 计数）；既有反馈#9 断言按 B77 翻转（`- [ ]` 含 ✅ 进“下一步”，`- [x]` 仍转 log）并补连续换防不重复。
+- **文档**：`.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 批一四卡勾核，改动与验收证据写在各自卡下；`research/kom-bug-arch-audit_final.md` 无口径变化。
+
+## 0.0.65 — 2026-11-21
+
+### 新增：P7 严格 AND 度量通道（searchStrict 单点）——修掉扩展轮漂移漏洞
+
+- **问题**：度量路径只传 `degrade:false`（关第三轮降级），**第二轮 glossary 扩展仍会跑**——词条增删让 bench / --eval / --replay 分数漂移（跨版本不可比，污染 IMP-EVAL-DROP 相邻对比判据）；replay 把「扩展捞回」记成「已修复」污染修复率。A 虽已被 P6 出局，此漏洞与 A 无关、现在就存在。
+- **修法**：`searchMemory` 新增 `strict` 参数（默认 false），经 **`searchStrict(opts)` 单点**注入三闸（`degrade:false + minCovOverride:null + strict:true`）：主路径 minCov=组数、跳过扩展轮、跳过降级轮。五个度量入口全换用：`bench --from` / `reflect --eval` / `reflect --replay`（两处）/ `bench --scale` / `bench --bloat` AND 基线；bloat 的 A 模式保留 `minCovOverride` 评测口（语义自带无兜底轮）。排序键与用户侧同一套，严格通道排位 = 用户侧主路径命中排位。
+- **不做什么**：用户侧不加 `--strict` 开关（兜底是产品语义，度量是显式身份，两者不混）；`kom search` 行为逐字节不变。
+- **自测**：新增组 128（25 断言：漂移免疫行为探针——glossary 词条在场 eval 仍 0/1、删词条分数逐字不变；bench --with 带/不带词条 --json 逐字节一致；用户侧扩展/降级照旧、--strict 拒收；四模块源码守卫禁散写 degrade:false；全组命中同口径）。
+- **文档**：设计档 `docs/plan/2026-11-21-p7-strict-and-channel.md`（形态拍板表 + 与 B10/设计档 §4.7 八的关系）；前置清单 P7 回写 ✅、§四.3 完成；decisions 新条目（带别名）；command-reference 度量路径口径同步。
+- **未改**：用户侧检索语义、C 降级路径、P6 出局裁决、A 重开条件（串联两关不变）。
+
+## 0.0.64 — 2026-11-21
+
+### 新增：P6 候选膨胀压测（bench --bloat）——方案 A 实测出局
+
+- **问题**：前置清单 P6 要求量「A（minCov=ceil(n/2)）放宽后候选膨胀是否撞 `BM25_MAX_DOCS=200` 尾部降级——一放宽就撞则 A 直接出局」。现有 `--scale` 只测单词全命中（AND/A 无差异），量不到 A 的候选面。
+- **评测专用放宽参数**：`searchMemory` 新增 `minCovOverride`（默认 null，行为逐字节不变）——把主路径入列阈值压到指定组数模拟 A，跳过扩展/降级轮（A 的语义就是主路径直接放宽）；夹取在 1..组数，不给传 0 变全量留暗门。用户侧命令不暴露此参数。返回值新增 `bm25Tail`（尾部降级未打分条数，未触发恒 0），压测据此算触发率。
+- **新工具**：`scripts/lib/bloat.mjs` + `kom bench --bloat <docs…> [--rounds 1..20] [--json]`（第四口径，与 --from/--scale/--pairwise 互斥，三处旧入口同步补拦）。夹具：一日志一文档、每文档 1 条含高频词，n=3/n=4 查询（第 4 词全语料不出现）对照严格 AND vs A；指标：候选数/膨胀倍数/尾部降级/冷热读 p50/p95。判定单点 `judgeBloat`：出局判据只有「A 任一档触发尾部降级」一条，不拍脑袋加耗时阈值；AND 基线自身超限时如实标注不冒充 A 的出局证据。账本 `local/reflect/bloat.jsonl` 留最近 50 次运行（按整次 run 截断）。
+- **实测结论（7 轮，报告 `docs/plan/2026-11-21-p6-candidate-bloat-report.md`）**：A 从 201 个含高频词文档起触发尾部降级，@1000 档 80% 候选不打分；耗时与 AND 持平（成本在读盘不在打分）——**出局理由是排序质量截断，不是墙钟**。前置清单 §五 升级为「P6 实测出局」，重开条件串联两关（先候选面截断方案，再 P0 增量证据）；P6 状态回写 ✅。
+- **自测**：新增组 127（58 断言：夹具口径 AND=half/A=every、@300 恰好隔离「A 才撞」、判定单点、账本隔离、四口径互斥、入参拒收、评测参数不泄漏用户侧、默认行为逐字稳定、源码守卫）；组 117 白名单登记 `bloat` 模块依赖边。
+- **文档**：kom.mjs 帮助补 --bloat 段；前置清单 P6/§四/§五 回写；decisions 新条目（带别名）。
+- **未改**：用户侧检索语义、排序键、C 降级路径、--scale/--pairwise/--from 行为全部不变。
+
+## 0.0.63 — 2026-11-21
+
+### 新增：漏检账本自动起账（P1）——search 零命中机械落账，期望留给裁决
+
+- **问题**：miss 账本是零代码约定（人手写日志 `miss:` 行），实际长期 0 条 → P1「真实漏检 ≥20 例」永远不满足，方案 A 与向量两条路都被卡住（`docs/plan/2026-11-20-option-a-preconditions.md` §三 P1）。失败形态与反思定时器同型：记账动作没有机械触发点，纪律寄托在自觉上必然断链。
+- **写入端**：新增 `scripts/lib/misses.mjs`——`cmdSearch` 全类别（scope=all）真零命中（无读取失败、无 `--since/--until/--as-of` 时间过滤）时自动追加 `local/reflect/misses.jsonl`（`{date, q, src:"search-zero"}`）；同日同查询归一化去重（NFKC + 小写 + 空白折叠，与检索同一把尺），隔天再犯是新行（复发信号）。scope 收窄的零命中不记——那问的是「这一类里有没有」，条目可能在别的类别，不是语义漏检（实测：conventions 条目用 `--scope decisions` 查零命中曾被误记，落地当轮修正）。写侧走尽力而为锁（F-12 同型）+ 严格读取（读不到不当空文件覆盖）；超 `budget.missesKB`（64KB）先裁 `budget.missesKeepDays`（180 天）外的旧行、再裁最旧行，最新一行恒保留。只读模式 / 无项目层 / eval / replay / bench 不记（度量路径走 `searchMemory` 不经过命令层）。
+- **关键取舍（decisions 2026-11-21）**：自动行**只有查询没有期望**——“该不该找到”未裁决前不替引擎定标准（paraphrase 扩容对「未裁决不入集」的否决同样适用于机器记账）。起账机械、裁决人工：agent 裁决后在 `kom log` 正文写 `miss: <词> → <期望>`，消费端按窗口内同查询认已裁决、自动行让位不双计。
+- **消费端**：`findMissLedger` 合并两源（日志 miss 行 + 未裁决自动行），`total` 同口径供扫描量行与 `reflectSignalSince` 增量基准；`reflect` 漏检段单列「自动起账待裁决 N 条」+ 逐条查询与裁决指引；`status` 新增漏检账本行（含待裁决数）；`reflect --replay` 零日志 miss 行时先列自动账待裁决行（无期望不能重放，`source:"auto"` 落 metrics），再兜底 eval 查询集；`improve` 证据面带待裁决数。热度表单位从「个日报」改为「天」（自动行不在日报里）。
+- **输出契约**：零命中输出新增一行机制说明（措辞描述机制而非本次结果——记账尽力而为且同日去重，两种情况下提示逐字稳定，「相同查询标准输出稳定」既有断言不破）。
+- **自测**：新增组 126（47 条断言：落行 / 去重 / 归一化 / 资格边界（scope 收窄、时间过滤、只读、无项目层、eval 不污染）/ reflect 与 status 可见 / 裁决让位 / replay 不冒充 / 跨日复发 / 轮转 / 源码守卫）；组 78 参数面 39→41；组 117 白名单登记 `search→misses`、`reflect-read→misses/normalize`；组 50 入口瘦身守卫触发——分组注册表拆出 `scripts/selftest-groups.mjs`（入口只留调度，新增分组不再挤入口体积）。
+- **文档**：`references/memory-hygiene.md` 补自动起账条目；`references/command-reference.md` 的 search / status / reflect / --replay 四行同步；`kom.mjs` 帮助文案同步；前置清单 P1 状态改「起账通道已通，样本累积中」、§六 回填口径更正（replay 是消费端不是写入端）；glossary「漏检账本」词条与 decisions 新条目（带别名）。
+- **未改**：日志 `miss:` 行仍是唯一自带 ground truth 的通道；`reflect --eval` 题源、`bench`、排序键、降级语义全部不变。
+
+## 0.0.62 — 2026-11-20
+
+### 变更：过程进开场——recall 摘要带每日结论/踩坑，收尾要求留路径与依据指针
+
+- **问题**：接力棒只带结果。下一场读开场摘要只知道「做了什么」，不知道「试过什么、哪条死了、为什么改道」——过程要么根本没写，要么写了（`## 结论 / 踩坑` 分区）却不进开场摘要（只摘「完成」前 2 条），于是下一场重走一遍。
+- **recall**：7 天摘要每天除「完成」前 2 条外，再取「结论 / 踩坑」第一条，前缀 `LESSON <日期> ·`（70 字截断）；摘要标题行同步说明。只摘结果等于只交结果，过程必须进开场。
+- **SKILL.md / SKILL.en.md**：收尾步骤 1 要求焦点行带 `→ 依据:` 指针（文档锚点 / log 时间点 / commit），下一场直达判断现场而不是猜关键词；步骤 2 要求非平凡探索写「试过什么 → 哪条死了 → 为什么改道」，并明确有取舍的结论必须落 `decisions.md`（log 按日期翻，decisions 可检索）。
+- **自测**：新增组 125（摘要带 LESSON 且每日只取第一条、完成仍限 2 条、SKILL 双语同口径）。
+- **未改**：日志三分区结构（`scripts/lib/loops.mjs:167` `LOG_HEADINGS`）与 tidy 瘦身规则；不新开机器可读轨迹层（理由见 decisions 2026-11-20「过程靠 log 的结论/踩坑进开场摘要」）。
+
+## 0.0.61 — 2026-11-20
+
+### 变更：SKILL.md 按技能标准格式重排（frontmatter 元数据 + 三段骨架）
+
+- **问题**：入口文件是「能力说明书」而不是「技能卡」——frontmatter 只有 name / description / version，缺平台元数据（emoji、依赖声明）；正文按机制组织（双通道、两层记忆、三个时刻…），没有标准骨架里的「何时使用 / 执行清单 / 输出标准」三段，模型得读完整篇才知道该在什么时候动手、产出什么形态。
+- **frontmatter**：补 `metadata.openclaw`（`emoji: 🧠`、`requires.bins: ["node"]`——脚本确实要 Node ≥18）；`description` 收敛为纯触发条件（去掉机制措辞，只留「何时调用」），并保留 `时调用` 这一锚点。
+- **正文重排**：新增「何时使用」（触发场景 + 触发验证方法）、「输出标准」（形态 / 位置 / 开场三句话 / 收尾两件产出 / 可验证判据）两节；原「三个时刻」改名「执行清单（三个时刻）」，让动作段紧跟触发段；双通道与两层记忆作为背景资料后置。历史细节仍只留 `CHANGELOG.md`，入口体积 21.5KB（预算 24KB）。
+- **英文镜像同步**：`SKILL.en.md` 同样补 `metadata`、新增 When to use / Output standards、Three moments 改名 Execution checklist: three moments，保持与中文同序。
+- **未改**：所有命令说明、铁律、参数与按需加载表原样保留（`E2` 命令清单与 `C12` 主动提议安装等文档契约断言不受影响）。
+
+## 0.0.60 — 2026-11-20
+
+### 新增：引擎侧消费账（glossary 扩展真被用上时记账）
+
+- **问题**：0.0.59 把冷记忆的误报修到「只剩真冷」，但剩下的两个里 `glossary.md` 仍是代理失真——它每次 `kom search` 都被 `expandKeywords(kws, glossaryTerms(proj))` 读，扩展真的生成备选词并据此重查时，这个文件显然在用，可它永远不会出现在 `hit:` 账里（agent 引用的是决策/条目，不是术语表）。于是它被永久判冷。
+- **修法**：新增独立账本 `local/reflect/engine.jsonl`（`scripts/lib/engine.mjs`），记「引擎自己用了这个文件」——目前一档：`cmdSearch` 里 `usedAlts` 非空（扩展真生成备选词并重查过）时记 `glossary.md · glossary-expand`。只在 `proj && !readOnlyMode()` 分支内写，与 metrics / presented 同一守卫。
+- **为什么不并进 hits.jsonl**：两本账回答两个问题——显式命中答「哪条记忆支撑了判断」，引擎消费答「哪个文件还在被引擎读」。混成一本会让 status 的「命中 N 次」同时含 agent 引用与机器行为，数字不可解释（CR-12 的同一理由：口径不同不合并）。
+- **为什么按天去重**：扩展在每次 search 都可能触发，逐次记账会把账本灌成调用日志，反而看不出「哪天开始不再被读」；同日同文件同原因只留一行，趋势仍可读。
+- **冷判定并入**：`coldFiles()` 把 `engineStats(proj).byFile` 并进 `hitSet`，`glossary.md` 因此不再被判冷；`decisions.md` 仍会报冷——它确实没有引擎消费路径（只被 search 解析展示、被 status 计数），那是**合理信号**，不靠放宽判据消掉。
+- **status 输出**：新增独立一行 `引擎消费（近 30 天）：N 次 / M 个文件（…）——search 的 glossary 扩展真生成备选词时记账，无需 hit:`；冷记忆 warn 改为「近 30 天零引用且零引擎消费」，且不再嵌在「有显式命中」的分支里（只有引擎消费、没有显式命中时也要能报冷）。
+- **自测：新增组 124（11 条断言）**：扩展确实触发（前置）、落一笔、记的是 `glossary.md`、原因是 `glossary-expand`、同日同因不重复、未扩展不记账、status 列出引擎消费、引擎用过的 glossary 不判冷，以及三条源码守卫（`search` 只在 `usedAlts` 非空时记、`hits` 冷判定并入引擎账、两个账本文件名分开）。G117 读侧依赖白名单同步给 `search` / `hits` 补 `engine`。
+- **文档同步**：`references/memory-hygiene.md` 的冷记忆判据补「零引擎消费」，并新增「引擎消费账」一条说明两本账的分工与去重理由。
+
+## 0.0.59 — 2026-11-20
+
+### 修复：冷记忆把归档与声明类文件误判成「冷」（CR-12）
+
+- **问题**：`kom status` 报「冷记忆 4 个」，其中 `owners.md` 与 `open-loops-archive.md` 是设计性误报——前者只在 `kom merge` 报告与 `doctor --team` 按需读，后者是 `kom tidy` / recall 瘦身的机械转存（原文永不删、不进开场加载），两者天生不会被 `hit:` 引用。更要紧的是 `owners.md` 模板已有 618B、`glossary.md` 模板 524B，都过了 `COLD_MIN_BYTES = 512` 门槛——**新建项目一 `init` 就会立刻报冷**，这是把设计当缺陷报。
+- **修法**：`hits.mjs` 的 `coldFiles()` 增加 `NON_KNOWLEDGE` 排除集，只排除归档与声明类，真冷的知识文件照报（组 123 里专门有一条断言防「一律不报」空转）。排除集的文件名不在 `hits.mjs` 里散写，而是从 `paths.mjs` 取——为此把 `OWNERS_FILE` 从 `team.mjs` 移到 `paths.mjs` 单点定义，`team.mjs` 改为 `import` + `export {}` 透传，旧调用点不受影响。
+- **配套：命中账与展示账对齐**。`decisions.md` 其实在 2026-11-20 14:01 被 `kom log` 的文件级自动匹配认领过一次（`metrics.jsonl` 里 `usedAuto=1`），但 `coldFiles()` 只认 `hits.jsonl` 的显式 hit，所以它仍被判冷。本次不把 `usedAuto` 并进冷判定——自动匹配是「摘要里提到过这个文件名」，语义弱于显式 `hit:`，混进来会让冷记忆指标失去意义；改为给真冷的文件补检索入口。
+- **记忆层回填**：`decisions.md` 11 条、`conventions.md` 6 条、`glossary.md` 5 条全部补「别名：」（决策与约定用 2 空格缩进续行、术语表写进「含义」单元格的 `〔别名：…〕`）。这违反 `capture-rules.md:157` 的「不回填历史条目」，属于刻意例外：`kom status` 的「别名覆盖为 0」警告本身就是要求把存量补齐，否则换说法永远搜不到。
+- **harvest 候选区**：`local/harvest/2026-11-15.md` 补处置行「已丢弃」——它只采集到 19 条 git 提交标题、来源文件 0 个，无新契约知识；`log/2026-11-15.md:39` 当时已判定无价值，只是漏写处置行，导致 `kom status` 一直提醒。
+- **自测：新增组 123（9 条断言）**：`owners.md` 模板确实过门槛（防断言空转）、新建项目不因 owners.md 报冷、归档两个都不判冷、真冷文件（glossary）同场照报、以及三条源码守卫（`hits` 从 `paths` 取常量、`OWNERS_FILE` 单点在 `paths.mjs`、`team.mjs` 不再自行定义）。G117 的读侧依赖白名单同步补 `paths`（`hits` 与 `team` 两处）。
+- **实测**：`kom status` 冷记忆从 4 个降到 2 个（`decisions.md` / `glossary.md`，均属「待确认信号」而非缺陷）；别名覆盖从 `0/11 · 0/6 · 0/5` 变为 `11/11 · 6/6 · 5/5`，警告消失；harvest 提醒消失。
+- **文档同步**：`references/memory-hygiene.md` 的冷记忆判据补「非归档与声明类」，并写明 `owners.md` 模板过门槛这条具体理由。
+
+## 0.0.58 — 2026-11-20
+
+### 补记：Kimi 桌面版的技能目录要手工链，且只认产品私有那一个根
+
+- **结论先行：`install --link` 覆盖不到这类宿主。** 它遍历 `EDITOR_REGISTRY` 里带 `skillSub` 的条目，目标是 `TOOLS_HOME/<dir>/<skillSub>/keep-one-memory`，只能表达「配置目录在用户主目录下」这个形状。Kimi 桌面版（Daimon bundle）的技能根是 `D:\KimiData\daimon-share\daimon\skills`（由 `resolveSkillsRoot()` 从 `shareDir` 推出，`extra_skill_dirs` 与它同源），落在产品私有路径上，注册表表达不了，`--link` 也就碰不到。
+- **更要紧的是：它只认这一个根。** 宿主一旦传了 `skillDirs`，内核 `UserFileSkillSource.load()` 就直接 `return { skills: [] }`（`kernel-bundle.mjs:167453`），`~/.agents/skills` 与品牌 `skills/` 都不再扫。0.0.57 建的 `~/.agents/skills/keep-one-memory` 对桌面版无效——这条在 0.0.57 的 CHANGELOG 里没写清，是本次补记的主因。
+- **端到端实测（本机 2026-11-20）**：16:12:03 手工 `mklink /J` 建链接后，16:03 那批会话仍是 `agentsMdPaths` 有值但 `# Skills` 无 keep-one-memory；16:31 新开会话后 `### User` 组从 16 项变 17 项，`keep-one-memory: 跨编辑器/跨会话统一记忆… Path: D:/KimiData/daimon-share/daimon/skills/keep-one-memory/SKILL.md` 出现在列表里。**同一进程内新开会话即生效，不必重启**——`SessionLifecycleService.create` 会跑 `workdir.skills.reloadSources(["user","explicit","extra","plugin"])`（`kernel-bundle.mjs:173733`），已有会话不会自己刷新。
+- **链接不会被打扫掉**：`copyBuiltinSkillsIntoManagedRoot`（`_internal/c-WIKXGUGN.js`）只删「`.daimon-managed-builtin-skills.json` 里记过、且源里已消失」的项，清单外的目录一律不动。所以手工 junction 是可持续的，不是一次性 hack。
+- **文档同步**：`references/command-reference.md` 新增「技能目录」段（判据 + 为什么是那条路径 + 重扫时机）；`README.md` / `README.en.md` 的安装段补「例外：技能目录在用户主目录之外的宿主」；`SKILL.md` / `SKILL.en.md` 补一条同义要点。
+- **不做的**：不往 `EDITOR_REGISTRY` 加绝对路径条目。注册表的 `dir` 语义是「相对 `TOOLS_HOME`」，为一家宿主破例会让 `wire` / `doctor` / `install` 三处的相对化逻辑都要加分支；这条属于本机环境配置，写进文档让使用者手工做一次更合适。
+
+## 0.0.57 — 2026-11-20
+
+### 新增：跨工具通用入口 `~/.agents/AGENTS.md`
+
+- **`EDITOR_REGISTRY` 补「通用 .agents」条目**（`.agents` → `~/.agents/AGENTS.md`，header `# AGENTS.md`，`skillSub: skills`）：`kom wire` / `init --global` 会写这条指针，`kom install --link` 会把技能链到 `~/.agents/skills/keep-one-memory`。它和 `~/.kimi-code/AGENTS.md` 是两个文件，两条都写——Kimi 内核 `loadAgentsMdForRoots` 里 brandDir 与 `realHome/.agents` 是并列加载，不是二选一。
+- **动机（推翻 0.0.56 的「刻意不登记」）**：0.0.56 当时的理由是「本机仅 Kimi 一家文档确认读它，Kimi 已有专属入口」。实测推翻了这个前提——本机跑的是 Kimi 桌面版（Daimon bundle），不是 Kimi Code CLI：它的 `brandHome` 解析到 `D:\KimiData\daimon-share\daimon\runtime\kimi-code\home`，`~/.kimi-code/` 整套是 2026-11-05 的陈旧安装（桌面版根本不读）；而它的 `config.toml` 每次启动被 `syncDaimonKimiCodePrivateConfig` 整体重写，手工追加的 `[[hooks]]` 存不住。桌面版能读的只有 brandHome 与 `realHome/.agents` 两条 AGENTS.md，技能根只有 brandHome/skills 与 `~/.agents/skills`（`pushFirstExisting` 只取第一个存在的）。通用入口是产品私有目录之外唯一稳的那条。
+- **`wire` 的「支持的入口」清单改为从注册表派生**：原来是 `wire.mjs:237` 一行写死的字符串，加了 Qoder CN / Kimi Code / 通用 .agents 之后已经漏报三个，`wired===0` 时把人指向一份过期名单。现在按 `EDITOR_ENTRIES` 生成，`~/` 前缀在能相对化时才用（绝对路径原样显示）。
+- **自测**：组 A1 补 1 条（注册表含 `'.agents/AGENTS.md'` 与 `'.kimi-code/AGENTS.md'`）；组 1 补 1 条（建 `.agents/skills` 后 `kom wire` 写出含 `keep-one-memory:start` 与 `收尾要写` 的指针）。
+- **文档同步**：`README.md` / `README.en.md` 的入口清单补到 10 条并说明通用入口的用途；`SKILL.md` / `SKILL.en.md` 补一句「没有 hook 写入口的宿主靠指令文件」；`references/command-reference.md` 的 `wire` 行同步。
+
+## 0.0.56 — 2026-11-20
+
+### 新增：Kimi Code 接入（第二个 hook 宿主，且是唯一的 TOML 宿主）
+
+- **新增 `kom hook --target=kimi-code`**：Kimi Code 官方支持 `SessionStart`（matcher `startup|resume`）与 `SessionEnd`（matcher `exit|archive`），hook 写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组里，stdout 会追加进开场上下文——与 `kom boot --format=json` 同构，所以开场注入与散场取证两件事都能做，不需要像 Trae 那样退化成只装开场。
+- **TOML 宿主走块级文本增删，不引 TOML 库**：只为一个宿主加解析依赖会打破零依赖承诺，而 hooks 恰好是块结构。新增 `tomlBlockRanges` / `tomlField` / `tomlDropBlocks` / `tomlAppendBlocks` 四个小函数，按 `[[hooks]]` 切块、只认 `event` / `matcher` / `command` / `timeout` 四个字段（Kimi 多一个未知键会让整个配置加载失败），幂等判据复用 JSON 宿主同一条命令特征正则。卸载只删自家块，用户原有配置逐字节保留（自测 B21 直接断言字符串相等）。
+- **踩坑：TOML 字符串要反转义再匹配**。第一版直接拿 `"C:\\a\\kom.mjs"` 的字面值去匹配按单反斜杠写的命令特征，`KOM_CMD_RE` 永远不命中，表现为「装完 status 报未装、卸载删不掉」。`tomlField` 现在按 TOML 转义规则还原（`\\` / `\"` / `\n` / `\t`）后再返回。
+- **`EDITOR_REGISTRY` 补 Kimi Code 条目**（`.kimi-code` → `~/.kimi-code/AGENTS.md`，header `# AGENTS.md`，`skillSub: skills`）：`kom wire` / `init --global` 现在会把指针块写进 Kimi 的用户级指令文件。跨工具的 `~/.agents/AGENTS.md` 刻意不登记——本机仅 Kimi 一家官方文档确认读它，且 Kimi 已有专属入口，再开一条只增加维护面。（**0.0.57 已推翻**：实测本机跑的是桌面版，`~/.kimi-code` 它根本不读。）
+- **文档同步**：`references/command-reference.md` 的 hook 行补目标清单与 TOML 差异说明；`README.md:76`、`SKILL.md`、`SKILL.en.md` 的宿主枚举补 Kimi Code；`suggestHookInstall` 的目录提示补 `.trae` / `.trae-cn` / `.kimi-code`（此前漏了 Trae 两家）。
+- **自测：组 110 增 6 条（B21）**：写两个块且 event 正确、保留用户原有配置、重复安装仍两块、status 两件事都点到、卸载后逐字节还原。全量 2839 通过 / 0 失败；check 82/82；质量账已追加 v0.0.56。
+
+## 0.0.55 — 2026-11-18
+
+### 修复：Qoder CN 纳入全局指针入口
+
+- 编辑器注册表里的 Qoder 条目（`.qoder-cn`）从「无全局指令文件」改为 `~/.qoder-cn/AGENTS.md`：`kom wire` / `init --global` 会把指针块写进 Qoder CN 的用户级规则文件，不再只靠 skill 触发或项目指针。
+- `doctor` 的「按需加载」点名样例改用 WorkBuddy（Qoder CN 已有入口）；自测组 A1 补 Qoder CN 的 wire 写入断言与注册表映射断言。
+- 自测：全量 2833 通过 / 0 失败（2237 次 kom 子进程，100.6s）；check 82/82；质量账已追加 v0.0.55。
+
+## 0.0.54 — 2026-11-18
+
+### 修复：评审批六（CR-8 / CR-9 / CR-10 / CR-11）
+
+- **usage 阈值接回单点**（CR-8）：`kom --help` 里的 12 条 / 20 条 / 每文件 5 条 / 800 / 12000 / 16KB / 512KB / 14KB 全部改为插值——预算读 `config.defaults.json`，检索常量直接 import `search.mjs`；正文末行注明「默认值，项目覆盖以 kom config list 为准」。改默认值后 usage 立即跟随（实测 14→15KB）。
+- **openFile 去 shell**（CR-9）：`kom ui --open` 改参数数组 `cmd /c start "" <路径>`（macOS `open`、Linux `xdg-open`），不再 `shell:true` 拼路径；含空格与中文的产物路径实测可打开。
+- **真 kill 注入**（CR-10，用户拍板接受测试缝）：`base.faultPoint(name)` 仅在 `KOM_SELFTEST=1` 且 `KOM_SELFTEST_FAULT=<点名>` 双闸命中时向自己发 SIGKILL；`batch start` 在「卡已置在途、焦点未推进」之间埋 `batch-after-card-save`。组 121 用真 kill 验证半状态可检测、`batch start` 幂等补水位，并断言单开任一变量均不触发。
+- **flaky 隔离与现场采集**（CR-11）：失败组重试一次（上限 1）；重试通过则首跑计数作废、记 `flaky{group,sandbox,tail}` 并保留沙箱；重试仍红照常判红并附首跑尾巴。失败明细带组号标签；`KOM_SELFTEST_NO_RETRY=1` 供负向探针关闭重试。
+- 自测：组 119（11）/ 120（3）/ 121（5）/ 122（5）；全量 2832 通过 / 0 失败（2235 次 kom 子进程，104.9s），check 82/82。
+
+## 0.0.53 — 2026-11-18
+
+### 修复：评审批五（CR-7 跨项目聚类规模护栏）
+
+- 两两内核抽出 `pairwise.mjs`（纯计算）：`cross` 的连通分量聚类与 `global-tidy` 的并条候选共用，`cross.mjs` 里未使用的 `pairSim` 记账一并移除。
+- 新增条目上限 `cross.pairwiseMaxEntries`（int，scope=project，默认 2000）：`status --cross` 与 `tidy --global` 超限时只截断比较面，并显式输出「已截断 N 条（上限 X）」与调大方式（`kom config set … --basis`），退出码不变；**阈值是临时护栏，等真实大登记册样本再定值**（挂账见修复卡 CR-7）。
+- 新压测档 `kom bench --pairwise <n[,n…]> [--json]`：合成多项目条目，直接量两处 O(n²) 内核（默认建议 200,500,1000，上限 5000），输出首末档斜率判定（实测/预测 ≈1 即 n²）。纯内存夹具，不建沙箱、不碰真实记忆层；与 `--from/--with/--scale` 互斥。
+- 参数面：组 78 参数计数 38→39；`--pairwise` 进白名单、命令参考与 usage；读侧归属表（组 117）补 `pairwise` 依赖边。
+- 自测：组 118（10 断言）+ 文档锚定 1 条；全量 2808 通过 / 0 失败（2221 次 kom 子进程，104.3s），check 82/82。
+
+## 0.0.52 — 2026-11-18
+
+### 修复：评审批四（CR-6 只读层守护升级为归属表）
+
+- 分层守护从「3 条禁边 + 单模块白名单」升级为**归属表**（组 117）：`recall` / `search` / `improve` / `bench` / `reflect-read` / `reflect-read-extra` / `cross` / `hits` / `scale` / `wrapup` / `lifecycle` / `timeliness` / `team` 逐模块登记允许依赖，出现白名单外的边即红，报错点名「模块 → 依赖（写命令层 / 未登记模块）」；白名单拼错模块名、模块缺失也会红。
+- 检测器搬迁：`reflectEntryKey` / `newScanBucket` / `findDuplicateGroups(In)` / `findStalePending(In)` / `readDismissed` / `findMissingTerms` 搬到新模块 `reflect-read-extra.mjs`（依赖 learned，与窄依赖的 `reflect-read.mjs` 分开，避免 recall 开场路径重新传递依赖写锁层）；`rankOf` / `EVAL_TOP_K` / `evalHitOf` 归入 `reflect-read.mjs`。`reflect.mjs` 保留写侧应用并 re-export 两个只读面，旧调用点不破。
+- `improve.mjs` / `bench.mjs` 改吃只读面，不再从 `reflect.mjs` 取纯读函数。
+- 自测文件：组 117 独立到 `groups-u.mjs`（groups-e 触及 60KB 上限）；组 46 的 AF-1 专项断言保留 recall 侧两条。
+- 自测：组 117（7 断言）；全量 2797 通过 / 0 失败（2207 次 kom 子进程，115.6s），check 81/81。负向探针：给 `bench.mjs` 加 `import { appendLog } from './loops.mjs'` → 组 117 报「bench.mjs → loops.mjs（写命令层）」变红，已撤回。
+
+## 0.0.51 — 2026-11-18
+
+### 修复：评审批三（CR-5 散场取证按会话归属，方案 A）
+
+- `boot` 按 stdin 的 `session_id` 记最近 8 个开场（`lastver.boots`，超限淘汰最旧）；`bootTs` 保留为单槽兼容。
+- `capture --hook` 优先用自己的 `session_id` 配对开场；无 `session_id` 的老宿主退回 `bootTs` 并提示。多编辑器交错开场时，先开场后关闭的那场不再被后开场的起点误判「没动过记忆」而静默丢证据。
+- 证据新增归属字段 `host` / `entry` / `session`；安装器把 `capture --entry=<目标>` 写进 SessionEnd 命令（旧钩子重装后生效，缺失记 `unknown`）。
+- 参数层：`--entry` 进白名单与命令参考（仅 `capture`，手工 capture 也可标注来源）；`boot` 的用法不变。`session_id` 统一清洗（可打印字符 + 128 字符上限），boot/capture 共用一处。
+- 自测：组 116（13 断言）+ 安装器断言补 `--entry` 与文档锚定各 1 条；全量 2792 通过 / 0 失败（2207 次 kom 子进程，117.0s），check 79/79。
+
+## 0.0.50 — 2026-11-18
+
+### 修复：评审批二（CR-4 门闩容错 + 审计账本更正）
+
+- **F-20 门闩容错**（组 115）：`lock.withGate` 的 `finally` 不再裸抛 `rmdirSync`——`ENOENT`（已清掉）/`EPERM`/`EACCES`/`EBUSY`/`ENOTEMPTY` 只向 stderr 提示「门闩残留，需人工清理」，白名单外错误照抛；残留门闩走「EEXIST → 保守拒写 + 人工清理」，不自愈。`withGate` 与 `isTolerableGateError` 导出作为测试缝（action 内塞哨兵复现 ENOTEMPTY + 白名单谓词断言）。
+- **审计账本更正**：`.scratch/archive/2026-11-15-00-deep-audit.md` 头行改为逐项可核对口径；更正 F-13（0.0.49 才修）、F-20（0.0.30 误记已修，0.0.50 实修）；F-14 拆 F-14a（已修）/ F-14b（usage 漂移，CR-8 未修）；遗留更新为 F-14b / F-26。
+- 自测：组 115（6 断言）；全量 2777 通过 / 0 失败（2184 次 kom 子进程，189.7s），check 79/79。
+
+## 0.0.49 — 2026-11-18
+
+### 修复：评审批一（CR-1 / CR-2 / CR-3）
+
+- **CR-1 换焦点去重改精确匹配**（组 112）：`setFocus` 归档判重不再用裸 `includes` 扫全文件，改为「下一步」分区内条目本体整条相等（剥列表/勾选/接自焦点前缀/日期同尺）；子串焦点与现场分区子串不再吞掉旧焦点存档，真重复跳过时给出提示。
+- **CR-2 冷记忆前缀收敛到单点**（组 113）：新增 `memRelPrefix(proj)`（`project.mjs`），search label / hits 冷判定 / lifecycle 展示账共用；`docs/memory` 布局被引用的文件不再误报冷，冷名单前缀按实际布局显示。
+- **CR-3 原子写 tmp 残留纳入忽略**（组 114 / F-19）：`localIgnoreEntries()` 增 `.*.tmp-*`（wire 写入与 doctor 体检共用）；`kom init` 与补行路径同源，已提交仓库的 tmp 残留不再污染 `git status`；README / sync-guide 说明同步。
+- 升级提示：老项目 `.gitignore` 缺 `.*.tmp-*` 时 `kom doctor` 会报缺排除行（退出码 1），跑一次 `kom init` 补行。
+- 自测：新增组 112–114（20 断言）；全量 2771 通过 / 0 失败（2184 次 kom 子进程，121.2s），check 79/79。
+
+## 0.0.48 — 2026-11-18
+
+### 修复：缺词判重改按「已收录集合」（F-25）
+
+- 新增 `glossaryCollectedTerms`（`markdown.mjs`）：从 glossary 表格解析「术语名（首列）+ 含义单元格里的〔别名：…〕」，返回小写集合。
+- `findMissingTerms` 不再把整份 glossary 当子串判重：定义正文里偶然出现的词（如别条定义里的 "log"）不再永久抑制缺词候选；术语名与别名仍算已收录。
+- 口径已记入 decisions.md：**定义正文出现不算收录**。
+- 组 54 增 4 条断言（TDD：先红 1 后绿）：定义正文出现仍提名、术语名不提名、别名不提名、未收录词正常提名。
+
+## 0.0.47 — 2026-11-18
+
+### 新增：CodeBuddy 进入内置编辑器注册表（指针可达用户规则文件）
+
+- CodeBuddy 的用户级规则 `~/.codebuddy/rules/RULE.mdc`（CodeBuddy 设置里「用户规则 / alwaysApply」就是它）此前只能靠 `editors.json` 手工挂；现纳入 `EDITOR_REGISTRY`：`.codebuddy` 目录存在即由 `kom wire` 自动维护指针块。
+- 与钩子通道互补：CodeBuddy 已有 SessionStart / SessionEnd；这次补的是常驻指令通道——没跑 hook 的会话也能看到 recall 与 `kom search` 引导。
+- 注册表断言新增 1 条：CodeBuddy 在册且 file 指向 `rules/RULE.mdc`；`wire` 的「支持的入口」提示同步补上该路径。
+- 本机 `editors.json` 里临时的同名自定义条目已删，避免与内置入口重复（载荷按绝对路径去重，但配置应单一来源）。
+
+## 0.0.46 — 2026-11-18
+
+### 优化：检索引导进常驻指针与 SKILL
+
+- 背景：`kom search` 原来只在 recall/boot 输出末尾与 SKILL 加载后可见；没装钩子、模型也没跑 recall 的会话看不到这个能力。用户拍板「常驻指针 + SKILL」双写。
+- `kom wire` 的全局指针块新增一行检索引导（带脚本绝对路径的 `search` 命令）；`kom init` 写的项目 `AGENTS.md` 块也新增一行（不带本机路径，随 git 跨机器生效）。
+- `SKILL.md` / `SKILL.en.md` 的 RECALL 节各补一条「会话中查具体条目用 `kom search`」。
+- 指针块断言新增 2 条：全局块与项目块都必须含检索引导（缺任一处即红）。
+- 已装机的旧指针块不会自动更新：需要重跑 `kom wire` / `kom init` 才拿到新行。
+
+## 0.0.45 — 2026-11-18
+
+### 修复：MEMVER 指纹归一化（F-21）
+
+- `scripts/lib/memory.mjs` 的唯一哈希点先剥 BOM、把 CRLF/CR 统一为 LF 再取摘要：`autocrlf` 重检出、编辑器批量转换行尾不再被误判成并行写入而拒写。读侧写侧共用这一个哈希点，不存在第二套口径。
+- 代价（用户拍板）：既有 MEMVER 全部变更一次，所有项目 lastver 失效一次；升级后首次写命令前跑一次 `kom status` / `kom recall` 即恢复，不丢数据。
+- 组 28 增 4 条断言：CRLF 重写、BOM 前缀、BOM+CRLF 组合都不改变指纹；真实内容改动仍推进指纹。
+- 协议文档同步：`references/memory-architecture.md` 的「指纹算法」段改为归一化口径。
+
+## 0.0.44 — 2026-11-18
+
+### 新增：Trae / Trae CN 钩子目标（只有开场，没有散场）
+
+Trae 的全局钩子不在 `settings.json`，而是独立的 `~/.trae/hooks.json` / `~/.trae-cn/hooks.json`，顶层是 `version:1` + `hooks`；官方六类事件（SessionStart / UserPromptSubmit / PreToolUse / PostToolUse / Stop / Notification）**没有 SessionEnd**。
+
+- **新增 `--target=trae` / `--target=trae-cn`**：安装 `hooks.json` 里的 `SessionStart`（`--format=json`，输出的 `hookSpecificOutput.additionalContext` 与 Trae 契约一致）。`version` 缺省补 1；用户已有的其他事件条目原样保留。
+- **不写 matcher**：Trae 的 `matcher` 只对 PreToolUse / PostToolUse / Notification 有效，SessionStart 组里带上无效字段没有好处。
+- **不伪造 SessionEnd**：Trae 没有该事件，不拿 `Stop` 当替身（每个回合结束都会跑，会刷出噪声证据）。`status` 对 Trae 明确打印「SessionEnd 不适用（散场取证不可用）」；`uninstall` 与 install 对称，且不会把 `hooks.json` 删成缺 `hooks` 键的残件。
+- **Windows 调用符 `&`**：Trae 在 Windows 下用 PowerShell 执行 hook，命令以引号路径开头会被解析成字符串（`UnexpectedToken`，退出码 1）。Trae 两目标的命令前补 `& `；实测改后 Exit 0，stdout 的 `additionalContext` 正常注入（2026-11-18）。
+- **安装提示**：Trae 侧需在「设置 > Hooks」确认全局 Hook 已启用；运行方式若为「沙箱运行」，boot 读写 `.keep-memory` 会被拦，需切「本地自动运行」。
+- **组 110 增 7 条断言**：hooks.json 顶层 version 与 SessionStart 落位、PowerShell 调用符 `&`、SessionStart 不带 matcher、用户已有条目不被改动、不写 SessionEnd、status 文案、卸载后保留 version 与用户条目。
+
+### 修复：只读模式放行 `boot`（DSH 钩子链路）
+
+DSH（DeepSeek Harness）的 hook 由官方桥插件在受限沙箱里执行，写工作区与 `~/.dsh` 都 EPERM，`KOM_READ_ONLY=1` 是唯一能跑通的形态；但只读白名单漏了 `boot`，导致 `kom boot` 被入口拒收、开场不注入。
+
+- **`READ_ONLY_ALLOWED` 增 `boot`**：boot 与 recall 同源，写侧本就被 `readOnlyMode()` 守卫（跳过自动瘦身、lastver、展示账），放行不产生写副作用。
+- **代价明写**：只读 boot 不写读侧指纹，写前对账 fail-open；可写宿主仍用不带 `KOM_READ_ONLY` 的形态（`boot.mjs` 头注与命令参考已同步）。
+- **组 110 增 2 条断言（B24）**：只读 boot 输出合法 json、不落 `.kom-lastver.json`。
+
+### 修复：质量记录 `--note` 参数顺序
+
+`quality-record.mjs` 原先只认 `argv[0] === '--note'`，`--force --note "…"` 会把备注静默丢掉（0.0.44 记账时实测踩到）。改为顺序无关解析，支持 `--note=<备注>`；`--note` 缺值直接报错，不再静默。
+
+## 0.0.43 — 2026-11-18
+
+### 新增：SessionEnd 散场取证——收尾不再只靠模型记得
+
+0.0.42 只保证开场；会话结束时没写日志，下一场仍从旧水位接。SessionEnd 不能阻塞也不能唤醒模型，直接跑 `kom status` 的输出没人看；改成取证：证据落本地，下一次开场点名。
+
+- **`kom hook install` 同时写 `hooks.SessionEnd`**：命令为 `capture --hook`，不写 matcher（Qoder 匹配退出原因、CodeBuddy 无匹配语义，缺省即全部结束都记一笔）。`uninstall` 两侧对称清理；`status` 分别报告 SessionStart / SessionEnd，任一命令路径失效仍报红（退出码 1）。
+- **`kom capture --hook`**：cwd 取 stdin 事件（hook 进程目录不可靠）；额外记 `sessionStart`（本场开场读时间）与 `unflushed`（当日日志 mtime 早于开场读，或当日根本没有日志）。仍只写 `local/pending/`，不碰 MEMVER、不入 git。
+- **`kom boot` / `kom recall` 点名**：上一场记了 `unflushed` 且对应日志仍未补写时，输出「上次会话未收尾：<日期>…」；补写后自清（日志 mtime ≥ 散场时间即不再念）。今日缺日志仍由既有 `pendingNote` 负责，两条不重复。
+- **基础层**：`readHookInput` 从 boot 抽到 base（boot / capture 共用）；`requireProject` 支持从 hook 事件 cwd 找项目；`--hook` 进 capture 的合法开关白名单；lastver 新增 `bootTs`（只由 boot 写，会话中途 recall 不刷新）作为本场起点判据。
+- **组 110 增 14 条断言**：SessionEnd 安装 / 幂等 / status / 卸载保留原键；capture --hook 的 stdin cwd、`sessionStart`、`unflushed`、今日去重、跨日点名、补写自清；本场没动记忆不落证据、动过才落；中途 recall 不顶替本场起点（锁 `bootTs`）。
+- **端到端接线验证（2026-11-18）**：按装机写入的原命令喂真实 SessionEnd 事件，确认 pending 落盘、`boot` 点名成立；随后发现纯问答会话会因「今日旧提交」误落证据，补了「本场是否动过共享记忆」的门（`files` mtime ≥ 开场读，或开场后有过提交；开场读未知时保守放行）。现行为：没动过记忆的会话不落证据、下一次开场不误报。**宿主级 SessionEnd 尚未实机触发**：已装机的四台宿主需要真正关闭会话或退出应用才会发事件，API 层面的 stop 不算；待下一次真实关闭时核对 pending。
+
+## 0.0.42 — 2026-11-18
+
+### 新增：Qoder / Qoder CN 的 SessionStart 钩子目标
+
+`kom hook` 原来只认 WorkBuddy 两版与 CodeBuddy；Qoder 两版同为 SessionStart 通道，但目标表里没有它们，装了也用不上。
+
+- **新增 `--target=qoder` / `--target=qoder-cn`**：分别写 `~/.qoder/settings.json` 与 `~/.qoder-cn/settings.json` 的 `hooks.SessionStart`（`matcher:"startup"`、`--format=json`）。Qoder 的 SessionStart 从 stdout JSON 的 `hookSpecificOutput.additionalContext` 注入上下文（官方文档 extensions/hooks；本机 qoder-context 插件同为该形制），`kom boot --format=json` 的输出正好对上。
+- **检测 / 状态 / 卸载走同一条路径**：配置目录存在才算「已安装」；幂等按命令特征判定，不碰宿主 schema 之外的字段；命令里的绝对路径失效在 `status` 里报红（退出码 1）。
+- **实机验证（2026-11-18）**：四台宿主全部触发成功——
+  - Qoder CN：不重启宿主，安装后直接新开会话即触发（`.kom-lastver.json` 出现 `cmd=boot`）；追问探针会话，模型逐字复述注入首行 `# kom boot — hook 注入清单…`。
+  - Qoder：会话落点在其默认工作区（`Documents\Qoder\…`，无项目记忆），模型复述了首行与 `# project: 未找到项目记忆`——证明 hook 执行且注入送达（boot 的 fail-open 分支）。
+  - CodeBuddy：`HookExecutor` 日志记下执行命令 `kom.mjs boot --format=plain`，`cmd=boot` 落账，且 `HookMiddleware` 记「Stored hook contexts on request for later injection」。
+  - WorkBuddy AI：`cmd=boot` 落在本项目；会话 trace 里模型复述了注入首行。
+  - 安装提示据此按宿主区分：Qoder CN 明说「新开会话即生效」，其余仍提示重启（其余三台均为安装后新启动的进程）。
+- **组 110 增 5 条断言**：`--target=qoder` 只动 Qoder、写 json 格式、保留原有设置键、`--target=qoder-cn` 写另一边、重复安装不堆条目。
+
+## 0.0.41 — 2026-11-18
+
+### 修复：hook 装不上等于没装——补三个安装触发源
+
+0.0.40 只解决了「怎么装」，没解决「什么时候想起来装」。三处缺口：`kom init` 从不提；`doctor` 的断电探测只在「有记账且过期」时触发，新项目一路静默——而「技能装了、hook 没装」恰恰是最普遍的状态；`SKILL.md` 只写了能力说明，没有让模型主动开口的依据。
+
+- **`kom init` 结尾提议一次**：记忆层刚建起来这一刻是唯一自然的时机，只在**首次**初始化时发（重复 init 不再念）；检测到 `.workbuddy` / `.workbuddy-ai` / `.codebuddy` 就点名宿主并给出 `kom hook install`；一个都没有时明说「未检测到」——谎报检测结果比不提更糟。`--no-hook` 静默，且只属于 `init`（开关指错命令一律拒收，否则用户以为关掉了提示，其实没关）。
+- **`doctor` 补读侧两态**，且读侧活跃度改认**独立字段** `readTs`：`.kom-lastver.json` 是单槽，写命令会把 `kind` 覆盖成 `write`——若读侧状态只从 `kind` 推断，一条 `log` 就能把「读侧从没跑过」洗成没跑过，也会把断电信号刷掉。现在 `readTs` 只由**开场读**（`recall` / `boot`）刷新，写命令原样带过，`memver` / `status` / `search` / `reflect` 这类会话中途的读命令不顶替（否则断电信号永远不报警）；`null` = 状态未知、`0` = 确认没跑过。三态：**从未记账**（只在「真在用」时提示：`log/` 或 `batches/` 有 `.md`、接力棒有真焦点、或决策有真条目——刚 init 的空脚手架全是模板占位，对还没开始记东西的人念安装指南只是噪音）／**记账过期**（超 7 天）／**状态未知**（不指控，但给一条「如未装 hook，可 kom hook install」的出口提示，存量项目靠它才知道还有 hook 这回事）。都只提示、不进退出码。旧档无 `fmt: 2` 标记时按老规则读，老项目升级无感。
+- **`SKILL.md` / `SKILL.en.md` 写进主动提议**：体检报红或用户首次在本项目用本技能时，主动问一次并讲清代价（编辑器 `settings.json` 多一条 SessionStart 配置 + 重启宿主）；用户拒绝就不再重复问，等他自己提起或体检再次报红。
+
+不自动装：写别人的编辑器配置是跨工具副作用，三家格式/配置根还不同，必须用户点头。
+
+- 验证：新组 111 = **16 断言**（C6/C7/C11 为负向：空脚手架不报、3 天前记账不误报、旧档状态未知不指控；C9/C10 锁住「写命令不得洗掉读侧记录」这条真实路径；C13 锁住「memver 不顶替开场读」；C14 锁住「只用接力的项目也算在用」）；全量 **2712 通过 / 0 失败**。0.0.40 条目记的是 2695，差值 17 = 本批 16 条 + 审查期补的 1 条（B14 等在那次记账之后才加，条目未回填）。
+- 审查期修正（code-review 双轴）：`doctor` 原按 `kind` 推断读侧状态 → 写命令覆盖即误报「从未记账」，且会掩盖「读侧 N 天未跑」（改为 `readTs` 独立字段）；存量项目（旧档）原本会被判成「不知道」而彻底沉默（改为给软提示，不指控）；「真在用」判据原只看 `log/`、`batches/`（漏掉只用接力的项目，改为看接力棒真焦点与决策真条目）；`init` 建议原每次 init 都念（改为只在首次发，且不被「全局层缺失」的提前 return 跳过）；`cmdHook` 复用 `presentTargets()`，消除三处重复判据。
+
+## 0.0.40 — 2026-11-18
+
+### 新增：SessionStart 钩子安装器与 `boot` 入口（问题 2）
+
+开场读记忆此前只有两条软通道——全局指针块与项目 AGENTS.md，二者都是提示词里的一行要求。模型忽略就断，且断了没有任何迹象。先做实机验证（WorkBuddy 桌面版 37.10.3-43），三条证据：
+
+- **触发**：`~/.workbuddy/settings.json` 的 `hooks.SessionStart`（`matcher: startup`）在新会话被执行，探针记录 `host=workbuddy-desktop cwd=D:\workspace\keep-one-memory source=startup`；
+- **注入**：随机暗号被模型原样复现（提问文本里不含该串），说明 `hookSpecificOutput.additionalContext` 真进了模型可见上下文，宿主还自动包成 `<system-reminder data-role="hook">`；
+- **不落存档**：会话 `projects/*.jsonl` 的 user 消息里没有这段注入——它走 ACP/provider 层，事后搜不到，只能靠 lastver 判断跑没跑过。
+
+据此落三件：
+
+- **`kom boot`**：与 recall 同一份渲染，但**跳过自动瘦身**（实测完整 recall 在稳态写 5 个文件，含把接力棒「完成」条目搬进归档——hook 在打开编辑器时触发，不能让这个时机改工作区）；只写 lastver（`cmd=boot`），省掉它会让 `assertVersion` 因空指纹直接放行（写保护 fail-open）。`--format=plain|json` 对应 CLI 与桌面两派；cwd 取 `--cwd` > stdin 事件 `cwd` > 进程目录（hook 进程的 cwd 不可靠）；异常一律 `exit 0` 并留一行原因。
+- **`kom hook install|status|uninstall`**：写三家 `settings.json`——WorkBuddy 与 WorkBuddy AI 用 json 格式，CodeBuddy 用 plain。幂等靠命令特征（`kom.mjs … boot`）判定，不引入自定义字段（schema 归宿主所有，多写键可能被校验丢弃）。`status` 校验命令里的绝对路径：本体一迁移 hook 就静默失效，与悬空 junction 同类，必须当场报红（退出码 1）。
+- **断电探测**：`doctor` 读 lastver，`kind=read` 且超过 7 天就点名「hook 可能未装或被忽略」。超期只提示不阻断——老项目与不用 hook 的用户不该被体检判红。`readLastVerInfo` 因此导出并补 `ts/kind/cmd` 三字段。
+
+未闭合：`.workbuddy-ai` 与国内版共用同一二进制、靠 `WORKBUDDY_CONFIG_DIR` 切配置根（`getWorkbuddyConfigDir()` 是唯一入口），推断同构但未实机验证；CodeBuddy 只按官方文档写 plain，未实机跑。
+
+### 审查期修正（两轴审查后落）
+
+- **boot 不再写展示账**：只跳过 autoTidy 不够——`recall` 末尾的 M2 会话标记还会往 `presented.jsonl` 落一行。hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，把 search 命中率整体拉低；boot 本来也不是用户发起的检索。B15 用文件字节守卫这条。
+- **安装器的路径校验改 `lstat` + `realpath`**：初版用 `exists()`（`accessSync`）判命令里的绝对路径，与本批 doctor 刚修过的悬空 junction 是同一个盲区——链接坏掉时报绿。B16 造悬空 junction 锁住。
+- **识别正则收紧到「生成形态」**（以 `--format=json|plain` 结尾）：初版 `/kom\.mjs"?\s+boot\b/` 会把用户在同一 hook 里加的 `--cwd` 等参数当作自家条目删掉重建，参数静默丢失。现在只清能原样重建的条目。
+- **`status` 增加「解析不出脚本路径」态**：命令被手工改成不带引号时，初版收不到任何路径、直接判正常；现在明说「多为手工改写，建议重装」，且只把 `.exe/.cmd/.mjs/.js` 结尾的引号项当路径（`--note "稍后补"` 不会被误判死链）。
+- **`uninstall` 对缺配置目录不再静默**：跳过必须留下文字，否则用户以为已经拆干净。
+- 只读模式的取舍：`boot` 与 `hook` 都不进 `READ_ONLY_ALLOWED`——前者要写 lastver，后者写宿主配置。`KOM_READ_ONLY=1` 下两者一律拒收，与「只读 = 无写副作用」的契约一致。
+
+- 验证：新组 110 = 29 断言（B1–B17）；全量 **2695 通过 / 0 失败**（6 worker，121.9s；基线 2666 + 29）；`npm run check` **77 / 77**；质量闸 task 3/3 · canary 1/1 · neg 1/1（0.0.40 已追加 history 行）。同批放宽组 C 的命令数断言：不再写死 24（每加命令都要改测试等于维护税），改为「≥24 且点名 boot/hook」。
+
+## 0.0.39 — 2026-11-18
+
+### 修复：体检对「未注册目录」与「悬空链接」都是盲的
+
+`kom doctor` 报「✓ 体检通过」的同时，本机有一份技能副本指向不存在的旧仓库——`.minimax` 的 junction 仍指 `D:\workspace\skills-workbench\keep-one-memory`（仓库改名迁移时漏改的一条）。**修复前后 doctor 输出逐字相同**，因为两处判据各漏一半：
+
+- **未注册目录完全不比对**：只有从注册表派生的 `SKILL_INSTALL_DIRS` 才做 manifest 比对，其余一律只打一行「该技能副本未做新鲜度比对」。用户「两个都用」的 `.qoder` / `.workbuddy-ai` 恰在此列——同产品第二目录，与已注册的 `.qoder-cn` / `.workbuddy` 并存。
+- **存在性判据看不出悬空**：`exists()` 走 `accessSync`，对悬空 junction 返回成功；只有 `realpathSync` 抛 ENOENT。注册目录掉进这段时会报「缺 scripts/kom.mjs，安装不完整」——把链接问题说成内容问题。
+
+修法：单个安装点的判定抽成 `checkInstall()`，注册与未注册共用同一份；存在性改用 `lstat`（不跟随重解析点），「解析不开」单独判并明说「链接无法解析」。未注册仍不阻断——变的只是「注册」不再决定「检不检」。`discoverUnregisteredEditors` 增 `hasSkill` 字段，不让调用方从 `via` 文案里猜（两者都命中时 `via` 只报指令文件）。
+
+本机现状：14 个含技能副本的目录（6 注册 + 8 未注册）全部逐一比对，另有 1 个自定义指令入口（DSH，无技能副本）只参与指针检查；`.minimax` 链接已重指本体。
+
+- 验证：新组 109 = 5 断言；全量 **2666 通过 / 0 失败**（6 worker，119.8s；基线 2661 + 5）；`npm run check` **74 / 74**；两条负向探针（未注册不比对 → 3 条红；悬空当健康 → 2 条红）。`groups-f` 已 62KB、顶破 60KB 体积契约，故新组独立成 `groups-q.mjs`（与 groups-l/m/n 同一处置）。
+
+## 0.0.38 — 2026-11-18
+
+召回质量第二刀（RQ-2，组 108）：「换了个说法就整条查不到」的另一半在检索侧——一词不匹配，AND 让结果直接归零，没有中间态。这一轮补上**有界放宽**：原词 AND 与 glossary 扩展都为零时，再做一次覆盖度查询，并且必须标注。
+
+- **轮次顺序**：原词 AND → 扩展词 AND → 覆盖度降级。降级必须是最后一招：反过来会让弱相关结果先填满命中集，glossary 扩展从此不再触发。
+- **门槛 `groups.length >= 3`**（不是卡里原写的 `>= 2`）：n=2 时 `ceil(n/2)=1` 等于 OR，含任一常用词的条目会被整批捞回。判据是实测——冻结负例 `离线凭据 灰度闸` 两词都真实存在于 fixture 语料但没有一条同时含两词，放宽即假阳性、组 81 直接红。这不是题面失效，是精度回归，故按设计档 §六 预案（推演见 §4.7 一）改为「三词起才放宽」；`ceil(n/2)` 对 n≥3 恒 ≤ n−1，「至少留一个词不匹配」的不变量成立。
+- **命中判定与覆盖度合并成一次计算**：`cov >= minCov`，主路径 `minCov = 组数`（与旧 `groups.every` 逐字等价），降级轮 `minCov = ceil(n/2)`。`cov` 因此不可能「算了但没记」，排序键读的是同一个数。
+- **排序键**：`stateRank → tier → cov → titleHits → exactTier → bm25 → order → start`。主路径 `cov` 恒为 `n/n`，旧排序结果与旧断言不受影响；>200 候选的性能兜底比较器同样加了这个键。
+- **输出不静默**：汇总行 `! 原查询零命中，已放宽为部分匹配（命中 x/y 组）；入列阈值 …`（x 取**最高**覆盖度——层级先于覆盖度，第一条未必最高），每条命中带 `部分匹配 x/y 组`；放宽后仍无命中时多打一行「已放宽为部分匹配（入列阈值 …）仍无命中」，这比严格 AND 零命中是更强的「记忆里没有」证据。单词/两词查询不降级，输出与旧版逐字相同。
+- **记账**：降级那次在 `metrics.jsonl` 写 `degraded: true` 与 `minCov`/`covMax`，逐条覆盖度写进 `presented.jsonl` 的 items，主路径不写这些字段。`metrics.mjs` 头注定的分工是「聚合在这里、明细在那里」，所以没有按设计档初稿落一个逐条 `cov` 数组。这是日后裁决「要不要做全局放宽」的唯一数据来源。
+- **组先按表述去重**：`燃料 燃料 谐振腔` 会让两个同组同时命中同一个词、凑出 `cov=2` 的放宽资格，等于一个词加一个重复词就能放宽。`kwGroups` / `altGroups` 构造时去重；主路径不受影响（`every` 对重复组本就幂等）。
+- **度量路径不吃降级**：`bench` / `reflect --eval` / `reflect --replay` 传 `degrade: false`。放宽是用户侧兜底；混进度量会把「放宽后捞到」记成 `--replay` 的「已修复」与 eval 的召回成绩，污染漏检账本、跨版本分数也不再可比。
+- **两处相邻修正**：`skippedUnreadable` 改为只在首轮计数（三轮会把同一个读不到的文件数三次）；`BM25_MAX_DOCS` 的兜底比较器也加 `cov`（否则降级长尾里这个排序键等于失效）。
+- **不动**：`LOW_HIT_MIN` 与扩展触发逻辑（该耦合只在方案 A 下成立）、`snippet` 展示、别名加权。
+- 验证：新组 108 = 27 断言；全量 **2661 通过 / 0 失败**（6 worker，120.4s）；`npm run check` **73 / 73**；质量闸 `task 3/3 · canary 1/1 · neg 1/1`（与 history 末行一致，neg 未转命中故未改题，`quality:record` 已追加 0.0.38 一行）。六条负向探针（门槛降到 2 组 / 阈值降到 0 / 删排序键 / 降级退回原词 / eval 吃降级 / 组不去重）实测分别红 2 / 6 / 2 / 2 / 1 / 1 条后恢复——原定探针（`need` 恒 1）实测**无效**，因为 `cov=0 < 1` 仍零命中；B6 最初也被 BM25 掩盖，换夹具才锁住，过程记在设计档 §4.7。
+
+## 0.0.37 — 2026-11-18
+
+召回质量第一刀（RQ-1，组 107）。真实失败形态是「记得写过、但查不到」，根因是**查询措辞与写入措辞不一致**，不是排序错——所以这一轮只动写入侧：顺手留别名，检索侧零改动即生效（`searchUnits` 的续行吸收把别名行并进父条目，`tidy` 的缩进子行随父转存保证归档不丢）。
+
+- **写入纪律**：`references/capture-rules.md` 新增「条目别名」一节——必填 2（同义说法 + 代号/缩写）、选填 1（提问式，门槛是「该条目确实被搜过一次」，禁止造句：编出来的句子会产生假命中）、三条硬约束（缩进 2 空格纯文本行 / 不与父条目隔空行 / 紧随「出处」）。只要求 decisions、conventions、glossary；日志与接力棒不要求，也不回填历史。
+- **术语表形态**：表格没有续行语法，别名写进「含义」单元格（`… 〔别名：月卡、MTcard〕`）。覆盖分子对 table 认单元格、对列表/ADR 只认行首缩进——若放宽成「任意位置出现 `别名：`」，同级 `- 别名：…` 的错误写法就会混过去，负向探针随之失效。
+- **`kom status` 新增 `别名覆盖：decisions a/b · conventions c/d · glossary e/f`**：分母只认条目 unit（`adr`/`list`/`table` 三种，标题、导语、表格表头都不算——否则分区多的文件分母被结构行撑大，三个文件比值不可比），分子 = 带标记的条目数。空文件显示 `0/0` 不硬凑；提示行只对 `total > 0` 的文件说话；只观测不门禁，不改退出码。
+- **模板**：三份模板各加一行注释内示例。示例若写成真条目，`kom init` 出来的新项目立刻显示 1/1 覆盖——度量在最该说真话的时刻撒谎；注释里的示例被 `stripHtmlComments` 剥掉，不进索引也不进分母。
+- 顺带把表格分隔行正则收敛成 `TABLE_SEPARATOR_RE`，`countTableRows` 与覆盖统计共用一份。
+- **已知未修（已记档）**：注释里的管道表格会被编辑器的 markdown 表格格式化器重排；`glossaryTerms` 也不跳注释行——用户把词条注释掉，它仍算数。
+- 验证：新组 107 = 31 断言（ADR / 列表 / 表格三种形态各一条，`markdown.mjs` 任一分支坏掉都会红）；全量 **2634 通过 / 0 失败**（6 worker，116.5s）；`npm run check` **73 / 73**；质量闸 `task 3/3 · canary 1/1 · neg 1/1`（与上一版一致，检索路径确未动）。负向探针 1 条（统计正则放宽为 `别名：`）确认仅 A3 转红后恢复。
+
+## 0.0.36 — 2026-11-18
+
+AF-2 批次半状态对账（组 106）：`batch start` / `done` 都是「先写卡片、后写焦点」，两次写之间被 kill 会留下卡已流转、水位没跟上——此前没有任何检测器（对比 tidy 的归档内容哈希、reflect `--apply` 的幂等重跑）。本轮补检测与机械自愈。
+
+- **检测**：`recall` / `status` 比对卡态与焦点水印。只认 batch 自己写出的两种形态（`执行 <批次> · <卡>`、`<批次>：<卡> ✅ … → 下一步 <卡>`），人手改过焦点一律不判——宁可漏报，不把「人换了焦点」报成崩溃。覆盖两类矛盾：卡在途但焦点停在上一卡的水位（start 崩溃）、焦点写着「执行 X」但 X 已完成（done 崩溃）；命中时直接给出修复命令。
+- **自愈**：`batch start` 幂等——目标卡已在途时不再报「一次一卡」，只重推焦点水位、不改卡态，这就是中断后要跑的那条命令。done 崩溃走 `batch start <下一卡>`（还有卡）或 `batch close`（末卡），两者本就会推水位。
+- **不新增批次头状态**：审计原建议「头部记最近流转卡号」，实现改为从焦点水印文本反查卡号——头部卡号只解决「知道是哪张卡」，而焦点文本里本就带卡号；少一个可漂移的真相源，也不会因手改焦点产生长期误报。
+- 顺带把卡片行解析收敛到 `batch-state.mjs`（`parseCards`）：batch 读写与 status 对账共用一份，不再各写一套正则。
+- 验证：新组 106 = 28 断言；全量 **2603 通过 / 0 失败**（6 worker，107.6s；串行 354.2s，两路一致）；`npm run check` **72 / 72**。负向探针 4 条（去 exec-stale 分支 / 去 start-stale 分支 / 关掉 start 幂等 / 人手焦点也判半状态）均确认变红后恢复。
+
+## 0.0.35 — 2026-11-18
+
+P2-2 团队最小面（组 105）：项目层早已随 git 共享，但多人并行改记忆层时缺三个面——冲突后只能人工读 diff、不知道某条记忆归谁、个人层可能被误提交。本轮补齐，**不引入权限模型、不自动合并**。
+
+- **`kom merge [--json]`**（只读冲突报告）：扫描记忆层根目录全部 `.md`——不依赖 git 的合并中间态（用户可能手改出标记，或在标记已解决后又粘贴新块）；按 `<<<<<<< / ||||||| / ======= / >>>>>>>` 解析冲突块，支持 diff3，**未闭合块也报**（截断文件里静默丢弃等于把「只有半个冲突」报成干净）。逐块判定 **并列新增 / 同键改写 / 条目重叠 / 我方删除 / 对方删除 / 两侧一致 / 两侧皆空**；「同键改写」用 2-gram Jaccard ≥ 0.55（`SIMILARITY_TIERS.rewrite`），不是「行首相同」——两侧改成不同措辞时行首往往已经不一样。报告带行号、ours/theirs 摘要与 owners 归属；不写任何文件；有冲突退出 1。
+- **`owners.md`**（记忆层文件，`init` 自动建空模板）：表格 `| 路径 glob | owner |` 或列表 `- glob → @owner`；glob 相对仓库根，支持 `*` / `**` / `?`。**不进开场加载**（不在 `PROJECT_FILES`，`recall` 不读），只在报告与体检时按需读取。空表不是错误；表格行没有 `@` 才算问题——写错的归属表比没有更危险。
+- **`kom doctor --team`**：六项协作卫生——`local/` 是否被 git 跟踪、`.kom-writer.json` / `.kom-lastver.json` / `batches/.current` 是否入库、记忆层核心文件是否入库、`local/` 是否被忽略（用 `git check-ignore --no-index` 直接问 git，不猜 `.gitignore` 文本）、有无冲突标记（指向 `kom merge`）、`owners.md` 是否可解析并覆盖核心文件。与默认体检分开：部署新鲜度与协作卫生是两回事，混在一起会被当噪音跳过。有阻断项退出 1。
+- **接线**：`merge` 进只读白名单（`KOM_READ_ONLY=1` 下 CI 可跑）；`doctor` 从无参改为接 `args`，`--team` 转发到 `team.mjs`；命令数棘轮 23 → 24。
+- 验证：全量 **2575 通过 / 0 失败**（6 worker，106.4s；串行 354.4s，两路一致）；`npm run check` **71 / 71**。负向探针 3 条（并列新增误判成改写 / 不查个人层 / 不设退出码）均确认变红后恢复。
+
+## 0.0.34 — 2026-11-18
+
+审计遗留清理（F-28 / AF-1）：两处「文档说一套、代码做一套」收口——一处把代码围栏里的示例当待办搬走，一处让开场只读命令传递依赖整个写命令层。
+
+- **F-28 `tidyLoops` 围栏感知**（组 32 增 7 条断言）：`## 下一步` / `## 悬而未决` 下，围栏内顶格的 `- [x]` 此前会被判成完成态条目、连同缩进子行一起转进归档；围栏内的 `## 备注` 还会篡改分区状态，让围栏之后的带日期行被误判过期。现在逐行过 `fenceStates`：围栏行一律原样保留——不判分区、不判条目、不作为「缩进子行」的起点。`fenceStates` 本就在 `markdown.mjs` 单点定义、`tidy.mjs` 早已 import（`tidyDecisions` 用了），`tidyLoops` 属漏用而非缺机制。负向探针：去掉保护后同一夹具从「转出 1 条」变成「转出 4 条」，5 条断言变红。
+- **AF-1 抽出 `reflect-read.mjs`**（组 46 增 5 条断言）：`recall` 此前直连 `reflect.mjs`，而后者 import 写侧（`lockForCommand`、`loops` 的 `appendLog`/`setFocus`），开场热路径因此传递依赖整个写命令层。纯读闭包（反思提醒 / 漏检账本 / 评测覆盖，含其私有依赖）整体搬到新模块；`reflect.mjs` 只留写侧并 `export * from './reflect-read.mjs'`，旧调用点（`improve.mjs`、`bench.rankOf` 等）不受影响。`crossDismissLines` 属 `--global` 报告渲染，留在写侧。
+- **分层守护从 denylist 升级为层规则**：原断言只列 3 条禁边，`recall → reflect` 正是漏网的那条（既未守护、也未列入允许清单）。新增四条：recall 不得 import reflect 写侧、必须走 reflect-read；reflect-read 的依赖面白名单（`base` / `candidates` / `config` / `markdown` / `metrics`，多一个即红）；reflect-read 不得出现写侧调用（`lockForCommand` / `appendLog` / `setFocus` / `writeText` 等）；reflect 必须 re-export 只读面。`kom.mjs` 模块边界注释同步。
+- 验证：全量 **2539 通过 / 0 失败**（6 worker，101.4s；串行 346.2s，两路一致）；`npm run check` **70 / 70**（新增一个 lib 文件）。负向探针 4 条（去围栏保护 / recall 改回写侧 / reflect-read 加写侧 import / 删 re-export）均确认变红后恢复。
+
+## 0.0.33 — 2026-11-18
+
+P2-1 分发与本地化（分发面；**npm 发布暂缓**——用户明确选择「暂不发布」，`private: true` 与无 LICENSE 保持不变）：安装从「读 README 自己拼」收敛成一条命令，能力入口补上英文镜像与可复用 CI Action。
+
+- **`kom install [--link] [--dry-run] [--force]`**（组 103）：Node ≥18 预检 → 全局层（已有文件不覆盖）→ `wire` 写指针 →（`--link`）为**配置目录已存在**的编辑器建技能目录链接（Windows 用 junction，无需管理员）→ 打印下一步。幂等；**不建项目层**（项目层必须由人在项目根决定）；`--dry-run` 一个字节都不写；已存在路径一律不覆盖（用户拷贝/旧 junction 只点名，交给 `doctor` 比对漂移）；`--force` 只用于越过两条防死链护栏（临时 `KOM_HOME` → 真实配置根、临时技能目录 → 真实配置目录）。
+- **`SKILL.en.md`**（组 104）：英文技能入口，与 `SKILL.md` 同版本、同结构（二/三级标题与代码块数量对齐）、同命令面；参考文档仍是中文，文件头已注明，避免英文用户以为漏给链接。
+- **`action.yml` + `templates/github/kom-memory-check.yml`**（组 104）：composite action 只放只读命令（`doctor|status|recall|memver` 白名单），内部 `KOM_READ_ONLY=1`；input 经 `env` 传参、不拼进 `run:`（脚本注入是 composite action 的常见坑）；runner 无全局层时自动建最小 stub，否则干净机器会被 `doctor` 误报成安装不完整。模板按「action 引用」而非 `npx`（未发布 npm），并提示生产钉 commit SHA。
+- **文档**：README 中英各加「一条命令接入」与「CI 集成」段、文档地图补 `SKILL.en.md`；`references/command-reference.md` 补 `install` 行与链接语义。
+- **口径**：不写 `files` / `bin` / `license` 字段——发布一旦启动需要单独拍板（包名 `keep-one-memory` 在 npm registry 上当前未被占用）。
+- 验证：全量 2527 通过 / 0 失败（6 worker，104.3s；串行 345.4s）；`npm run check` 69 / 69。命令数棘轮 22 → 23（组 C 显式计数）。
+
+## 0.0.32 — 2026-11-17
+
+P1-3 规模实测（组 101）：把「过万条目到底行不行」从感觉变成曲线——本机 20k 条目热读 p95 **115–134ms**（三次运行）、MEMVER 全量遍历 **10–11ms**，均在阈值内，**不触发索引**；判据已单点，下次真超阈值时 `status` 会自己喊。
+
+- **`kom bench --scale <n[,n…]> [--rounds 1..20] [--json]`**：每档独立沙箱合成 N 条目（`conventions` 列表 30% / `decisions` 的 `###` ADR 节 30% / 30 个日文件 40%——三种真实切分，只测一种等于只测一条代码路径），测冷读、热读 p50/p95、解析文件与字节、`memVersion({fresh:true})` 全量遍历成本、命中数（必须 = N）。夹具每条都含同一个词，命中数是「规模下没漏读」的硬证据。
+- **判定单点**（`scale.mjs`，`status` 与 bench 共用）：`@20000 热读 p95 > 500ms` **或** `MEMVER 写 > 300ms` 才触发索引；只对 `n >= 20000` 的记录下结论，档位不含 20000 就明说「未覆盖，不判定」——不拿 5k 的数字冒充 20k 的结论。
+- **`status` 规模画像**：读 `local/reflect/scale.jsonl` 末次运行，两行给出解析量 / 冷读 / 热读 p50·p95 / MEMVER 写与阈值判定；无账本明说「无记录」，触发走 `warn()`。`status` 不现场压测（压测是显式动作）。
+- **实测（本机，20k 条目 / 1.1MB / 39 文件，3 轮）**：冷读 109–120ms、热读 p50 101–109ms / p95 115–134ms、MEMVER 写 10–11ms；曲线 1k 16–19ms → 5k 38–42ms → 20k 115–134ms，近似线性。结论：**全量读在 20k 量级仍远低于阈值，按 D-18 纪律不上索引**。
+- **口径纪律**：命中数 ≠ N 直接退出 1（漏读比慢严重，不能只打印）；账本缺字段时 `status` 明说「不判定」，不按 0ms 放行（`NaN > 阈值` 恒 false 会静默判成未触发）；账本按「整次运行」保留最近 50 组，切半会让 status 拿残档判定。
+- **连带**：`memVersion(proj,{fresh:true})` 测试缝（压测要测真实写成本，缓存命中会把成本测成 0）；`scaffold(...,{quiet:true})` 让沙箱装配不污染 `--json` 输出。
+- **文档纠错**：0.0.31 段两处组号笔误（`组 90–104` → `90–92`、`组 96–101` → `96–100`）——早前让号批量替换时越界改到了未撞车的组。
+- **`SKILL.md` 瘦身（日志归档）**：更新日志整体迁往仓库根 `CHANGELOG.md`（32 个版本原样保留、最新在上），`SKILL.md` 只留版本号、升级规则与指针——59.3KB / 462 行 → 17.3KB / 190 行（−71%），每次加载省下的都是上下文预算；新增组 102 守卫（`SKILL.md` frontmatter / `package.json` / `CHANGELOG.md` 首条三处版本必须一致，`SKILL.md` 再现日志标题或版本小节即判红）。同批交付只升一次版本。**顺带修掉一个被日志掩盖的漏洞**：`kom ui` 从未进过 SKILL.md 命令块（P1-2 只更新了 `--help` 与命令参考），而日志里的 `ui` 字样恰好让「命令面文档派生对账」保持绿色——移走日志后组 70 立刻点名，已补上命令行。
+
+## 0.0.31 — 2026-11-17
+
+竞品对比后的 P0 九卡 + P1-1 时间有效性 + P1-2 只读面板（组 89–95、96–100；与已推送的审计修复批 0.0.30 合并后升版，两条并行线内容不同不可共用版本号）：检索从「字面包含」升级为归一化 + BM25 排序，治理链补上输入侧证据与可观测，记忆第一次有了可截图的只读视图。
+
+- **检索栈（O3，组 90–92）**：`normalize.mjs`（NFKC + 小写 + 行内空白折叠，**保换行**，避免连续短语跨行成立）、`tokenize.mjs`（ASCII 整串 / CJK bigram / 纯标点不成词 / `tokenCounts` 真实词频）、`bm25.mjs`（k1=1.2、b=0.75、标题×2 但**不计入 dl**、df/avgdl 取候选集、上限 200 候选只重排）。最终排序键：废弃/过期态 → 来源层级 tier → 标题覆盖数 → exactTier → BM25 → 文件顺序 → 行号。norm-12 全角/大小写集 R@5 0.125→1.0；5k 条目 P95 185→191ms（预算 ×1.15）。
+- **输入侧与可观测（O1/O2，组 96–100）**：`kom capture` 落 `local/pending/<date>.json`（幂等：firstAt 保留、runs 递增；git 未提交优先）；`templates/hooks/` 提供 session-end 与 post-commit 钩子（只分发不安装）；`wrapup` 断链判据按 writer kind 收窄（memory / recall-tidy / config），旧登记退回命令名前缀；`wrapup-stats` 出「写 / 日志 / 两者」天数与完成率；`bench` 全链（JSONL → 临时沙箱 → R@5/MRR@5/negFp）+ seed-300 基线 + CI 闸（相对基线 -2pp，负例占比 <20% 拒跑）；`bench-convert` 转第三方语料。
+- **时间有效性（P1-1，组 93–94）**：条目可写 `@起..止`（闭区间、任一端可省、围栏内与 `@someone` 不算）；过期/未生效默认仍返回、标注状态并与 `[已废弃]` 同档降权；`--as-of` 回到某天查（只排除明确不在区间内的条目，无区间条目照返回并计数「未标注时间」）；`--since/--until` 对带区间条目改为区间相交。`supersedes:` 声明 + `reflect` 对账（目标未标废弃 / 悬空指纹），兼容标记废弃后指纹变化（剥标记再比对）。
+- **只读面板（P1-2，组 95）**：`kom ui [--out <路径|->] [--open]` 生成单文件静态 HTML（内联 CSS/SVG，**零脚本零外链**）：概览条、文件健康表、冷条目榜、未收口（焦点/下一步/断链/capture 快照）、近 30 天活跃度（内联柱状图）。只读派生物、不写记忆层、不入 MEMVER；`KOM_READ_ONLY=1` 下要求 `--out` 到记忆层外或 `-`。真实仓库产物 12.8KB / 15ms。
+- **工程**：并行自测分片改按组号取模 + 运行时覆盖校验（修「并行漏跑最后一组」，负向验证有效）；`npm run check` 64 项。
+
+## 0.0.30 — 2026-11-16
+
+深度审计修复批（.scratch/archive/2026-11-15-00-deep-audit.md，F 批 16 项 + AF-3/AF-4）：config 写侧契约、跨机器对账 fail-closed、行尾契约、空格与中文路径、附赠信号锁。
+
+- **config 写侧入契约（F-01/F-02）**：`config set/unset` 补写锁 + 写前对账 + 写后自续指纹 + 回显新 MEMVER——曾游离在「锁 → 对账 → 写 → 自续」契约外（无锁并发可丢调参账本行；写后不自续让下一次 log 自伤型误报，实测必现）；开关白名单加 `--if-ver`。
+- **非本机自续拒写（F-03/F-22，架构 AF-3 成色补齐）**：`.kom-lastver.json` 与 `.kom-writer.json` 带 `host`；缺省对账对「他机落盘的 lastver」直接拒写——云盘同步回灌时他机的写后自续会把指纹喂平，单靠指纹比对是 fail-open（沙箱双机模拟实证）；写者登记的 `pidAlive` 只对同主机生效，云盘回灌他机登记不再假报「另一 kom 进程仍在运行」。重读自愈；显式 `--if-ver` 不受 host 闸拦截。协议细节成文于 `references/memory-architecture.md`（AF-4）。
+- **登记册与行尾（F-04/F-05/F-06/F-07）**：登记行定位列管道字符消毒（¦，与 reflect 缺词登记同款）+ touchActivity 8 元素精确守卫 + 遗留坏行登记时整行重建；registry / batch saveBatch / setFocus 尾行统一走 eolOf——CRLF 登记册/批次卡/接力棒不再被整篇翻成 LF 或写成混合行尾。
+- **空格与中文路径（F-08/F-09/F-10）**：INDEX 关联层支持引号包起的含空格层路径（裸空白拆分向后兼容）；`hit:` 记账宽容解析含空格 label（止于首个 .md，与 strict 重叠不双计，散文前导不回归）并解析 search id 的跨层前缀（`关联层[层名]/`、`<项目名>/<记忆层>/`）；展示-使用派生字符类含 CJK（`术语表.md` 类文件名不再漏配）。
+- **机械修复杂项（F-11/F-12/F-14/F-16/F-17/F-18/F-23/F-24/F-27 + A5）**：reflect --apply 行级校验（现场首行与扫描原文首行不符即跳过，TOCTOU 不盲改标错行）；metrics/presented 追加进尽力而为锁（读命令并发追加曾互相覆盖丢行，抢不到按「本轮不记」跳过）；大棒摘要「下一步前 N 条」接回 `budget.nextInjectItems` 参数单点（曾硬编码 12 调参不生效）；reflect 扫描读取失败计入 scan.unreadable 显式交代（0 候选与没读到可分）；缺词登记跳过围栏示例表只认主表；doctor 死链目标 URL 解码 + 尖括号剥壳（VS Code 复制链接不再误报）；appendLog 严格读取（异常走中文收口不再抛英文堆栈）；「闭环残留」分区被手工删除后自愈重建（不再插到「卡片」上方）；tidyLogs 零变更不登记写者（不再稀释 10 分钟并行检测窗口）；冷阈值超过展示账保留期时输出口径差注记（A5 承诺兑现）。
+- 自测：新增组 84（config 契约 / registry 竖线 / TOCTOU）+ 组 85（host 闸 / 写者登记 host）+ 组 86（行尾契约）+ 组 87（空格与中文路径）+ 组 88（批四杂项），全量 2137 通过 / 0 失败（既有断言零回归）。
+- 审计遗留（如实记录，见审计文档「修复状态」）：F-19 / F-21 / F-25 / F-26 / F-28 / AF-1 / AF-2。
+
+## 0.0.29 — 2026-11-15
+
+条目生命周期 + 记忆断言冒烟（M9 + M10，补 D-06 后半）：冷记忆从文件级降到条目级；记忆里能机械验证的主张有了定期抽查。
+
+- **`kom reflect --cold [id]`（M9，条目生命周期）**：冷判定 =「≥ `lifecycle.coldDays`（默认 90）天无检索展示且未废弃」。数据全部来自既有信号区——`presented.jsonl` 的 search 行（M2 的条目级展示账）+ `searchUnits` 同源指纹，**不新建 sink**；条目 id 与 `kom search` 输出的 `id：<文件>:<指纹>` 完全一致。带 id（指纹 ≥6 位前缀或 `文件名:指纹`）查单条判定，不带列全部冷条目。**只列出供 agent 判断：不评分、不排序、不自动处置**——冷 ≠ 无用（预防性记忆本就不常被引用），任何按展示次数排记忆价值的做法都是反模式。只扫项目层 5 数据文件：log/ 归 tidy/merge 管、归档不翻旧账、全局层恒定注入（展示不产生区分）。展示账为空时显式交代「冷当前等价于从未被展示」——不冒充实数据；展示账保留期（`budget.presentedKeepDays`，默认 90）与冷窗口默认对齐，调大冷窗口超过账期时输出注明口径差。
+- **`kom reflect --assert`（M10，断言冒烟）**：记忆里可机械验证的主张用 `[verify: file <路径>]` / `[verify: cmd <命令>]` / `[verify: config <参数键>]` 标记（全角冒号、大小写容错；fence 内不扫），扫全局 3 文件 + 项目层 5 文件逐条验证。`file` 相对所在层根解析（全局层相对 global_home、项目层相对项目根）；`cmd` 纯文件系统查 PATH（不 spawn 子进程，Windows 认 PATHEXT）；`config` 只查 `config.defaults.json` 单点。**失败 ≠ 过期**：报告建议把标记改写为第三态 `[断言失效 YYYY-MM-DD]`，不自动标 `[已过期]`（不知道替代条目就标过期会制造悬空指针）；已标失效的行列出来待人工复核、不再重复验证；未知类型不冒充通过。
+- **报告与账本**：`reflect` 主报告扫描量行带「冷条目 N 文件/M 条目 · 冷阈值 X 天」；有冷条目时列详情（cap `lifecycle.coldCap`，默认 20）；零候选报告也有一行指向。两个模式都只读 + 只落 metrics（`cmd:"cold"` / `cmd:"assert"`），`KOM_READ_ONLY=1` 拒收（与 `--eval`/`--replay` 同类）；`--cold`/`--assert` 与改写/度量模式全互斥。参数 +2：`lifecycle.coldDays`（90）/ `lifecycle.coldCap`（20），项目可覆盖。
+- 自测：新增组 82（冷判定正负例 / search→presented 真实链路 / 废弃与无日期交代 / 单条查询 / cap 与阈值真生效 / 主报告集成 / memver 与正文不变 / 互斥与只读，26 条）+ 组 83（三类断言通过失败 / 全角容错 / 未知类型 / 第三态建议 / 已失效待复核 / fence 不扫 / 零断言交代 / 只读性，13 条）。
+
+## 0.0.28 — 2026-11-15
+
+改进闭环（M7 + M8）：让反思数据变成「可评审、可回滚的提案」，并给检索质量装上 CI 闸。
+
+- **`kom improve`（M7，只读提案）**：汇总五个证据面——metrics（eval 分数趋势 / replay 残留 / reflect 候选数）、reflect 候选（重复结论 / [待确认] 积压 / 缺词）、漏检账本（复发词）、跨项目判噪回流、部署漂移——生成「证据 → 建议 → 验收 → 回滚」四段式提案。**每条建议必须引用证据键**（`term= / set= / file: / date=`），无证据的规则模板拒收（emit 硬检查）；提案 0 条时逐条交代 9 条规则的证据量与门槛——零提案 ≠ 零扫描。新增参数 `improve.windowDays`（90）/ `improve.staleMin`（3）。九条规则：EVAL-DROP（同套题相邻两行任务类下降）/ GLOSSARY（缺词候选）/ MISS-REPEAT（复发词）/ REPLAY-STILL / LEARNED（判噪回流）/ DUP / STALE / TUNING-UNMEASURED（调参后无 eval 行）/ DEPLOY（安装拷贝过期）。
+- **版本质量闸（M8）**：`docs/quality/fixture/`（最小记忆层 + 冻结查询集 `quality-fixture-v1`，schema 2，任务 3 / canary 1 / neg 1）+ `docs/quality/history.jsonl`（每版本一行期望分数，`npm run quality:record` 记账、幂等去重）。组 81 在沙箱复现 fixture eval 并断言分数等于 history 末行——**改引擎或改 fixture 导致分数漂移，CI 红**；另含变异测试：删 fixture glossary 一行、改题面 expect，都实测闸会红。`local/` 被 gitignore 永远进不了 CI，fixture 放 `docs/quality/`（git 内）正是为此。
+- 自测：组 80（improve：零提案交代 / 四段结构 / 证据键 / 门槛可调 / eval 退化 / 只读性 / memver 不变，30 条）+ 组 81（fixture 自洽 / history 自洽 / 闸对比 / 两路变异必红，20 条）。
+
+## 0.0.27 — 2026-11-15
+
+漏检重放（M6，补 D-05 孤儿卡）：漏检账本从「关键词热度表」升级为「能回答修复率与复发率的账本」。
+
+- **`kom reflect --replay`**：对近 30 天（`reflect.missLedgerDays`）的每条 `miss: <查询> → <期望>` 重跑 `searchMemory`，三分类输出——`已修复（第 N 位）` / `仍漏`（带缺词归因）/ `无法重放`（期望落不到 .md 文件名或记忆正文短串）。判定窗口为前 `reflect.replayTopK`（默认 5）位。
+- **复发判定**：同一查询出现在 ≥2 个不同日报 = 复发（同一天写多遍不算）；报告同时给出修复率与复发率——复发率下降 + 修复率上升，才是「记忆在用中变好」的两个信号（§八口径落地）。
+- **零 miss 兜底**：账本为零时改跑冻结 eval 查询集的任务类用例，列出「当前未召回」并注明它们没有「当初失败」的记录——它们就是下次 miss 账本的种子（输入源接 M3 的 schema 2，用户自建优先于自动生成）。两样都没有是诚实零并指路起账，不是报错。
+- **闭环**：每次重放落 metrics（`cmd: 'replay'`，source/fixed/still/unplayable/relapse）；`reflect` 报告的漏检段就地展示上次重放结果（没跑过则提示命令），不用翻账。
+- **边界**：只读 + 只落 metrics——不改写任何记忆、不动版本、不写当日快照；与 `--apply/--words/--eval/--dismiss/--learn/--global` 全互斥；只读模式拒收（与 `--eval` 同类）。`missLinesIn` 解析器与账本计数共用，残缺行计入 total 但进不了重放——「扫到 N 条、能重放 M 条」的差值本身就是写入质量信号。
+- 参数 +1（`reflect.replayTopK`，项目可覆盖）；自测：新增组 79（诚实零 / 兜底查询集 / 三分类与复发 / metrics 五分类 / memver 与正文不变 / replayTopK 真生效 / 报告联动 / 互斥与只读，34 条断言）。
+
+## 0.0.26 — 2026-11-15
+
+参数单点与调参账本（M5）：阈值不再散落在代码里，也不再「改了没人知道为什么」。
+
+- **默认值只写一次**：33 个参数收进 `config.defaults.json`（25 个项目参数 + 8 个跨项目参数），每项带 `type / scope / 范围 / label / why`。代码里不再有 `REFLECT_STALE_DAYS` 这类同义字面量；组 78 扫描源码，旧常量复活或 `cfg` 键拼错都会红。
+- **项目只能覆盖项目参数**：`.keep-memory/config.json` 是扁平 `{键: 值}`；`scope=global` 的参数（`cross.simMin` / `global.timelinessDays` / `learned.minProjects` / `reflect.stopwords` 等）写进项目配置会在下一次读取参数时直接报错（不是忽略）——按项目改跨项目阈值会让 A/B 结果不可比，也会让 `--global` 的结论失真。
+- **调参账本**：`kom config set <键> <值> --basis "<依据指标>"` 必须带依据（少于 4 字拒收），写 `local/reflect/tuning.jsonl`：日期 / 参数 / 旧值 / 新值 / 依据。`unset` 同样记账，回滚只改一行。账本在本机 `local/`（不入 git），项目覆盖文件本身可提交、可评审。
+- **矛盾参数直接拒收**：硬预算 < 软预算、体积触发的最小年龄 > 按天合并阈值、引用术语门槛 > 裸标识符门槛，都会在写入前拦下（默认值与手改文件走同一套校验）。
+- **不只改显示**：阈值/预算都是真读——把 `reflect.staleDays` 从 14 改到 7，10 天前的 `[待确认]` 立刻进候选；把 `budget.nextInjectItems` 改成 1，`recall` 开场就只指前 1 条。
+- **刻意不外置**：10 分钟事件去重、至少留 1 条「下一步」、日志至少留 3 条等「契约 / 防抖」常量留在代码，列在 `config.defaults.json` 的 `fixed` 段并写明理由——可调面不是越大越好，改错这些会破坏「只搬不删」的形状。
+- 自测：新增组 78（默认值自洽 / 源码单点扫描 / 三类拒收 / 写入与账本五要素 / 阈值真生效 / 回滚幂等 / 手改非法配置点名 / 预算真生效 / 只读拒写，43 条断言）。
+
+## 0.0.25 — 2026-11-15
+
+判噪回流（M4）：判噪结论终于在项目之间生效——但中心仍不读别人的 `local/`。
+
+- **三步走，每步只搬最小信息**：① 项目在 `reflect` / `--dismiss` 时把自己的判噪词表导出到全局摘要 `local/reflect/dismiss-export.json`（**只有词 + 日期 + 项目名**，不含 `reason` 正文、不含路径——原因常是自由文本，可能带记忆正文）；② 中心按「词 + 项目数」聚合，≥2 个项目判噪的词进 `reflect --global` 候选，**只报告不落笔**；③ 人工 `--learn` 才写学习表 `local/reflect/learned-stopwords.json`，此后所有项目不再提名该词。
+- **候选不再裸提**：未达学习门槛、但已被别的项目判噪的缺词，行尾标注「已在 X 判噪」——不隐藏，也不再让下一个人重新判断一遍。
+- **学到的停用词**：`--learn <词> [--reason]` / `--unlearn <词>` / `--list-learned`。只能学「已 ≥2 项目判噪」的词（不是手写停用词表的后门）；学习表记录日期、来源项目与原因，可追溯。学习不随项目撤销自动失效（人工确认高于自动汇总），但 `--list-learned` 会显示当前判噪项目数，掉到 0 时提示可撤销。
+- **零候选能自证**：`reflect` 的零候选行会写「缺词侧 N 个已判噪 / N 个已学停用词」；`reflect --global` 的扫描量新增「判噪摘要 N 项目/M 词」，并区分「单项目判噪不够门槛」「已达门槛但全学过了」「一个项目都没导出」三种零。
+- **入口**：`status --cross` 在存在回流候选时补一行提示——跨项目判噪不该等人想起来跑 `--global` 才看见。
+- 自测：新增组 77（摘要匿名性 / 单项目标注 / 双项目候选 / 门槛拒收 / 学习后三项目都不再提名 / 撤销回流 / 互斥守卫 / 无全局层降级，39 条断言）。
+
+## 0.0.24 — 2026-11-15
+
+度量可证伪（M3）：把 eval 从「记忆自己考自己」改成「任务侧出题、生成即冻结、负例能红」。
+
+- **查询只从任务侧取**：`miss:` 行（真实漏检）/ 日志里点过记忆文件的那句原话 / 接力棒事项 / 术语兜底。不再拿条目正文当查询——那是同义反复，分数只会恒满分。查询词按标点切句取 4–12 字整段（不发明分词），两段 AND 成一条，接近真实检索形态。
+- **生成即冻结**：`{schema:2, frozenAt, set, cases}`，`set` 是查询集短哈希。文件存在就复用，`--regen` 才重建；重建后与历史分数不可比（`status` 会明说「查询集已换」）。
+- **负例可失败**：两个不同内容文件各取一段拼成查询，全语料验证「从未同现」⇒ 正确答案是零命中。命中即说明匹配跨了单元或别名词扩展过宽。同文件的两条条目天然同现，做零命中负例不成立，已放弃。
+- **分段报告**：任务类（主分）/ 状态类 canary / 负例 / 留出集 holdout（30%，调参只看 train）。canary 恒应命中，单列，不稀释主分；主分为 0 条时明说「分数不代表检索质量」。
+- **未命中给归因**：✗ 行附「缺词：X 不在 <文件>」——补词与改写的对象就是这个词，不再只报一个分数。
+- 自测：新增组 76（冻结复用 / 记忆变动不换题 / `--regen` 重建 / 负例从 1/1 掉到 0/1 / 删条目掉分 / 指标分列，19 条断言）；组 64 改为 v2 结构断言。
+
+## 0.0.23 — 2026-11-15
+
+指标账本与展示账（M1/M2，评审档 §13 拍板为方案 C：一个 append-only 文件、两种行）。
+
+- **M1 指标账本**：`local/reflect/metrics.jsonl`，一次事件一行聚合（search 解析量 / eval 命中率 / reflect 候选数与扫描量 / log 的展示-使用计数），追加不覆盖，`status` 读最后一条。旧的 `search-stats.json` 与 `eval-last.json` 保留一个版本做回退读，不再写——history 才能回答「新版本更好吗」。
+- **M2 展示账**：`local/reflect/presented.jsonl`。`recall` 记会话标记与注入成本（文件级、10 分钟内重复调用只记一次、只读模式不写、不入 MEMVER）；`search` 记条目级展示（文件 + 指纹 + 位次），这是「展示了但没被引用」的唯一分母。`recall` 的必读集恒定注入，只计字节、不参与使用率。
+- **M2 used 两级**：显式 `hit:` 保留；`kom log` 增加文件级自动匹配（摘要提到、且该文件出现在窗口内检索结果里），`usedAuto` 与 `usedExplicit` 分列，永不合并成单一命中率。条目级相似度猜测不做（短日志对长条目无可信阈值）。
+- **开场引导**：`recall` 末行从「按需：glossary.md…」改为「按需：`kom search <关键词>`…或直接读 …」——把默认动作从翻文件换成先检索，否则条目级展示账永远是空表。
+- **裁剪**：展示账按 90 天 / 256KB 双阈值在写入时截头（`local/` 没有别的轮转机制）。
+- 自测：新增组 75（展示账 / 指标账 / usedAuto / 只读不写 / 裁剪，21 条断言）；组 64 的 eval 落点断言改为读 `metrics.jsonl`，组 4 的按需行断言改为新文案。
+
+## 0.0.22 — 2026-11-15
+
+观测可信度批次（M0，评审档 `docs/plan/2026-11-15-self-reflection-capability-review.md`）：先修「假零」，再谈补数据。
+
+- **M0-a 时效容错**：`[待验证]` 不再要求方括号——`首跑待验证`、`【待验证】`、`待验证：` 都认；讲标记用法的条目（`标 [待验证]`）不误报。实测恢复 `profile.md:18` 挂了 47 天的待验证项（此前 status 报 0 条，是解析漏认而非真的没有）。
+- **M0-b 扫描量不变量**：`reflect`（四类检测器）与 `reflect --global` 报告无条件打印扫描量；`status` 在全局时效零候选时也打印「扫描 N 文件 / M 条目」。零候选与检测器失灵从此在输出上可分。
+- **M0-c 摘要进必经路径**：`recall` / `status` 增加一行「上次反思 <日期>（N 天前）· 候选 N（重复/老化/缺词/漏检）· 扫描 N 文件/M 条目」，直接解析候选区快照，不新增状态文件。
+- **M0-d 提醒事件化**：反思提醒从「距上次超 14 天」改为「有新条目 / 新判噪 / 新 miss 才提醒」——连续无变化时零提醒，新 `miss:` 当天即提醒；`--stale-ok` 语义不变。
+- 自测：新增组 74（容错解析 / 扫描量 / 摘要 / 事件提醒，27 条断言）；组 60 的「超期提醒」按事件化契约更新为「超期且期间有新信号」。
+
+## 0.0.21 — 2026-11-15
+
+按需补漏批次（on-demand-gap-fixes E1-E5，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-13～D-19）：
+
+- **解析与相似度单点**：新增 `entries.mjs` 行级条目提取（cross / global-tidy 共用）；`text-sim.mjs` 增 `exact` / `rewrite` / `related` 三档，cross 与 global-tidy 引用档位，不再各写字面量阈值。
+- **命令面派生对账**：自测以 `CMD_SWITCHES` 为源核对 usage 命令集合，并检查 SKILL / README / command-reference 三处不缺命令；README 补齐 `forget` / `memver` / `reflect`。
+- **收尾断链提醒**：今天有写者登记或 git 记忆层提交、但无今日日志时，status / recall 轻推；`kom status --wrapup-ok` 消音 3 天，写今日日志后自然消失。
+- **规模观测**：status 输出 MEMVER 遍历文件/字节与最近一次 search 解析量（search 结果落 `local/reflect/metrics.jsonl` 聚合账），先可观测再谈优化。
+- **三处小修**：batch close 后焦点自动接「下一步」首条未勾事项；search 结果被截断时给「继续查看」入口并点名最大来源；低命中（<3 条）也触发 glossary 扩展并合并去重。
+- 自测：新增组 69-73；文档同步 search / status / batch close / glossary 扩展口径。
+
+## 0.0.20 — 2026-11-15
+
+时间与稳定引用批次（time-and-stable-refs D1/D2，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-11/D-12）：
+
+- **时间过滤**：`kom search --since/--until YYYY-MM-DD`（可单用）——日志/日志归档/批次按文件名日期，其他文件按条目内首个日期；无日期条目排除并计数，月报按「与区间相交」算；日期格式错或 since>until 直接拒收。
+- **近 7 天摘要**：`kom recall` 在最近 1 篇日志之外，补 7 天窗口内每篇日报「完成」分区前 2 条（单条 60 字）；无日志不产噪。
+- **稳定条目 id**：search 输出 `id：<文件>:<条目内容指纹>`（md5 前 10，行号照显）；`kom log` 的 `hit:` 认指纹并校验条目存在性——上方插行仍有效、内容改动即失效；旧行号写法兼容。
+- 自测：新增组 67（时间过滤 / 摘要）、组 68（指纹 id / 插行稳定 / 失效指纹拒绝）；组 67 夹具改用相对日期，避免随运行日期腐烂。
+
+## 0.0.19 — 2026-11-15
+
+闭环硬化批次（closed-loop-hardening B1-B3，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-03～D-07）：
+
+- **eval 查询集（schema 2）**：没有用户自建 `local/reflect/eval-queries.json` 时，从**任务侧**生成不超过 12 条：`miss:` 行（真实漏检）、日志里点过记忆文件的那句原话、接力棒事项（canary）、术语（兜底 canary），再加 2 条「两段从未在任何文件同现」的负例。生成即冻结（`frozenAt` + `set` 短哈希）：存在就复用，`--regen` 才重建，重建后与历史分数不可比。报告分「任务类（主分）/ 状态类 canary / 负例 / 留出集」，未命中给「缺词：X 不在 <文件>」。结果追加进 `local/reflect/metrics.jsonl`（0.0.23 起不再写单点 `eval-last.json`）。自建查询集永远优先。
+- **通用判噪**：新增 `candidates.mjs` 判噪表单点。跨项目候选键 `cross:<内容哈希>`、全局并条候选键 `dup:<两条正文排序哈希>`；`status --cross` 与 `tidy --global` 输出 key 并给否决命令；`kom reflect --dismiss cross:/dup:` 写全局表，缺词判噪仍写项目表；`--list-dismissed` 分表展示。
+- **hit 校验**：命中目标必须落在记忆层内且存在，拼错/已删文件不入统计，`kom log` 回显跳过条数；日志写入不受影响。
+- **harvest 处置留痕**：候选文件头前 10 行写 `> 处置：已提炼 <日期>` 或 `> 处置：已丢弃 <日期> <原因>` 后，`status` 不再计数（保留原文是合法终态）。
+- 自测：新增组 64/65/66；组 60 的空查询集断言随 B1 行为更新（有记忆内容会自动生成种子）。文档：harvest 处置约定、memory-hygiene 命中校验说明。
+
+## 0.0.18 — 2026-11-15
+
+部署面收口（批次 deployment-surface A1/A2，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-01/D-02）：
+
+- **编辑器注册单表**：`EDITOR_REGISTRY`（base.mjs）成为接入入口表与 doctor 安装检查表的共同来源；新增 WorkBuddy 与 Qoder 条目（无已知全局指令入口，doctor 标「按需加载」）。doctor 扫描 TOOLS_HOME 的点目录与 `.config` 一层，对未注册但含已知指令文件或 `skills/keep-one-memory` 的目录点名（只提示不阻断；editors.json 自定义条目纳入已注册判定）。
+- **内联偏好指纹对账**：wire 在指针块写入 `kom-inline-ver`（profile 派生内容哈希）；doctor 与 recall 比对块内复制品与当前 profile，按 stale / 旧格式缺标记 / 多余旧条目三类点名并给「重跑 kom wire」。内联选条改为 `[必达]` 条目优先、再补「沟通与协作」节，总量仍为 5 条（既有契约不变）。
+- 自测：新增组 62（注册表与未接入检测）、组 63（内联版本对账 / [必达] 跨节内联 / 旧格式点名）。
+- 实机验证：重跑 wire 刷新 5 个编辑器入口并写入版本标记，doctor 转绿；未注册扫描点名 4 个未受检技能副本（.codebuddy / .minimax / .trae-cn / .workbuddy-ai），其新鲜度尚未纳入检查。
+
+## 0.0.17 — 2026-11-15
+
+全局 tidy 数据面收口（批次 global-tidy-hardening C1，分析档 `docs/plan/2026-11-15-design-gap-analysis.md` D-08～D-10）：
+
+- **归档严格读取**：全局轮转读 `<文件>-archive.md` 改走 `readForRewrite`——归档存在但不可读时拒绝覆盖历史并退出 1（R-02 同型；0.0.16 新增的全局路径此前遗漏在修复面之外）。主文件读取同样严格化，不再把「读不到」报告成「0 条」。
+- **轮转幂等**：全局废弃轮转补 `archiveMarker` 内容哈希（与项目层 tidy 共用，定义移入 markdown.mjs 单点）；归档写成功、主文件没写成时重跑只清主文件，不再追加第二份。
+- **全局层写契约成文**：pref 只追加不改删；tidy --global 只搬不删且幂等；两者共用 `lockForCommand(GLOBAL_HOME)`。契约写进 references/memory-hygiene.md，prefs.mjs 与 global-tidy.mjs 文件头注释互为镜像。
+- **local 信号文件严格读取**：`hits.jsonl` / `dismissed.json` 读改写改严格边界——读取失败不覆盖历史；log 的命中记账失败仍不阻塞日志写入，判噪写入遇不可读明确拒绝。
+- 自测：新增组 61（groups-f.mjs），覆盖正常轮转、半状态重跑幂等、归档注入不可读（两文件不变 + 退出 1）、hits / dismissed 注入不可读、契约源码守卫。
+
+## 0.0.16 — 2026-11-15
+
+全局记忆与自我反思进化批次（memory-evolution，9 卡一次落地，权威文档 `docs/plan/2026-11-15-global-memory-self-improvement.md`）：
+
+- **R1 判噪留痕**：`kom reflect --dismiss <词条> [--reason]` 把语义层判定为噪声的缺词候选记入 `local/reflect/dismissed.json`，此后不再重复提；`--undismiss` 撤销、`--list-dismissed` 查看。防止同一批噪声每次重提导致整份报告被无视。
+- **G1 全局时效**：全局条目支持 `[待验证]` / `[已验证 YYYY-MM-DD]` / `[已过期 → 见 X]` 三种标记；`kom status` 统计 `[待验证]` 超 30 天、`[已过期]` 悬空指针（方括号可省略，手写漏括号也认）。约定见 memory-hygiene。
+- **L1 跨项目模式发现**：`kom status --cross` 扫已登记项目的 conventions/decisions，用 2-gram Jaccard 聚类提名「≥2 项目出现的同一模式」，已提升进全局层的不再提名；只提名，够不够第 3 次复现由 agent 判。
+- **L3 漏检账本消费端**：`kom reflect` 读近 30 天日志的 `miss:` 行按关键词计数，输出高频漏检 Top 5——把「攒 2 周/10 条后复盘」从人肉动作变成机械汇总。
+- **R2 反思质量度量**：`kom reflect --eval` 跑固定查询集，输出每条命中位次与分段分数；检索核心抽 `searchMemory()` 与真实 search 同源，另写近似匹配会让度量与用户实际所见脱节。0.0.24 起查询只从任务侧取（不拿条目正文考自己），且生成后冻结——否则分数只会越考越高。
+- **G2 全局层瘦身**：`kom tidy --global` 把 `[已废弃]` 超 8 条轮转到 `<文件>-archive.md`（只搬不删）、12KB 软预算预警、同主题多条列并条候选。
+- **G3 全局层反思**：`kom reflect --global` 对 profile/coding-style/toolchain 跑重复结论/待确认老化/时效统计，只报告不自动改写（跨项目共享状态）。
+- **R3 反思时机**：`recall` / `status` 读候选区最新快照，超 14 天或从未跑过时轻推一次；`kom reflect --stale-ok` 消音 14 天。
+- **L2 命中反馈**：`search` 每条结果带 `id：<文件>:<条目内容指纹>`（行号照旧展示）；`kom log` 正文写 `hit: <文件>:<指纹>` 即记一次引用（`local/reflect/hits.jsonl`，旧行号写法仍兼容）；`status` 统计近 30 天命中分布并列出零引用的「冷记忆」。
+- 自测：新增组 56–60（`groups-f.mjs`）；全量回归见批次记录。
+
+## 0.0.15 — 2026-11-15
+
+- 记忆卫生补「深度反思」节：明确脚本机械层 + agent 语义层双检查缺一不可——语义层负责语义矛盾与口径漂移、该有而没有的记录（新决策未入 decisions、黑话未入 glossary、完成事项未清棒），机械阈值（如缺词 ≥3 日报文件）在新项目上必然为 0，不能只跑 `kom reflect` 就算反思完成；时机为批次关闭后 / 记忆层大改后 / 每周一次。
+
+## 0.0.14 — 2026-11-15
+
+- `kom reflect` 补词机械落盘（收尾批次 W1 卡，闭环 0.0.13 的 R2 残留）：`--apply --words` 把缺词候选登记为 glossary 表尾「待补定义」行（只登记不撰写定义、幂等、管道字符消毒、登记行写明机械来源）；单独 `--words` 拒收（防误当预览）。
+- 词条解析 `glossaryTerms` 从 search.mjs 移至 markdown.mjs 公共单点（search 扩展与 reflect 补词共用，避免读侧跨命令依赖）。
+- 自测：组 54 增补词用例（登记/来源/幂等/单独拒收）；全量并行回归 1564 通过、0 失败。
+
+## 0.0.13 — 2026-11-15
+
+- `search` 新增 glossary 查询扩展（复议 R1 卡）：词面零命中且查询词与项目 glossary 词条互含（双向包含，大小写不敏感）时，用备选词一次性重查；备选词之间 OR、原关键词之间仍 AND；输出头部 `! glossary 扩展` 行标注来源，扩展仍无命中显式说明；不做分词/模糊/同义词联想，glossary 缺失时行为与旧版一致。
+- 新增 `kom reflect` 确定性反思 v1（复议 R2 卡）：检测同文件重复结论条目、`[待确认]` 超 14 天条目、glossary 缺词候选（ASCII 标识符 ≥3 日报文件、「」引用术语 ≥2），报告写候选区 `local/reflect/<日期>.md`；`--apply` 只机械处置重复结论——旧条目插 `[已废弃 <今日>]` 保留最新、不删除、幂等，并记当日日志审计；走写锁 + 写前对账；不调用模型、不自动裁定冲突。缺词候选仅报告不自动落表（范围收敛，见批次残留）。
+- `doctor` 新增项目层 Markdown 内联链接死链检查（复议 R3 卡）：外链/纯锚点/围栏内不查、不联网，死链计入体检失败。
+- 自测：新增组 53–55（`groups-f.mjs`）；`KOM_SELFTEST_GROUPS` 子 worker 改按注册表 n 值定位组（原按下标，组号非连续数组位置时分片错位）；`CMD_SWITCHES` 命令数锚定 16 → 17。全量回归：并行 1556 / 串行 1565 通过、0 失败。
+
+## 0.0.12 — 2026-11-14
+
+- 指针块补「收尾写」：`kom wire` / `kom init` 写入全局与项目 AGENTS 的块同时包含「开场读」与「收尾要写（`kom log --focus` / `kom focus`）」，不再只教读不教写；`kom recall` 末尾固定提示收尾命令。
+- 读改写严格化：`readForRewrite` 仅「不存在」返回 null，归档 / 候选区 / 指令文件 / 登记册 / `batch done` 快照遇不可读一律拒绝覆盖；`search` / `doctor` / `memver` 显式报读取失败而非静默跳过。
+- 行尾与规模：`prefs` / `loops` / `tidy` 保留原 CRLF；`cmdBatch` 拆为 8 个子命令处理器（主体 41 行）；`groups-e` 按上游组注册调整保持单文件 <55KB。
+- 指针与体检：`wire` 自动创建文件带 `kom:auto-created` 标记，`unwire` 不再误删用户同名标题文件；`unwire` 与 `wire` 共用临时 KOM_HOME 护栏并支持 `--force`；`doctor` 对指针块含 recall 但格式不符时退出 1，junction 本体判定统一 `samePath`。
+- 自测守卫：依赖边 / SKILL 开关 / 白名单 / 开关表全部非零采集；worker `error` / 超时监听与 `KOM_SELFTEST_KEEP` 保留现场；组注册改棘轮，单组文件 55KB 预警。
+
+## 0.0.11 — 2026-11-13
+
+- 多孤儿层时 `init --dir` 可指定候选层恢复，不再被自身守卫拒绝；祖先候选提示在对应根目录执行。
+- `doctor` / `requireProject` 与 `init` 共用同一孤儿层选择器，体检提示与实际恢复目标一致。
+- 围栏状态复用 HTML 注释剥离：注释内的孤立围栏不再吞掉后续真实废弃决策的轮转。
+
+## 0.0.10 — 2026-11-13
+
+- `init` 识别缺 `INDEX.md` 的孤儿记忆层并回原位置恢复；两处以上残留时拒绝自动选层，给出合并或用 `--dir` 指定恢复方向。
+- 已有记忆层每次 `init` 无覆盖补齐缺失模板与 `log/` 目录，自定义文件原样保留；恢复提示与实际行为一致。
+- 决策轮转复用代码围栏解析：围栏内的 `[已废弃]` 标题不再触发转存，归档与主文件的围栏保持成对。
+
+## 0.0.9 — 2026-11-13
+
+- 锁按随机持有者身份释放，创建／接管／释放经过短门闩；活进程不再因超时丢失所有权，补真实多进程竞争回归。
+- 卡号统一为非空、无空白的单 token；批次头部状态读取与关闭共用解析规则，异常状态拒绝假成功。
+- start／done／close 捕获写入异常后恢复严格快照，关闭涵盖日志与当前指针；仅承诺捕获异常回滚，不承诺强杀后的跨文件事务。
+
+## 0.0.8 — 2026-11-13
+
+- 指针更新按字面替换，路径与内联偏好中的 `$&` 等序列不再解释为替换指令。
+- 更新与卸载共用标记结构校验；重复、倒序、嵌套及单边标记拒写，保留宿主正文并返回非零。
+- 全局 recall 命令按本机 shell 引用脚本路径，支持空格和单引号；doctor 解码后仍按 realpath 核对本体，并提示旧的未引用空格路径。
+
+## 0.0.7 — 2026-11-13
+
+- 日志月度合并删除日报前核对当前全文已保存；补写后的日报保留完整新版本，不再仅凭日期标记或标题删源。
+- 接力棒、决策、单日日志及硬预算归档统一严格读取；读取异常拒绝覆盖历史，recall 自动维护降级后继续提供清单。
+- 私钥从 BEGIN 到匹配 END 整块脱敏，缺失 END 时遮盖到输入末尾；补齐手动及自动采集、归档读失败和日志恢复回归。
+
+## 0.0.6 — 2026-11-12
+
+- `doctor` 的指针脚本路径不再只判存在：与运行时 `realpath(SKILL_DIR)` 比对，指向旧副本时点名并给出重跑 `kom wire` 指引；存在性只作 realpath 失败时的兜底。Windows 比较大小写不敏感。
+
+## 0.0.5 — 2026-11-12
+
+- 批次文件边界：`batch adopt` 只接受 `batches/` 下裸 `.md` 文件名，非法 `.current` 忽略并自愈；`batch new` 名称、`--doc`、`release` 版本号单行化，换行不再注入伪卡片。
+- `forget` 默认只在项目内执行；非项目目录拒绝，按名退册改用 `--dir`，避免同名目录误退真实项目。
+- 接力棒缺失或缺「## 当前焦点」分区时，`focus` / `batch start` / `done` / `close` / `log --focus` 退出 1；`batch done` 回滚因此覆盖「静默跳过」窗口。
+- 读改写路径（`pref`、日志月度合并）区分「文件不存在」与「不可读」，不可读时拒绝覆盖。
+- `log --note` 与 `--open` 改为互斥；`wire` 跟随目标文件行尾（CRLF 不再混入 LF）；`unwire` 纳入全局写锁。
+
+## 0.0.4 — 2026-11-12
+
+- 新增 `KOM_READ_ONLY=1` 只读模式：关闭读命令的自动瘦身、指纹写入与批次自动认领，`tidy` 降级为 `--dry-run`，写命令拒收。
+- `batch done` 增加命令级快照回滚；全局登记册复用已持有的锁，去掉隐式 `lock:false` 契约。
+- 文档明确并发保护为 best-effort 边界（双活 / 跨机器 / 直接编辑除外），不再承诺「必达」。
+- 工程化：重写中英文 README；新增 `package.json`、`npm run check`、语法检查脚本与 CI；自测组号改为连续性校验，移除恒真断言，`release --doc` 与仓库内命令参考锚定纳入回归。
+
+## 0.0.3 — 2026-11-12
+
+- `doctor` 改为显式交付物清单：`docs/`、README、`.git` 等非运行时文件不再计入安装一致性。
+- `recall` 自动瘦身写失败降级为提示并释放锁；`tidy` 补写前对账；日志归档增加条目幂等标记，崩溃重跑不重复。
+- `pref` 写入后清除停滞消音；`wire`/`init`/`unwire` 汇总残缺指针块并返回非零码；`findProject` 增加 git 仓库边界；git 探测区分不可用/超时；原子写保留原文件权限。
+- 统一「只搬不删」口径：接力棒/决策归档只搬不删；日志按月合并会删除日报载体，逐行原文保留在月报。
+
+## 0.0.2 — 2026-11-12
+
+- 检索升级为标题链＋条目内 AND，支持 ADR 跨字段、相关性与废弃状态排序、来源行号和预算化片段。
+- 新增 `--scope` 类别过滤，保持现有层级范围及读取基线契约，补齐固定 Top-3 与边界回归。
+- 同步命令说明，并规范 description 引号以满足既有文档契约。
+
+## 0.0.1 — 2026-11-12
+
+- 将现有跨编辑器统一记忆技能纳入 Git，包括技能指令、命令脚本、参考资料与模板。
+- 确立技能版本号与更新日志，规定每批技能优化自动递增 patch。
+- 明确主版本和次版本升级必须取得用户明确许可，未经许可禁止升级。

@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="kom-token" content="__KOM_TOKEN__">
+<title>Kom 控制台</title>
+<style>
+:root {
+  --bg: #0b100e;
+  --panel: #111815;
+  --panel-2: #151e1a;
+  --panel-3: #1a2520;
+  --ink: #e8efe9;
+  --muted: #93a49a;
+  --faint: #617168;
+  --line: #27362e;
+  --line-strong: #395044;
+  --acid: #c7f36b;
+  --acid-soft: rgba(199, 243, 107, .12);
+  --cyan: #78d9c5;
+  --amber: #ffc36a;
+  --red: #ff8c82;
+  --blue: #8bb9ff;
+  --shadow: 0 24px 70px rgba(0, 0, 0, .28);
+  --mono: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+  --sans: "Microsoft YaHei", "PingFang SC", "DengXian", sans-serif;
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  min-width: 320px;
+  background:
+    radial-gradient(circle at 82% -10%, rgba(120, 217, 197, .09), transparent 34rem),
+    radial-gradient(circle at 15% 110%, rgba(199, 243, 107, .05), transparent 30rem),
+    var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+}
+button, input { font: inherit; }
+button { color: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--acid); outline-offset: 3px; }
+button { cursor: pointer; }
+a { color: inherit; }
+::selection { background: var(--acid); color: #11170e; }
+.shell { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 26px 18px 18px;
+  border-right: 1px solid var(--line);
+  background: rgba(11, 16, 14, .88);
+  backdrop-filter: blur(18px);
+}
+.brand { display: flex; align-items: center; gap: 12px; padding: 0 10px 28px; }
+.brand-mark {
+  width: 38px; height: 38px; display: grid; place-items: center;
+  border: 1px solid var(--line-strong); border-radius: 10px;
+  background: linear-gradient(145deg, rgba(199,243,107,.16), rgba(199,243,107,.02));
+  color: var(--acid);
+}
+.brand-mark svg { width: 22px; height: 22px; }
+.brand-name { font-family: var(--mono); font-size: 13px; letter-spacing: .14em; }
+.brand-sub { color: var(--faint); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; margin-top: 1px; }
+.nav-label { padding: 0 12px 9px; color: var(--faint); font: 10px/1.4 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.nav { display: grid; gap: 5px; }
+.nav-btn {
+  width: 100%; display: flex; align-items: center; gap: 11px;
+  padding: 10px 12px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); text-align: left;
+  transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+}
+.nav-btn:hover { color: var(--ink); background: rgba(255,255,255,.025); transform: translateX(2px); }
+.nav-btn.active { color: var(--acid); border-color: rgba(199,243,107,.18); background: var(--acid-soft); }
+.nav-btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
+.nav-btn .count { margin-left: auto; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: rgba(255,195,106,.12); color: var(--amber); font: 11px/1.6 var(--mono); text-align: center; }
+.sidebar-foot { margin-top: auto; display: grid; gap: 12px; }
+.service-card { padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.018); }
+.service-line { display: flex; align-items: center; gap: 8px; font: 11px/1.4 var(--mono); color: var(--muted); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 4px rgba(97,113,104,.08); }
+.dot.live { background: var(--acid); box-shadow: 0 0 0 4px rgba(199,243,107,.1), 0 0 16px rgba(199,243,107,.35); }
+.service-address { margin-top: 9px; color: var(--ink); font: 12px/1.5 var(--mono); }
+.prototype-note { color: var(--faint); font-size: 11px; line-height: 1.6; padding: 0 4px; }
+.main { min-width: 0; }
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  padding: 0 34px; border-bottom: 1px solid var(--line);
+  background: rgba(11,16,14,.82); backdrop-filter: blur(18px);
+}
+.crumbs { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 12px; }
+.crumbs b { color: var(--muted); font-weight: 500; }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+.sample-tag { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font: 11px/1.4 var(--mono); }
+.sample-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 36px; padding: 8px 13px; border: 1px solid var(--line-strong); border-radius: 7px;
+  background: var(--panel-2); color: var(--ink); font-size: 12px; font-weight: 600;
+  transition: transform .16s ease, border-color .16s ease, background .16s ease;
+}
+.btn:hover { transform: translateY(-1px); border-color: #526d5e; background: var(--panel-3); }
+.btn:active { transform: translateY(0); }
+.btn svg { width: 15px; height: 15px; }
+.btn.primary { border-color: var(--acid); background: var(--acid); color: #17200f; }
+.btn.primary:hover { background: #d4ff7e; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn.ghost:hover { border-color: var(--line); color: var(--ink); background: rgba(255,255,255,.025); }
+.btn.danger { color: var(--red); border-color: rgba(255,140,130,.28); background: rgba(255,140,130,.06); }
+.btn.small { min-height: 30px; padding: 5px 10px; font-size: 11px; }
+.content { max-width: 1500px; margin: 0 auto; padding: 34px; }
+.view { display: none; }
+.view.active { display: block; animation: reveal .32s ease both; }
+@keyframes reveal { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 25px; }
+.eyebrow { display: flex; align-items: center; gap: 9px; color: var(--acid); font: 10px/1.5 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--acid); }
+h1 { margin: 8px 0 5px; font-family: "DengXian", "Microsoft YaHei", sans-serif; font-size: clamp(28px, 3vw, 40px); line-height: 1.18; letter-spacing: -.045em; font-weight: 600; }
+.page-desc { margin: 0; color: var(--muted); max-width: 680px; font-size: 13px; }
+.scope-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font: 11px/1.4 var(--mono); background: rgba(255,255,255,.018); }
+.scope-chip svg { width: 14px; height: 14px; color: var(--acid); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat {
+  position: relative; overflow: hidden; min-height: 130px; padding: 18px 19px;
+  border: 1px solid var(--line); border-radius: 11px; background: linear-gradient(145deg, rgba(255,255,255,.025), rgba(255,255,255,.008));
+}
+.stat::after { content: ""; position: absolute; right: -34px; bottom: -54px; width: 130px; height: 130px; border: 1px solid rgba(199,243,107,.08); border-radius: 50%; }
+.stat.warn { border-color: rgba(255,195,106,.22); background: linear-gradient(145deg, rgba(255,195,106,.07), rgba(255,255,255,.008)); }
+.stat-label { color: var(--muted); font: 10px/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.stat-value { margin-top: 12px; font: 34px/1 var(--mono); letter-spacing: -.055em; color: var(--ink); }
+.stat-value.acid { color: var(--acid); }
+.stat-value.amber { color: var(--amber); }
+.stat-note { margin-top: 11px; color: var(--faint); font-size: 11px; }
+.notice {
+  display: flex; align-items: center; gap: 13px; margin-bottom: 16px; padding: 13px 15px;
+  border: 1px solid rgba(255,195,106,.2); border-left: 3px solid var(--amber); border-radius: 8px;
+  background: rgba(255,195,106,.045);
+}
+.notice svg { width: 18px; height: 18px; color: var(--amber); flex: 0 0 auto; }
+.notice-text { min-width: 0; color: var(--muted); font-size: 12px; }
+.notice-text b { color: var(--ink); font-weight: 600; }
+.notice .btn { margin-left: auto; flex: 0 0 auto; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; align-items: start; }
+.panel { border: 1px solid var(--line); border-radius: 11px; background: rgba(17,24,21,.9); box-shadow: var(--shadow); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.panel-title { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 13px; font-weight: 600; }
+.panel-title svg { width: 16px; height: 16px; color: var(--acid); }
+.panel-meta { color: var(--faint); font: 10px/1.5 var(--mono); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 760px; }
+th { padding: 11px 14px; color: var(--faint); font: 10px/1.4 var(--mono); letter-spacing: .08em; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 13px 14px; border-bottom: 1px solid rgba(39,54,46,.72); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+tbody tr { transition: background .16s ease; }
+tbody tr:hover { background: rgba(199,243,107,.025); }
+.host-cell { display: flex; align-items: center; gap: 10px; }
+.host-glyph { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 7px; background: rgba(255,255,255,.02); color: var(--muted); font: 11px/1 var(--mono); }
+.host-name { font-size: 12px; font-weight: 600; }
+.host-sub { color: var(--faint); font: 10px/1.4 var(--mono); margin-top: 1px; }
+.status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.status.ok { color: var(--acid); }
+.status.ok::before { background: var(--acid); box-shadow: 0 0 8px rgba(199,243,107,.28); }
+.status.warn { color: var(--amber); }
+.status.warn::before { background: var(--amber); }
+.status.bad { color: var(--red); }
+.status.bad::before { background: var(--red); }
+.status.info { color: var(--blue); }
+.status.info::before { background: var(--blue); }
+.row-action { padding: 5px 8px; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
+.row-action:hover { color: var(--acid); }
+.side-stack { display: grid; gap: 16px; }
+.plan-list { display: grid; }
+.plan-item { display: grid; grid-template-columns: 26px minmax(0,1fr); gap: 10px; padding: 15px 17px; border-bottom: 1px solid var(--line); }
+.plan-item:last-child { border-bottom: 0; }
+.plan-no { width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--amber); font: 10px/1 var(--mono); }
+.plan-title { font-size: 12px; font-weight: 600; }
+.plan-desc { margin-top: 4px; color: var(--faint); font-size: 11px; line-height: 1.55; }
+.plan-link { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--acid); font: 10px/1.5 var(--mono); }
+.plan-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pipeline { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 8px; margin-top: 16px; }
+.pipe-step { position: relative; padding: 13px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.014); }
+.pipe-step:not(:last-child)::after { content: "→"; position: absolute; right: -8px; top: 50%; transform: translateY(-50%); z-index: 2; color: var(--faint); font: 12px/1 var(--mono); }
+.pipe-no { color: var(--acid); font: 9px/1.4 var(--mono); letter-spacing: .1em; }
+.pipe-name { margin-top: 6px; font-size: 12px; font-weight: 600; }
+.pipe-desc { margin-top: 3px; color: var(--faint); font-size: 10px; line-height: 1.5; }
+.host-hero { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+.host-hero-glyph { width: 58px; height: 58px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--acid-soft); color: var(--acid); font: 18px/1 var(--mono); }
+.host-hero h1 { margin: 0 0 4px; font-size: 32px; }
+.host-hero .page-desc { font-size: 12px; }
+.host-hero-actions { margin-left: auto; display: flex; gap: 9px; }
+.tabs { display: flex; gap: 5px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tab { padding: 7px 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; }
+.tab.active { border-color: var(--line-strong); background: var(--panel-2); color: var(--ink); }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; animation: reveal .24s ease both; }
+.detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+.detail-card { padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.detail-card.warn { border-color: rgba(255,195,106,.25); }
+.detail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.detail-label { color: var(--muted); font: 10px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.detail-title { margin-top: 14px; font-size: 17px; font-weight: 600; }
+.detail-desc { margin-top: 7px; color: var(--muted); font-size: 12px; }
+.path { display: block; overflow-wrap: anywhere; margin-top: 14px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: #0c120f; color: var(--cyan); font: 10px/1.6 var(--mono); }
+.code-card { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #0b100e; }
+.code-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font: 10px/1.5 var(--mono); }
+pre { margin: 0; padding: 16px; overflow-x: auto; color: #b9c9bf; font: 11px/1.75 var(--mono); }
+.code-key { color: var(--blue); }
+.code-str { color: var(--acid); }
+.code-warn { color: var(--amber); }
+.kv-list { display: grid; }
+.kv-row { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 16px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.kv-row:last-child { border-bottom: 0; }
+.kv-key { color: var(--muted); font-size: 12px; }
+.kv-value { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.change-summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.018); color: var(--muted); font-size: 12px; }
+.change-summary b { color: var(--ink); }
+.change-layout { display: grid; grid-template-columns: 250px minmax(0,1fr); gap: 16px; margin-top: 16px; }
+.change-list { display: grid; align-content: start; gap: 8px; }
+.change-item { width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); text-align: left; }
+.change-item:hover { border-color: var(--line-strong); }
+.change-item.active { border-color: rgba(199,243,107,.42); background: var(--acid-soft); }
+.change-item .status { margin-top: 9px; }
+.diff { margin: 0; padding: 0; list-style: none; font: 11px/1.8 var(--mono); }
+.diff li { display: grid; grid-template-columns: 24px minmax(0,1fr); gap: 8px; padding: 7px 14px; border-bottom: 1px solid rgba(39,54,46,.55); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff li:last-child { border-bottom: 0; }
+.diff .sign { color: var(--faint); text-align: center; }
+.diff .add { background: rgba(199,243,107,.045); color: #d8f7a3; }
+.diff .del { background: rgba(255,140,130,.045); color: #ffc0ba; }
+.diff .ctx { color: var(--muted); }
+.diff-body { padding: 8px 0; }
+.check-list { display: grid; gap: 13px; padding: 18px; }
+.check-row { display: flex; align-items: flex-start; gap: 10px; color: var(--muted); font-size: 12px; }
+.check-row svg { width: 16px; height: 16px; color: var(--acid); flex: 0 0 auto; margin-top: 2px; }
+.check-row b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+.safety-foot { padding: 14px 18px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; line-height: 1.7; }
+.ia-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.08fr); gap: 16px; }
+.tree { margin: 0; padding: 18px 18px 22px; list-style: none; font: 12px/1.7 var(--mono); }
+.tree ul { list-style: none; margin: 5px 0 0 19px; padding-left: 16px; border-left: 1px solid var(--line-strong); }
+.tree li { position: relative; padding: 4px 0; color: var(--muted); }
+.tree > li { color: var(--ink); font-weight: 600; }
+.tree ul li::before { content: ""; position: absolute; left: -17px; top: 14px; width: 11px; height: 1px; background: var(--line-strong); }
+.tree .root { color: var(--acid); }
+.flow { display: grid; gap: 9px; padding: 18px; }
+.flow-step { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 12px; align-items: start; padding: 13px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.014); }
+.flow-step:not(:last-child)::after { content: "↓"; display: block; width: 34px; margin: 2px 0 -7px 9px; color: var(--faint); font: 12px/1 var(--mono); }
+.flow-no { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 7px; color: var(--acid); font: 10px/1 var(--mono); }
+.flow-title { font-size: 12px; font-weight: 600; }
+.flow-desc { margin-top: 3px; color: var(--faint); font-size: 11px; }
+.principles { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 16px; }
+.principle { padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.014); }
+.principle-no { color: var(--acid); font: 10px/1.4 var(--mono); }
+.principle-title { margin-top: 9px; font-size: 13px; font-weight: 600; }
+.principle-desc { margin-top: 5px; color: var(--faint); font-size: 11px; line-height: 1.65; }
+.scope-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.scope-box { padding: 17px; border: 1px solid var(--line); border-radius: 9px; }
+.scope-box h3 { margin: 0 0 10px; font-size: 12px; }
+.scope-box ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.9; }
+.scope-box.in { border-color: rgba(199,243,107,.24); }
+.scope-box.out { border-color: rgba(139,185,255,.2); }
+.memory-stats { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.memory-meta { margin: -10px 0 18px; color: var(--faint); font: 11px/1.7 var(--mono); overflow-wrap: anywhere; }
+.memory-grid { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(300px,1fr); gap: 16px; align-items: start; }
+.memory-panel { margin-bottom: 16px; padding: 18px; }
+.memory-panel h2 { margin: 0 0 13px; color: var(--muted); font: 10px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.memory-panel p { margin: 0; }
+.memory-table { min-width: 580px; }
+.memory-table th, .memory-table td { padding: 9px 10px; font-size: 11px; }
+.memory-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.memory-table .hot { color: var(--red); font-weight: 600; }
+.memory-empty { color: var(--faint); font-size: 12px; line-height: 1.7; }
+.memory-cold { margin: 0; padding: 0; list-style: none; }
+.memory-cold li { display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.memory-cold li:last-child { border-bottom: 0; }
+.memory-days { color: var(--amber); font: 11px/1.7 var(--mono); }
+.memory-cold code { color: var(--cyan); font: 10px/1.7 var(--mono); overflow-wrap: anywhere; }
+.memory-cold span:last-child { margin-top: 3px; color: var(--muted); overflow-wrap: anywhere; }
+.memory-kv { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 12px; }
+.memory-kv:last-child { border-bottom: 0; }
+.memory-kv span { color: var(--muted); flex: 0 0 auto; }
+.memory-kv b { min-width: 0; color: var(--ink); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.memory-next { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 12px; }
+.memory-next li { margin: 7px 0; overflow-wrap: anywhere; }
+.memory-chart { margin: 4px 0 14px; }
+.memory-chart svg { display: block; width: 100%; height: auto; }
+.memory-chart .bar { fill: var(--acid); opacity: .8; }
+.memory-chart .axis { fill: var(--faint); font: 10px var(--mono); }
+.memory-foot { color: var(--faint); font-size: 11px; line-height: 1.8; }
+.memory-foot b { color: var(--muted); font-weight: 600; }
+.memory-foot code { color: var(--cyan); font: 10px/1.8 var(--mono); }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; padding-top: 15px; border-top: 1px solid var(--line); color: var(--faint); font: 10px/1.6 var(--mono); }
+.footer b { color: var(--muted); font-weight: 500; }
+.toast { position: fixed; right: 28px; bottom: 26px; z-index: 100; max-width: 420px; padding: 13px 16px; border: 1px solid var(--line-strong); border-radius: 9px; background: #18221d; box-shadow: var(--shadow); color: var(--ink); font-size: 12px; opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .2s ease, transform .2s ease; }
+.toast.show { opacity: 1; transform: translateY(0); }
+.scanning svg { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 1180px) {
+  .workspace { grid-template-columns: minmax(0,1fr); }
+  .side-stack { grid-template-columns: 1fr 1fr; }
+  .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .change-layout { grid-template-columns: 220px minmax(0,1fr); }
+}
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar { position: static; height: auto; padding: 14px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .brand { padding: 0 4px 12px; }
+  .brand-mark { width: 32px; height: 32px; }
+  .nav-label, .sidebar-foot { display: none; }
+  .nav { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 2px; }
+  .nav-btn { width: auto; flex: 0 0 auto; padding: 8px 11px; }
+  .nav-btn:hover { transform: none; }
+  .topbar { position: static; padding: 12px 18px; }
+  .content { padding: 24px 18px; }
+  .ia-layout { grid-template-columns: 1fr; }
+  .memory-grid { grid-template-columns: 1fr; }
+  .principles { grid-template-columns: 1fr; }
+  .change-layout { grid-template-columns: 1fr; }
+  .change-list { grid-template-columns: repeat(3, minmax(0,1fr)); }
+}
+@media (max-width: 640px) {
+  .top-actions .sample-tag { display: none; }
+  .top-actions .btn { min-height: 32px; padding: 6px 9px; }
+  .crumbs { display: none; }
+  .topbar { justify-content: flex-end; }
+  .page-head { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .scope-chip { align-self: flex-start; }
+  .stats { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .stat { min-height: 118px; padding: 15px; }
+  .stat-value { font-size: 29px; }
+  .notice { align-items: flex-start; flex-wrap: wrap; }
+  .notice .btn { margin-left: 31px; }
+  .side-stack { grid-template-columns: 1fr; }
+  .pipeline { grid-template-columns: 1fr; }
+  .pipe-step:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -11px; transform: translateX(-50%); }
+  .host-hero { align-items: flex-start; flex-wrap: wrap; }
+  .host-hero-actions { width: 100%; margin-left: 0; }
+  .detail-grid, .scope-grid { grid-template-columns: 1fr; }
+  .change-list { grid-template-columns: 1fr; }
+  .kv-row { grid-template-columns: 1fr; gap: 4px; }
+  .footer { align-items: flex-start; flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-host" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 8h4M7 12h7"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h3"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M3 12h18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5M12 17h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-hook" viewBox="0 0 24 24"><path d="M9 3v6a5 5 0 0 0 10 0V8M15 5l4 3 4-3"/></symbol>
+  <symbol id="i-memory" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v18M12 8h4M12 12h4M12 16h3"/></symbol>
+</svg>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><svg fill="none" stroke="currentColor" stroke-width="1.5"><use href="#i-memory"/></svg></div>
+      <div><div class="brand-name">KOM / CONSOLE</div><div class="brand-sub">LOCAL DEPLOYMENT DESK</div></div>
+    </div>
+    <div class="nav-label">Workspace</div>
+    <nav class="nav" aria-label="主导航">
+      <button class="nav-btn active" data-view="overview" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-grid"/></svg>总览</button>
+      <button class="nav-btn" data-view="memory" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-memory"/></svg>记忆看板</button>
+      <button class="nav-btn" data-view="host" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-host"/></svg>宿主</button>
+      <button class="nav-btn" data-view="changes" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-plan"/></svg>变更计划<span class="count" id="planNavCount">0</span></button>
+      <button class="nav-btn" data-view="ia" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-tree"/></svg>信息架构</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="service-card">
+        <div class="service-line"><span class="dot live"></span>LOCAL SERVICE</div>
+        <div class="service-address">127.0.0.1 : <span id="servicePort">4765</span></div>
+      </div>
+      <div class="prototype-note">仅监听本机回环地址。所有写入都先预演，再由你确认。</div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>工作台</span><span>/</span><b id="crumb">总览</b></div>
+      <div class="top-actions">
+        <span class="sample-tag">实时状态</span>
+        <button class="btn ghost" id="scanBtn" type="button"><svg fill="none" stroke="currentColor" stroke-width="1.7"><use href="#i-scan"/></svg>重新扫描</button>
+        <button class="btn primary" data-go="changes" type="button">全部预演<svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-arrow"/></svg></button>
+      </div>
+    </header>
+    <div class="content">
+      <section class="view active" data-view="overview">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">Deployment overview</div>
+            <h1>部署总览</h1>
+            <p class="page-desc">把技能接入、指令指针与会话钩子，收进同一张状态表。</p>
+          </div>
+          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-lock"/></svg>本期仅管理 keep-one-memory</div>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="stat-label">已识别宿主</div><div class="stat-value" id="statRecognized">—</div><div class="stat-note" id="noteRecognized">正在扫描</div></div>
+          <div class="stat"><div class="stat-label">完整接入</div><div class="stat-value acid" id="statHealthy">—</div><div class="stat-note">技能、指针、钩子与运行回执均可用</div></div>
+          <div class="stat warn"><div class="stat-label">需要处理</div><div class="stat-value amber" id="statAttention">—</div><div class="stat-note" id="noteAttention">正在扫描</div></div>
+          <div class="stat"><div class="stat-label">技能版本</div><div class="stat-value" id="statVersion" style="font-size:28px">__KOM_VERSION__</div><div class="stat-note">与当前仓库一致</div></div>
+        </div>
+        <div class="notice" id="noticeBox">
+          <svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-alert"/></svg>
+          <div class="notice-text" id="noticeText"><b>正在扫描本机宿主。</b> 控制台只读取配置状态，不会自动写入。</div>
+          <button class="btn small" id="noticeAction" type="button" hidden>查看宿主</button>
+        </div>
+        <div class="workspace">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-host"/></svg>宿主接入矩阵</h2>
+              <div class="panel-meta" id="lastScan">LAST SCAN · 09:42:18</div>
+            </div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>宿主</th><th>SKILL</th><th>指令入口</th><th>SessionStart</th><th>SessionEnd</th><th>运行回执</th><th></th></tr></thead>
+              <tbody id="hostRows"></tbody>
+            </table></div>
+          </div>
+          <div class="side-stack">
+            <div class="panel">
+              <div class="panel-head"><h2 class="panel-title">推荐处理顺序</h2><div class="panel-meta" id="planCount">00 ITEMS</div></div>
+              <div class="plan-list" id="repairPlanList"><div class="plan-item"><div class="plan-no">…</div><div><div class="plan-title">正在生成预演计划</div><div class="plan-desc">只读扫描，不会写入配置。</div></div></div></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h2 class="panel-title">写入边界</h2></div>
+              <div class="check-list" style="padding-top:14px;padding-bottom:14px">
+                <div class="check-row"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-check"/></svg><div><b>宿主文件仍是事实源</b>控制台不另存一份可编辑真值。</div></div>
+                <div class="check-row"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-check"/></svg><div><b>先预演，再应用</b>没有差异确认，不进入写入流程。</div></div>
+                <div class="check-row"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-check"/></svg><div><b>沿用现有适配器</b>不复制 wire / hook / install 的实现。</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pipeline">
+          <div class="pipe-step"><div class="pipe-no">01 / READ</div><div class="pipe-name">扫描</div><div class="pipe-desc">只读宿主目录与注册表</div></div>
+          <div class="pipe-step"><div class="pipe-no">02 / PLAN</div><div class="pipe-name">预演</div><div class="pipe-desc">适配器生成最小差异</div></div>
+          <div class="pipe-step"><div class="pipe-no">03 / REVIEW</div><div class="pipe-name">确认</div><div class="pipe-desc">核对目标、影响与回滚</div></div>
+          <div class="pipe-step"><div class="pipe-no">04 / APPLY</div><div class="pipe-name">应用</div><div class="pipe-desc">加锁、备份、原子写入</div></div>
+          <div class="pipe-step"><div class="pipe-no">05 / VERIFY</div><div class="pipe-name">复核</div><div class="pipe-desc">重新读取实际配置</div></div>
+        </div>
+      </section>
+
+      <section class="view" data-view="memory">
+        <div class="page-head">
+          <div><div class="eyebrow">Memory health</div><h1>记忆看板</h1><p class="page-desc">动态读取当前项目的记忆健康、冷条目、活跃度与未收口事项。</p></div>
+          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-lock"/></svg>只读 · 无需生成 H5</div>
+        </div>
+        <div class="memory-meta" id="memoryMeta">正在读取记忆层…</div>
+        <div class="stats memory-stats" id="memoryStats"></div>
+        <div class="memory-grid" id="memoryBody"><div class="panel memory-panel memory-empty">正在加载记忆看板。</div></div>
+      </section>
+
+      <section class="view" data-view="host">
+        <div class="host-hero">
+          <div class="host-hero-glyph" id="hostGlyph">QC</div>
+          <div><div class="eyebrow">Host detail</div><h1 id="hostName">Qoder CN</h1><p class="page-desc" id="hostDesc">JSON 宿主 · ~/.qoder-cn · 已安装</p></div>
+          <div class="host-hero-actions"><button class="btn danger" id="uninstallBtn" type="button">卸载</button><button class="btn primary" id="repairBtn" type="button">预演修复<svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-arrow"/></svg></button></div>
+        </div>
+        <div class="tabs" role="tablist" aria-label="宿主详情">
+          <button class="tab active" data-tab="summary" type="button">接入概览</button>
+          <button class="tab" data-tab="hooks" type="button">钩子</button>
+          <button class="tab" data-tab="paths" type="button">配置与路径</button>
+        </div>
+        <div class="tab-panel active" data-panel="summary"><div class="detail-grid" id="detailCards"></div></div>
+        <div class="tab-panel" data-panel="hooks"><div class="detail-grid" id="hookCards"></div><div class="code-card"><div class="code-head"><span>HOOK PAYLOAD / PREVIEW</span><span>只读投影</span></div><pre id="hookPreview"></pre></div></div>
+        <div class="tab-panel" data-panel="paths"><div class="panel"><div class="panel-head"><h2 class="panel-title">宿主配置事实源</h2><div class="panel-meta" id="schemaLabel">JSON</div></div><div class="kv-list" id="pathRows" style="padding:0 18px"></div></div><div class="code-card"><div class="code-head"><span>CONFIG LOCATION</span><span>不展示密钥</span></div><pre id="configPreview"></pre></div></div>
+      </section>
+
+      <section class="view" data-view="changes">
+        <div class="page-head">
+          <div><div class="eyebrow">Change plan</div><h1>变更预演</h1><p class="page-desc">每一笔写操作，都先变成可审阅的差异、影响与回滚方案。</p></div>
+          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-lock"/></svg>尚未应用任何变更</div>
+        </div>
+        <div class="change-summary" id="changeSummary"><b>正在生成变更计划</b><span>·</span><span>不会自动应用</span></div>
+        <div class="change-layout">
+          <div class="change-list" id="changeList"></div>
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title" id="changeTitle">Qoder CN · 刷新钩子脚本路径</h2><div class="panel-meta" id="changeFile">settings.json</div></div>
+            <div class="tabs" style="padding:12px 18px 0;margin:0;border-bottom:0"><button class="tab active" data-change-tab="diff" type="button">差异</button><button class="tab" data-change-tab="safety" type="button">影响与回滚</button></div>
+            <div data-change-panel="diff"><div class="diff-body"><ul class="diff" id="diffLines"></ul></div><div class="safety-foot" id="diffNote"></div></div>
+            <div data-change-panel="safety" hidden><div class="check-list" id="safetyChecks"></div><div class="safety-foot" id="rollbackNote"></div></div>
+            <div class="panel-head" style="border-top:1px solid var(--line);border-bottom:0"><div class="panel-meta">应用前将再次读取并校验计划哈希</div><button class="btn primary" id="applyBtn" type="button" disabled>确认应用</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" data-view="ia">
+        <div class="page-head">
+          <div><div class="eyebrow">Information architecture</div><h1>信息架构</h1><p class="page-desc">一条主动作：先看清，再预演，最后才写。</p></div>
+          <div class="scope-chip"><svg fill="none" stroke="currentColor" stroke-width="1.6"><use href="#i-tree"/></svg>5 个一级视图 · 1 条变更流</div>
+        </div>
+        <div class="ia-layout">
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title">导航结构</h2><div class="panel-meta">SITEMAP</div></div>
+            <ul class="tree">
+              <li class="root">KOM 部署控制台<ul>
+                <li>总览<ul><li>健康摘要</li><li>宿主接入矩阵</li><li>推荐处理顺序</li></ul></li>
+                <li>记忆看板<ul><li>记忆健康统计</li><li>文件与冷条目</li><li>活跃度与未收口</li></ul></li>
+                <li>宿主<ul><li>列表与筛选</li><li>宿主详情<ul><li>接入概览</li><li>钩子</li><li>配置与路径</li></ul></li></ul></li>
+                <li>变更计划<ul><li>差异预演</li><li>影响与备份</li><li>应用与复核</li></ul></li>
+                <li>信息架构<ul><li>范围与原则</li><li>状态机与安全边界</li></ul></li>
+              </ul></li>
+            </ul>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2 class="panel-title">变更状态机</h2><div class="panel-meta">SCAN → VERIFY</div></div>
+            <div class="flow">
+              <div class="flow-step"><div class="flow-no">01</div><div><div class="flow-title">只读扫描</div><div class="flow-desc">注册表 + 宿主目录 + 当前技能版本；不创建配置、不写指纹。</div></div></div>
+              <div class="flow-step"><div class="flow-no">02</div><div><div class="flow-title">生成变更计划</div><div class="flow-desc">宿主适配器计算目标文本或链接，输出最小差异。</div></div></div>
+              <div class="flow-step"><div class="flow-no">03</div><div><div class="flow-title">人工确认</div><div class="flow-desc">展示目标路径、影响、备份位置与回滚方式。</div></div></div>
+              <div class="flow-step"><div class="flow-no">04</div><div><div class="flow-title">串行应用</div><div class="flow-desc">回环令牌 + 写锁 + 备份 + 原子写入；禁止任意命令。</div></div></div>
+              <div class="flow-step"><div class="flow-no">05</div><div><div class="flow-title">重新读取复核</div><div class="flow-desc">以宿主文件实际内容为准；失败则展示并可回滚。</div></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="principles">
+          <div class="principle"><div class="principle-no">P1 / SOURCE</div><div class="principle-title">不设第二事实源</div><div class="principle-desc">控制台是投影与执行入口。技能、指针和钩子的真实状态永远以宿主文件为准。</div></div>
+          <div class="principle"><div class="principle-no">P2 / ADAPTER</div><div class="principle-title">统一状态，不统一格式</div><div class="principle-desc">JSON、TOML、独立 hooks.json 与产品私有目录由适配器吸收，页面只表达统一语义。</div></div>
+          <div class="principle"><div class="principle-no">P3 / SAFETY</div><div class="principle-title">写操作必须可逆</div><div class="principle-desc">先 dry-run，再确认；同目标串行写；应用后复核；失败给出明确回滚入口。</div></div>
+        </div>
+        <div class="scope-grid">
+          <div class="scope-box in"><h3 style="color:var(--acid)">本期管理</h3><ul><li>keep-one-memory 技能链接 / 拷贝新鲜度</li><li>AGENTS.md / CLAUDE.md 等指令指针</li><li>kom 的 SessionStart / SessionEnd 钩子</li><li>宿主识别、差异预演、备份与回滚</li></ul></div>
+          <div class="scope-box out"><h3 style="color:var(--blue)">暂不管理</h3><ul><li>任意第三方 SKILL 的安装与启停</li><li>用户自定义 hooks 的可视化编辑</li><li>跨机器同步与团队配置分发</li><li>宿主席位抢占、密钥与敏感配置展示</li></ul></div>
+        </div>
+      </section>
+      <footer class="footer"><span><b>KOM CONSOLE</b> · LOCAL DEPLOYMENT CONTROL</span><span>LOOPBACK ONLY · DRY-RUN FIRST · v__KOM_VERSION__</span></footer>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script nonce="__KOM_NONCE__">
+const token = document.querySelector('meta[name="kom-token"]').content;
+let state = null;
+let plans = [];
+let currentHost = null;
+let currentPlan = null;
+let memoryLoadSeq = 0;
+let viewSelected = false;
+let toastTimer;
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const statusHtml = (tone, text) => `<span class="status ${esc(tone)}">${esc(text)}</span>`;
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      'X-KOM-Token': token,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const data = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+  // 控制台每次启动都会生成新令牌：旧标签页里的页面会带着过期令牌。此时直接刷新页面，
+  // 让页面重新拿到当前服务的令牌与状态，而不是让“确认应用”看起来毫无反应。
+  if (response.status === 401) {
+    notify('控制台已重启，正在刷新页面…');
+    setTimeout(() => location.reload(), 600);
+  }
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
+function notify(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+}
+
+function showView(name) {
+  viewSelected = true;
+  $$('.view').forEach(v => v.classList.toggle('active', v.dataset.view === name));
+  $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  const labels = { overview: '总览', memory: '记忆看板', host: '宿主', changes: '变更计划', ia: '信息架构' };
+  $('#crumb').textContent = labels[name] || name;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (name === 'memory') loadMemory();
+}
+
+function hookCell(hook, which) {
+  if (!hook || !hook.applicable) return statusHtml('info', '不适用');
+  const item = hook[which];
+  if (!item) return statusHtml(hook.tone, hook.label);
+  const map = {
+    ok: ['ok', '已装'], none: ['warn', '未装'], stale: ['bad', '路径失效'],
+    unparsed: ['warn', '待修复'], na: ['info', '不适用'],
+  };
+  const [tone, label] = map[item.state] || ['warn', '待修复'];
+  return statusHtml(tone, label);
+}
+
+function renderRows() {
+  $('#hostRows').innerHTML = state.hosts.map(h => `<tr>
+    <td><div class="host-cell"><div class="host-glyph">${esc(codeOf(h.name))}</div><div><div class="host-name">${esc(h.name)}</div><div class="host-sub">${esc(h.dir)}</div></div></div></td>
+    <td>${statusHtml(h.skill.tone, h.skill.label)}</td>
+    <td>${statusHtml(h.pointer.tone, h.pointer.label)}</td>
+    <td>${hookCell(h.hook, 'start')}</td>
+    <td>${hookCell(h.hook, 'end')}</td>
+    <td>${statusHtml(h.runtime.tone, h.runtime.label)}</td>
+    <td><button class="row-action" data-host="${esc(h.id)}" type="button">查看 →</button></td>
+  </tr>`).join('');
+}
+
+function renderRepairPlans() {
+  const repair = plans.filter(p => p.kind !== 'uninstall');
+  $('#planCount').textContent = `${String(repair.length).padStart(2, '0')} ITEMS`;
+  $('#planNavCount').textContent = String(repair.length);
+  $('#repairPlanList').innerHTML = repair.length ? repair.map((p, i) => `<div class="plan-item">
+    <div class="plan-no">${String(i + 1).padStart(2, '0')}</div>
+    <div><div class="plan-title">${esc(p.hostName)} · ${esc(p.title)}</div>
+    <div class="plan-desc">${esc(p.blocked || `${p.changes.length} 处变更 · 应用前可查看完整差异`)}</div>
+    <button class="plan-link" data-plan-id="${esc(p.id)}" type="button">查看差异 →</button></div>
+  </div>`).join('') : '<div class="plan-item"><div class="plan-no">✓</div><div><div class="plan-title">没有待处理变更</div><div class="plan-desc">所有已安装宿主均处于可用状态。</div></div></div>';
+}
+
+function renderChangeList() {
+  $('#changeList').innerHTML = plans.map((p, i) => `<button class="change-item ${p.id === currentPlan?.id ? 'active' : ''}" data-plan-id="${esc(p.id)}" type="button">
+    <div class="panel-meta">${String(i + 1).padStart(2, '0')} / ${esc(p.hostName.toUpperCase())}</div>
+    <div class="plan-title" style="margin-top:6px">${esc(p.title)}</div>
+    ${statusHtml(p.blocked ? 'bad' : 'warn', p.blocked ? '需人工处理' : `${p.changes.length} 处变更`)}
+  </button>`).join('');
+  const usable = plans.filter(p => !p.blocked && p.changes.length);
+  $('#changeSummary').innerHTML = `<b>${usable.length} 项可应用</b><span>·</span><span>${new Set(usable.map(p => p.hostId)).size} 个宿主</span><span>·</span><span>尚未写入</span>`;
+}
+
+function renderPlan(plan) {
+  currentPlan = plan;
+  $('#changeTitle').textContent = `${plan.hostName} · ${plan.title}`;
+  $('#changeFile').textContent = plan.changes[0]?.target || '无目标';
+  const rows = [];
+  for (const change of plan.changes) {
+    rows.push({ type: 'ctx', text: `# ${change.target}` });
+    rows.push(...change.diff);
+  }
+  $('#diffLines').innerHTML = rows.length ? rows.map(r => `<li class="${esc(r.type)}"><span class="sign">${r.type === 'add' ? '+' : r.type === 'del' ? '−' : ' '}</span><span>${esc(r.text)}</span></li>`).join('') : '<li class="ctx"><span class="sign"> </span><span>没有可应用差异</span></li>';
+  $('#diffNote').textContent = plan.blocked || '计划只包含上列目标。确认后服务会再次读取配置并核对哈希，任何变化都会拒绝应用。';
+  $('#safetyChecks').innerHTML = plan.checks.map(text => `<div class="check-row"><svg fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-check"/></svg><div>${esc(text)}</div></div>`).join('');
+  $('#rollbackNote').textContent = plan.rollback;
+  $('#applyBtn').disabled = !plan || !!plan.blocked || !plan.changes.length || !!state?.meta?.readOnly;
+  $('#applyBtn').textContent = plan?.kind === 'uninstall' ? '确认卸载' : '确认应用';
+  renderChangeList();
+}
+
+function selectPlan(id) {
+  const plan = plans.find(p => p.id === id);
+  if (!plan) return notify('计划已失效，请重新扫描');
+  renderPlan(plan);
+  showView('changes');
+}
+
+function codeOf(name) {
+  const parts = String(name).split(/\s+/).filter(Boolean);
+  return (parts.length > 1 ? parts.map(x => x[0]).join('') : String(name).slice(0, 2)).slice(0, 2).toUpperCase();
+}
+
+function detailCard(label, item, title, desc, path) {
+  return `<div class="detail-card ${item.tone === 'warn' || item.tone === 'bad' ? 'warn' : ''}">
+    <div class="detail-top"><div class="detail-label">${esc(label)}</div>${statusHtml(item.tone, item.label)}</div>
+    <div class="detail-title">${esc(title || item.label)}</div><div class="detail-desc">${esc(desc || item.detail || '')}</div>
+    <code class="path">${esc(path || item.path || '无')}</code></div>`;
+}
+
+function hookDetail(which, label) {
+  const hook = currentHost.hook;
+  if (!hook.applicable) return { tone: 'info', label: '不适用', detail: '该宿主没有已知钩子协议', path: '无', command: '—' };
+  const item = hook[which];
+  if (!item) return { tone: hook.tone, label: hook.label, detail: hook.detail, path: hook.path, command: '—' };
+  const labels = { ok: '已装', none: '未装', stale: '路径失效', unparsed: '待修复', na: '不适用' };
+  const tones = { ok: 'ok', none: 'warn', stale: 'bad', unparsed: 'warn', na: 'info' };
+  return {
+    tone: tones[item.state] || 'warn', label: labels[item.state] || '待修复',
+    detail: item.state === 'na' ? '该宿主没有此事件' : (item.command || '尚未安装'),
+    path: hook.path, command: item.command || '—',
+  };
+}
+
+function renderHost(id, navigate = true) {
+  const host = state.hosts.find(h => h.id === id);
+  if (!host) return notify('未知宿主');
+  currentHost = host;
+  $('#hostGlyph').textContent = codeOf(host.name);
+  $('#hostName').textContent = host.name;
+  $('#hostDesc').textContent = `${host.hook?.schema || '通用入口'} · ${host.dir} · ${host.installed ? '已安装' : '未安装'}`;
+  const start = hookDetail('start', 'SessionStart');
+  const end = hookDetail('end', 'SessionEnd');
+  $('#detailCards').innerHTML = [
+    detailCard('SKILL 接入', host.skill),
+    detailCard('指令指针', host.pointer),
+    detailCard('SessionStart', start, start.label === '已装' ? '开场读记忆可用' : start.label, start.detail),
+    detailCard('SessionEnd', end, end.label === '已装' ? '散场取证可用' : end.label, end.detail),
+    detailCard('运行回执', host.runtime),
+  ].join('');
+  $('#hookCards').innerHTML = [
+    detailCard('SessionStart', start, start.label === '已装' ? '开场读记忆' : start.label, start.detail, start.command),
+    detailCard('SessionEnd', end, end.label === '已装' ? '散场取证' : end.label, end.detail, end.command),
+  ].join('');
+  $('#hookPreview').textContent = `SessionStart\n  state: ${start.label}\n  command: ${start.command}\n\nSessionEnd\n  state: ${end.label}\n  command: ${end.command}`;
+  $('#schemaLabel').textContent = host.hook?.schema || '通用入口';
+  $('#pathRows').innerHTML = [
+    ['配置目录', host.dir], ['技能目录', host.skill.path], ['指令文件', host.pointer.path],
+    ['钩子文件', host.hook.path], ['配置格式', host.hook?.schema || '不适用'],
+  ].map(([k, v]) => `<div class="kv-row"><div class="kv-key">${esc(k)}</div><div class="kv-value">${esc(v)}</div></div>`).join('');
+  $('#configPreview').textContent = `host: ${host.name}\nconfig: ${host.dir}\nskill: ${host.skill.path}\npointer: ${host.pointer.path}\nhooks: ${host.hook.path}\n\n控制台只展示路径与状态，不展示配置密钥。`;
+  const hostPlans = plans.filter(p => p.hostId === host.id && p.kind !== 'uninstall');
+  $('#repairBtn').disabled = !hostPlans.length || !!state.meta.readOnly;
+  $('#uninstallBtn').disabled = !host.installed || !!state.meta.readOnly;
+  if (navigate) showView('host');
+}
+
+function memoryStat(label, value, note, tone = '') {
+  return `<div class="stat ${tone ? 'warn' : ''}"><div class="stat-label">${esc(label)}</div><div class="stat-value ${tone || ''}">${esc(value)}</div><div class="stat-note">${esc(note)}</div></div>`;
+}
+
+function memoryKv(label, value) {
+  return `<div class="memory-kv"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+}
+
+function memoryKvHtml(label, valueHtml) {
+  return `<div class="memory-kv"><span>${esc(label)}</span><b>${valueHtml}</b></div>`;
+}
+
+function memoryChart(days) {
+  const width = 640, height = 110, pad = 4;
+  const max = Math.max(1, ...days.map(day => day.total));
+  const barWidth = (width - pad * 2) / days.length;
+  const bars = days.map((day, i) => {
+    const h = Math.round((day.total / max) * (height - 24));
+    const x = pad + i * barWidth;
+    const y = height - 18 - h;
+    return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(1, barWidth - 2).toFixed(1)}" height="${h}" rx="1.5" class="bar"><title>${esc(`${day.day}：${day.total} 次（search ${day.search}）`)}</title></rect>`;
+  }).join('');
+  const labels = [0, 9, 19, 29].filter(i => days[i]).map(i => {
+    const x = pad + i * barWidth + barWidth / 2;
+    return `<text x="${x.toFixed(1)}" y="${height - 4}" class="axis" text-anchor="middle">${esc(days[i].day.slice(5))}</text>`;
+  }).join('');
+  return `<div class="memory-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="近 ${days.length} 天命令活跃度">${bars}${labels}</svg></div>`;
+}
+
+function renderMemoryData(data) {
+  const m = data.meta, h = data.health;
+  const coldPct = data.life.entries ? Math.round((data.life.cold / data.life.entries) * 100) : 0;
+  $('#memoryMeta').textContent = `${m.project} · ${m.memDir} · MEMVER ${m.ver} · ${m.memFiles} 文件 / ${(m.memBytes / 1024).toFixed(1)}KB${m.unreadable ? ` · ${m.unreadable} 个文件不可读` : ''} · 生成于 ${m.generatedAt}`;
+  $('#memoryStats').innerHTML = [
+    memoryStat('条目总数', data.life.entries, `${data.life.coldDays} 天冷阈值`),
+    memoryStat('冷条目', data.life.cold, `占 ${coldPct}%`, data.life.cold ? 'amber' : ''),
+    memoryStat('已废弃', data.life.deprecated, '同档降权'),
+    memoryStat('待确认', h.pending, '需人工裁定', h.pending ? 'amber' : ''),
+    memoryStat('今日收尾', h.hasLogToday ? '已写' : '未写', h.hasLogToday ? '日志已落' : '用 kom log 补', h.hasLogToday ? '' : 'amber'),
+    memoryStat('展示账行', data.life.searchRows, `近 30 天 recall ${h.recallRows}`),
+  ].join('');
+  const fileRows = data.files.map(row => `<tr><td>${esc(row.name)}</td><td class="num">${esc(row.entries)}</td><td class="num ${row.cold ? 'hot' : ''}">${esc(row.cold)}</td><td class="num">${esc(row.deprecated)}</td><td class="num">${esc(row.undated)}</td><td>${esc(row.lastPresented || '未展示')}</td></tr>`).join('');
+  const coldHtml = data.cold.length
+    ? `<ol class="memory-cold">${data.cold.map(row => `<li><span class="memory-days">${esc(row.days)} 天</span><div><code>${esc(row.file)}:${esc(row.line)}</code><span>${esc(row.text)}</span></div></li>`).join('')}</ol>`
+    : `<p class="memory-empty">无冷条目（阈值 ${esc(data.life.coldDays)} 天；无日期条目无法判龄，未计入）。</p>`;
+  const gapText = h.hasLogToday
+    ? '今日已写日志'
+    : `今日未写日志${h.gap.length ? `（检测到${h.gap.join('、')}，但日志缺失）` : ''}`;
+  const nextHtml = h.next.length
+    ? `<ol class="memory-next">${h.next.map(text => `<li>${esc(text)}</li>`).join('')}</ol>${h.nextMore ? `<p class="memory-empty">…另有 ${esc(h.nextMore)} 条未列出</p>` : ''}`
+    : '<p class="memory-empty">下一步为空</p>';
+  const cap = h.capture;
+  const captureHtml = cap
+    ? memoryKv('最新快照', cap.date)
+      + memoryKv('重跑次数', cap.runs)
+      + memoryKv('变更文件 / 提交', `${cap.files} / ${cap.commits ?? 0}`)
+      + memoryKv('最后刷新', cap.lastAt || '—')
+    : '<p class="memory-empty">无 capture 快照（收尾兜底未跑过）</p>';
+  const last = data.active.lastSearch;
+  const lastHtml = last
+    ? memoryKv('最近一次 search', last.date)
+      + memoryKv('解析规模', `${last.files} 文件 / ${(last.bytes / 1024).toFixed(1)}KB`)
+      + memoryKv('命中条数', last.hits)
+    : '<p class="memory-empty">近 30 天无 search 记录</p>';
+  const activeHtml = data.active.metricRows
+    ? memoryChart(data.active.days)
+    : '<p class="memory-empty">近 30 天无记录（metrics.jsonl 为空：跑过 search / recall / tidy 后才有曲线）</p>';
+  $('#memoryBody').innerHTML = `<div>
+    <div class="panel memory-panel"><h2>文件健康</h2><div class="table-wrap"><table class="memory-table"><thead><tr><th>文件</th><th class="num">条目</th><th class="num">冷</th><th class="num">废弃</th><th class="num">无日期</th><th>最近命中</th></tr></thead><tbody>${fileRows}</tbody></table></div></div>
+    <div class="panel memory-panel"><h2>冷条目（≥${esc(data.life.coldDays)} 天未被检索）· 前 ${esc(data.cold.length)} 条</h2>${coldHtml}</div>
+    <div class="panel memory-panel"><h2>近 30 天活跃度</h2>${activeHtml}${lastHtml}</div>
+  </div><div>
+    <div class="panel memory-panel"><h2>未收口</h2>${memoryKvHtml('今日收尾', `<span class="status ${h.hasLogToday ? 'ok' : 'bad'}">${esc(gapText)}</span>`)}${memoryKv('当前焦点', h.focus || '（空）')}${memoryKv('待确认条目', h.pending)}${memoryKv('无日期条目', `${data.life.undated}（无法判龄）`)}<h2 style="margin-top:18px">下一步</h2>${nextHtml}</div>
+    <div class="panel memory-panel"><h2>Capture 快照</h2>${captureHtml}</div>
+    <div class="panel memory-panel"><h2>口径</h2>${memoryKv('冷条目', '≥阈值且展示账无记录')}${memoryKv('展示账', 'search 命中明细（近 30 天）')}${memoryKv('已废弃', '[已废弃] 标记条目')}${memoryKv('待确认', '[待确认] 行（围栏外）')}<p class="memory-foot" style="margin-top:14px"><b>只读面板</b>：不写记忆层、不入 MEMVER。<br>数据源：MEMVER 指纹、条目解析（与 search 同源）、<code>local/reflect/presented.jsonl</code>、<code>local/reflect/metrics.jsonl</code>、<code>open-loops.md</code>。<br>冷条目只在“有条目内日期且未满阈值 / 未被检索”时判定；无日期条目不参与。</p></div>
+  </div>`;
+}
+
+async function loadMemory() {
+  const seq = ++memoryLoadSeq;
+  $('#memoryMeta').textContent = '正在读取记忆层…';
+  try {
+    const data = await api('/api/ui');
+    if (seq !== memoryLoadSeq) return;
+    renderMemoryData(data);
+  } catch (e) {
+    if (seq !== memoryLoadSeq) return;
+    $('#memoryMeta').textContent = `加载失败：${e.message}`;
+    $('#memoryStats').innerHTML = '';
+    $('#memoryBody').innerHTML = '<div class="panel memory-panel memory-empty">记忆看板加载失败，请点击“重新扫描”重试。</div>';
+  }
+}
+
+function renderState(data) {
+  state = data;
+  plans = [...data.repairPlans];
+  currentPlan = null;
+  $('#statRecognized').textContent = data.summary.recognized;
+  $('#statHealthy').textContent = data.summary.healthy;
+  $('#statAttention').textContent = data.summary.attention;
+  $('#statVersion').textContent = data.meta.version;
+  $('#noteRecognized').textContent = `${data.summary.installed} 个已安装 · ${data.summary.recognized - data.summary.installed} 个未安装`;
+  $('#noteAttention').textContent = data.summary.attention ? `${data.summary.plans} 个预演计划待确认` : '所有已安装宿主均可用';
+  $('#servicePort').textContent = location.port;
+  $('#lastScan').textContent = `LAST SCAN · ${new Date(data.meta.generatedAt).toLocaleTimeString('zh-CN', { hour12: false })}`;
+  renderRows();
+  renderRepairPlans();
+  const attentionHost = data.hosts.find(h => h.attention);
+  if (attentionHost) {
+    $('#noticeText').innerHTML = `<b>${esc(attentionHost.name)} 需要处理。</b> ${esc(attentionHost.skill.tone === 'warn' || attentionHost.skill.tone === 'bad' ? attentionHost.skill.detail : attentionHost.pointer.tone === 'warn' || attentionHost.pointer.tone === 'bad' ? attentionHost.pointer.detail : attentionHost.hook.detail)}`;
+    $('#noticeAction').hidden = false;
+    $('#noticeAction').onclick = () => renderHost(attentionHost.id);
+  } else {
+    $('#noticeText').innerHTML = '<b>所有已安装宿主均可用。</b> 控制台没有发现需要修复的接入状态。';
+    $('#noticeAction').hidden = true;
+  }
+  if (currentHost) renderHost(currentHost.id, false);
+  else if (data.hosts.length) renderHost(data.hosts[0].id, false);
+  renderChangeList();
+  if (plans.length) renderPlan(plans[0]);
+  else {
+    currentPlan = null;
+    $('#changeTitle').textContent = '没有待应用的变更';
+    $('#changeFile').textContent = '无';
+    $('#diffLines').innerHTML = '<li class="ctx"><span class="sign"> </span><span>当前没有需要写入的配置</span></li>';
+    $('#diffNote').textContent = '所有修复计划都已完成，或没有检测到可自动处理的差异。';
+    $('#safetyChecks').innerHTML = '';
+    $('#rollbackNote').textContent = '';
+    $('#applyBtn').disabled = true;
+  }
+}
+
+async function refresh() {
+  const activeView = document.querySelector('.view.active')?.dataset.view;
+  if (activeView === 'memory') memoryLoadSeq++;
+  try {
+    const [data, ui] = await Promise.all([api('/api/state'), activeView === 'memory' ? api('/api/ui') : Promise.resolve(null)]);
+    renderState(data);
+    if (ui) renderMemoryData(ui);
+    return true;
+  } catch (e) { notify(e.message); return false; }
+}
+
+document.addEventListener('click', e => {
+  const nav = e.target.closest('.nav-btn[data-view]');
+  if (nav) showView(nav.dataset.view);
+  const go = e.target.closest('[data-go]');
+  if (go) showView(go.dataset.go);
+  const host = e.target.closest('[data-host]');
+  if (host) renderHost(host.dataset.host);
+  const plan = e.target.closest('[data-plan-id]');
+  if (plan) selectPlan(plan.dataset.planId);
+  const tab = e.target.closest('[data-tab]');
+  if (tab) {
+    $$('[data-tab]').forEach(b => b.classList.toggle('active', b === tab));
+    $$('.tab-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === tab.dataset.tab));
+  }
+  const changeTab = e.target.closest('[data-change-tab]');
+  if (changeTab) {
+    $$('[data-change-tab]').forEach(b => b.classList.toggle('active', b === changeTab));
+    $$('[data-change-panel]').forEach(p => { p.hidden = p.dataset.changePanel !== changeTab.dataset.changeTab; });
+  }
+});
+
+$('#scanBtn').addEventListener('click', async () => {
+  const btn = $('#scanBtn');
+  const activeView = document.querySelector('.view.active')?.dataset.view;
+  btn.classList.add('scanning');
+  btn.disabled = true;
+  try {
+    if (await refresh()) notify(activeView === 'memory' ? '扫描完成：宿主与记忆状态已重新读取。' : '扫描完成：状态已按宿主文件重新读取。');
+  } finally { btn.classList.remove('scanning'); btn.disabled = false; }
+});
+
+$('#uninstallBtn').addEventListener('click', async () => {
+  if (!currentHost) return;
+  try {
+    const plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({ hostId: currentHost.id }) });
+    plans = [...plans.filter(p => p.id !== plan.id), plan];
+    renderPlan(plan);
+    showView('changes');
+  } catch (e) { notify(e.message); }
+});
+
+$('#repairBtn').addEventListener('click', () => {
+  const plan = plans.find(p => p.hostId === currentHost?.id && p.kind !== 'uninstall');
+  if (plan) selectPlan(plan.id);
+  else notify('该宿主没有可自动修复的计划');
+});
+
+$('#applyBtn').addEventListener('click', async () => {
+  if (!currentPlan || currentPlan.blocked || !currentPlan.changes.length) return;
+  // 不用 window.confirm：控制台可能嵌在 WebView/侧栏沙箱里，原生对话框会被静默忽略，
+  // 表现为按钮“点了没反应”。按钮本身就是用户对当前差异的明确确认。
+  const btn = $('#applyBtn');
+  btn.disabled = true;
+  btn.textContent = '正在应用…';
+  try {
+    const result = await api('/api/apply', { method: 'POST', body: JSON.stringify({ plans: [{ id: currentPlan.id, hash: currentPlan.hash }] }) });
+    renderState(result.state);
+    notify(`已完成并复核。备份：${result.backup}`);
+  } catch (e) { notify(e.message); await refresh(); }
+  finally { btn.textContent = currentPlan?.kind === 'uninstall' ? '确认卸载' : '确认应用'; }
+});
+
+(async () => {
+  try {
+    renderState(await api('/api/state'));
+    const params = new URLSearchParams(location.search);
+    if (params.get('host')) renderHost(params.get('host'));
+    if (params.get('plan')) selectPlan(params.get('plan'));
+    else if (params.get('view') && document.querySelector(`.view[data-view="${params.get('view')}"]`)) showView(params.get('view'));
+    else if (!viewSelected) showView('overview');
+  } catch (e) { notify(e.message); }
+})();
+
+</script>
+</body>
+</html>

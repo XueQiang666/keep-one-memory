@@ -1,0 +1,15 @@
+{
+  "_说明": "Claude Code 会话结束钩子：把「今天动过什么」落成待补证据。把 <skill目录> 换成 keep-one-memory 技能目录的绝对路径后，合并到 ~/.claude/settings.json（或项目 .claude/settings.json）。只写 .keep-memory/local/pending/，不入库、不进 MEMVER。",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"<skill目录>/scripts/kom.mjs\" capture --entry=claude-code --hook"
+          }
+        ]
+      }
+    ]
+  }
+}

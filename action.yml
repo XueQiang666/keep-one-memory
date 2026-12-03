@@ -1,0 +1,49 @@
+name: keep-one-memory check
+description: Check the keep-one-memory layer in this repository (kom doctor / status / recall / memver)
+author: keep-one-memory
+branding:
+  icon: book-open
+  color: blue
+
+inputs:
+  command:
+    description: "kom subcommand to run: doctor | status | recall | memver (read-only)"
+    required: false
+    default: doctor
+
+runs:
+  using: composite
+  steps:
+    # 命令白名单 + 经 env 传参（不把 input 直接拼进 shell：脚本注入是 composite action 的常见坑）
+    - name: Validate command
+      shell: bash
+      env:
+        KOM_CMD: ${{ inputs.command }}
+      run: |
+        case "$KOM_CMD" in
+          doctor|status|recall|memver) ;;
+          *) echo "::error::unsupported command '$KOM_CMD' (allowed: doctor, status, recall, memver)"; exit 1 ;;
+        esac
+
+    # CI runner 没有用户全局层：建一个最小 stub，否则 doctor 会把「干净机器」误报成安装不完整。
+    # 消费者要用真实全局层时，自己在 job 里设 KOM_HOME（本步骤只在缺失时补）。
+    - name: Ensure a stub global layer
+      shell: bash
+      run: |
+        if [ -n "${KOM_HOME:-}" ] && [ -f "$KOM_HOME/profile.md" ]; then
+          echo "KOM_HOME already initialized: $KOM_HOME"
+          exit 0
+        fi
+        H="${KOM_HOME:-$RUNNER_TEMP/kom-home}"
+        mkdir -p "$H"
+        for f in profile.md coding-style.md toolchain.md projects.md; do
+          [ -f "$H/$f" ] || printf '# %s\n' "$f" > "$H/$f"
+        done
+        echo "KOM_HOME=$H" >> "$GITHUB_ENV"
+
+    - name: Run kom
+      shell: bash
+      env:
+        KOM_CMD: ${{ inputs.command }}
+        KOM_READ_ONLY: '1'
+      run: node "$GITHUB_ACTION_PATH/scripts/kom.mjs" "$KOM_CMD"

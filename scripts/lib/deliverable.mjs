@@ -1,0 +1,193 @@
+// deliverable.mjs — 交付物白名单、目录清单与拷贝原语
+// 从 doctor.mjs 下沉而来：host-write.mjs 需要「拷贝哪些文件」的同一份口径，而 host-write
+// 不能反向 import doctor（doctor → wire → host-write 会成环）。doctor.mjs 保留再导出，
+// 既有调用方（improve.mjs、自测组）不用改。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+
+import { readText, SKILL_DIR, realOrNull, realOrResolve, userError } from './base.mjs';
+import { samePath } from './project.mjs';
+
+// 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
+// 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
+// config.defaults.json 例外收进来（B42）：它是运行时读的默认配置（grep 不到就等于装了旧版默认值），
+// 拷贝安装点缺了或改了它，比对必须报差异，否则默认值漂移无声无息。
+// package.json 同理（0.0.100）：dist/skill 要能独立跑，version()/drift/pending 都读它；
+// 少了它，装在 dist 里的技能一跑 kom 就丢版本。
+export const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
+export const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|package\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
+
+// 开发与测试设施不进安装包。宿主装的是运行时，不是仓库的工地：
+// 自测、基准、语法检查、质量记分、发布导出都是「维护这个仓库」才需要的工具，
+// 使用者永远跑不到它们，却要跟着拷贝、跟着比对、跟着占磁盘。
+// 用前缀判定而不是逐个列名：将来新增一个 selftest-*.mjs 会自动排除，
+// 不会因为忘了登记而悄悄混进发布包（这条规则由自测组 195 守卫）。
+export const DEV_ONLY_PREFIXES = [
+  'scripts/selftests/',
+  'scripts/selftest',
+  'scripts/bench-gate.mjs',
+  'scripts/bench-convert.mjs',
+  'scripts/check.mjs',
+  'scripts/quality-record.mjs',
+  'scripts/wrapup-stats.mjs',
+  'scripts/export-release.mjs',
+];
+
+export function isDevOnlyDeliverable(rel) {
+  return DEV_ONLY_PREFIXES.some(p => rel === p || rel.startsWith(p));
+}
+
+export function isDeliverable(rel) {
+  return DELIVERABLE_FILE_RE.test(rel) && !isDevOnlyDeliverable(rel);
+}
+
+// 目录清单：相对路径 → 内容哈希（前 12 位 md5）。
+// 不可读的交付物必须显式上报（Q1-01）：静默漏计会让「拷贝过期 / 多余」的比对结果失真，
+// 也会把「读不到」伪装成「内容一致」。调用方按 unreadable 计入失败。
+export function dirManifest(root) {
+  return scanDeliverables(root, { hash: true });
+}
+
+// 清单与拷贝共用一个遍历器：目录失败也必须是显式证据，不能伪装成空目录。
+function scanDeliverables(root, { hash }) {
+  const man = new Map();
+  const files = [];
+  const unreadable = [];
+  const walk = (dir, rel) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { unreadable.push(rel || '.'); return; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!rel && !DELIVERABLE_DIRS.has(e.name)) continue;
+        walk(p, r);
+      } else if (e.isFile() && isDeliverable(r)) {
+        files.push(r);
+        if (!hash) continue;
+        const c = readText(p);
+        if (c == null) unreadable.push(r);
+        else man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
+      }
+    }
+  };
+  walk(root, '');
+  return { man, files, unreadable };
+}
+
+// 交付物读取失败的唯一错误构造：目录遍历（doctor/构建）与单文件拷贝（install）
+// 共用同一份截断与文案，避免两处各自拼一份、一处改一处漏。
+export function deliverableReadError(root, unreadable, { dir = false } = {}) {
+  const list = (unreadable || []).slice(0, 4).join('、');
+  const tail = (unreadable || []).length > 4 ? ' …' : '';
+  return new Error(`${dir ? '交付物目录无法完整读取' : '交付物无法完整读取'}：${root}（${list}${tail}）`);
+}
+
+export function assertReadableDeliverables(root) {
+  const scan = dirManifest(root);
+  if (scan.unreadable.length) throw deliverableReadError(root, scan.unreadable);
+  return scan;
+}
+
+// 两份清单是否完全一致（含「都读得全」这一条）：读不全就不算一致，
+// 否则「读不到」会被当成「没差异」放过去。
+export function manifestsEqual(a, b) {
+  if (!a || !b) return false;
+  if (a.unreadable.length || b.unreadable.length) return false;
+  if (a.man.size !== b.man.size) return false;
+  for (const [rel, hash] of a.man) if (b.man.get(rel) !== hash) return false;
+  return true;
+}
+
+// 交付物相对路径清单（POSIX 分隔符），顺序稳定，便于日志与断言。
+export function listDeliverables(root) {
+  const scan = scanDeliverables(root, { hash: false });
+  if (scan.unreadable.length) throw deliverableReadError(root, scan.unreadable, { dir: true });
+  return scan.files;
+}
+
+// 直接安装与控制台共用的目标保护：普通文件、用户目录和外站链接都不可覆盖。
+export function assertSkillCopyTarget(source, target, expectedIdentity = null, { allowIncomplete = false } = {}) {
+  let lst = null;
+  try { lst = fs.lstatSync(target); }
+  catch (err) { if (err.code !== 'ENOENT') throw err; }
+  if (!lst) return null;
+  if (lst.isSymbolicLink()) {
+    const real = realOrNull(target); // 悬空自有链接允许替换
+    const sourceReal = realOrResolve(source);
+    const self = realOrResolve(SKILL_DIR);
+    if (real && !samePath(real, sourceReal) && !samePath(real, self)) {
+      throw userError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
+    }
+    return lst;
+  }
+  if (!lst.isDirectory()) throw userError(`技能路径被普通文件占用，拒绝覆盖：${target}`);
+  const scan = dirManifest(target);
+  if (scan.unreadable.length) throw userError(`目标拷贝存在不可读内容，拒绝覆盖：${target}`);
+  // build 重建自身损坏的 dist 时允许缺 scripts/kom.mjs；install 仍要求完整指纹。
+  if (!allowIncomplete && !scan.man.has('scripts/kom.mjs')) throw userError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
+  if (expectedIdentity && pathIdentity(target) !== expectedIdentity) {
+    throw userError(`拷贝目标在预演后被外部创建或替换，拒绝覆盖：${target}`);
+  }
+  return lst;
+}
+
+function pathIdentity(target) {
+  const st = fs.lstatSync(target);
+  return `${st.dev}:${st.ino}:${st.mtimeMs}`;
+}
+
+// 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。
+export function copyDeliverablesAtomically(source, target, opts = {}) {
+  assertReadableDeliverables(source);
+  assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const stage = fs.mkdtempSync(path.join(path.dirname(target), `.${path.basename(target)}-staging-`));
+  const backup = `${stage}.old`;
+  let movedOld = false;
+  let installed = false;
+  try {
+    copyDeliverables(source, stage);
+    const src = dirManifest(source);
+    if (!manifestsEqual(src, dirManifest(stage))) throw new Error(`暂存拷贝校验失败：${target}`);
+    // 暂存期间目标可能被替换，换入前必须重新过同一道所有权与身份检查。
+    const hadTarget = !!assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
+    if (hadTarget) {
+      fs.renameSync(target, backup);
+      movedOld = true;
+    }
+    try {
+      fs.renameSync(stage, target);
+      installed = true;
+    } catch (err) {
+      if (movedOld) {
+        try { fs.renameSync(backup, target); movedOld = false; }
+        catch (restoreErr) { err.message += `；恢复旧副本失败，保留在 ${backup}：${restoreErr.message}`; }
+      }
+      throw err;
+    }
+  } finally {
+    try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* 尽力清理 */ }
+    if (installed && movedOld) {
+      try { fs.rmSync(backup, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch { /* 新副本已生效，备份只占磁盘 */ }
+    }
+  }
+  return target;
+}
+
+// 只把交付物铺到目标目录：宿主技能目录里多出来的仓库文件（docs、.git、测试样例）
+// 既没用又会拖慢宿主扫描，148MB 的仓库更不能整目录复制。
+export function copyDeliverables(src, dest) {
+  const files = listDeliverables(src);
+  for (const rel of files) {
+    const from = path.join(src, ...rel.split('/'));
+    const to = path.join(dest, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+  }
+  return files.length;
+}

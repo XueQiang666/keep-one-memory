@@ -1,0 +1,100 @@
+// editors.mjs — 编辑器注册表与技能目录判定（CR-018 拆分）
+// 单点：接入（wire 指针）与部署检查（doctor/improve/console）共用同一张表与同一组 live 目标。
+// base.mjs 再导出这些符号，保持既有 import 不变。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { TOOLS_HOME } from './runtime.mjs';
+import { exists } from './io.mjs';
+
+// dir = 配置目录（相对 TOOLS_HOME，存在即视为已安装）；
+// file = 全局指令文件（null = 无已知全局入口，按需加载：靠 skill 触发或项目指针）；
+// skillSub = 技能安装子目录（有值才做安装检查）；
+// hook = 可装会话钩子的宿主与 HOOK_TARGETS 条目的关联声明（R7-16 单点），
+//        由 hooks.mjs 加载期双向核验：漏改一张表从「console 匹配不上静默降级」变启动即报错。
+// 新增编辑器只改这张表；特殊入口仍可走 editors.json。
+export const EDITOR_REGISTRY = [
+  { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md', skillSub: 'skills' },
+  { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  { name: 'Gemini CLI', dir: '.gemini', file: '.gemini/GEMINI.md', header: '# GEMINI.md' },
+  { name: 'opencode', dir: '.config/opencode', file: '.config/opencode/AGENTS.md', header: '# AGENTS.md' },
+  // gemini-cli 同源目录结构（commands/file-history/shell-snapshots），沿用 QWEN.md 惯例
+  { name: 'QwenWork CN', dir: '.qwenworkcn', file: '.qwenworkcn/QWEN.md', header: '# QWEN.md', skillSub: 'skills' },
+  // CodeBuddy 的用户级规则文件（UI「用户规则」= alwaysApply 的 RULE.mdc，YAML 头 + Markdown）
+  { name: 'CodeBuddy', dir: '.codebuddy', file: '.codebuddy/rules/RULE.mdc', header: '# RULE.mdc', skillSub: 'skills', hook: 'codebuddy' },
+  // 只有技能目录、没有已知全局指令文件的编辑器：doctor 检查安装形态并标「按需加载」
+  { name: 'WorkBuddy', dir: '.workbuddy', file: null, skillSub: 'skills', hook: 'workbuddy' },
+  { name: 'WorkBuddy AI', dir: '.workbuddy-ai', file: null, skillSub: 'skills', hook: 'workbuddy-ai' },
+  // Qoder CN 的用户级规则文件是 ~/.qoder-cn/AGENTS.md（国际版 .qoder 未见同名入口，暂不登记指针）
+  { name: 'Qoder CN', dir: '.qoder-cn', file: '.qoder-cn/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'qoder-cn' },
+  { name: 'Qoder', dir: '.qoder', file: null, skillSub: 'skills', hook: 'qoder' },
+  // Trae 两版只有技能目录与独立 hooks.json，没有已知全局指令文件。
+  { name: 'Trae', dir: '.trae', file: null, skillSub: 'skills', hook: 'trae' },
+  { name: 'Trae CN', dir: '.trae-cn', file: null, skillSub: 'skills', hook: 'trae-cn' },
+  // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）。
+  { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'kimi-code' },
+  // 妙手：规则入口固定在 ~/.catpaw/AGENTS.md；技能根随账号放在 ~/.meituan-catpaw/<scope>/skills。
+  { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou', hook: 'miaoshou' },
+  // DSH：用户级技能根 ~/.dsh/skills；公共 ~/.agents/skills 由下一条通用入口单独管理。
+  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh' },
+  // 华为码道（CodeArts 桌面版）：配置根 ~/.codearts，skills-config.json 的 extraPaths 指向
+  // ~/.codearts/skills。它只用 readdirSync(..., {withFileTypes:true}).filter(e => e.isDirectory())
+  // 列技能目录，而 Windows junction 的 Dirent.isDirectory() 是 false——链接装进去列表里根本
+  // 不出现（2026-12-01 实测 + asar 逆向），所以这条必须走「真实目录拷贝」而不是 junction。
+  // 官方文档里的 ~/.codeartsdoer/skills 属于 IDE / CLI 变体，桌面版不读，不再登记成备选根
+  // （备选根会让「只有旧路径有链接」被误判成已接入）。当前版本也没有全局 AGENTS.md 入口。
+  { name: '华为码道', dir: '.codearts', file: null, skillSub: 'skills', skillMode: 'copy' },
+  // Step Code（StepFun 桌面版）：agent 根 ~/.stepcode/agent，内核先读 agentDir 下的
+  // AGENTS.md 作为全局指令；用户级技能目录是 agent/skills（DefaultResourceLoader 自动发现），
+  // 另外还会扫 ~/.agents/skills 与 ~/.claude/skills。它没有文件式 hooks 配置，等价自动化只能
+  // 由扩展的 tool_call / tool_result / input 事件实现，所以这里只接指针与技能。
+  // junction 可用：内核 readdir 的 Dirent 对符号链接目录改用 statSync 兜底（与码道不同）。
+  { name: 'Step Code', dir: '.stepcode', file: '.stepcode/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'agent/skills' },
+  // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
+  // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
+  // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的
+  // brandHome 在 D:\KimiData 这类产品私有目录、每次启动被重写，通用入口才是跨版本稳的那条。
+  // 技能根同理：桌面版 userRoots 走 ~/.agents/skills，品牌目录 ~/.kimi-code/skills 它不读。
+  { name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+];
+
+// 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
+// 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。
+export const EDITOR_ENTRIES = EDITOR_REGISTRY.filter(e => e.file).map(e => ({
+  name: e.name,
+  dir: path.join(TOOLS_HOME, e.dir),
+  file: path.join(TOOLS_HOME, e.file),
+  header: e.header,
+}));
+
+export function miaoshouProfiles(toolsHome = TOOLS_HOME) {
+  const root = path.join(toolsHome, '.meituan-catpaw');
+  let rows = [];
+  try { rows = fs.readdirSync(root, { withFileTypes: true }); } catch { return []; }
+  return rows.filter(row => row.isDirectory()
+    && ['skills', 'desk', 'hooks', 'app-extensions'].some(name => fs.existsSync(path.join(root, row.name, name))))
+    .map(row => path.join(root, row.name)).sort();
+}
+
+// 每次调用都重新枚举动态根（妙手多账号）：调用方不得把结果缓存成模块级常量，
+// 否则账号新增/切换后不同消费者会给出不同状态（CR-010 的根因）。
+export function editorSkillTargets(e, toolsHome = TOOLS_HOME) {
+  if (!e.skillSub) return [];
+  if (e.dynamic === 'miaoshou') {
+    return miaoshouProfiles(toolsHome).map(profile => path.join(profile, e.skillSub, 'keep-one-memory'));
+  }
+  const dir = path.isAbsolute(e.dir) ? e.dir : path.join(toolsHome, e.dir);
+  if (Array.isArray(e.skillRoots) && e.skillRoots.length) {
+    const root = e.skillRoots[0];
+    return [path.join(path.isAbsolute(root) ? root : path.join(toolsHome, root), 'keep-one-memory')];
+  }
+  return [path.join(dir, e.skillSub, 'keep-one-memory')];
+}
+
+export function editorInstalled(e, toolsHome = TOOLS_HOME) {
+  if (e.dynamic === 'miaoshou') {
+    return exists(path.join(toolsHome, '.catpaw')) || miaoshouProfiles(toolsHome).length > 0;
+  }
+  return exists(path.isAbsolute(e.dir) ? e.dir : path.join(toolsHome, e.dir));
+}
