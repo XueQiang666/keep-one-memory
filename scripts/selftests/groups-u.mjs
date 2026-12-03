@@ -38,7 +38,7 @@ function G117() {
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
     drift: ['base', 'batch-state', 'config', 'markdown', 'reflect-read'],
-    'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'reflect-read'],
+    'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'normalize', 'reflect-read'],
     cross: ['base', 'candidates', 'config', 'entries', 'markdown', 'pairwise', 'prefs', 'project', 'registry-read', 'text-sim'],
     hits: ['base', 'engine', 'health', 'jsonl', 'markdown', 'paths', 'project', 'search'],
     // 观测账本落盘（engine/hits）要进尽力而为锁（E1/E2）——写侧依赖显式登记，不再靠「表外不问」
