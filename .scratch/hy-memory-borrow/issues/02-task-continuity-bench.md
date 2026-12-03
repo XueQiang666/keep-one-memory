@@ -1,6 +1,6 @@
 # HM-02 任务连续性基准（CMB 思路）
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 无
 
@@ -54,6 +54,32 @@ Blocked by: 无
 
 - 首版是否只做 short 层（推荐：是，long 层待 short 稳定后加）。
 
+## Answer
+
+2026-12-03 实现完成（v0.0.114，未提交）。落地口径：
+
+- 语料：`docs/quality/bench/continuity-short.jsonl`，30 题 = 12 条真实（取自 2026-12 日志/接力棒，脱敏）+ 18 条合成（过期陷阱 / 活环 / 多任务交错 / 第 13 条后陷阱）。
+- 评测器：`scripts/bench-continuity.mjs`（dev only，登记 `DEV_ONLY_PREFIXES`）。每题建隔离沙箱 → 写预置记忆层 → `kom boot --format=plain` → **只在启动注入面**判定 must（必须命中）与 mustNot（不得出现）；判分为字符串锚点集合，可复算、零 LLM。
+- 夹具：接力棒 < 6KB 时 `padLoops` 自动填充到摘要阈值以上，走真实摘要通道（焦点 / 下一步前 12 / 现场 / 7 天日志摘要）；填充放独立分区，不进摘要。日志支持 `@today` 占位，静态语料不随日期失效。
+- 两种回答来源：默认用 boot 注入文本（测记忆层是否把接续信息送进上下文）；`--answers` 接外部模型回答（缺答案按空计）。
+- 门控：默认报告模式；`--gate` 需同时给 `--baseline`。CI 先挂报告步骤（不带 `--gate`），观察一周后转门控。
+- 基线：`continuity-short.baseline.json`（hit 1 / falseAlarm 0，2026-12-03）。
+
+与卡片的偏差（两处）：
+
+1. “被测回答”首版直接用 boot 注入文本：项目零依赖、CI 不调模型，注入面是唯一可复算的确定性输入；真实模型回答走 `--answers` 离线补测，避免把不可复现的模型输出做成门控。
+2. 题目锚点只落在注入面（焦点 / 下一步前 12 / 现场 / 7 天日志摘要），因此 mustNot 陷阱只放过期分区或第 13 条之后——这两处在注入中确定不出现；“下一步”里的勾行会进摘要，不能当陷阱。
+
+验证：
+
+- 首跑：30/30 命中（100%）· 缺锚点 0% · 假告警 0%。
+- `--self-check`：标准答案 / 空回答 / mustNot 告警 / 无关回答 四态均可区分。
+- 自测组 196：语料缺 must、id 重复、指标计算（hit 0.5 / falseAlarm 0.5）、answers 全命中、gate 无基线拒收。
+- `npm run check`：132/132。
+- 全量并行：4073 通过 / 0 失败（196.0s）；串行见 Comments。
+- `kom build --check`：112 交付物 · v0.0.114 · 指纹 56856f41c56f（bench-continuity 未进包）。
+
 ## Comments
 
 - 2026-12-03：落卡，未开工。
+- 2026-12-03：实现完成（v0.0.114，未提交）。串行全量 4073/0（779.7s）；质量记录已追加（task 3/3 · canary 1/1 · neg 1/1）；CI 报告步骤已挂，观察一周后转 --gate。
