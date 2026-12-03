@@ -466,7 +466,7 @@ export function cmdBatch(args) {
     if (got.ok) listLock = got.handle;
   }
   // 写前 CAS：缺省用 last-read 指纹（非本机落盘的 lastver 先过 host 闸），显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
-  if (sub !== 'list' && sub !== 'adopt') assertVersionForWrite(proj, args.options['if-ver']);
+  if (sub !== 'list' && sub !== 'adopt') assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
 
   if (sub === 'new') return batchSubNew(proj, args);
   if (sub === 'adopt') return batchSubAdopt(proj, args);
@@ -502,7 +502,7 @@ export function cmdRelease(args) {
   const ver = oneline((args.positional[0] || '').trim());
   if (!ver) throw userError('用法：kom release <版本号> [--if-ver <指纹>]（例：kom release 0.0.205）');
   lockForCommand(proj.memDir, 'release');
-  assertVersionForWrite(proj, args.options['if-ver']);
+  assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
   const cur = loadBatch(proj);
   if (cur) throw userError(`已有进行中的批次：${cur.name}（发布前先 batch close）`);
   batchCreate(proj, `release-${ver}`, args.options.doc, false, 'release');

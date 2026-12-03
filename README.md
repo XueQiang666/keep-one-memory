@@ -18,7 +18,7 @@
 先取到仓库（任选其一）：
 
 ```bash
-git clone https://github.com/<owner>/keep-one-memory.git   # 也可换成你自己的 fork 地址
+git clone https://github.com/XueQiang666/keep-one-memory.git   # 也可换成你自己的 fork 地址
 ```
 
 或直接把本目录放进编辑器或宿主的技能目录，目录名建议 `keep-one-memory`：
@@ -186,13 +186,13 @@ CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹�
 内部设 `KOM_READ_ONLY=1`，并在 runner 没有全局层时自动建最小 stub——否则干净机器会被 `doctor` 误报成安装不完整：
 
 ```yaml
-- uses: <owner>/keep-one-memory@<sha>
+- uses: XueQiang666/keep-one-memory@<sha>
   with:
     command: doctor
 ```
 
 直接复制 [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) 到目标仓库即可；
-`<owner>` 换成实际仓库属主，`<sha>` 用 40 位 commit SHA 钉死（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
+`<sha>` 用 40 位 commit SHA 钉死（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
 
 ## 同步与隐私
 

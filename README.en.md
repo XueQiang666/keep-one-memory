@@ -146,13 +146,13 @@ minimal stub global layer when the runner has none — otherwise a clean machine
 broken install to `doctor`:
 
 ```yaml
-- uses: <owner>/keep-one-memory@<sha>
+- uses: XueQiang666/keep-one-memory@<sha>
   with:
     command: doctor
 ```
 
 Copy [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) into the
-target repository. Replace `<owner>` with the actual repository owner and `<sha>` with the
+target repository. Replace `<sha>` with the
 40-character commit SHA (tags can move). The package is not published to npm yet, so the
 template references the action instead of `npx`.
 
