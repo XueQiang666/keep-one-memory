@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.114
+version: 0.0.115
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -185,7 +185,7 @@ node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度
 node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度；不写记忆层
 node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地部署控制台：SKILL/指针/hook 状态、宿主运行回执、差异预演、备份应用与卸载；仅监听 127.0.0.1，本期只管理 keep-one-memory
 node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；词面零命中时用项目 glossary 词条一次性同义扩展重查；仍零命中且 ≥3 词时降级为覆盖度查询（标「部分匹配 x/y」）；全类别真零命中自动记入漏检账本（无期望待裁决，status/reflect 提示）；类别 all|decisions|open-loops|logs|batches|archive
-node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选（--apply 机械废弃重复旧条目，--words 缺词登记「待补定义」行；--dismiss/--undismiss 判噪，--learn/--unlearn/--list-learned 跨项目学习停用词；老化/缺词阈值见 kom config）
+node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选/待沉淀经验候选（跨天重复的日志标识符，只提示不写入；--apply 机械废弃重复旧条目，--words 缺词登记「待补定义」行；--dismiss/--undismiss 判噪，--learn/--unlearn/--list-learned 跨项目学习停用词；老化/缺词/经验阈值见 kom config）
 node <skill目录>/scripts/kom.mjs config [list|<参数名>]  # 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）
 node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"  # 只覆盖项目参数；每次调参记账
 node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"          # 撤销覆盖，回默认值
