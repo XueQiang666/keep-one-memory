@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.111
+version: 0.0.112
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 

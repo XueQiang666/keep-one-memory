@@ -30,6 +30,7 @@ export const DEV_ONLY_PREFIXES = [
   'scripts/bench-gate.mjs',
   'scripts/bench-convert.mjs',
   'scripts/check.mjs',
+  'scripts/check-actions.mjs',
   'scripts/quality-record.mjs',
   'scripts/wrapup-stats.mjs',
   'scripts/export-release.mjs',

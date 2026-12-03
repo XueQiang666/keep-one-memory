@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.112 — 2026-12-03
+
+### 修复：钉死的 action SHA 是错的，CI 在真机上必红
+
+- **根因**：`.github/workflows/ci.yml` 里 `actions/setup-node` 的 commit SHA 从 0.0.84（`58e5369`）起就是错的——写成 `49933ea5288caeca8642cc1e84afbd3f7d5fe67b`，真实值是 `49933ea5288caeca8642d1e84afbd3f7d6820020`（第 21–22 位 `cc` 与 `d1` 颠倒）。2026-12-03 首次推 GitHub 后 CI 六个 job 全部卡在 “Set up job”，报 `Unable to resolve action actions/setup-node@49933ea5…`。
+- **为什么一直没被发现**：自测组 104 只断言“形如 `@[0-9a-f]{40}`”——形似而非真实。129 项语法检查、4049 条自测全绿，远端一跑就死。开发仓的 CI 在 Gitee，从来没人跑过 GitHub Actions，这个洞藏了 27 个版本。
+- **修复**：三处引用同步改为真实 SHA——主 CI `.github/workflows/ci.yml`、发布仓模板 `docs/release/ci.yml`、工作流模板 `templates/github/kom-memory-check.yml`。
+- **防复发**：新增 `scripts/check-actions.mjs` 与 `.github/actions-lock.json`。默认模式离线比对——扫描 `.github/workflows/`、`docs/release/`、`templates/`、`action.yml` 里所有 `uses: owner/repo@ref`，每个 ref 必须形如 40 位 SHA 且登记在锁文件里，未登记即失败；`--refresh` 才联网向 GitHub API 逐条确认真实存在并回写锁文件（同一 action@sha 只问一次，任一失败则锁文件保持原样）。CI 因此不依赖外网与 API 配额。`npm run check` 已改为先跑语法检查再跑它。
+- **踩坑**：本机 Node 24 直接 `fetch` api.github.com 报 `unable to verify the first certificate`，需 `node --use-system-ca`——这是本机证书链问题，不是脚本问题，CI runner 上无此现象。
+
 ## 0.0.111 — 2026-12-03
 
 ### 发布准备：纯化交付物并拆出独立发布仓
