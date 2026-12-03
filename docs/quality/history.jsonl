@@ -84,3 +84,4 @@
 {"version":"0.0.111","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发布准备：纯化交付物白名单 157→112、守卫组 195、export-release 导出独立发布仓、docs/release 文档"}
 {"version":"0.0.112","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"修复 CI action SHA 拼错（setup-node 真实 SHA）并加 check-actions 锁文件校验"}
 {"version":"0.0.113","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"HM-01 意图过期与降级：tidy.intentDueDays + 已过期的下一步历史分区"}
+{"version":"0.0.114","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"HM-02 任务连续性基准：30 题锚点判定 + CI 报告模式"}
