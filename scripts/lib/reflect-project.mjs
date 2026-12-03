@@ -14,7 +14,7 @@ import { appendMetric, readMetrics } from "./metrics.mjs";
 import { cfgInt } from "./config.mjs";
 import { scanEntryLifecycle, formatLifecycleSection } from "./lifecycle.mjs";
 import { findMissLedger, REFLECT_SCAN_FILES } from "./reflect-read.mjs";
-import { buildReflectSnapshot, findDuplicateGroups, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { buildReflectSnapshot, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
 
 function scanLine(scan, missDays, life = null, unreadable = null) {
   if (!scan) return null;
@@ -30,6 +30,7 @@ function scanLine(scan, missDays, life = null, unreadable = null) {
     : '';
   return `扫描量：重复结论 ${b.dup.files} 文件/${b.dup.entries} 条目 · 老化 ${b.stale.files} 文件/${b.stale.entries} 条目`
     + ` · 缺词 ${b.missing.files} 日报/${b.missing.entries} 术语 · 漏检近 ${missDays} 天 ${b.miss.files} 日报/${b.miss.entries} 条 miss`
+    + (b.exp ? ` · 待沉淀经验 ${b.exp.files} 日报/${b.exp.entries} 条结论` : '')
     + (b.miss.autoPending ? `（含自动起账待裁决 ${b.miss.autoPending}）` : '')
     + (b.cold && (b.cold.files || b.cold.entries) ? ` · 冷条目 ${b.cold.files} 文件/${b.cold.entries} 条目` : '')
     + (b.supersede ? ` · supersedes ${b.supersede.files} 文件/${b.supersede.entries} 单元` : '')
@@ -55,14 +56,15 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
       + '「零候选」不能证明它们没有问题，先修复权限/占用再跑。');
     lines.push('');
   }
-  if (!dups.length && !stale.length && !missingTerms.length && !missLedger.total && !gaps.length) {
+  if (!dups.length && !stale.length && !missingTerms.length && !missLedger.total && !gaps.length
+    && !(limits.experience && limits.experience.total)) {
     // 被判噪 / 停用词拦下的词不是「没发现」：零候选里必须能看出「过滤掉了多少」
     const suppressed = [];
     if (dismissedCount) suppressed.push(`${dismissedCount} 个已判噪`);
     if (learnedSkipped) suppressed.push(`${learnedSkipped} 个已学停用词`);
     lines.push(suppressed.length
-      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账均为零；缺词侧 ${suppressed.join('、')}（均已确认过，不再列出：--list-dismissed / --list-learned 查看）。`
-      : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账均为零）。');
+      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${suppressed.join('、')}（均已确认过，不再列出：--list-dismissed / --list-learned 查看）。`
+      : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零）。');
     lines.push('零候选 ≠ 零扫描：上面一行是本次实际扫描量；扫描量为零才是检测器没跑。');
     // 冷条目不是行动候选（不进「无候选」的判定），但信号要在必经路径可见：一行指向详情
     const life0 = limits.lifecycle;
@@ -101,6 +103,14 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
       ? `；已在 ${other.slice(0, 2).map(x => x.name).join('、')}${other.length > 2 ? ' 等' : ''} 判噪`
       : '';
     lines.push(`  - ${m.term}（${m.kind}，${m.files} 个日报文件${note}）`);
+  }
+  if (limits.experience) {
+    const exp = limits.experience;
+    lines.push(`待沉淀经验候选（同一标识符跨 ≥2 天「结论 / 踩坑」重复，经验分区未收录；只报告不写入）：${exp.total} 个`);
+    for (const it of exp.items) {
+      lines.push(`  - ${it.token}（${it.days.length} 天：${it.days.join('、')}）`);
+      for (const e of it.evidence) lines.push(`    证据 ${e.day}：${oneline(e.text).slice(0, 80)}`);
+    }
   }
   if (missLedger.total) {
     lines.push('');
@@ -237,7 +247,7 @@ export function runProjectReflect(proj, args) {
   }
   const scan = {
     dup: newScanBucket(), stale: newScanBucket(), missing: newScanBucket(), miss: newScanBucket(),
-    cold: newScanBucket(), supersede: newScanBucket(),
+    cold: newScanBucket(), supersede: newScanBucket(), exp: newScanBucket(),
   };
   // R7-05：四个检测器共享一次解析快照（lifecycle 还要扫 glossary.md，故并入快照清单）；
   // 4 文件 × 5 检测器的重复读与重复解析收敛为一次。日志类（missing / miss）各有独立
@@ -248,6 +258,8 @@ export function runProjectReflect(proj, args) {
   const missing = findMissingTerms(proj, scan.missing);
   const missed = findMissLedger(proj, undefined, scan.miss);
   const supersede = findSupersedeGaps(proj, scan.supersede, snapshot);
+  // 待沉淀经验（HM-03）：只报告，不自动写入——经验条目要四段语义，机械写只会造噪音
+  const experience = findExperienceCandidates(proj, scan.exp);
   // 条目生命周期（M9）：冷条目是信息段不是行动候选，不进零候选分支与候选总数
   const life = scanEntryLifecycle(proj, scan.cold, snapshot);
   const dismissedCount = Object.keys(readDismissed(proj)).length;
@@ -271,6 +283,7 @@ export function runProjectReflect(proj, args) {
     lastReplay,
     lifecycle: life,
     supersede,
+    experience,
     unreadable,
   });
   console.log(sanitizeTerminalText(report));
@@ -285,12 +298,12 @@ export function runProjectReflect(proj, args) {
     appendMetric(proj, {
       cmd: 'reflect',
       dup: dups.length, stale: stale.length, missing: missing.terms.length, miss: missed.total,
-      cold: life.cold.length, supersede: supersede.length,
+      cold: life.cold.length, supersede: supersede.length, exp: experience.total,
       learnedSkipped: missing.learnedSkipped,
       scanned: {
         dup: scan.dup.files || 0, stale: scan.stale.files || 0,
         missing: scan.missing.files || 0, miss: scan.miss.files || 0,
-        supersede: scan.supersede.files || 0, unreadable: unreadableScanned,
+        supersede: scan.supersede.files || 0, exp: scan.exp.files || 0, unreadable: unreadableScanned,
       },
     });
   } catch { /* 指标落盘失败不阻塞反思 */ }
