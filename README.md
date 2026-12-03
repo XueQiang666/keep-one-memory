@@ -205,7 +205,7 @@ CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹�
 ## 开发与自测
 
 ```bash
-npm run check        # 对 scripts/ 下全部 .mjs 跑 node --check
+npm run check        # 语法检查 + 校验 CI 里钉死的 action SHA 真实存在
 npm test             # 全量自测（默认多 worker 并行）
 npm run test:serial  # 串行自测，便于定位失败顺序
 npm run doctor       # 部署与安装一致性体检
@@ -213,6 +213,10 @@ npm run doctor       # 部署与安装一致性体检
 
 自测全程在系统临时目录沙箱进行（独立的 `KOM_HOME` / `KOM_TOOLS_HOME`），不触碰真实配置；
 分组注册要求组号从 1 连续，不依赖硬编码组数。
+
+action 的 commit SHA 是供应链信任锚，钉错了 CI 会在“Set up job”阶段就死——而自测只验形状、验不出真假。
+所以另有一份锁文件 `.github/actions-lock.json`：`npm run check` 离线比对（不依赖外网），
+换版本时跑 `node scripts/check-actions.mjs --refresh` 联网确认并回写。
 
 ## 发布
 

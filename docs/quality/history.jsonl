@@ -82,3 +82,4 @@
 {"version":"0.0.109","date":"2026-12-02","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"低风险项收敛：残留分区、渲染表、分节返回、恢复单点、realpath 兜底"}
 {"version":"0.0.110","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发布准备：MIT 许可证、包元数据、.mailmap 身份归一、README 中英互链"}
 {"version":"0.0.111","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发布准备：纯化交付物白名单 157→112、守卫组 195、export-release 导出独立发布仓、docs/release 文档"}
+{"version":"0.0.112","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"修复 CI action SHA 拼错（setup-node 真实 SHA）并加 check-actions 锁文件校验"}

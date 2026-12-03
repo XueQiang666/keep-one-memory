@@ -171,7 +171,7 @@ template references the action instead of `npx`.
 ## Development
 
 ```bash
-npm run check        # node --check for every .mjs under scripts/
+npm run check        # syntax check + verify the pinned action SHAs really exist
 npm test             # full self-test (multi-worker by default)
 npm run test:serial  # serial self-test, easier to locate ordering failures
 npm run doctor       # deployment and install consistency check
@@ -180,6 +180,11 @@ npm run doctor       # deployment and install consistency check
 Self-tests run in a system temp sandbox with isolated `KOM_HOME` / `KOM_TOOLS_HOME` and never
 touch real configuration. Group registration requires contiguous group numbers; no hardcoded
 group count.
+
+A pinned action commit SHA is a supply-chain trust anchor: pin it wrong and CI dies at "Set up job",
+while the self-test only checks the shape, not the truth. Hence `.github/actions-lock.json`:
+`npm run check` compares offline (no network), and `node scripts/check-actions.mjs --refresh`
+confirms online and rewrites the lock file when you bump an action.
 
 ## Release
 

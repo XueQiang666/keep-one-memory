@@ -90,7 +90,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.111（发布准备二：交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓、docs/release 流程文档；上一版本 0.0.110 为 MIT 许可证与包元数据）。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
+- 版本 0.0.112（修复 CI 里 actions/setup-node 的 commit SHA 拼错——从 0.0.84 起就错，GitHub Actions 六个 job 全卡在 Set up job；新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验，npm run check 已串联。上一版本 0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓）。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）
