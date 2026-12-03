@@ -585,6 +585,45 @@ function G32() {
     assert('F4 旧条目丙丁进了归档', arc.includes('旧条目丙') && arc.includes('旧条目丁'), arc.slice(0, 200));
   }
 
+  {
+    // HM-01：意图到期——过期「下一步」移入历史分区；活环与无日期条目机械不移动
+    const baton = [
+      '# 未竟事项', '',
+      '> 最后更新：2026-01-01', '',
+      '## 当前焦点', '', '- [ ] 当前事项', '',
+      '## 下一步', '',
+      `- 普通旧条目（${DAYS_AGO(10)}）`,
+      '  - 旧条目的缩进子行',
+      `- 显式到期条目 (due:${DAYS_AGO(1)})（${TODAY}）`,
+      `- 新鲜条目（${TODAY}）`,
+      `- 待拍板：等用户裁决（${DAYS_AGO(30)}）`,
+      '- 无日期条目不动',
+      '', '## 悬而未决', '', '## 备注 / 现场状态', '',
+    ].join('\n');
+    const s = tidySandbox(baton);
+    const loopsPath = path.join(MEM(s), 'open-loops.md');
+    const r = kom(['tidy'], s);
+    assert('HM-01 tidy 退出 0', r.code === 0, r.out + r.err);
+    assertIncludes('HM-01 回显意图过期条数', r.out, '意图过期：2 条');
+    const loops = read(loopsPath) || '';
+    const nextSec = (loops.split('## 已过期的下一步')[0].split('## 下一步')[1]) || '';
+    const expiredSec = loops.split('## 已过期的下一步')[1] || '';
+    assert('HM-01 建立历史分区', loops.includes('## 已过期的下一步'), loops);
+    assert('HM-01 普通旧条目移入历史分区', expiredSec.includes('普通旧条目') && expiredSec.includes('[已过期 '), expiredSec);
+    assert('HM-01 显式 due 条目移入历史分区', expiredSec.includes('显式到期条目'), expiredSec);
+    assert('HM-01 新鲜条目留在下一步', nextSec.includes('新鲜条目'), nextSec);
+    assert('HM-01 活环过期仍保留', nextSec.includes('待拍板：等用户裁决'), nextSec);
+    assert('HM-01 无日期条目不动', nextSec.includes('无日期条目不动'), nextSec);
+    assert('HM-01 缩进子行随父移动', expiredSec.includes('旧条目的缩进子行'), expiredSec);
+    const marks = (loops.match(/\[已过期 /g) || []).length;
+    const r2 = kom(['tidy'], s);
+    const loops2 = read(loopsPath) || '';
+    assert('HM-01 二次 tidy 幂等（不重复追加）', (loops2.match(/\[已过期 /g) || []).length === marks, loops2);
+    assert('HM-01 二次 tidy 无新增移动', !/意图过期：\d+ 条/.test(r2.out), r2.out);
+    const rec = kom(['recall'], s);
+    assert('HM-01 recall 不注入过期条目', !rec.out.includes('普通旧条目'), rec.out);
+  }
+
   // ---------- 决策轮转：[已废弃] 整节 → decisions-archive ----------
 }
 
