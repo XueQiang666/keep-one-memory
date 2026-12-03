@@ -6,8 +6,8 @@
 // 直接把整仓推到 GitHub，使用者克隆下来会看到一半是维护记录与测试代码。
 //
 // 做法：以交付物白名单（scripts/lib/deliverable.mjs，构建 dist/skill 的同一份口径）为唯一来源，
-// 再补一小组发布专用文件（README / LICENSE / CHANGELOG / action.yml / CI）。白名单之外的目录
-// 一律不看——不是「拷贝后删掉」，而是「根本不在清单里」，所以不存在漏删。
+// 再补一小组发布专用文件（README / LICENSE / CHANGELOG / action.yml / CI / .gitattributes）。
+// 白名单之外的目录一律不看——不是「拷贝后删掉」，而是「根本不在清单里」，所以不存在漏删。
 //
 // 用法：
 //   node scripts/export-release.mjs                       # 导出到 <仓库同级>/<仓库名>-release
@@ -38,6 +38,9 @@ const RELEASE_FILES = [
   { rel: 'action.yml' },
   // 发布仓库的 CI 与开发仓库不同：那里没有自测与基准脚本，只验「装得上、装得对」。
   { from: 'docs/release/ci.yml', rel: '.github/workflows/ci.yml' },
+  // 发布仓含 templates/hooks/*.sh：Windows 用户 clone 时 autocrlf 会转成 CRLF，
+  // 装进 git hooks 后执行报「bad interpreter」。行尾约束必须随仓库走。
+  { rel: '.gitattributes' },
 ];
 
 // 发布目录里生成、但不入库的文件。导出标记也在其中：它只服务于「覆盖上一次导出」的判断，

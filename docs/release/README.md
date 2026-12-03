@@ -30,10 +30,11 @@ node scripts/export-release.mjs --out ../keep-one-memory-release --owner <你的
 - `--force`：目标目录已有旧导出时覆盖。
 - `--no-verify`：跳过导出后的自检（构建 / 安装包一致性 / 干净环境体检），不建议。
 
-导出结果（120 个文件）：
+导出结果（121 个文件）：
 
 ```
 .github/workflows/ci.yml     ← 来自 docs/release/ci.yml
+.gitattributes               ← 来自本仓 .gitattributes（*.sh 强制 LF）
 .gitignore                   ← 导出时生成，只有 /dist/ /.ci-kom-home/ /.kom-release.json
 .kom-release.json            ← 标记文件：来源提交、是否脏工作区、版本、文件数
 action.yml
@@ -90,4 +91,4 @@ git push -u origin main
 
 - 发布仓是**产物**，不是开发分支。不要在发布仓改代码，改动会随下次导出被覆盖。
 - `.kom-release.json` 记录导出时的来源提交；回查某个发布版本对应哪次提交看它。
-- 本仓 `dist/skill` 与发布仓内容同源（同一份 `listDeliverables` 口径），区别只是发布仓多带 README / CHANGELOG / LICENSE / action.yml / CI 与 `.gitignore`。
+- 本仓 `dist/skill` 与发布仓内容同源（同一份 `listDeliverables` 口径），区别只是发布仓多带 README / CHANGELOG / LICENSE / action.yml / CI、`.gitattributes` 与 `.gitignore`。
