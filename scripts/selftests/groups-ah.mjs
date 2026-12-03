@@ -21,6 +21,7 @@ const DEV_PATHS = [
   'scripts/selftest-groups.mjs',
   'scripts/bench-gate.mjs',
   'scripts/bench-convert.mjs',
+  'scripts/bench-continuity.mjs',
   'scripts/check.mjs',
   'scripts/check-actions.mjs',
   'scripts/quality-record.mjs',
