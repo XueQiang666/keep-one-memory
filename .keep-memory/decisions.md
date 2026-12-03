@@ -10,6 +10,7 @@
 - 决定：B（用户拍板“新建一个目录，专门来作为发布用的，只放纯SKILL内容”）。①`scripts/lib/deliverable.mjs` 新增 `DEV_ONLY_PREFIXES` 与 `isDevOnlyDeliverable()`，`isDeliverable()` 改为“白名单正则命中 且 不是开发设施”，交付物 157→112（2.09MB→1.12MB）；②新增自测组 195（`scripts/selftests/groups-ah.mjs`，54 条断言）钉死边界；③新增 `scripts/export-release.mjs` 导出发布目录；④新增 `docs/release/ci.yml` 与 `docs/release/README.md`。
 - 原因：以白名单为唯一来源而不是“拷贝后删掉”——dev 文件根本不在清单里，结构上不可能漏删，`dist/skill`、`kom install`、`doctor` 比对、发布导出四处口径自动一致；用前缀判定而非逐个列名，将来新增的 `selftest-*.mjs` 自动排除，不靠人记得改清单。选独立发布仓而非分支/tag 裁剪：发布仓不带历史，也就不带旧提交里的假令牌字面量（`ab06e46` 等 4 个提交），绕开 GitHub 推送保护与永久安全告警；分支方案会把开发史一并推上去。
 - 验证：版本 0.0.111；check 129/129；并行全量 4049/0（新增组 195 的 54 条）；`build --check` 通过（112 交付物 · 9c4fa5e5b46f）；导出实盘 120 文件（112 交付物 + 7 发布文件 + `.gitignore`），导出目录内相对链接 0 死链、无 `scripts/selftests`、`docs/`、`.scratch/`、`.keep-memory/`、`.mailmap`，`package.json` 的 `scripts` 只剩 `doctor`，导出后自检 build / build --check / doctor 三项全过；隔离环境 doctor 0 问题 exit 0。
+- 锚点：scripts/export-release.mjs, scripts/lib/deliverable.mjs
 - 出处：2026-12-03 对话（用户问“能不能新建一个目录，专门来作为发布用的，只放纯SKILL内容。不放开发相关的内容？”）。
   别名：发布仓、export-release、交付物白名单、DEV_ONLY_PREFIXES、组 195、纯 SKILL、开发设施不进安装包
 
@@ -50,6 +51,7 @@
 - 决定：B；A、C 均否。P1/P2 全部落地；架构 2/3/4/6/7 的主要不变量与 usage 抽取完成，reflect 巨模块与写者登记双点收敛作为后续独立切片。
 - 原因：A 会扩大同族缺陷；C 与本批安全修复耦合，回归面过大。B 先建立可验证共享原语，再让各缺陷修在同一把尺上。recall / boot 不执行瘦身、不改共享记忆，机械整理只由显式 tidy 执行；库层用户输入停止同步退出，写命令降级不再掩盖半写。
 - 验证：新增组 153–159，覆盖真实 kill 崩溃窗口、并发 boot、四进程 JSONL 追加、stale gate/PID 复用、宿主事务回滚与边界负向探针；全量 3570/0、check 106/106、质量闸 3/3·1/1·1/1。
+- 锚点：scripts/lib/loops.mjs, scripts/lib/metrics.mjs
 - 出处：2026-11-26 P1/P2 与架构债修复；`.scratch/archive/2026-11-25-00-security-injection-backlog.md` §八；版本 0.0.84。
   别名：P1/P2 修复、JSONL 单点、归档 pending、recall 纯读渲染、宿主事务、reflect 拆分另立、写者登记收敛
 
