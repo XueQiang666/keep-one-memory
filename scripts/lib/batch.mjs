@@ -7,6 +7,8 @@ import path from 'node:path';
 import { BATCH_SWITCHES, assertSwitches, readOnlyMode, safeCommandToken } from './args.mjs';
 import { eolOf, escapeRe, envError, exists, faultPoint, invariantError, info, isPlaceholderLine, nowTime, ok, oneline, readText, readTextOrThrow, todayStr, userError, warn, writeText } from './base.mjs';
 import { batchFileInFlight, closeBatchState, parseBatchState, parseCards } from './batch-state.mjs';
+import { cfgList } from './config.mjs';
+import { collectAnchorDrift, formatAnchorReport } from './drift.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
@@ -553,6 +555,17 @@ export function driftCardBaselines(root, docRel) {
 
 export function cmdDrift(args) {
   const proj = requireProject();
+  // 决策锚点检查（HM-04）与批次卡对账是两种对账：--anchors 走独立分支，不需要文档参数
+  if (args.flags.anchors) {
+    if (cfgList(proj, 'drift.skip').includes('anchors')) {
+      ok('已按 drift.skip 关闭锚点检查（config.json 的 drift.skip 含 anchors）');
+      return;
+    }
+    const r = collectAnchorDrift(proj);
+    console.log(formatAnchorReport(r));
+    if (r.stale.length || r.changed.length) process.exitCode = 2;
+    return;
+  }
   // drift 是对账只读命令：不认领、不改写 .current——doc 取唯一在途批次即可
   const target = args.positional[0] || (loadBatch(proj, { readOnly: true }) || {}).doc;
   if (!target) throw userError('用法：kom drift <文档路径>（或 batch new --doc 指定权威文档后省略参数）');

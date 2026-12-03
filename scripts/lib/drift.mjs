@@ -10,11 +10,12 @@ import path from 'node:path';
 import { readText, SKILL_DIR, todayStr } from './base.mjs';
 import { batchFileInFlight, parseCards } from './batch-state.mjs';
 import { cfgList } from './config.mjs';
+import { gitRun } from './git.mjs';
 import { doneState, fenceStates, sectionBounds } from './markdown.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 
 // 可单独关闭的检查项（drift.skip 的取值面）。新增检查项必须同时进这里与配置说明。
-export const DRIFT_CHECKS = ['version', 'misses', 'checked', 'logdone', 'batch'];
+export const DRIFT_CHECKS = ['version', 'misses', 'checked', 'logdone', 'batch', 'anchors'];
 
 // 版本串的扫描面：接力棒里会写「当前水位」的三个分区。换防快照在「下一步」里，
 // 靠 SNAPSHOT_PREFIX_RE 单独剔除（历史记录不是现值声明）。
@@ -199,4 +200,133 @@ export function formatDriftItem(item, file = LOOPS_FILE) {
 // 汇总头（只在有漂移时出现）：数量 + 处置口径
 export function formatDriftHead(n) {
   return `接力棒漂移 ${n} 项：接力棒里的声明与权威现值不一致（只报告，不改写；对完再 kom focus 回写）`;
+}
+
+// ---------- 决策锚点检查（HM-04）----------
+// 决策条目可带一行 `- 锚点：path#symbol, path2`。检查三件事：代码/配置类决策缺锚点、
+// 锚点路径失效、锚点文件在条目日期后被提交改过。只提示——热文件会频繁报警，是否废弃由人判断；
+// 也不自动推断 diff 属于哪条决策（那需要语义判断，本卡刻意不碰）。
+const DECISION_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*(?:[·:：]\s*)?(.*)$/;
+const ANCHOR_LINE_RE = /^[-*]\s*锚点\s*[：:]\s*(.+)$/;
+const CODE_PATH_RE = /^[A-Za-z0-9_./-]+\.(?:mjs|js|json|ya?ml|ps1|sh|bat|cmd)$/;
+const CODE_INLINE_RE = /(?:^|[\s(（])(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.(?:mjs|js|json|ya?ml|ps1|sh|bat|cmd)\b/;
+const DEPRECATED_TAG_RE = /\[已废弃/;
+
+function parseDecisions(md) {
+  const lines = md.split(/\r?\n/);
+  const fenced = fenceStates(lines);
+  const out = [];
+  let cur = null;
+  lines.forEach((line, i) => {
+    if (fenced[i]) return;
+    const m = line.match(DECISION_HEAD_RE);
+    if (m) {
+      if (cur) out.push(cur);
+      cur = { date: m[1], title: m[2].trim(), body: [], line: i + 1 };
+      return;
+    }
+    if (cur) cur.body.push(line);
+  });
+  if (cur) out.push(cur);
+  return out;
+}
+
+function anchorPaths(body) {
+  const paths = [];
+  for (const line of body) {
+    const m = line.match(ANCHOR_LINE_RE);
+    if (!m) continue;
+    for (const seg of m[1].split(/[,，、]/)) {
+      const p = seg.trim().replace(/`/g, '').replace(/#.*$/, '').trim().replace(/\\/g, '/');
+      if (p) paths.push(p);
+    }
+  }
+  return [...new Set(paths)];
+}
+
+// 代码/配置类判据走反引号里的文件路径（扩展名白名单）与裸路径；URL 因含冒号不会被反引号分支收进，
+// 裸路径分支要求以字母开头的多段路径，不会把 `https://` 当锚点要求对象。
+function isCodeDecision(body) {
+  for (const line of body) {
+    for (const t of line.matchAll(/`([^`\n]{2,120})`/g)) {
+      if (CODE_PATH_RE.test(t[1].trim())) return true;
+    }
+    if (CODE_INLINE_RE.test(line)) return true;
+  }
+  return false;
+}
+
+// 一次 git log 拉全量「提交 → 文件」，避免每条决策 spawn 一次 git。
+function fileHistory(root, since) {
+  const out = gitRun(root, ['log', `--since=${since}`, '--name-only', '--no-merges', '--format=%h|%cs']);
+  if (out == null) return null;
+  const commits = [];
+  let cur = null;
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const m = line.match(/^([0-9a-f]{7,40})\|(\d{4}-\d{2}-\d{2})$/);
+    if (m) { cur = { hash: m[1], date: m[2], files: [] }; commits.push(cur); continue; }
+    if (cur) cur.files.push(line.trim().replace(/\\/g, '/'));
+  }
+  return commits;
+}
+
+export function collectAnchorDrift(proj) {
+  const out = {
+    file: 'decisions.md', code: 0, anchored: 0,
+    missing: [], stale: [], changed: [], git: undefined,
+  };
+  const md = readText(path.join(proj.memDir, out.file));
+  if (!md) return out;
+  const live = parseDecisions(md).filter(d => !DEPRECATED_TAG_RE.test(d.title)
+    && !d.body.some(l => DEPRECATED_TAG_RE.test(l)));
+  const withAnchors = [];
+  for (const d of live) {
+    const anchors = anchorPaths(d.body);
+    const code = isCodeDecision(d.body);
+    if (code) out.code++;
+    if (!anchors.length) {
+      if (code) out.missing.push({ date: d.date, title: d.title, line: d.line });
+      continue;
+    }
+    out.anchored++;
+    withAnchors.push({ d, anchors });
+    for (const p of anchors) {
+      if (!fs.existsSync(path.join(proj.root, p))) {
+        out.stale.push({ date: d.date, title: d.title, path: p, line: d.line });
+      }
+    }
+  }
+  if (withAnchors.length) {
+    const since = withAnchors.map(x => x.d.date).sort()[0];
+    out.git = fileHistory(proj.root, since);
+    if (out.git) {
+      for (const { d, anchors } of withAnchors) {
+        for (const p of anchors) {
+          const hit = out.git.find(c => c.date > d.date && c.files.includes(p));
+          if (hit) out.changed.push({ date: d.date, title: d.title, path: p, commit: hit.hash, commitDate: hit.date, line: d.line });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function formatAnchorReport(r, cap = 5) {
+  const lines = [`决策锚点检查：代码/配置类决策 ${r.code} 条 · 带锚点 ${r.anchored} 条 · 缺锚点 ${r.missing.length} 条`];
+  const list = (title, items, fmt, max) => {
+    if (!items.length) return;
+    lines.push(title);
+    for (const it of items.slice(0, max)) lines.push(fmt(it));
+    if (items.length > max) lines.push(`  …另有 ${items.length - max} 条`);
+  };
+  list('缺锚点（建议补一行 `- 锚点：<文件路径>`，只提示）：', r.missing,
+    it => `  - ${it.date} ${it.title}（decisions.md:${it.line}）`, cap);
+  list('锚点失效（路径不存在，可能已改名/删除）：', r.stale,
+    it => `  - ${it.date} ${it.title} → ${it.path}`, cap);
+  list('锚点后可能被修改（只提示，是否废弃由人判断）：', r.changed,
+    it => `  - ${it.date} ${it.title} → ${it.path} 被 ${it.commit}（${it.commitDate}）改过`, 10);
+  if (r.git === null) lines.push('非 git 项目：无法检查锚点后的修改（只做了路径存在性检查）');
+  if (!r.missing.length && !r.stale.length && !r.changed.length) lines.push('锚点检查无漂移。');
+  return lines.join('\n');
 }

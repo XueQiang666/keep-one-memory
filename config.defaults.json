@@ -443,8 +443,8 @@
       "type": "string-list",
       "scope": "project",
       "allowEmpty": true,
-      "label": "接力棒漂移检查的关闭项",
-      "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone），其余项目不受影响；空列表 = 全开"
+      "label": "接力棒漂移/锚点检查的关闭项",
+      "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone / batch / anchors），其余项目不受影响；空列表 = 全开"
     }
   },
   "fixed": [

@@ -9,7 +9,7 @@ export { safeCommandToken };
 // ---------- 参数解析与入口 ----------
 
 export const VALUE_OPTIONS = ['dir', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'check'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'check', 'anchors'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，关闭 last-read 指纹与批次自动认领等写副作用。
 // 写命令在入口统一拒收。
@@ -37,7 +37,7 @@ export const CMD_SWITCHES = {
   focus:   { options: ['if-ver'], flags: [] },
   log:     { options: ['focus', 'if-ver'], flags: ['note', 'open'] },
   release: { options: ['doc', 'if-ver'], flags: [] },
-  drift:   { options: [], flags: [] },
+  drift:   { options: [], flags: ['anchors'] },
   harvest: { options: ['days'], flags: [] },
   doctor:  { options: [], flags: ['team', 'fix-credentials'] },
   build:   { options: [], flags: ['check'] },
