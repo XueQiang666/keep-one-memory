@@ -156,7 +156,14 @@ function main() {
   const head = gitHead();
   const dirty = gitDirty();
 
-  if (existed) fs.rmSync(out, { recursive: true, force: true });
+  // 重导出时保留 .git：发布目录本身就是个 git 仓（首次导出后 git init 过），
+  // 整目录 rm 会连版本历史一起删掉，下次提交就成了孤儿仓。
+  if (existed) {
+    for (const name of fs.readdirSync(out)) {
+      if (name === '.git') continue;
+      fs.rmSync(path.join(out, name), { recursive: true, force: true });
+    }
+  }
   fs.mkdirSync(out, { recursive: true });
 
   // ① 交付物：与 kom build 同一份白名单，逐个拷贝（不含 dev 设施）
