@@ -86,3 +86,4 @@
 {"version":"0.0.113","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"HM-01 意图过期与降级：tidy.intentDueDays + 已过期的下一步历史分区"}
 {"version":"0.0.114","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"HM-02 任务连续性基准：30 题锚点判定 + CI 报告模式"}
 {"version":"0.0.115","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"HM-03 可复用经验条目层：经验分区 + search 标注 + reflect 待沉淀候选"}
+{"version":"0.0.116","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"HM-04 决策/日志 commit 锚点：写入基线 + drift --anchors"}

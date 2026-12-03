@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.115
+version: 0.0.116
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -145,10 +145,10 @@ node <skill-dir>/scripts/kom.mjs improve        # read-only proposals from metri
 node <skill-dir>/scripts/kom.mjs pref "<conclusion>" [--sec <section>] [--src <source>] [--style|--tool]   # queues by default; approve with pref --approve <id> in an interactive terminal
 node <skill-dir>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # explicit mechanical tidy of baton + decisions + logs
 node <skill-dir>/scripts/kom.mjs focus "one line" [--if-ver <fp>]   # refresh open-loops focus only (fails without a baton)
-node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive
+node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive; entries carry commit:<short sha> as write baseline (omitted outside git)
 node <skill-dir>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # batch execution (one card in flight)
 node <skill-dir>/scripts/kom.mjs release <version> [--doc <authoritative-doc>]  # release batch (4 standard cards)
-node <skill-dir>/scripts/kom.mjs drift [<doc>]    # card checkboxes vs git commits
+node <skill-dir>/scripts/kom.mjs drift [<doc>] [--anchors]    # card checkboxes vs git commits; --anchors checks decision anchors (missing / stale / touched later)
 node <skill-dir>/scripts/kom.mjs harvest [--days <N>]  # collect instruction files + recent git history as memory seeds
 node <skill-dir>/scripts/kom.mjs capture [--drop [date]]  # end-of-session fallback: today's traces into local/pending (not committed); --drop removes
 node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails
