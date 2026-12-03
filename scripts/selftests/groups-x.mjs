@@ -9,7 +9,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, outsideTmpProbe, read, sandbox, write } from '../selftest-harness.mjs';
 import { isDeliverable } from '../lib/doctor.mjs';
 import { editorHookLinkProblem, HOOK_TARGETS } from '../lib/hooks.mjs';
 import { EDITOR_REGISTRY, ERR, envError, invariantError, isDegradable, userError } from '../lib/base.mjs';
@@ -233,7 +233,7 @@ function G131() {
 
   // ---------- B21 行为：hook install 写临时目录外配置，护栏必须拦在写盘之前 ----------
   {
-    const tools = path.join(KOM_DIR_FOR_TEST, `.selftest-tools-never-written-${process.pid}`);
+    const tools = outsideTmpProbe(`.selftest-tools-never-written-${process.pid}`);
     const probe = path.join(tools, '.workbuddy', 'settings.json');
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);

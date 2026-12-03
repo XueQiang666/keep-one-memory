@@ -1,9 +1,14 @@
 # Keep One Memory (kom)
 
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/node-%E2%89%A518-brightgreen.svg)](https://nodejs.org/)
+
 A zero-dependency Node skill for shared memory across editors and sessions. All memory is
 **editor-agnostic Markdown**: global long-term memory lives in your home directory, project
 memory lives inside the repository, so a different editor, machine, or session can pick up
 where the last one stopped.
+
+中文版：[README.md](README.md)
 
 ## Requirements
 
@@ -141,14 +146,15 @@ minimal stub global layer when the runner has none — otherwise a clean machine
 broken install to `doctor`:
 
 ```yaml
-- uses: <owner>/keep-one-memory@v1
+- uses: <owner>/keep-one-memory@<sha>
   with:
     command: doctor
 ```
 
 Copy [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) into the
-target repository. Pin `@v1` to a commit SHA in production (tags can move). The package is not
-published to npm yet, so the template references the action instead of `npx`.
+target repository. Replace `<owner>` with the actual repository owner and `<sha>` with the
+40-character commit SHA (tags can move). The package is not published to npm yet, so the
+template references the action instead of `npx`.
 
 ## Sync and privacy
 
@@ -175,6 +181,21 @@ Self-tests run in a system temp sandbox with isolated `KOM_HOME` / `KOM_TOOLS_HO
 touch real configuration. Group registration requires contiguous group numbers; no hardcoded
 group count.
 
+## Release
+
+This repository is also the workshop: `docs/`, `.scratch/`, `.keep-memory/`, `research/` and the
+self-test scripts live here, and users do not need them. What gets published is a separate
+repository holding only runtime content:
+
+```bash
+node scripts/export-release.mjs --out ../keep-one-memory-release --owner <your-github-account>
+```
+
+The exported tree holds 120 files (112 deliverables plus README / CHANGELOG / LICENSE / action.yml /
+CI / `.gitignore`) and no self-tests, benchmarks, `check`, `quality-record` or repository docs. After
+exporting, the script runs `build` / `build --check` / `doctor` in a clean environment. Full flow:
+[docs/release/README.md](docs/release/README.md).
+
 ## Docs
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
@@ -186,3 +207,11 @@ group count.
 - [references/memory-hygiene.md](references/memory-hygiene.md) — memory hygiene and archive policy
 - [references/sync-guide.md](references/sync-guide.md) — cross-editor / cross-machine sync
 - [references/harvest.md](references/harvest.md) — cold-start harvesting
+
+## License
+
+[MIT](LICENSE) © 2026 XueQiang &lt;brokensnow@163.com&gt;
+
+Commercial use, modification, redistribution, and closed-source integration are all allowed;
+keep the copyright and permission notice. Anti-impersonation is a trademark matter, not a
+license one.

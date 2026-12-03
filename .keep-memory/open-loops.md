@@ -11,9 +11,10 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 全部排期工作已交付并推送（远端 50080c3）；下一步待用户令：处理排期文档第六节未覆盖项（Node 18／POSIX CI、断电持久性、真实并发压测、宿主真机验证），或新需求（2026-12-03）
+- [ ] 发布准备二 ✅(0.0.111，交付物白名单收窄 157→112 + 组 195 + export-release 导出独立发布仓 + docs/release 文档；未提交) → 下一步待用户令：提交推送开发仓，或按其令导出发布仓并推送 GitHub（2026-12-03）
 
 ## 下一步
+- （接自焦点 2026-12-03）全部排期工作已交付并推送（远端 50080c3）；下一步待用户令：处理排期文档第六节未覆盖项（Node 18／POSIX CI、断电持久性、真实并发压测、宿主真机验证），或新需求
 - （接自焦点 2026-12-03）阶段一至五 + 0.0.108 复审修复 + 0.0.109 CR-019 低风险项均已完成并提交未推送（最新 c50d2ae）；下一步待用户令：推送 origin/master，或继续处理排期文档第六节未覆盖项（Node 18／POSIX CI、断电持久性、真实并发压测、宿主真机验证）
 - （接自焦点 2026-12-03）复审修复 ✅(0.0.108，74d5eb2，已提交未推送) → 阶段一至五与复审发现全部收口；待用户令：推送或继续新工作（依据 docs/plan/2026-12-02-code-review.md §5.5）
 - （接自焦点 2026-12-02）阶段五 ✅(0.0.107，178e7ba) → 计划一至五阶段全部完成；无阶段六，待 owner 决定发布/新审查（当前未推送）
@@ -89,7 +90,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.104（阶段二 CR-002／CR-005／CR-003 已验收，提交见 git log）；上一版本功能提交 a36b1fe 已推送 origin/master。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
+- 版本 0.0.111（发布准备二：交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓、docs/release 流程文档；上一版本 0.0.110 为 MIT 许可证与包元数据）。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）

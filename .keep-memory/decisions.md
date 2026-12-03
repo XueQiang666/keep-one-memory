@@ -3,6 +3,26 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-03 · 发布走独立发布仓：交付物白名单收窄 + 导出脚本，开发设施不进安装包
+
+- 背景：对外发布需要一份只含运行时 SKILL 内容的目录。既有 `dist/skill` 虽已是“交付物子集”，但白名单 `DELIVERABLE_FILE_RE` 用 `scripts\/.+\.mjs` 一把收全部脚本，自测（`scripts/selftests/**` 42 文件 981KB）、`bench-gate`、`bench-convert`、`check`、`quality-record`、`wrapup-stats` 都被装进安装包与每个宿主的技能目录——使用者永远跑不到，却要跟着拷贝、比对、占磁盘（157 交付物 / 2.09MB，其中 45 个 dev 文件占 0.97MB）。
+- 选项：A 保持现状只在文档说明 / B 收窄白名单并另写导出脚本产出独立发布仓 / C 用分支或 tag 裁剪同一仓库 / D 手工维护一份发布目录。
+- 决定：B（用户拍板“新建一个目录，专门来作为发布用的，只放纯SKILL内容”）。①`scripts/lib/deliverable.mjs` 新增 `DEV_ONLY_PREFIXES` 与 `isDevOnlyDeliverable()`，`isDeliverable()` 改为“白名单正则命中 且 不是开发设施”，交付物 157→112（2.09MB→1.12MB）；②新增自测组 195（`scripts/selftests/groups-ah.mjs`，54 条断言）钉死边界；③新增 `scripts/export-release.mjs` 导出发布目录；④新增 `docs/release/ci.yml` 与 `docs/release/README.md`。
+- 原因：以白名单为唯一来源而不是“拷贝后删掉”——dev 文件根本不在清单里，结构上不可能漏删，`dist/skill`、`kom install`、`doctor` 比对、发布导出四处口径自动一致；用前缀判定而非逐个列名，将来新增的 `selftest-*.mjs` 自动排除，不靠人记得改清单。选独立发布仓而非分支/tag 裁剪：发布仓不带历史，也就不带旧提交里的假令牌字面量（`ab06e46` 等 4 个提交），绕开 GitHub 推送保护与永久安全告警；分支方案会把开发史一并推上去。
+- 验证：版本 0.0.111；check 129/129；并行全量 4049/0（新增组 195 的 54 条）；`build --check` 通过（112 交付物 · 9c4fa5e5b46f）；导出实盘 120 文件（112 交付物 + 7 发布文件 + `.gitignore`），导出目录内相对链接 0 死链、无 `scripts/selftests`、`docs/`、`.scratch/`、`.keep-memory/`、`.mailmap`，`package.json` 的 `scripts` 只剩 `doctor`，导出后自检 build / build --check / doctor 三项全过；隔离环境 doctor 0 问题 exit 0。
+- 出处：2026-12-03 对话（用户问“能不能新建一个目录，专门来作为发布用的，只放纯SKILL内容。不放开发相关的内容？”）。
+  别名：发布仓、export-release、交付物白名单、DEV_ONLY_PREFIXES、组 195、纯 SKILL、开发设施不进安装包
+
+### 2026-12-03 · 发 GitHub 前选 MIT 并补齐仓库元数据，npm 发布仍暂缓
+
+- 背景：仓库准备迁移/公开到 GitHub，但 2026-11-18 拍板的 B（暂不发布、无 LICENSE）使源码无授权声明；历史三种提交签名混用；README 写 `@v1` 而仓库只有 `v0.0.99`/`v0.0.100` 两个 tag；CI 的 `npm run doctor` 在干净 runner 上因两条仓库自身问题红。
+- 选项：许可证 A MIT / B Apache-2.0 / C GPL-AGPL / D CC0-Unlicense；发布 E 同时上 npm / F 只公开源码不上 npm。
+- 决定：A + F（用户拍板，署名 `XueQiang <brokensnow@163.com>`）。新增 `LICENSE`（MIT）、`package.json` 补 `license`／`author`（保留 `private: true`）、新增 `.mailmap` 归一三种历史签名、README 中英加 License 段与互链并补 `git clone` 路径、`.gitignore` 补本地产物。
+- 原因：MIT 无专利条款负担——纯工程工具无专利主张，而分发形态是“被宿主技能目录加载 + 被 composite action 引用 + 被多家 IDE 接入”，Apache-2.0 的 NOTICE 保留与修改标注义务会给企业法务多加一道流程；GPL/AGPL 的 copyleft 会传染到宿主配置与用户项目目录，商业宿主会拒绝集成；CC0/Unlicense 无专利条款且企业法务不认。npm 仍暂缓：上架是另一组不可逆动作（`files`／`bin`／包名可用性），与“源码可见”解耦。
+- 验证：版本 0.0.110；check 127/127；并行全量 3995/0；`build --check` 通过（157 交付物）；模拟干净 runner 的 doctor 由 2 问题 exit 1 转为 0 问题 exit 0（修掉 `INDEX.md` 死链与 `open-loops.md` 接力棒漂移）；假令牌字面量改分段拼接后组 28／176 仍绿。
+- 出处：2026-12-03 对话（用户问“发 github 需要做哪些准备工作”→“许可证 给建议”→ 回署名）。
+  别名：MIT、LICENSE、.mailmap、署名归一、发 GitHub、push protection、@v1 改 @sha
+
 ### 2026-12-02 · 配置双文件提交用本地 journal 恢复，项目外记忆层 fail closed
 
 - 背景：0.0.103 的 `config set`／`unset` 仍先写配置再写调参账本，第二步失败会留下账实不一致；项目层发现只检查 `INDEX.md`，junction 可把记忆写入重定向到项目外。

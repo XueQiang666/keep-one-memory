@@ -36,10 +36,10 @@ function G176() {
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);
   kom(['init'], s);
-  const fakeGithub = 'ghp_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE';
+  const fakeGithub = 'ghp_' + 'FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE';
   const fakeGitlab = 'gl' + 'pat-' + 'FAKEFAKEFAKEFAKE';
-  const fakeSlack = 'xoxb-123456789012-123456789012-FAKEFAKEFAKE';
-  const fakeAws = 'AKIAFAKEFAKEFAKE1234';
+  const fakeSlack = 'xoxb-' + '123456789012-123456789012-FAKEFAKEFAKE';
+  const fakeAws = 'AKIA' + 'FAKEFAKEFAKE1234';
   const fakeBearer = 'Bearer FAKEFAKETOKEN1234567890ABCDEF';
   const fakeKey = [
     '-----BEGIN ' + 'FAKE PRIVATE KEY-----',

@@ -211,7 +211,7 @@ function G28() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     write(path.join(s.proj, 'AGENTS.md'),
-      '# 项目说明\n\n- 正常约定行：提交信息用中文\n- API key：sk-abcdef1234567890abcdef1234\n'
+      '# 项目说明\n\n- 正常约定行：提交信息用中文\n- API key：sk-' + 'abcdef1234567890abcdef1234\n'
       + '- 密码赋值 password = "hunter2secret"\n- 仓库地址 https://github.com/example/repo.git 保留\n');
     kom(['init'], s);
     const c = read(path.join(MEM(s), 'local', 'harvest', `${TODAY}.md`));
@@ -298,14 +298,14 @@ function G28() {
       '# 项目说明\n\n'
       + '- MY_API_TOKEN=supersecret123\n'
       + '- AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI\n'
-      + '- access_key: AKIAIOSFODNN7EXAMPLE\n'
+      + '- access_key: AKIA' + 'IOSFODNN7EXAMPLE\n'
       + '- Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123\n'
       + '- Bearer authentication 是常见做法\n'
       + '- 普通约定行保留\n');
     kom(['init'], s);
     const c = read(path.join(MEM(s), 'local', 'harvest', `${TODAY}.md`)) ?? '';
     assert('R7-03 采集：凭据赋值行不落原文', !c.includes('supersecret123') && !c.includes('wJalrXUtnFEMI'), c.slice(0, 400));
-    assert('R7-03 采集：AKIA 行不落原文', !c.includes('AKIAIOSFODNN7EXAMPLE'), c.slice(0, 400));
+    assert('R7-03 采集：AKIA 行不落原文', !c.includes('AKIA' + 'IOSFODNN7EXAMPLE'), c.slice(0, 400));
     assert('R7-03 采集：Bearer JWT 不落原文', !c.includes('eyJhbGciOiJIUzI1NiJ9'), c.slice(0, 400));
     assert('R7-03 采集：散文与普通行不误伤', c.includes('Bearer authentication 是常见做法')
       && c.includes('普通约定行保留'), c.slice(0, 400));

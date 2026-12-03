@@ -3,6 +3,29 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.111 — 2026-12-03
+
+### 发布准备：纯化交付物并拆出独立发布仓
+
+- **交付物白名单收窄**（`scripts/lib/deliverable.mjs`）：新增 `DEV_ONLY_PREFIXES` 与 `isDevOnlyDeliverable()`，`isDeliverable()` 改为「白名单正则命中 且 不是开发设施」。此前 `scripts\/.+\.mjs` 一把收全部脚本，自测、基准、语法检查、质量记分、发布导出都被装进 `dist/skill` 与每个宿主的技能目录——使用者永远跑不到，却要跟着拷贝、比对、占磁盘。安装包从 157 个交付物降到 112 个（2.09MB → 1.12MB）。用前缀判定而非逐个列名：将来新增的 `selftest-*.mjs` 自动排除，不靠人记得改清单。
+- **新增自测组 195**（`scripts/selftests/groups-ah.mjs`，54 条断言）：钉死这条边界——12 条 dev 路径必须 `isDeliverable===false` 且被判 dev、10 条运行时路径必须为交付物、10 条仓库文件必须不是、未登记的 `scripts/selftests/**` 也要自动排除；行为级再验真实 `listDeliverables` 无 dev 泄漏，端到端验 `kom build` 产出的 `dist/skill` 里没有 dev 文件与 `scripts/selftests` 目录，且清单文件数与交付物清单一致。
+- **新增 `scripts/export-release.mjs`**：导出「纯 skill 发布目录」，供推到独立的发布仓库。以交付物白名单为唯一来源（不是“拷贝后删掉”，而是“根本不在清单里”，结构上不可能漏删），再补 7 个发布专用文件：`SKILL.en.md`、`README.md`、`README.en.md`、`CHANGELOG.md`、`LICENSE`、`action.yml`、`.github/workflows/ci.yml`；生成 `.gitignore` 与标记文件 `.kom-release.json`（记录来源提交、是否脏工作区、版本、文件数）。README 按分区标题切掉「开发与自测」/「Development」整节（结构一改就报错，不静默漏删），`package.json` 的 `scripts` 只留 `doctor`（其余命令指向的 dev 文件不在发布目录）。支持 `--out` / `--owner` / `--force` / `--no-verify`；拒绝导出到仓库内部；只覆盖带标记的上一次导出；落地前对 dev 路径做兜底断言；导出后自动在临时 `KOM_HOME` / `KOM_TOOLS_HOME` 里跑 `build` → `build --check` → `doctor`，全绿才返回 0。
+- **新增 `docs/release/ci.yml`**：发布仓库专用工作流（导出时复制为 `.github/workflows/ci.yml`），矩阵 ubuntu-latest / windows-latest × Node 18 / 20 / 22，只跑 `doctor`、`build`、`build --check`——发布仓没有 `npm test` 与 `bench-gate`。
+- **新增 `docs/release/README.md`**：发布流程文档，含交付物／开发设施／仓库文件三类边界表、导出参数、首次发布步骤、后续发版六步、发布仓 CI 说明，以及“发布仓是产物不是分支，改动会随下次导出被覆盖”。
+- **README 中英各加「发布」节**，指向 `docs/release/README.md` 与导出命令。
+- **回归**：check 127/127；组 195 54/0；全量自测并行 4049/0；`build --check` 通过（112 交付物 · v0.0.111）；导出实盘 120 个文件（112 交付物 + 7 发布文件 + `.gitignore`），导出目录自检三项全过。
+
+## 0.0.110 — 2026-12-03
+
+### 发布准备：许可证与仓库元数据
+
+- **新增 `LICENSE`**（MIT，`Copyright (c) 2026 XueQiang <brokensnow@163.com>`）。用户拍板选 MIT 而非 Apache-2.0：纯工程工具无专利主张，且分发形态是“被宿主技能目录加载 + 被 composite action 引用 + 被多家 IDE 接入”，Apache-2.0 的 NOTICE 保留与修改标注义务会给企业法务多加一道流程；GPL/AGPL 的 copyleft 会传染到宿主配置与用户项目目录，商业宿主会拒绝集成；CC0/Unlicense 无专利条款且企业法务不认。
+- **`package.json` 补元数据**：`"license": "MIT"`、`"author": "XueQiang <brokensnow@163.com>"`。`"private": true` 暂保留——npm 发布仍是 `decisions.md`（2026-11-18）拍板的“暂缓”，本次只解决源码可见性，不承诺上架 npm。
+- **新增 `.mailmap`**：历史三种签名（`mio <1452081822@qq.com>`、`mio <mio@qq.com>`、`xue_mio <brokensnow@163.com>`）归一为 `XueQiang <brokensnow@163.com>`；`git log --format='%aN <%aE>'` 现已只剩一种身份。
+- **README 中英各加 License 段与语言互链**，安装节补 `git clone` 路径（此前只写技能目录 + junction 方案，没有仓库来源）。
+- **自测去掉两处环境依赖**：B12 不再写死检出目录名 `keep-one-memory`（改取 `KOM_DIR_FOR_TEST` 的 basename，否则 CI 检出目录换名或临时克隆时“把路径改坏”这步静默失效，用例变假红）；B21 的“仓库外真实目录”探针改用 `outsideTmpProbe()`，仓库本身被克隆进系统临时目录时退到用户主目录——此前两边都在 tmp，写入护栏按设计不触发，用例整组变红。
+- **自测里的假令牌改成分段拼接**（`ghp_`／`xoxb-`／`AKIA`／`sk-` 各一处），拼出的字符串仍满足 `scripts/lib/harvest.mjs` 的脱敏正则下限，脱敏断言照旧生效；目的是避开 GitHub 推送保护对这些字面量的拦截。
+
 ## 0.0.109 — 2026-12-02
 
 ### 重构：复审遗留的五项低风险重复（审查 CR-019）

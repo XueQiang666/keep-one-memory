@@ -19,8 +19,28 @@ import { samePath } from './project.mjs';
 export const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
 export const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|package\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
 
+// 开发与测试设施不进安装包。宿主装的是运行时，不是仓库的工地：
+// 自测、基准、语法检查、质量记分、发布导出都是「维护这个仓库」才需要的工具，
+// 使用者永远跑不到它们，却要跟着拷贝、跟着比对、跟着占磁盘。
+// 用前缀判定而不是逐个列名：将来新增一个 selftest-*.mjs 会自动排除，
+// 不会因为忘了登记而悄悄混进发布包（这条规则由自测组 195 守卫）。
+export const DEV_ONLY_PREFIXES = [
+  'scripts/selftests/',
+  'scripts/selftest',
+  'scripts/bench-gate.mjs',
+  'scripts/bench-convert.mjs',
+  'scripts/check.mjs',
+  'scripts/quality-record.mjs',
+  'scripts/wrapup-stats.mjs',
+  'scripts/export-release.mjs',
+];
+
+export function isDevOnlyDeliverable(rel) {
+  return DEV_ONLY_PREFIXES.some(p => rel === p || rel.startsWith(p));
+}
+
 export function isDeliverable(rel) {
-  return DELIVERABLE_FILE_RE.test(rel);
+  return DELIVERABLE_FILE_RE.test(rel) && !isDevOnlyDeliverable(rel);
 }
 
 // 目录清单：相对路径 → 内容哈希（前 12 位 md5）。

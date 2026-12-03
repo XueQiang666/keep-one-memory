@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
-  editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
+  editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs, outsideTmpProbe,
 } from '../selftest-harness.mjs';
 
 // ---------- 组 34：分支并发：切分支感知 / worktree 提示 / 登记册去重 / log union ----------
@@ -129,7 +129,7 @@ function G35() {
     // wire 护栏：KOM_HOME 指向临时目录而编辑器配置根是真实目录 → 拒写且真实文件零改动
     const s = sandbox();
     kom(['init', '--global'], s);
-    const tools = path.join(KOM_DIR_FOR_TEST, `.selftest-tools-never-written-${process.pid}`);
+    const tools = outsideTmpProbe(`.selftest-tools-never-written-${process.pid}`);
     const r = kom(['wire'], s, { home: s.home, tools });
     assert('wire 临时目录 home 拒写退出码 1', r.code === 1 && (r.out + r.err).includes('拒写'), r.out + r.err);
     assertIncludes('拒写文案点名测试环境变量出路', r.out + r.err, 'unset KOM_HOME');

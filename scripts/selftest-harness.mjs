@@ -101,6 +101,22 @@ export function write(p, content) {
   fs.writeFileSync(p, content, 'utf8');
 }
 
+// 路径是否落在系统临时目录内（与 scripts/lib/base.mjs 的 underTmp 同口径；夹具这里独立实现，
+// 不依赖被测代码，避免护栏写坏时连夹具一起失灵）。
+export function underTmpPath(p) {
+  const real = (q) => { try { return fs.realpathSync(q); } catch { return path.resolve(q); } };
+  const rel = path.relative(real(os.tmpdir()), real(p));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+// B21 写入护栏用例需要一个「不在临时目录内的真实目录」：home 在 tmp、tools 不在，护栏才触发。
+// 仓库在 tmp 外（正常开发、CI 检出目录）时用仓库旁的探针目录；仓库本身被克隆进 tmp 时退到
+// 用户主目录——否则两边都在 tmp，护栏按设计不触发，用例会变成环境依赖的假红。
+export function outsideTmpProbe(name) {
+  const beside = path.join(KOM_DIR_FOR_TEST, name);
+  return underTmpPath(beside) ? path.join(os.homedir(), name) : beside;
+}
+
 // Windows junction 用 rmdir，POSIX 目录符号链接用 unlink；只拆链接，不碰目标。
 export function removeLink(p) {
   try { fs.unlinkSync(p); } catch { try { fs.rmdirSync(p); } catch { /* 不存在 */ } }

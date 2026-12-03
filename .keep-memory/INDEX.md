@@ -27,6 +27,7 @@
 | `scripts/selftest.mjs` 等 | 自测体系（groups-a~x + harness + 注册表），npm test 多 worker |
 | `SKILL.md` / `SKILL.en.md` / `CHANGELOG.md` | 技能指令（frontmatter version 唯一版本源，中英同构）/ 逐版本历史 |
 | `action.yml`、`templates/`、`references/` | composite action / init 记忆模板 / 按需加载规则文档 |
+| `lib/deliverable.mjs`、`scripts/export-release.mjs`、`docs/release/` | 交付物白名单（`DEV_ONLY_PREFIXES` 排除开发设施，组 195 守护）/ 导出纯 SKILL 发布目录 / 发布流程文档与发布仓 CI 模板 |
 
 ## 常用命令
 
@@ -69,4 +70,4 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [深度审计](../.scratch/archive/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
 - [运行时可信度修复排期](../.scratch/archive/2026-11-24-00-runtime-trust-remediation-backlog.md) — RT-1–RT-6 纵向切片与依赖，待评审；先修散场证据与接力棒漂移
 - [0.0.84 复审缺陷修复排期](../.scratch/archive/2026-11-26-00-review-remediation-backlog.md) — R6 全部完成 0.0.89，T01 待 Ubuntu CI；reflect 拆分已落地 0.0.90
-- [0.0.92 实际使用缺陷修复排期](../.scratch/kom-defect-remediation/spec.md) — K-D01 doctor 汇总漏计、K-D02 tidy 条数口径、K-D03 登记册漂移对账；已完成
+- [0.0.92 实际使用缺陷修复排期](../.scratch/archive/2026-11-27-00-kom-defect-remediation.md) — K-D01 doctor 汇总漏计、K-D02 tidy 条数口径、K-D03 登记册漂移对账；已完成

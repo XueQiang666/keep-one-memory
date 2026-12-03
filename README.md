@@ -1,7 +1,12 @@
 # Keep One Memory（kom）
 
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/node-%E2%89%A518-brightgreen.svg)](https://nodejs.org/)
+
 跨编辑器 / 跨会话统一记忆的零依赖 Node 技能包。记忆全部是**编辑器无关的 Markdown 文件**：
 全局长期记忆放用户目录，项目记忆放仓库里，换编辑器、换机器、开新会话都能接上。
+
+英文版：[README.en.md](README.en.md)
 
 ## 环境要求
 
@@ -10,7 +15,13 @@
 
 ## 安装
 
-把本仓库作为 skill 放进编辑器或宿主的技能目录，目录名建议 `keep-one-memory`：
+先取到仓库（任选其一）：
+
+```bash
+git clone https://github.com/<owner>/keep-one-memory.git   # 发布后替换 <owner>
+```
+
+或直接把本目录放进编辑器或宿主的技能目录，目录名建议 `keep-one-memory`：
 
 ```text
 ~/.claude/skills/keep-one-memory      # Claude Code
@@ -175,13 +186,13 @@ CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹�
 内部设 `KOM_READ_ONLY=1`，并在 runner 没有全局层时自动建最小 stub——否则干净机器会被 `doctor` 误报成安装不完整：
 
 ```yaml
-- uses: <owner>/keep-one-memory@v1
+- uses: <owner>/keep-one-memory@<sha>
   with:
     command: doctor
 ```
 
 直接复制 [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) 到目标仓库即可；
-生产环境把 `@v1` 钉到 commit SHA（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
+`<owner>` 换成实际仓库属主，`<sha>` 用 40 位 commit SHA 钉死（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
 
 ## 同步与隐私
 
@@ -203,6 +214,19 @@ npm run doctor       # 部署与安装一致性体检
 自测全程在系统临时目录沙箱进行（独立的 `KOM_HOME` / `KOM_TOOLS_HOME`），不触碰真实配置；
 分组注册要求组号从 1 连续，不依赖硬编码组数。
 
+## 发布
+
+本仓库同时是开发工地：`docs/`、`.scratch/`、`.keep-memory/`、`research/` 与自测脚本都在这里，
+使用者不需要。对外发布的是另一个只含运行时内容的仓库：
+
+```bash
+node scripts/export-release.mjs --out ../keep-one-memory-release --owner <你的 GitHub 账号>
+```
+
+导出目录带 120 个文件（112 个交付物 + README / CHANGELOG / LICENSE / action.yml / CI / `.gitignore`），
+不含自测、基准、`check`、`quality-record` 与任何仓库文档；导出后脚本自动在干净环境跑
+`build` / `build --check` / `doctor` 自检。完整流程见 [docs/release/README.md](docs/release/README.md)。
+
 ## 文档
 
 - [SKILL.md](SKILL.md) — 技能入口、三条工作流与铁律
@@ -214,3 +238,10 @@ npm run doctor       # 部署与安装一致性体检
 - [references/memory-hygiene.md](references/memory-hygiene.md) — 记忆卫生与归档口径
 - [references/sync-guide.md](references/sync-guide.md) — 跨编辑器 / 跨机器同步
 - [references/harvest.md](references/harvest.md) — 冷启动采集
+
+## 许可证
+
+[MIT](LICENSE) © 2026 XueQiang &lt;brokensnow@163.com&gt;
+
+允许商用、修改、再分发与闭源集成；保留版权声明与许可声明即可。防冒名靠商标，不靠许可证。
+

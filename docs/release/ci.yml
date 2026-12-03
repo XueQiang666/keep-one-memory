@@ -1,0 +1,43 @@
+# 发布仓库的 CI（由 scripts/export-release.mjs 复制为发布仓库的 .github/workflows/ci.yml）
+#
+# 与开发仓库 CI 的差别：发布仓库里没有自测、基准、语法检查脚本（它们在交付物白名单外），
+# 所以这里只跑「装得上、装得对」三件事——全局层 stub、部署体检、标准安装包可构建且与源码一致。
+# 动作按 SHA 钉死：tag 可被移动，供应链攻击最爱这一点。
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [18, 20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642cc1e84afbd3f7d5fe67b # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+      # 干净 runner 没有用户全局层；不建 stub 的话 doctor 会把「干净机器」误报成安装不完整。
+      # 这里不跑 wire：临时 KOM_HOME 写真实编辑器配置会被安全护栏拒收。
+      - name: 初始化 CI 全局层
+        run: node -e "const fs=require('fs'),p=process.env.KOM_HOME;fs.mkdirSync(p,{recursive:true});for(const f of ['profile.md','coding-style.md','toolchain.md','projects.md'])fs.writeFileSync(p+'/'+f,'# '+f+'\n')"
+        env:
+          KOM_HOME: ${{ github.workspace }}/.ci-kom-home
+      - name: 部署体检
+        run: node scripts/kom.mjs doctor
+        env:
+          KOM_HOME: ${{ github.workspace }}/.ci-kom-home
+      - name: 构建标准安装包
+        run: node scripts/kom.mjs build
+      # 发布仓库本身就是「纯 skill 内容」：构建产出的文件数应与交付物一致，
+      # 少一个说明有文件漏进发布目录，多一个说明混进了非交付物。
+      - name: 安装包与源码一致
+        run: node scripts/kom.mjs build --check

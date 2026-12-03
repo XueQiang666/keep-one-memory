@@ -1,0 +1,119 @@
+// groups-ah.mjs — 2026-12-03 发布准备（组 195）：开发设施不进安装包
+// 背景：以前 scripts/ 下一把收全部 .mjs，自测、基准、语法检查、质量记分、发布导出都被装进
+// dist/skill 与每个宿主的技能目录——使用者永远跑不到它们，却要跟着拷贝、比对、占磁盘。
+// 白名单收窄后「哪一份算交付物」只有一个答案；这组把它钉死，防止将来新增的 dev 脚本悄悄混进去。
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+import { KOM_DIR_FOR_TEST, assert, group, kom, read, sandbox } from '../selftest-harness.mjs';
+
+const DELIVERABLE_URL = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'deliverable.mjs')).href;
+
+// 开发设施：维护这个仓库才需要，使用者跑不到
+const DEV_PATHS = [
+  'scripts/selftests/groups-a.mjs',
+  'scripts/selftests/groups-ah.mjs',
+  'scripts/selftests/fixtures/anything.mjs',
+  'scripts/selftest.mjs',
+  'scripts/selftest-harness.mjs',
+  'scripts/selftest-groups.mjs',
+  'scripts/bench-gate.mjs',
+  'scripts/bench-convert.mjs',
+  'scripts/check.mjs',
+  'scripts/quality-record.mjs',
+  'scripts/wrapup-stats.mjs',
+  'scripts/export-release.mjs',
+];
+
+// 运行时：宿主与使用者真正会调用的部分
+const RUNTIME_PATHS = [
+  'SKILL.md',
+  'config.defaults.json',
+  'package.json',
+  'scripts/kom.mjs',
+  'scripts/lib/base.mjs',
+  'scripts/lib/build-skill.mjs',
+  'scripts/lib/deliverable.mjs',
+  'references/command-reference.md',
+  'templates/project/INDEX.md',
+  'templates/github/kom-memory-check.yml',
+];
+
+// 仓库文件：从来就不算交付物
+const REPO_PATHS = [
+  'README.md',
+  'README.en.md',
+  'CHANGELOG.md',
+  'LICENSE',
+  '.mailmap',
+  'action.yml',
+  'docs/quality/history.jsonl',
+  '.scratch/archive/x.md',
+  '.keep-memory/INDEX.md',
+  'research/whatever.md',
+];
+
+function runModule(s, code) {
+  return spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: s.proj,
+    encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools },
+  });
+}
+
+function G195() {
+  group('发布准备：开发设施不进安装包');
+
+  const s = sandbox({ git: true });
+
+  // ① 纯函数口径：dev 前缀判定的行为边界（逐个路径，而不是只看总数）
+  const mod = runModule(s, `const m = await import(${JSON.stringify(DELIVERABLE_URL)});`
+    + `const dev = ${JSON.stringify(DEV_PATHS)}; const run = ${JSON.stringify(RUNTIME_PATHS)}; const repo = ${JSON.stringify(REPO_PATHS)};`
+    + `console.log(JSON.stringify({ dev: dev.map(r => [r, m.isDeliverable(r), m.isDevOnlyDeliverable(r)]),`
+    + ` run: run.map(r => [r, m.isDeliverable(r)]), repo: repo.map(r => [r, m.isDeliverable(r)]) }));`);
+  assert('195 白名单模块可加载', mod.status === 0, mod.stderr);
+  const parsed = JSON.parse(mod.stdout);
+
+  for (const [rel, isDel, isDev] of parsed.dev) {
+    assert(`195 dev 不是交付物：${rel}`, isDel === false, String(isDel));
+    assert(`195 dev 被前缀判定认出：${rel}`, isDev === true, String(isDev));
+  }
+  for (const [rel, isDel] of parsed.run) assert(`195 运行时是交付物：${rel}`, isDel === true, String(isDel));
+  for (const [rel, isDel] of parsed.repo) assert(`195 仓库文件不是交付物：${rel}`, isDel === false, String(isDel));
+
+  // ② 前缀判定而非逐个列名：将来新增的 selftests/ 文件必须自动排除
+  assert('195 未登记的 selftests 文件也排除',
+    parsed.dev.some(([rel, , isDev]) => rel === 'scripts/selftests/fixtures/anything.mjs' && isDev === true),
+    '未登记路径没被判成 dev');
+
+  // ③ 行为级：仓库里真实的交付物清单不含任何 dev 路径
+  const listed = runModule(s, `const m = await import(${JSON.stringify(DELIVERABLE_URL)});`
+    + `console.log(JSON.stringify(m.listDeliverables(${JSON.stringify(KOM_DIR_FOR_TEST)})));`);
+  assert('195 清单模块可加载', listed.status === 0, listed.stderr);
+  const files = JSON.parse(listed.stdout);
+  const leaked = files.filter(rel => rel.startsWith('scripts/selftests/') || rel.startsWith('scripts/selftest')
+    || ['scripts/bench-gate.mjs', 'scripts/bench-convert.mjs', 'scripts/check.mjs',
+      'scripts/quality-record.mjs', 'scripts/wrapup-stats.mjs', 'scripts/export-release.mjs'].includes(rel));
+  assert('195 仓库交付物清单不含 dev 文件', leaked.length === 0, leaked.slice(0, 5).join('、'));
+  assert('195 清单含运行时入口', files.includes('scripts/kom.mjs'), '');
+  assert('195 清单不含仓库文档',
+    !files.includes('README.md') && !files.includes('CHANGELOG.md') && !files.some(r => r.startsWith('docs/')), '');
+
+  // ④ 端到端：构建出的安装包里也没有 dev 文件（dist 是宿主要装的那一份）
+  const env = { KOM_DIST_DIR: path.join(s.dir, 'dist') };
+  const built = kom(['build'], s, { env });
+  assert('195 构建成功', built.code === 0, built.out + built.err);
+  const distSkill = path.join(env.KOM_DIST_DIR, 'skill');
+  const devInDist = DEV_PATHS.filter(rel => fs.existsSync(path.join(distSkill, ...rel.split('/'))));
+  assert('195 安装包不含 dev 文件', devInDist.length === 0, devInDist.slice(0, 5).join('、'));
+  assert('195 安装包不含 selftests 目录', !fs.existsSync(path.join(distSkill, 'scripts', 'selftests')), '');
+  const meta = JSON.parse(read(path.join(env.KOM_DIST_DIR, 'skill.manifest.json')) || 'null');
+  assert('195 清单文件数与交付物清单一致', !!meta && meta.count === files.length,
+    `${meta && meta.count} vs ${files.length}`);
+}
+
+export const groups = [
+  { n: 195, fn: G195 },
+];

@@ -7,8 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { MEM, TODAY, assert, group, kom, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, group, kom, sandbox, write } from '../selftest-harness.mjs';
 import { tomlDropBlocks } from '../lib/hooks-toml.mjs';
+
+// 本体目录名不能写死：CI 检出目录、临时克隆、换名副本各不相同，写死 'keep-one-memory'
+// 会让「把路径改坏」这步在别的目录名下静默失效，B12 于是变成环境依赖的假红。
+const KOM_DIR_NAME = path.basename(KOM_DIR_FOR_TEST);
 
 function projectSandbox() {
   const s = sandbox({ git: true });
@@ -182,7 +186,7 @@ function G110() {
     const p = path.join(s.tools, '.codebuddy', 'settings.json');
     kom(['hook', 'install'], s);
     const j = JSON.parse(fs.readFileSync(p, 'utf8'));
-    j.hooks.SessionStart[0].hooks[0].command = j.hooks.SessionStart[0].hooks[0].command.replace(/keep-one-memory/g, 'old-repo');
+    j.hooks.SessionStart[0].hooks[0].command = j.hooks.SessionStart[0].hooks[0].command.replace(new RegExp(KOM_DIR_NAME, 'g'), 'old-repo');
     write(p, JSON.stringify(j));
     const r = kom(['hook', 'status'], s);
     assert('B12 status 对失效路径报红且退出码非 0',
