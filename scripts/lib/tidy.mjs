@@ -36,17 +36,20 @@ export const tidyDays = (proj) => cfgInt(proj, 'tidy.days');
 // 仍未推进」。过期条目不进归档，移入 open-loops 内的「## 已过期的下一步」历史分区：
 // 原文保留、可捞回，但不再进入开场注入的「下一步」计数。
 export const intentDueDays = (proj) => cfgInt(proj, 'tidy.intentDueDays');
-const DUE_MARK_RE = /\(due:(\d{4}-\d{2}-\d{2})\)/;
-const TRAIL_DATE_RE = /（(\d{4}-\d{2}-\d{2})）\s*$/;
+const DUE_MARK_RE = /[（(]\s*due\s*[:：]\s*(\d{4}-\d{2}-\d{2})\s*[）)]/;
+// 只认「接自焦点」前缀的日期：那是 tidy 自己写的换防快照，日期语义明确（= 换防日）。
+// 裸的行尾日期（「（2026-11-20）」）不收——它可能来自参考资料、来源、验收记录，
+// 当成意图日期会在 7 天后把活条目静默搬进「已过期的下一步」，且归因还是错的。
+const SNAPSHOT_DATE_RE = /（接自焦点\s*(\d{4}-\d{2}-\d{2})/;
 const EXPIRED_MARK_RE = /\[已过期\s*\d{4}-\d{2}-\d{2}\]/;
 
-// 条目到期日：显式 (due:YYYY-MM-DD) 优先；否则取条目自带的日期 + 缓冲天数；
-// 两样都没有返回 null——无日期条目机械不可判，交给语义收敛。
+// 条目到期日：显式 (due:YYYY-MM-DD) 优先；其次「接自焦点」快照的换防日 + 缓冲天数；
+// 两样都没有返回 null——无明确意图日期的条目机械不可判，交给语义收敛，不猜。
 export function intentDueOf(line, days) {
   const t = String(line);
   const explicit = t.match(DUE_MARK_RE);
   if (explicit) return explicit[1];
-  const d = t.match(TRAIL_DATE_RE) || t.match(/（接自焦点\s*(\d{4}-\d{2}-\d{2})/);
+  const d = t.match(SNAPSHOT_DATE_RE);
   if (!d) return null;
   return todayStr(new Date(Date.parse(`${d[1]}T00:00:00`) + days * DAY_MS));
 }
@@ -628,7 +631,7 @@ export function cmdTidy(args) {
     // 写前对账：tidy 会搬走内容并刷新基线，必须先确认记忆层没有在读取后被改过；
     // 否则外部改动会被「瘦身成功」顺手消费，后续写命令再也看不到冲突。
     // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
-    assertVersionForWrite(proj);
+    assertVersionForWrite(proj, args?.options?.['if-ver'], { canForce: args?.canForce });
   }
   // 并行对撞阻断：只在「强信号」时拒写——另一 kom 进程仍在跑，或接力棒的刷新无法由本地
   // 写者登记解释（跨机器同步落地 / 外部直改）。本地写者能解释的（多半是本会话刚跑的

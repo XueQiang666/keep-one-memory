@@ -62,6 +62,12 @@ export const BATCH_SWITCHES = {
 };
 
 export function assertSwitches(cmd, args, rule) {
+  // 记录当前命令与「它是否接受 --if-ver」：CAS 拒写文案要据此决定给不给「带当前指纹强写」的
+  // 建议。给一个本命令用不上的开关名比不给更糟——用户照做会撞上「开关 --if-ver 不适用于 tidy」，
+  // 而真正该做的是 kom recall 重读。单点在这里，所有命令（含 batch 子命令）都经过本函数。
+  args.cmd = cmd;
+  // 未登记命令（rule 缺失）不假设「不支持」：保守沿用旧行为，避免剥夺它本来可用的强写路径。
+  args.canForce = !rule || !Array.isArray(rule.options) ? true : rule.options.includes('if-ver');
   if (!rule) return;
   const allowed = new Set([...rule.options, ...rule.flags]);
   const extra = [...Object.keys(args.options), ...Object.keys(args.flags)].filter(k => !allowed.has(k));

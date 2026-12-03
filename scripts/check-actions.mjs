@@ -23,7 +23,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// `--root <dir>`：在别的仓库/沙箱里跑同一套校验（自测需要可注入的根，否则只能对着本仓
+// 的真实工作流断言，既测不了引号形态也改不了夹具）。
+function resolveRoot(argv) {
+  const i = argv.indexOf('--root');
+  if (i < 0) return DEFAULT_ROOT;
+  const v = argv[i + 1];
+  if (v === undefined || !v.trim() || v.startsWith('--')) {
+    console.error('✗ --root 需要一个目录');
+    process.exit(1);
+  }
+  return path.resolve(v);
+}
+const ROOT = resolveRoot(process.argv.slice(2));
 const LOCK = path.join(ROOT, '.github', 'actions-lock.json');
 const SHA_RE = /^[0-9a-f]{40}$/;
 
@@ -57,11 +70,16 @@ function readLock() {
 }
 
 // 只认 `uses: owner/repo@ref`；`./local-action` 与 docker:// 不参与。
+// YAML 允许给值加引号（`uses: "actions/checkout@<sha>"`），不认引号会让该 action 整条漏出
+// 校验面——校验器自己漏检比被校验的错更危险，所以引号两种都收。ref 遇到空白/引号/`#` 即止，
+// 行尾注释不会被算进 SHA（否则会被误报成「未钉 40 位」）。
+// 行首注释（`# uses: ...`）由 `^\s*(?:-\s*)?uses:` 天然排除：`#` 不在允许前缀内。
+const USES_RE = /^\s*(?:-\s*)?uses:\s*["']?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([^"'\s#]+)["']?/gm;
+
 function pinsIn(file) {
   const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const hits = [];
-  const re = /^\s*(?:-\s*)?uses:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@(\S+)/gm;
-  for (const m of text.matchAll(re)) hits.push({ file, action: m[1], ref: m[2] });
+  for (const m of text.matchAll(USES_RE)) hits.push({ file, action: m[1], ref: m[2] });
   return hits;
 }
 

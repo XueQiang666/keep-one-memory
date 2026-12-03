@@ -243,7 +243,7 @@ export function runProjectReflect(proj, args) {
   if (apply) {
     // 写路径：与 focus/log 同一写锁 + 写前对账契约（非本机 lastver 先过 host 闸，F-03）
     lockForCommand(proj.memDir, 'reflect');
-    assertVersionForWrite(proj, args.options['if-ver']);
+    assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
   }
   const scan = {
     dup: newScanBucket(), stale: newScanBucket(), missing: newScanBucket(), miss: newScanBucket(),

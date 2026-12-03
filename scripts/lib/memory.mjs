@@ -441,7 +441,9 @@ export function parallelSessionSuspected(proj) {
 // expected 缺席时由调用方兜底 last-read 指纹（readLastVer），所以这里的 expected 可能来自
 // 落盘的读侧记录。拒写文案按成因分流：分支变了 = 检出替换，重读即可（git log -p 回放不到——
 // 变化根本不在当前分支历史里）；分支没变才是并行写入路径（回放 + 显式强写）
-export function assertVersion(proj, expected) {
+// canForce：当前命令是否接受 --if-ver。false 时（如 tidy）不得建议「带指纹强写」——
+// 那条建议会立刻撞上「开关不适用于本命令」，把用户引到死路上；改给唯一可行的路径。
+export function assertVersion(proj, expected, { canForce = true } = {}) {
   // 空串/空白一律视为「未提供」：--if-ver= 由调用方用 last-read 兜底；这里再兜一次，
   // 防止空白值被当成期望指纹而静默跳过校验（写保护无声失效）
   const want = String(expected || '').trim();
@@ -455,15 +457,18 @@ export function assertVersion(proj, expected) {
   if (cur.ver !== want) {
     const lastBranch = readLastBranch(proj);
     const curBranch = proj ? gitBranch(proj.root) : null;
+    const forceHint = canForce
+      ? `确认要按当前内容强写，带指纹：--if-ver ${cur.ver}`
+      : `本条命令不接受 --if-ver 强写：按上面的 recall 路径重读后重跑即可`;
     if (lastBranch && curBranch && lastBranch !== curBranch) {
       throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——分支从 ${lastBranch} 切到了 ${curBranch}，`
         + `差异来自 git 检出而非并行写入：直接 kom recall 重读即可（缺省指纹随之刷新），无需回放提交；`
-        + `确认要在 ${curBranch} 上按当前内容强写，带指纹：--if-ver ${cur.ver}`);
+        + forceHint);
     }
     throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——记忆层在你读取后被改过`
       + `（并行会话、另一台机器同步落地、或对记忆文件的直接编辑）：`
       + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
-      + `确认无冲突要强写，带当前指纹：--if-ver ${cur.ver}`);
+      + forceHint);
   }
 }
 
@@ -471,20 +476,23 @@ export function assertVersion(proj, expected) {
 // 缺省（last-read）对账先过「非本机自续」闸（F-03）——lastver 由另一台机器落盘时直接拒写：
 // 云盘同步回灌后他机的「写后自续」会把指纹喂平（expected == current），单靠指纹比对是 fail-open。
 // host 缺失（旧版本点文件 / 首次落盘前）按本机处理，保持向后兼容。
-export function assertVersionForWrite(proj, explicitVer) {
+export function assertVersionForWrite(proj, explicitVer, opts = {}) {
   assertMemDirInsideRoot(proj.root, proj.memDir);
   const want = String(explicitVer || '').trim();
   if (!want) {
     const info = readLastVerInfo(proj);
     if (info && info.host && info.host !== os.hostname()) {
+      const forceHint = opts.canForce === false
+        ? `本条命令不接受 --if-ver 强写：按上面的 recall 路径重读后重跑即可`
+        : `或确认无冲突时带显式 --if-ver <指纹> 强写`;
       throw invariantError(`缺省对账拒绝写入：last-read 指纹由另一台机器（${info.host}）落盘——`
         + `云盘同步回灌后他机的写后自续会把指纹喂平，指纹比对拦不住这类改动：`
         + `先 kom recall 重读本机记忆（缺省指纹随之刷新为本机落盘，自愈），`
-        + `或确认无冲突时带显式 --if-ver <指纹> 强写`);
+        + forceHint);
     }
-    return assertVersion(proj, info ? info.ver : '');
+    return assertVersion(proj, info ? info.ver : '', opts);
   }
-  return assertVersion(proj, want);
+  return assertVersion(proj, want, opts);
 }
 
 export function cmdMemver() {

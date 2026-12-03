@@ -329,7 +329,12 @@ export function findExperienceCandidates(proj, scan = null) {
     }
     return parts.join('\n');
   })();
-  const collected = normalize(expText);
+  // 收录判定按「词元」而非子串：`includes` 会让 `prefs` 命中 `prefs.mjs` 的收录，
+  // 把同名短标识符永久判成「已收录」。经验正文里 token 两侧多是中文（无空格），
+  // 所以用「非 token 字符」切分（中文即分隔符），而不是按空白切。
+  const collected = new Set(
+    normalize(expText).split(/[^a-z0-9_.-]+/).filter(Boolean),
+  );
 
   const map = new Map(); // token(lower) -> { token, dates:Set, evidence:[{day,text}] }
   let scanned = 0;
@@ -356,7 +361,9 @@ export function findExperienceCandidates(proj, scan = null) {
       if (!tokens.size) return;
       scanned++;
       for (const t of tokens) {
-        if (collected.includes(normalize(t))) return;
+        // 已收录只跳过这一个 token，不能 return：同一行里常并列多个标识符，
+        // 提前退出会把「已收录一个」放大成「整行的新信号全丢」。
+        if (collected.has(normalize(t))) continue;
         const key = t.toLowerCase();
         if (!map.has(key)) map.set(key, { token: t, dates: new Set(), evidence: [] });
         const e = map.get(key);

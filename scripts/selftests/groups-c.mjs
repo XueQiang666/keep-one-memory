@@ -592,12 +592,14 @@ function G32() {
       '> 最后更新：2026-01-01', '',
       '## 当前焦点', '', '- [ ] 当前事项', '',
       '## 下一步', '',
-      `- 普通旧条目（${DAYS_AGO(10)}）`,
+      `- 普通旧条目 (due:${DAYS_AGO(10)})`,
       '  - 旧条目的缩进子行',
       `- 显式到期条目 (due:${DAYS_AGO(1)})（${TODAY}）`,
       `- 新鲜条目（${TODAY}）`,
-      `- 待拍板：等用户裁决（${DAYS_AGO(30)}）`,
+      `- 待拍板：等用户裁决 (due:${DAYS_AGO(30)})`,
       '- 无日期条目不动',
+      // 裸行尾日期不是意图日期（审计修复）：参考资料/来源日期不能被当成到期信号
+      `- 裸日期条目（${DAYS_AGO(10)}）`,
       '', '## 悬而未决', '', '## 备注 / 现场状态', '',
     ].join('\n');
     const s = tidySandbox(baton);
@@ -614,6 +616,7 @@ function G32() {
     assert('HM-01 新鲜条目留在下一步', nextSec.includes('新鲜条目'), nextSec);
     assert('HM-01 活环过期仍保留', nextSec.includes('待拍板：等用户裁决'), nextSec);
     assert('HM-01 无日期条目不动', nextSec.includes('无日期条目不动'), nextSec);
+    assert('HM-01 裸行尾日期不再判过期', nextSec.includes('裸日期条目'), nextSec);
     assert('HM-01 缩进子行随父移动', expiredSec.includes('旧条目的缩进子行'), expiredSec);
     const marks = (loops.match(/\[已过期 /g) || []).length;
     const r2 = kom(['tidy'], s);

@@ -488,7 +488,7 @@ export function cmdConfig(args) {
     // 指纹随之回到崩溃前读侧看到的那一版——「读→崩→重试」因此不必强制重读，与 CR-005 的承诺一致。
     recoverConfigTransaction(proj);
     // 走写侧入口：非本机落盘的 lastver（云盘回灌）先过 host 闸（F-03）
-    assertVersionForWrite(proj, args.options['if-ver']);
+    assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
     const key = resolveKey(def, rest[0]);
     if (rest.length < 2) throw userError(`kom config set ${key} <值> --basis "<依据指标>"`);
     const r = setParam(proj, key, rest[1], args.options.basis);
@@ -502,7 +502,7 @@ export function cmdConfig(args) {
     const proj = requireProject();
     lockForCommand(proj.memDir, 'config');
     recoverConfigTransaction(proj); // 与 set 同序：先恢复半状态，再 CAS
-    assertVersionForWrite(proj, args.options['if-ver']);
+    assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
     const key = resolveKey(def, rest[0]);
     const r = unsetParam(proj, key, args.options.basis);
     if (!r.changed) {

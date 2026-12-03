@@ -40,10 +40,12 @@ import { groups as groupsAH } from './selftests/groups-ah.mjs';
 import { groups as groupsAI } from './selftests/groups-ai.mjs';
 import { groups as groupsAJ } from './selftests/groups-aj.mjs';
 import { groups as groupsAK } from './selftests/groups-ak.mjs';
+import { groups as groupsAL } from './selftests/groups-al.mjs';
+import { groups as groupsAM } from './selftests/groups-am.mjs';
 
 export const GROUPS = [
   ...groupsA, ...groupsB, ...groupsC, ...groupsC1, ...groupsD, ...groupsE, ...groupsF,
   ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK, ...groupsL,
   ...groupsM, ...groupsN, ...groupsO, ...groupsP, ...groupsQ, ...groupsR,
-  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ, ...groupsAA, ...groupsAB, ...groupsAC, ...groupsAD, ...groupsAE, ...groupsAF, ...groupsAG, ...groupsAH, ...groupsAI, ...groupsAJ, ...groupsAK,
+  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ, ...groupsAA, ...groupsAB, ...groupsAC, ...groupsAD, ...groupsAE, ...groupsAF, ...groupsAG, ...groupsAH, ...groupsAI, ...groupsAJ, ...groupsAK, ...groupsAL, ...groupsAM,
 ].sort((a, b) => a.n - b.n);
