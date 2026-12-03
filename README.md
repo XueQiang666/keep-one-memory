@@ -18,7 +18,7 @@
 先取到仓库（任选其一）：
 
 ```bash
-git clone https://github.com/<owner>/keep-one-memory.git   # 发布后替换 <owner>
+git clone https://github.com/<owner>/keep-one-memory.git   # 也可换成你自己的 fork 地址
 ```
 
 或直接把本目录放进编辑器或宿主的技能目录，目录名建议 `keep-one-memory`：

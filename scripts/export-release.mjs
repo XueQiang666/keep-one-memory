@@ -113,8 +113,19 @@ function transformPackageJson(text) {
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 
+// --owner 只该替换“引用位”，不该把旁边的说明文字一起改歪。说明句里提到 <owner> 的那半句
+// 在替换后就成了废话（“把某账号换成实际属主”），所以先整段摘掉再替换。
+const OWNER_HINT_PATTERNS = [
+  [/`<owner>` 换成实际仓库属主，/g, ''],
+  [/Replace `<owner>` with the actual repository owner and /g, 'Replace '],
+  [/把 <owner> 换成托管本仓库的账号\/组织。/g, '把 `<sha>` 换成该版本的 40 位 commit SHA。'],
+];
+
 function applyOwner(text, owner) {
-  return owner ? text.split('<owner>').join(owner) : text;
+  if (!owner) return text;
+  let out = text;
+  for (const [re, to] of OWNER_HINT_PATTERNS) out = out.replace(re, to);
+  return out.split('<owner>').join(owner);
 }
 
 function main() {
