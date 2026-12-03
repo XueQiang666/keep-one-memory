@@ -47,6 +47,24 @@
       "label": "漏检账本回看窗口（天）",
       "why": "与「同一漏检 30 天内不重复」的复发率口径同源"
     },
+    "reflect.expCandidateDays": {
+      "value": 30,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "待沉淀经验候选回看窗口（天）",
+      "why": "同一问题在一个月内反复出现才值得沉淀成经验；更老的单次踩坑留在日志里按需检索"
+    },
+    "reflect.expMinDays": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 2,
+      "max": 30,
+      "label": "待沉淀经验候选的最小出现天数",
+      "why": "至少跨两个日期重复才说明是可复用问题；单次出现只是事故记录，不是经验"
+    },
     "reflect.replayTopK": {
       "value": 5,
       "type": "int",
@@ -326,6 +344,15 @@
       "label": "「待跟进」桩降级天数",
       "why": "桩不匹配任何转存形态会永驻棒上，14 天窗口后机械兜底"
     },
+    "tidy.intentDueDays": {
+      "value": 7,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "「下一步」意图默认到期天数",
+      "why": "超过一周未推进的下一步大概率已失效；按条目日期推导，显式 (due:YYYY-MM-DD) 优先；含待验收/待拍板的活环不移"
+    },
     "reflect.stopwords": {
       "value": [
         "the", "and", "for", "with", "this", "that", "from", "not", "are", "was", "have", "has", "had",
@@ -416,8 +443,8 @@
       "type": "string-list",
       "scope": "project",
       "allowEmpty": true,
-      "label": "接力棒漂移检查的关闭项",
-      "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone），其余项目不受影响；空列表 = 全开"
+      "label": "接力棒漂移/锚点检查的关闭项",
+      "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone / batch / anchors），其余项目不受影响；空列表 = 全开"
     }
   },
   "fixed": [

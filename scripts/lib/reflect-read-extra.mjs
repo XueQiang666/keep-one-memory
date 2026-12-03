@@ -13,7 +13,8 @@ import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, toda
 import { projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
-import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits, supersedesTargets, unitFingerprint } from './markdown.mjs';
+import { normalize } from './normalize.mjs';
+import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits, sectionBounds, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
 
 // ---------- 反思候选检测（确定性子集）----------
@@ -291,6 +292,86 @@ export function findMissingTerms(proj, scan = null) {
     terms: out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term)).slice(0, cap),
     learnedSkipped,
   };
+}
+
+// ---------- 待沉淀经验候选（HM-03）----------
+// 同一标识符在 ≥ expMinDays 个不同日期的「结论 / 踩坑」里重复出现，且 conventions 的
+// 「经验 / 反模式」分区尚未收录 → 列候选。只报告不写入：经验条目需要「适用/做法/边界/置信度」
+// 四段语义，机械写只会造噪音（与 assertions 第三态同一纪律：不知道内容就不落盘）。
+// 标识符只认反引号里的文件名/字段/模块与裸错误码：普通英文词不进城（否则全是「test」「build」）。
+const EXP_TOKEN_RE = /^[A-Za-z][A-Za-z0-9_.-]{2,}$/;
+const expTokenWorthy = (v) => EXP_TOKEN_RE.test(v) && (/[._-]/.test(v) || /[A-Z]/.test(v.slice(1)) || /^E[A-Z]+$/.test(v));
+
+export function findExperienceCandidates(proj, scan = null) {
+  const logDir = path.join(proj.memDir, 'log');
+  const days = cfgInt(proj, 'reflect.expCandidateDays');
+  const minDays = cfgInt(proj, 'reflect.expMinDays');
+  const cap = 10;
+  let files = [];
+  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return { total: 0, items: [] }; }
+  const today = todayStr();
+  const recent = files.filter(f => daysBetween(f.slice(0, 10), today) <= days);
+  if (scan) scan.files = recent.length;
+
+  // 已收录判定与提取同尺：经验分区正文做归一化后包含该 token 即算收录。
+  // 同名分区可能不止一个（模板样例 + 后来追加），逐段收集，只认第一个会漏判。
+  const conv = readText(path.join(proj.memDir, 'conventions.md'));
+  const expText = (() => {
+    if (!conv) return '';
+    const lines = conv.split(/\r?\n/);
+    const parts = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^##\s*经验/.test(lines[i])) continue;
+      const sec = sectionBounds(lines.slice(i), /^##\s*经验/);
+      if (!sec) continue;
+      parts.push(lines.slice(i + sec.start, i + sec.end).join('\n'));
+      i += Math.max(sec.end - 1, 0);
+    }
+    return parts.join('\n');
+  })();
+  const collected = normalize(expText);
+
+  const map = new Map(); // token(lower) -> { token, dates:Set, evidence:[{day,text}] }
+  let scanned = 0;
+  for (const f of recent) {
+    const md = readText(path.join(logDir, f));
+    if (md === null) continue;
+    const day = f.slice(0, 10);
+    const lines = md.split(/\r?\n/);
+    const fence = fenceStates(lines);
+    let sec = '';
+    lines.forEach((line, i) => {
+      if (fence[i]) return;
+      if (/^##\s/.test(line)) { sec = /^##\s*结论/.test(line) ? 'lesson' : ''; return; }
+      if (sec !== 'lesson') return;
+      const m = line.match(/^-\s+(.*\S)/);
+      if (!m) return;
+      const text = m[1];
+      const tokens = new Set();
+      for (const t of text.matchAll(/`([^`\n]{2,60})`/g)) {
+        const v = t[1].trim();
+        if (expTokenWorthy(v)) tokens.add(v);
+      }
+      for (const t of text.matchAll(/\bE[A-Z]{2,}\b/g)) tokens.add(t[0]);
+      if (!tokens.size) return;
+      scanned++;
+      for (const t of tokens) {
+        if (collected.includes(normalize(t))) return;
+        const key = t.toLowerCase();
+        if (!map.has(key)) map.set(key, { token: t, dates: new Set(), evidence: [] });
+        const e = map.get(key);
+        e.dates.add(day);
+        if (e.evidence.length < 2 && !e.evidence.some(x => x.text === text)) e.evidence.push({ day, text });
+      }
+    });
+  }
+  if (scan) scan.entries = scanned;
+  const items = [...map.values()]
+    .filter(x => x.dates.size >= minDays)
+    .sort((a, b) => b.dates.size - a.dates.size || a.token.localeCompare(b.token))
+    .slice(0, cap)
+    .map(x => ({ token: x.token, days: [...x.dates].sort(), evidence: x.evidence }));
+  return { total: items.length, items };
 }
 
 // ---------- supersedes 声明对账（P1-1）----------

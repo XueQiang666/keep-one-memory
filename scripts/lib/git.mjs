@@ -87,6 +87,12 @@ export function gitBranch(cwd) {
   return b && b !== 'HEAD' ? b : null;
 }
 
+// 写入基线：当前 HEAD 短 SHA（detached 也有值）。非 git / 无提交 / git 不可用返回 null。
+// 语义是「写入时点之前最近一笔提交」，不是「本条内容所在的提交」——日志写在提交之前。
+export function headShort(cwd) {
+  return gitRun(cwd, ['rev-parse', '--short', 'HEAD']) || null;
+}
+
 // 同仓库的姊妹工作区（git worktree）：分支并发开发的主要载体。无 worktree 能力返回 null
 export function gitWorktrees(cwd) {
   const out = gitRun(cwd, ['worktree', 'list', '--porcelain'], true);

@@ -1,5 +1,5 @@
 # 可复用工作流模板：把记忆层体检接进任意仓库的 CI。
-# 用法：复制到目标仓库 .github/workflows/kom-memory-check.yml，把 `<sha>` 换成该版本的 40 位 commit SHA。
+# 用法：复制到目标仓库 .github/workflows/kom-memory-check.yml，把 <owner> 换成托管本仓库的账号/组织。
 # 注意：本仓库尚未发布到 npm，所以用 action 引用而不是 `npx`；发布后可以只留 `npx -y keep-one-memory doctor`。
 name: kom memory check
 
@@ -18,8 +18,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
-      # 生产建议钉到 commit SHA（tag 可被移动）：XueQiang666/keep-one-memory@<40位SHA>
+      # 生产建议钉到 commit SHA（tag 可被移动）：<owner>/keep-one-memory@<40位SHA>
       - name: keep-one-memory check
-        uses: XueQiang666/keep-one-memory@<sha>
+        uses: <owner>/keep-one-memory@<sha>
         with:
           command: doctor

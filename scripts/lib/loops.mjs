@@ -11,6 +11,7 @@ import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 import { recordHits } from './hits.mjs';
 import { cleanupFlushedPending } from './capture.mjs';
+import { headShort } from './git.mjs';
 import { appendMetric, lastMetric } from './metrics.mjs';
 import { readPresented, usedFilesFromText } from './presented.mjs';
 
@@ -30,15 +31,20 @@ export function setFocusReady(proj) {
   return null;
 }
 
-// 条目本体（归档与判重同尺）：剥列表标记/勾选框/「（接自焦点 …）」快照前缀与尾部日期。
+// 条目本体（归档与判重同尺）：剥列表标记/勾选框/「（接自焦点 …）」快照前缀、尾部日期与显式到期标记。
 // 两边同尺后做整条相等比较——子串相等不等于同一条（CR-1）。
 function itemBody(text) {
-  return String(text).trim()
+  let body = String(text).trim()
     .replace(/^(?:-|\d+\.)\s*\[(?: |x|X|~)\]\s*/, '')
     .replace(/^(?:-|\d+\.)\s+/, '')
-    .replace(/^(?:（接自焦点[^）]*）\s*)+/, '')
-    .replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '')
-    .trim();
+    .replace(/^(?:（接自焦点[^）]*）\s*)+/, '');
+  // 尾部可能同时带日期与 due 标记，循环剥到底，保证判重同尺
+  for (;;) {
+    const next = body.replace(/\s*(?:（\d{4}-\d{2}-\d{2}）|\(due:\d{4}-\d{2}-\d{2}\))\s*$/, '');
+    if (next === body) break;
+    body = next;
+  }
+  return body.trim();
 }
 
 // 完成态判定单点（B77）在 markdown.mjs（结构契约层）定义，此处 re-export 保持旧调用点不变：
@@ -233,6 +239,10 @@ export function appendLog(proj, heading, entry, writerCmd = null) {
     if (lines[i].trim()) items.push(lines[i]);
   }
   items.push(entry);
+  // 写入基线锚点（HM-04）：子行缩进随父条目，tidy 搬移与 drift 的「完成」段同文比对只认父行，
+  // 不受影响。非 git / 无提交时省略该行，不报错。
+  const base = headShort(proj.root);
+  if (base) items.push(`  commit:${base}`);
   const rebuilt = [...items];
   if (nextIdx < lines.length) rebuilt.push(''); // 与下一个分区之间留一个空行
   lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);

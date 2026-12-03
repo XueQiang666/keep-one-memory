@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.112
+version: 0.0.116
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -137,7 +137,7 @@ node <skill-dir>/scripts/kom.mjs status          # health and freshness of both 
 node <skill-dir>/scripts/kom.mjs ui [--out <path|->] [--open]  # single-file read-only panel (no scripts, no external links): overview / file health / cold entries / open loops / activity; never writes memory
 node <skill-dir>/scripts/kom.mjs console [--port <port>] [--no-open] [--force]  # local deployment console: SKILL/pointer/hook status, host runtime receipts, dry-run plans, backup/apply/uninstall; loopback only, keep-one-memory scope
 node <skill-dir>/scripts/kom.mjs search <terms…> [--all] [--scope <kind>]  # heading chain + intra-entry AND, ranked with source/line; on zero lexical hits do one glossary synonym re-query, then (≥3 terms) one coverage-based relaxation labelled "partial x/y"; a true zero-hit across all kinds is auto-recorded in the miss ledger (no expectation yet, pending adjudication; surfaced by status/reflect); kinds all|decisions|open-loops|logs|batches|archive
-node <skill-dir>/scripts/kom.mjs reflect [--apply] [--words]  # deterministic reflection: duplicate conclusions / stale [unconfirmed] / missing terms (--apply deprecates older duplicates, --words registers "needs definition"; --dismiss/--undismiss, --learn/--unlearn/--list-learned cross-project stopwords; thresholds via kom config)
+node <skill-dir>/scripts/kom.mjs reflect [--apply] [--words]  # deterministic reflection: duplicate conclusions / stale [unconfirmed] / missing terms / experience candidates (identifiers recurring across days, report-only; --apply deprecates older duplicates, --words registers "needs definition"; --dismiss/--undismiss, --learn/--unlearn/--list-learned cross-project stopwords; thresholds via kom config)
 node <skill-dir>/scripts/kom.mjs config [list|<param>]  # current values and source (default / project override / cross-project locked)
 node <skill-dir>/scripts/kom.mjs config set <param> <value> --basis "<metric>"  # project params only; every change recorded
 node <skill-dir>/scripts/kom.mjs config unset <param> --basis "<reason>"        # drop the override, back to default
@@ -145,10 +145,10 @@ node <skill-dir>/scripts/kom.mjs improve        # read-only proposals from metri
 node <skill-dir>/scripts/kom.mjs pref "<conclusion>" [--sec <section>] [--src <source>] [--style|--tool]   # queues by default; approve with pref --approve <id> in an interactive terminal
 node <skill-dir>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # explicit mechanical tidy of baton + decisions + logs
 node <skill-dir>/scripts/kom.mjs focus "one line" [--if-ver <fp>]   # refresh open-loops focus only (fails without a baton)
-node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive
+node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive; entries carry commit:<short sha> as write baseline (omitted outside git)
 node <skill-dir>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # batch execution (one card in flight)
 node <skill-dir>/scripts/kom.mjs release <version> [--doc <authoritative-doc>]  # release batch (4 standard cards)
-node <skill-dir>/scripts/kom.mjs drift [<doc>]    # card checkboxes vs git commits
+node <skill-dir>/scripts/kom.mjs drift [<doc>] [--anchors]    # card checkboxes vs git commits; --anchors checks decision anchors (missing / stale / touched later)
 node <skill-dir>/scripts/kom.mjs harvest [--days <N>]  # collect instruction files + recent git history as memory seeds
 node <skill-dir>/scripts/kom.mjs capture [--drop [date]]  # end-of-session fallback: today's traces into local/pending (not committed); --drop removes
 node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails

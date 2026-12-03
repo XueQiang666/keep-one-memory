@@ -431,7 +431,9 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
         const validity = validityOf(unit);
         const expired = !!(validity && validity.to && validity.to < today);
         const notYet = !!(validity && validity.from && validity.from > today);
-        hits.push({ t, unit, heading, order, deprecated, titleHits, cov, validity, expired, notYet });
+        const exp = path.basename(t.p) === 'conventions.md'
+          && unit.headings.some(h => /^经验(?:\s*\/|$)/.test(h.title));
+        hits.push({ t, unit, heading, order, deprecated, titleHits, cov, validity, expired, notYet, exp });
       }
     }
   }
@@ -543,7 +545,7 @@ export function cmdSearch(args) {
     const state = `${hit.deprecated ? '已废弃'
       : hit.expired ? `已过期（止于 ${hit.validity.to}）`
         : hit.notYet ? `未生效（起于 ${hit.validity.from}）`
-          : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}`;
+          : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}${hit.exp ? ' · 经验' : ''}`;
     // 降级轮的每条命中都标自己的覆盖度：汇总行给的是最高值，个体可能只是刚过阈值
     const covTag = degradation ? ` · 部分匹配 ${hit.cov}/${degradation.total} 组` : '';
     const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}${covTag}\n`
