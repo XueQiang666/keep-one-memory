@@ -3,7 +3,7 @@
 - 来源：GitHub `Tencent-Hunyuan/Hy-Memory`（Apache-2.0，Python，2060★ / 168 fork；截至 2026-12-03 已 push 604 commits）。阅读范围：README 与 System Architecture 节，未逐文件读源码。
 - 定位差异：Hy-Memory 是“记忆引擎 + 30B 写入模型 + 向量/图数据库”的重量级方案（`hy-memory` SDK + MemHub 本地优先产品）；本项目是“Markdown 文件 + 零依赖 Node CLI”的轻量协议层。**只借记忆生命周期与评测方法，不借基础设施。**
 - 本排期不引入任何运行时依赖，不改变“记忆是可读、可 diff、可 git 的纯文本”这一核心差异。
-- 状态：全部为待开工卡（`ready-for-agent`），尚未拆批执行。
+- 状态：HM-01 已 resolved（v0.0.113，意图过期与降级落地）；HM-02 ~ HM-04 仍待开工（`ready-for-agent`）。
 
 ## 一、借鉴点与取舍
 
