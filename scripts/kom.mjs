@@ -106,6 +106,7 @@ import { cmdImprove } from './lib/improve.mjs';
 import { cmdDoctor } from './lib/doctor.mjs';
 import { cmdBuild } from './lib/build-skill.mjs';
 import { cmdMerge } from './lib/team.mjs';
+import { cmdSync } from './lib/sync.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdHook } from './lib/hooks.mjs';
 import { cmdInit } from './lib/init.mjs';
@@ -141,7 +142,7 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 // batch 只允许 list。写命令直接拒收，避免「以为在只读」却写了记忆层。
 // boot 与 recall 同源、写侧都受 ro 守卫，必须放行：DSH 等宿主的 hook 运行在
 // 写沙箱受限的环境里，只读是它们唯一能注入的形态（代价：不写 lastver）。
-const READ_ONLY_ALLOWED = new Set(['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge']);
+const READ_ONLY_ALLOWED = new Set(['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge', 'sync']);
 if (cmd && readOnlyMode()) {
   if (cmd === 'doctor' && args.flags['fix-credentials']) fail('KOM_READ_ONLY=1：doctor --fix-credentials 会写全局登记册，已被拒收');
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
@@ -149,7 +150,7 @@ if (cmd && readOnlyMode()) {
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
   else if (cmd === 'forget' && args.flags['dry-run']) { /* 退册预演只读 */ }
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / config 查看 / batch list / tidy --dry-run / forget --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / sync / config 查看 / batch list / tidy --dry-run / forget --dry-run；写命令已被拒收');
   }
 }
 
@@ -192,6 +193,7 @@ try {
     case 'doctor': cmdDoctor(args); break;
     case 'build': cmdBuild(args); break;
     case 'merge': cmdMerge(args); break;
+    case 'sync': cmdSync(args); break;
     default: usage(); process.exit(cmd ? 1 : 0);
   }
 } catch (e) {

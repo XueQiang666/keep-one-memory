@@ -191,5 +191,11 @@ export function usage() {
                              记忆层冲突报告（只读，不自动合并）：逐文件列出冲突块，按条目判定
                              「并列新增 / 同键改写 / 条目重叠 / 一方删除」，带 owners 归属
                              有冲突退出 1；处理后 git add，再跑一次确认归零
+  kom sync [--json]
+                             全局层同步体检（只读，不写任何文件）：git 未提交 / 领先落后（不 fetch）、
+                             个人层与本机状态是否已入库、.gitignore 是否覆盖 local/ 与 run/、
+                             云盘冲突副本（序号 / 中文「副本」/ Dropbox / Syncthing / .conflict）
+                             存在阻断项（已入库的个人层、已配对的冲突副本）退出 1；未提交 / 未推 / 缺 ignore 只提示
+                             不 pull / push / commit / 合并，也不写 .gitignore；不碰项目层 MEMVER
   说明：上文阈值均为默认值（config.defaults.json / 检索常量）；项目覆盖后以 kom config list 为准。`);
 }

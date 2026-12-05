@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.117
+version: 0.0.118
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -203,6 +203,7 @@ node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>]
 node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 候选膨胀压测：严格 AND vs 方案 A 的候选数与 BM25 尾部降级（A 撞降级即出局判据）
 node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials]   # 体检；--team 团队卫生；--fix-credentials 脱敏存量 remote（只读拒收）
 node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读，不自动合并）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
+node <skill目录>/scripts/kom.mjs sync [--json]    # 全局层同步体检（只读，不写任何文件）：git 未提交/领先落后（不 fetch）、个人层与本机状态是否已入库、.gitignore 是否覆盖 local/ 与 run/、云盘冲突副本；有阻断项退出 1
 ```
 
 其余命令与全部参数（unwire / forget / memver / 各命令选项与边界行为）见

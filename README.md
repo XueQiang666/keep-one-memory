@@ -155,6 +155,7 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 | `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；不执行瘦身、不改共享记忆 |
 | `status` / `memver` / `doctor` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生（个人层误入库、本机状态文件、冲突标记、owners）；`doctor --fix-credentials` 脱敏存量 remote 凭据并提示轮换 token（只读模式拒收） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |
+| `sync [--json]` | 全局层同步体检（**只读，不写任何文件**）：git 未提交 / 领先落后（不 fetch）、个人层与本机状态是否已入库、`.gitignore` 是否覆盖 `local/` 与 `run/`、云盘冲突副本（序号 / 中文「副本」/ Dropbox / Syncthing / `.conflict`）；有阻断项退出 1，未提交 / 未推 / 缺 ignore 只提示 |
 | `search <关键词…> [--all] [--scope <类别>] [--since/--until <日期>] [--as-of <日期>]` | 跨全局层、项目层、日志、归档与批次卡检索，可按时间过滤或回到指定日期；条目可写 `@起..止` 有效期（过期仍返回、标注并降权） |
 | `reflect [--apply] [--words] [--eval]` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 查询集回归，判噪留痕 |
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |

@@ -3,6 +3,16 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.118 — 2026-12-05
+
+### 新增：全局层同步体检（`kom sync`）
+
+- **背景**：项目层早已有 `doctor --team` 防「个人层 / 本机状态误入库」，全局层却零防护——`kom init --global` 不生成 `.gitignore`（`ensureLocalIgnored` 只管项目仓库根），而 sync-guide 方案 B 直接教 `git add .`，会把 `local/`（个人待审偏好、hook 与控制台备份、判噪与压测账本）和 `run/`（跨工作区登记，含他机 pid / host）整片提交进历史。云盘方案下的冲突副本（`profile (副本).md`）此前也只写在文档里靠人发现，代码零检测。
+- **命令**：新增只读命令 `kom sync [--json]`（`scripts/lib/sync.mjs`）。**git 面**：先探 `git --version`（git 不可用与「不是仓库」分开报）；全局层落在父仓库里时 git 面不适用、只做文件系统面并说明（否则会把别的项目的脏状态报成记忆层问题）；未提交改动按「记忆内容 / 个人层与本机状态」分两堆；领先落后取 `rev-list --left-right --count @{u}...HEAD` 且**不 fetch**（落后数只反映上次 fetch，输出照实说明；无上游如实说明）；已入库的 `local/` / `run/` / `.*.tmp-*` 报阻断；`.gitignore` 覆盖用 `git check-ignore --no-index` 实问，不读文本猜。**云盘面**：扫五种冲突副本命名（序号 / 中文「副本」/ Dropbox `conflicted copy` / Syncthing `.sync-conflict-…` / `.conflict`），**配对原文件存在才升级为阻断**——用户真名文件带括号时不误报；`local/` 下的副本只提示。
+- **边界**：只报告，不 pull / push / commit / 合并，也不写 `.gitignore`；不调 `noteVer`、不取锁，跑完项目层 MEMVER 与 last-read 指纹不变；`KOM_READ_ONLY=1` 放行。退出码：存在阻断项（已入库的个人层、已配对的冲突副本）退出 1；未提交 / 未推 / 落后 / 缺 ignore 只提示、退出 0——那是常态在途状态，判失败会让人不敢跑。全局层仍刻意不做 MEMVER / 指纹协议（沿用 sync-guide 裁定），冲突副本的合并是语义判断，交给人。
+- **文档**：SKILL 中英脚本块、README 中英命令表、command-reference 新增「全局层同步体检（sync）」节；sync-guide 方案 B 补「先建 `.gitignore` 再 `git add .`」与换机前后各跑一次 `kom sync`，冲突副本条目指向本命令。
+- **验证**：新增组 201（30 断言 / 27 次 kom 调用）：非 git、git 干净与无上游、领先落后各 1 笔、未提交分堆、个人层已入库退出 1 与 JSON 计数、ignore 未覆盖与补齐、五种副本命名与配对/不配对/个人层三态、父仓库不误报、只读模式放行、零写副作用（lastver / 共享层 / MEMVER 三不变）、开关适用性拒收。
+
 ## 0.0.117 — 2026-12-03
 
 ### 修复：审计查出的三处机械漏检，与一处指错命令的提示
