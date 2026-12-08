@@ -13,6 +13,7 @@ function usageNumbers() {
     logDailyCapKB: v('budget.logDailyCapKB'),
     logTotalKB: v('budget.logTotalKB'),
     nextInjectItems: v('budget.nextInjectItems'),
+    batonDigestKB: v('budget.batonDigestKB'),
   };
 }
 
@@ -38,9 +39,9 @@ export function usage() {
                              --dry-run 同时预览块内/块外匹配行与生命周期状态，不写盘
                              --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
-  kom recall                 开场应读文件清单（必读集与摘要：全局偏好 + INDEX/接力棒 + 近 1 日志，
+  kom recall                 开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
-                             （接力棒 >6KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
+                             （接力棒 >${u.batonDigestKB}KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
                              另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）
   kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]  hook 专用开场：与 recall 同一份只读清单
                               （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根
@@ -65,7 +66,7 @@ export function usage() {
                              条目可写有效期：@2026-09-10..2026-11-15，任一端可省（@起.. / @..止），闭区间；
                              已过期条目默认仍返回，状态标「已过期（止于 D）」并与 [已废弃] 同档降权
                              词面零命中或命中少于 3 条时用项目 glossary 词条做一次性同义扩展重查（备选词 OR、原词 AND，结果合并去重、来源随输出标注）
-                             按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多${SEARCH_MAX_SHOWN}条、每文件${SEARCH_PER_FILE_SHOWN}条、片段${SEARCH_SNIPPET_LIMIT}码点、总输出${SEARCH_STDOUT_LIMIT}码点
+                             按相关性与状态排序，附来源 + 条目内容指纹（行号照显）；最多${SEARCH_MAX_SHOWN}条、每文件${SEARCH_PER_FILE_SHOWN}条、片段${SEARCH_SNIPPET_LIMIT}码点、总输出${SEARCH_STDOUT_LIMIT}字节
                              local/ 个人层与仓库代码不在范围；无命中不算错误（退出码 0）；
                              全类别真零命中（无读取失败、无时间过滤）自动记入漏检账本 local/reflect/misses.jsonl（同日同查询去重，只读模式不记）
    kom reflect [--apply] [--words]  确定性反思 v1（不调用模型）：重复结论条目 / [待确认] 老化（>14 天）/ glossary 缺词候选 / 漏检账本

@@ -170,7 +170,7 @@ function G119() {
     ['usage 检索最多条数单点', `最多${SEARCH_MAX_SHOWN}条`],
     ['usage 每文件条数单点', `每文件${SEARCH_PER_FILE_SHOWN}条`],
     ['usage 片段码点单点', `片段${SEARCH_SNIPPET_LIMIT}码点`],
-    ['usage 总输出码点单点', `总输出${SEARCH_STDOUT_LIMIT}码点`],
+    ['usage 总输出字节单点', `总输出${SEARCH_STDOUT_LIMIT}字节`],
     ['usage 注入条数单点', `前 ${defs['budget.nextInjectItems'].value} 条`],
     ['usage 接力棒硬预算单点', `棒超 ${defs['budget.loopsHardKB'].value}KB`],
     ['usage 日志单日预算单点', `单日 >${defs['budget.logDailyCapKB'].value}KB`],

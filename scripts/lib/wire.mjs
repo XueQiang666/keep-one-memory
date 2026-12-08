@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, stripComments, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { HOOK_TARGETS, inspectHookTarget } from './hooks.mjs';
 import { findProject } from './project.mjs';
 import { approvedPrefHashes, ensurePrefApprovalsMigrated, ensurePrefBaseline, prefHash } from './prefs.mjs';
 import { applyHostChanges } from './host-write.mjs';
@@ -171,12 +172,30 @@ export function inlinePrefProblems() {
   return problems;
 }
 
-export function pointerBlockLines() {
+// 指针块所在宿主是否已装 SessionStart hook：装了则开场清单由宿主跑 kom boot 注入，
+// 再让代理手动跑 recall 是把同一份只读清单注入两次（实测每场多 ~3.8KB）。
+// 只认 SessionStart 的 ok 态——待修复/路径失效的 hook 注入不了清单，必须保留手动入口。
+function pointerHookStartInstalled(entry) {
+  if (!entry?.dir) return false;
+  const reg = EDITOR_REGISTRY.find(r => r.hook
+    && path.resolve(path.join(TOOLS_HOME, r.dir)) === path.resolve(entry.dir));
+  if (!reg) return false;
+  const t = HOOK_TARGETS.find(x => x.id === reg.hook);
+  if (!t) return false;
+  try { return inspectHookTarget(t, true).start?.state === 'ok'; }
+  catch { return false; }
+}
+
+export function pointerBlockLines(entry) {
   const home = GLOBAL_HOME.split(path.sep).join('/');
   const komCli = path.join(SKILL_DIR, 'scripts', 'kom.mjs').split(path.sep).join('/');
   // 单引号避免 PowerShell/POSIX 对路径中的 $ 等字符求值；按本机 shell 转义单引号。
   const quotedCli = "'" + komCli.replace(/'/g, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
   const inline = profileInlinePrefs();
+  // 两种文案都必须保留 `node <脚本> recall` 反引号形态：inspectPointerEntry 靠它提取脚本路径验存活。
+  const recallLine = pointerHookStartInstalled(entry)
+    ? `- 宿主 SessionStart hook 已在开场注入记忆清单（kom boot），不必手动跑；清单缺失、或要补 git 现场与记忆层指纹（读侧过期/并行写入的对账依据）时才跑 \`node ${quotedCli} recall\`。`
+    : `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`;
   return [
     `- 每次会话开始，先读全局记忆（存在才读）：\`${home}/profile.md\` 与 \`${home}/coding-style.md\`，遵循其中的用户偏好与编码习惯。`,
     ...(inline.length
@@ -186,7 +205,7 @@ export function pointerBlockLines() {
         ...inline,
       ]
       : []),
-    `- 有 Node 时先跑一次 \`node ${quotedCli} recall\`：比盲读文件多 git 现场、进度接力棒清单与记忆层指纹（读侧过期/并行写入的对账依据）。`,
+    recallLine,
     // 检索引导必须进常驻块：只写在 recall 输出里，没装钩子/没跑 recall 的会话看不到这个能力。
     `- 查具体条目（历史决策 / 术语 / 日志细节）先跑 \`node ${quotedCli} search <关键词…>\`：条目级检索、带 id，比盲读文件快；不确定记忆里有没有时也用。`,
     // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
@@ -196,7 +215,7 @@ export function pointerBlockLines() {
 
 export function pointerWritePlan(entry) {
   const before = readForRewrite(entry.file);
-  const next = upsertBlockText(before, pointerBlockLines(), entry.header || `# ${path.basename(entry.file)}`);
+  const next = upsertBlockText(before, pointerBlockLines(entry), entry.header || `# ${path.basename(entry.file)}`);
   return { file: entry.file, before, after: next.text, state: next.state, changed: next.state !== 'broken' && before !== next.text };
 }
 
