@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.117
+version: 0.0.119
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -175,34 +175,35 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 说明脚本不可用（项目 `AGENTS.md` 指针块也带同样的指引）。
 
 ```bash
-node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层并向各编辑器指令文件写指针（只需一次）
-node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针（--link 为已装编辑器建技能目录链接）；不建项目层
-node <skill目录>/scripts/kom.mjs build [--check]  # 构建标准安装包 dist/skill（只含运行时交付物 + 清单文件）；--check 只校验与仓库是否一致；链接/拷贝安装与 doctor 比对都以它为源
-node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针（已有层沿用；--dir 只接受 .keep-memory 或 docs/memory）
+node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层 + 写各编辑器指针
+node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针；--link 建技能目录链接；不建项目层
+node <skill目录>/scripts/kom.mjs build [--check]  # 构建标准安装包 dist/skill；--check 只校验与仓库是否一致
+node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针；--dir 只接受 .keep-memory 或 docs/memory
 node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
-node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检（不执行瘦身）
+node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量、观测账健康仪表）
-node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度；不写记忆层
-node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地部署控制台：SKILL/指针/hook 状态、宿主运行回执、差异预演、备份应用与卸载；仅监听 127.0.0.1，本期只管理 keep-one-memory
-node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，附排序/来源/行号；词面零命中时用项目 glossary 词条一次性同义扩展重查；仍零命中且 ≥3 词时降级为覆盖度查询（标「部分匹配 x/y」）；全类别真零命中自动记入漏检账本（无期望待裁决，status/reflect 提示）；类别 all|decisions|open-loops|logs|batches|archive
-node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选/待沉淀经验候选（跨天重复的日志标识符，只提示不写入；--apply 机械废弃重复旧条目，--words 缺词登记「待补定义」行；--dismiss/--undismiss 判噪，--learn/--unlearn/--list-learned 跨项目学习停用词；老化/缺词/经验阈值见 kom config）
+node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度
+node <skill目录>/scripts/kom.mjs console [--port <端口>] [--no-open] [--force]  # 本地控制台：SKILL/指针/hook 状态、回执、差异预演、备份应用与卸载；仅监听 127.0.0.1
+node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>]  # 标题链＋条目内 AND，带排序/来源/行号；零命中先 glossary 扩展，仍零命中且 ≥3 词降级为覆盖度查询；全类别真零命中自动记漏检账；类别 all|decisions|open-loops|logs|batches|archive
+node <skill目录>/scripts/kom.mjs reflect [--apply] [--words]  # 确定性反思：重复结论/[待确认]老化/缺词候选/经验候选；--apply 机械废弃重复，--words 登记缺词，--dismiss/--undismiss 判噪，--learn/--unlearn/--list-learned 跨项目停用词
 node <skill目录>/scripts/kom.mjs config [list|<参数名>]  # 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）
 node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"  # 只覆盖项目参数；每次调参记账
 node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"          # 撤销覆盖，回默认值
-node <skill目录>/scripts/kom.mjs improve        # 只读改进提案：汇总 metrics/候选/判噪/漏检/部署，出「证据→建议→验收→回滚」；每条必须带证据键，无证据不成文
+node <skill目录>/scripts/kom.mjs improve        # 只读改进提案：证据→建议→验收→回滚，无证据不成文
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]   # 默认待审；pref --approve <编号> 仅交互终端
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 显式执行棒 + 决策 + 日志的机械瘦身
 node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）
-node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]  # --note/--open 互斥；条目附 commit:<短 SHA> 写入基线（非 git 省略）
+node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]  # --note/--open 互斥；条目附 commit:<短 SHA>
 node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # 批次执行（一次一卡）
 node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  # 发布批次（4 张标准卡）
-node <skill目录>/scripts/kom.mjs drift [<文档>] [--anchors]    # 卡片勾选态 vs git 提交对账；--anchors 检查决策锚点（缺锚点/失效/后被改）
+node <skill目录>/scripts/kom.mjs drift [<文档>] [--anchors]    # 卡片勾选态 vs git 提交对账；--anchors 检查决策锚点
 node <skill目录>/scripts/kom.mjs harvest [--days <N>]  # 采集既有指令文件 + git 近史为记忆种子
-node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库），--drop 删除
-node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：沙箱装载语料算 R@5/MRR@5，负例占比 <20% 直接失败
-node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 候选膨胀压测：严格 AND vs 方案 A 的候选数与 BM25 尾部降级（A 撞降级即出局判据）
+node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库）
+node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：R@5/MRR@5，负例占比 <20% 直接失败
+node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # 候选膨胀压测：候选数与 BM25 尾部降级
 node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials]   # 体检；--team 团队卫生；--fix-credentials 脱敏存量 remote（只读拒收）
-node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读，不自动合并）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
+node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
+node <skill目录>/scripts/kom.mjs sync [--json]    # 全局层同步体检（只读）：未提交/领先落后（不 fetch）、个人层是否入库、.gitignore 覆盖 local/ 与 run/、云盘冲突副本
 ```
 
 其余命令与全部参数（unwire / forget / memver / 各命令选项与边界行为）见

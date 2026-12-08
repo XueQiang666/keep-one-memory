@@ -76,11 +76,18 @@ git 带不走**未提交**的东西，而 WIP 恰恰由未提交部分组成。�
 git init ~/.keep-one-memory && cd ~/.keep-one-memory
 git remote add origin <你的私有仓库地址>
 kom init --global        # 若目录为空先脚手架
+printf 'local/\nrun/\n.*.tmp-*\n' > .gitignore   # 必做：全局层不会自动生成 ignore
 git add . && git commit -m "init global memory" && git push -u origin main
 ```
 
+**先建 `.gitignore` 再 `git add .`**：全局层不像项目层那样由 `kom init` / `kom wire` 自动写排除行
+（项目层的 `ensureLocalIgnored` 只管仓库根），漏了这一步会把 `local/`（个人待审偏好、hook 与控制台
+备份、判噪与压测账本）和 `run/`（跨工作区登记，含他机 pid / host）整片提交进历史。
+
 换机器时 clone 到同一位置（或任意位置后设 `KOM_HOME` 指向它）。
 FLUSH 提醒中可提示用户提交推送；可配一个定时任务/poller 自动 commit，本文不强制。
+换机前后各跑一次 `kom sync`（只读）：它会报未提交 / 领先落后（不 fetch）、已入库的个人层、
+`.gitignore` 是否覆盖，以及云盘冲突副本。
 
 ### 方案 C：裸目录 + 手动拷贝（临时 / 高安全环境）
 
@@ -92,6 +99,8 @@ FLUSH 提醒中可提示用户提交推送；可配一个定时任务/poller 自
 - **路径可移植**：projects.md 中记录的项目路径在不同机器可能不同，比对时以"项目名 + 仓库 remote URL"辅助识别，不要只认绝对路径。
 - **同时写入冲突**：云盘/多端同时写同一文件可能产生冲突副本。纪律：每个停顿点写完即停手；
   发现冲突副本（如 `profile (副本).md`）时，由 agent 读取两边、人工确认后合并，保留日期新的条目。
+  `kom sync` 会机械扫出这些副本（序号 / 中文「副本」/ Dropbox / Syncthing / `.conflict` 五种命名，
+  配对原文件存在才判阻断），但**只报不合并**——合并是语义判断。
   注意这层**刻意不做**项目层那样的 MEMVER/CAS 保护——全局层写入口只有 `kom pref`（待审队列 + 交互批准 + 同文查重），
   写入频率低（偏好数周才变一次），冲突副本人工合并的代价可接受，不值得为它维护指纹协议。
   但全局层有**停滞提醒**兜新鲜度：三份内容文件 14 天没进新条目，recall/status 各提醒一次（写入自灭）。

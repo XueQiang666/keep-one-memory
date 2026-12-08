@@ -118,6 +118,7 @@ must be `.keep-memory/` or `--dir docs/memory`.
 | `recall` | Read list, git scene, MEMVER, pointer check; auto-tidy on load |
 | `status` / `doctor` | Health of both layers / deployment and install consistency; `doctor --team` checks team hygiene only (tracked personal layer, host state files, conflict markers, owners) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
+| `sync [--json]` | Global-layer sync check (**read-only, writes nothing**): uncommitted / ahead-behind (no fetch), whether the personal layer and host state are tracked, whether `.gitignore` covers `local/` and `run/`, cloud conflict copies (numbered / Chinese 副本 / Dropbox / Syncthing / `.conflict`); exits 1 on blocking findings, uncommitted / unpushed / missing ignore are hints only |
 | `search <terms…> [--all] [--scope <kind>]` | Search global, project, logs, archives, batch cards |
 | `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
 | `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder) |

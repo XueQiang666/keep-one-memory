@@ -42,6 +42,7 @@ export const CMD_SWITCHES = {
   doctor:  { options: [], flags: ['team', 'fix-credentials'] },
   build:   { options: [], flags: ['check'] },
   merge:   { options: [], flags: ['json'] },
+  sync:    { options: [], flags: ['json'] },
   config:  { options: ['basis', 'if-ver'], flags: [] },
   improve: { options: [], flags: [] },
   capture: { options: ['entry'], flags: ['drop', 'hook'] },

@@ -29,7 +29,7 @@ function linePart(line, digest) {
     if (t.startsWith('下一步（') || line.startsWith('    ')) return 'summary';
     if (t.startsWith('其余：')) return 'scene';
   }
-  if (/^(?:GLOBAL|PROJECT|LOG|RELATED)\s/.test(line)) return 'required';
+  if (/^(?:GLOBAL|PROJECT|LOG|RELATED|NAV)\s/.test(line)) return 'required';
   if (/^(?:SUMMARY|LESSON)\s/.test(line) || /^# 近 7 天日志摘要/.test(line)) return 'summary';
   if (SCENE_RE.test(line)) return 'scene';
   if (line.startsWith('#') || line.startsWith('!')) return 'reminders';

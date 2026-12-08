@@ -165,13 +165,13 @@
       "why": "新条目在顶部，底部旧账按需 search/tidy 收口"
     },
     "budget.batonDigestKB": {
-      "value": 6,
+      "value": 4,
       "type": "int",
       "scope": "project",
       "min": 1,
       "max": 1024,
       "label": "接力棒摘要注入阈值（KB）",
-      "why": "必读集里唯一没有天然上限的工作内存，超过即改摘要注入"
+      "why": "必读集里唯一没有天然上限的工作内存，超过即改摘要注入。4KB 档实测净省约 3.8KB/场（棒 4.7KB → 摘要约 1KB），6KB 档让 4–6KB 的棒全部走全文读"
     },
     "budget.logTailLines": {
       "value": 80,

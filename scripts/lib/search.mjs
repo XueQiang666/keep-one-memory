@@ -42,6 +42,8 @@ function debugObsFail(label, e) {
   console.error(`# 观测落盘跳过（${label}）：${(e && e.message) || e}`);
 }
 export const SEARCH_SNIPPET_LIMIT = 800;
+// stdout 总预算按字节计，与 boot 的 INJECT 载荷（字节）和 config 的 budget.*KB 同一口径。
+// 按码点计时中文 12000 码点可达 36KB，名义预算与实际注入差 3 倍（实测 15.8KB 输出仍报「预算省略 0 条」）。
 export const SEARCH_STDOUT_LIMIT = 12000;
 // BM25 打分的候选上限：超过时只重排原排序前 N 条（卡 O3-02 的性能兜底）
 export const BM25_MAX_DOCS = 200;
@@ -57,6 +59,7 @@ const SCOPES = ['all', 'decisions', 'open-loops', 'logs', 'batches', 'archive'];
 export const SEARCH_STATS_FILE = 'local/reflect/search-stats.json';
 const points = text => Array.from(text);
 const size = text => points(text).length;
+const bytes = text => Buffer.byteLength(text, 'utf8');
 function clipped(text, limit, marker = '…[元信息省略]') {
   return size(text) <= limit ? text : points(text).slice(0, Math.max(0, limit - size(marker))).join('') + marker;
 }
@@ -537,6 +540,9 @@ export function cmdSearch(args) {
   const shownItems = [];
   // 结尾预留独立预算；所有输出一次提交，包含 console.log 的末尾换行。
   const bodyLimit = SEARCH_STDOUT_LIMIT - 400;
+  // 同一文件的多条命中（每文件上限 5 条）路径完全相同：只在首次出现时给一次，
+  // 后续同文件命中沿用上面那条，代理读文件不需要重复的绝对路径。
+  const seenPaths = new Set();
   for (let rank = 0; rank < hits.length; rank++) {
     const hit = hits[rank];
     if (shown >= SEARCH_MAX_SHOWN || (perFile.get(hit.t.p) || 0) >= SEARCH_PER_FILE_SHOWN) {
@@ -548,12 +554,15 @@ export function cmdSearch(args) {
           : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}${hit.exp ? ' · 经验' : ''}`;
     // 降级轮的每条命中都标自己的覆盖度：汇总行给的是最高值，个体可能只是刚过阈值
     const covTag = degradation ? ` · 部分匹配 ${hit.cov}/${degradation.total} 组` : '';
+    const pathLine = seenPaths.has(hit.t.p) ? '' : `   路径：${clipped(hit.t.p, 400)}\n`;
     const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}${covTag}\n`
       + `   id：${hit.t.label}:${unitFingerprint(hit.unit)}\n`
-      + `   路径：${clipped(hit.t.p, 400)}\n   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
+      + pathLine
+      + `   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
       + snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat());
-    if (size(output) + size(block) > bodyLimit) { budgetOmitted++; continue; }
+    if (bytes(output) + bytes(block) > bodyLimit) { budgetOmitted++; continue; }
     output += block; shown++; perFile.set(hit.t.p, (perFile.get(hit.t.p) || 0) + 1);
+    seenPaths.add(hit.t.p);
     // 逐条覆盖度是明细，归 presented；metrics 只存聚合（分工见 metrics.mjs 头注）
     const shownItem = { f: hit.t.label, fp: unitFingerprint(hit.unit), r: rank + 1 };
     if (degradation) shownItem.cov = hit.cov;

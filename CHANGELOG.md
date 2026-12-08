@@ -3,6 +3,32 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.119 — 2026-12-08
+
+### 优化：开场注入与检索输出瘦身（日常 token 消耗）
+
+- **背景**：记忆层的成本乘以全部会话数，而开场必读集与检索输出每场都要进上下文。实测六个浪费点：指针块无条件让代理「先跑一次 recall」，与宿主 SessionStart hook 的 `kom boot` 注入同一份只读清单；必读集 16.8KB 全读，其中接力棒 4837B 低于 `budget.batonDigestKB=6` 未触发摘要；boot 载荷 35% 是说明行，其中两行与指针块重复；search 每条五元数据行、路径按条重复（实测 20 条命中来自 9 个文件）；stdout 预算按码点计而 boot 载荷按字节计，中文场景名义预算与实际注入差 3 倍；SKILL.md 自述「只留版本号与指针」与实际 21KB 不符。
+- **指针块感知 hook（`wire.mjs`）**：`pointerBlockLines` 现接收 entry，生成前用 `inspectHookTarget` 查该宿主 SessionStart 是否处于 ok 态。已装则改写为「宿主已在开场注入记忆清单（kom boot），不必手动跑；清单缺失或要补 git 现场与记忆层指纹时才跑 recall」，未装或待修复仍保留原「先跑一次 recall」。只认 ok 态——路径失效的 hook 注入不了清单，保守给手动入口。两种文案都保留 `node <脚本> recall` 的反引号形态，`inspectPointerEntry` 的脚本存活检测不受影响。实测 14 个宿主中 4 个改写（CodeBuddy / Qoder CN / Kimi Code / DSH），10 个保持原样（含待修复的美团妙手）。省约 3.8KB/场。
+- **接力棒摘要阈值下调（`config.defaults.json`）**：`budget.batonDigestKB` 6 → 4。接力棒是必读集里唯一没有天然上限的工作内存，4.7KB 的棒在 6KB 档下整篇进上下文；4KB 档让它改走「焦点 + 下一步前 N 条 + 现场」摘要（实测约 1KB），净省约 3.2KB/场，且代理不必再读 4.8KB 原文。`usage.mjs` 原先硬编码的「接力棒 >6KB」改为读该配置项，接回参数单点。
+- **boot 载荷压缩（`recall.mjs`）**：抬头补一句「NAV 是导航目录，按需再读」；boot 模式的收尾提示与 search 用法合并成一行并指向指针块（指针块每场常驻注入，已详述 search / log 的用法与参数）；非 boot 模式仍保留完整版收尾提示——只教开场读、不教收尾写，水位会停在旧位置。
+- **必读集分级（`recall.mjs` + `injection.mjs`）**：INDEX.md 由 required 降为新增的 `NAV` 段——它是导航目录（项目定位 + 记忆文件清单），开场只需知道有哪些文件可查，不必通读 5.7KB；`injection.mjs` 的必读判定同步收录 `NAV`。glossary / conventions / decisions / toolchain 维持按需。
+- **search 预算口径统一（`search.mjs`）**：`SEARCH_STDOUT_LIMIT` 由码点改按字节计（`Buffer.byteLength`），与 boot 的 INJECT 载荷和 `budget.*KB` 同一口径；命中按文件去重路径——同一文件的多条命中只在首次出现时给绝对路径，后续沿用。实测同一查询输出 15830B → 11978B（展示 20 → 19 条）。
+- **SKILL.md 脚本节压缩**：删除边界细节描述（安装源比对、瘦身行为、本期管理范围、阈值出处、判据措辞、退出码），保留全部命令名、开关、参数值枚举与核心行为。SKILL.md 21187B → 20312B，命令 25 个与开关 39 个与改前一致（守卫组 groups-c1 开关锚定与 groups-f 命令名不受影响）。
+- **未做：缓存友好排序**。prompt cache 的可缓存前缀只有抬头 + 定位 + GLOBAL 行约 200B，PROJECT 摘要行落在易变段之前；为这点前缀调整输出顺序要动 digest 状态机与 `fitInjectionBudget` 的顺序假设，风险与收益不成比例。
+- **未做：英文镜像脚本节压缩**。`SKILL.en.md` 本版只同步了版本号，脚本节仍是旧版详注——守卫组只锚定中文入口的脚本节，英文侧改动没有测试保护；中文入口已覆盖绝大多数宿主。英文宿主的同等收益留待后续版本。
+- **收益修正**：初版分析估 search 渲染可省 60%，实测不成立——元数据四行只占 32.7%，snippet 占 60.7% 且无一条撞 800 码点上限（最大 706）。纯标签精简仅 3.3%，路径去重 4.5%，预算口径统一后才到 20%。本版按实测口径落地，未按初估口径承诺。
+- **验证**：全量并行自测 4150 通过 / 0 失败（kom 子进程 2987 次，6 worker）。
+
+## 0.0.118 — 2026-12-05
+
+### 新增：全局层同步体检（`kom sync`）
+
+- **背景**：项目层早已有 `doctor --team` 防「个人层 / 本机状态误入库」，全局层却零防护——`kom init --global` 不生成 `.gitignore`（`ensureLocalIgnored` 只管项目仓库根），而 sync-guide 方案 B 直接教 `git add .`，会把 `local/`（个人待审偏好、hook 与控制台备份、判噪与压测账本）和 `run/`（跨工作区登记，含他机 pid / host）整片提交进历史。云盘方案下的冲突副本（`profile (副本).md`）此前也只写在文档里靠人发现，代码零检测。
+- **命令**：新增只读命令 `kom sync [--json]`（`scripts/lib/sync.mjs`）。**git 面**：先探 `git --version`（git 不可用与「不是仓库」分开报）；全局层落在父仓库里时 git 面不适用、只做文件系统面并说明（否则会把别的项目的脏状态报成记忆层问题）；未提交改动按「记忆内容 / 个人层与本机状态」分两堆；领先落后取 `rev-list --left-right --count @{u}...HEAD` 且**不 fetch**（落后数只反映上次 fetch，输出照实说明；无上游如实说明）；已入库的 `local/` / `run/` / `.*.tmp-*` 报阻断；`.gitignore` 覆盖用 `git check-ignore --no-index` 实问，不读文本猜。**云盘面**：扫五种冲突副本命名（序号 / 中文「副本」/ Dropbox `conflicted copy` / Syncthing `.sync-conflict-…` / `.conflict`），**配对原文件存在才升级为阻断**——用户真名文件带括号时不误报；`local/` 下的副本只提示。
+- **边界**：只报告，不 pull / push / commit / 合并，也不写 `.gitignore`；不调 `noteVer`、不取锁，跑完项目层 MEMVER 与 last-read 指纹不变；`KOM_READ_ONLY=1` 放行。退出码：存在阻断项（已入库的个人层、已配对的冲突副本）退出 1；未提交 / 未推 / 落后 / 缺 ignore 只提示、退出 0——那是常态在途状态，判失败会让人不敢跑。全局层仍刻意不做 MEMVER / 指纹协议（沿用 sync-guide 裁定），冲突副本的合并是语义判断，交给人。
+- **文档**：SKILL 中英脚本块、README 中英命令表、command-reference 新增「全局层同步体检（sync）」节；sync-guide 方案 B 补「先建 `.gitignore` 再 `git add .`」与换机前后各跑一次 `kom sync`，冲突副本条目指向本命令。
+- **验证**：新增组 201（30 断言 / 27 次 kom 调用）：非 git、git 干净与无上游、领先落后各 1 笔、未提交分堆、个人层已入库退出 1 与 JSON 计数、ignore 未覆盖与补齐、五种副本命名与配对/不配对/个人层三态、父仓库不误报、只读模式放行、零写副作用（lastver / 共享层 / MEMVER 三不变）、开关适用性拒收。
+
 ## 0.0.117 — 2026-12-03
 
 ### 修复：审计查出的三处机械漏检，与一处指错命令的提示

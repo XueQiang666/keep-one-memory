@@ -95,6 +95,15 @@ cmd /c mklink /J "%DAIMON_SKILLS_ROOT%\keep-one-memory" "D:\path\to\keep-one-mem
 | `hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code|miaoshou|dsh]` | 安装 SessionStart + SessionEnd 两个钩子：开场读记忆由宿主执行，散场跑 `capture --hook` 只落本地取证（不写日志、不阻塞、不依赖宿主展示输出）。各宿主写各自 `settings.json`：SessionStart 用 `matcher:"startup"` + `--format=json`（WorkBuddy 两版 / Qoder 两版；Qoder 从 `hookSpecificOutput.additionalContext` 注入）或 `--format=plain`（CodeBuddy）；SessionEnd 不写 matcher（Qoder 匹配退出原因、CodeBuddy 无匹配语义，缺省即全部）。**Trae / Trae CN 写全局 `hooks.json`**（顶层 `version:1` + `hooks`，SessionStart 组不写 matcher——Trae 的 matcher 只对工具/通知事件有效；**Windows 下 Trae 用 PowerShell 执行 hook，命令前加 `& `**，裸引号路径会被当字符串解析失败）；Trae 官方六类事件里**没有 SessionEnd**，所以只装开场、不拿 Stop 当替身，`status` 会明确标「SessionEnd 不适用」。**Kimi Code 是唯一的 TOML 宿主**：hook 写在 `~/.kimi-code/config.toml` 的 `[[hooks]]` 数组（字段只有 `event` / `matcher` / `command` / `timeout`，多一个键会让 Kimi 整个配置加载失败），按块级文本增删实现、不引 TOML 解析库（零依赖不为此破例）；`event` 写 `SessionStart`（`matcher:"startup"`）与 `SessionEnd`（不写 matcher，等于 exit|archive 全接），stdout 会追加进开场上下文，与 `boot --format=json` 同构。**DSH** 写当前 profile 的 `kom-hooks.json`，只装 SessionStart，命令以 `KOM_READ_ONLY=1` 运行只读 `boot --entry=dsh --format=json`；安装前要求 `@deepseek-ai/dsh-hooks-claude-code` 已在 profile 的 `package.json` / `node_modules` 中安装，并在 `cordis.patch.yml` 挂载且配置绝对 `configPath`，否则拒绝写入并提示先安装或先挂载。profile 默认 `desktop`，可用 `KOM_DSH_PROFILE` 指定；桥接在 DSH 启动时只读一次配置，改完需重启。索引用命令特征（`kom.mjs … boot|capture`）判定，不引入自定义字段——schema 归宿主所有，多写一个键可能被校验丢弃。`status` 分别报告两件事的安装态，并检查命令里的绝对路径是否还存在（本体一迁移就静默失效，与悬空 junction 同类，必须当场报红——退出码 1）。**装完多数宿主需重启**：宿主在启动时快照 hooks，新开会话不读新配置；实测 Qoder CN 新开会话即生效（2026-11-18 探针：安装后直接新开会话，`boot` 触发且注入送达模型）。Trae 侧还需在「设置 > Hooks」确认全局 Hook 已启用，并把运行方式设为「本地自动运行」（沙箱会拦住 boot 读写记忆层） |
 | `memver` | 只输出 MEMVER 指纹（写前对账的轻量检查） |
 
+## 全局层同步体检（sync）
+
+| 命令 | 说明 |
+|---|---|
+| `sync [--json]` | 全局层（`KOM_HOME`）同步体检，**只读**：不 pull / push / commit / 合并，也不写 `.gitignore`、不调 `noteVer`、不取锁——跑完项目层 MEMVER 与 last-read 指纹不变，`KOM_READ_ONLY=1` 放行。**git 面**：先探 `git --version`（git 不可用与「不是仓库」分开报，方向不同）；全局层落在父仓库里时 git 面不适用，只做文件系统面并说明；未提交改动按「记忆内容 / 个人层与本机状态」分两堆；领先落后取 `rev-list --left-right --count @{u}...HEAD`，**不 fetch**——落后数只反映上次 fetch，无上游如实说明；已入库的 `local/` / `run/` / `.*.tmp-*` 报阻断（历史里会带他机 pid / host 与个人待审内容）；`.gitignore` 覆盖用 `git check-ignore --no-index` 实问，不读文本猜。**云盘面**：扫冲突副本命名（`name (1).md`、`name (副本).md`、`name - 副本.md`、Dropbox `conflicted copy`、Syncthing `.sync-conflict-…`、`name.conflict.md`），**配对原文件存在才升级为阻断**——用户真名文件带括号时不误报；`local/` 下的副本只提示。**退出码**：存在阻断项（已入库的个人层、已配对的冲突副本）退出 1；未提交 / 未推 / 落后 / 缺 ignore 只是建议，退出 0——那是常态在途状态，判失败会让人不敢跑。`--json` 与 `merge` 同构（`home` / `mode` / `git` / `cloud` / `issues` / `summary`），阻断时同样置退出码 1 |
+
+全局层刻意不做 MEMVER / 指纹协议（写频数周级，见 [sync-guide.md](sync-guide.md)），所以这里只报告、不设协议；
+冲突副本的合并是语义判断，交给人。
+
 ## 检索与沉淀
 
 | 命令 | 说明 |

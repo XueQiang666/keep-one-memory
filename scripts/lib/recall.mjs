@@ -230,7 +230,7 @@ function renderRecall(opts) {
   if (cfgNote) console.log(`# ${memoryData(cfgNote)}`);
   console.log(opts.boot
     ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
-    : '# kom recall — 开场应读文件清单（按序读取，缺失即跳过）');
+    : '# kom recall — 开场清单（GLOBAL / PROJECT / LOG 按序读，缺失即跳过；NAV 是导航目录，按需再读）');
   console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
   // 并行疑似只判一次，文末提示使用同一份渲染前快照。
   const par = opts.parallel || null;
@@ -279,10 +279,11 @@ function renderRecall(opts) {
     }
   }
   if (proj) {
-    // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + INDEX/接力棒 + 近 1 日志）。
-    // glossary 降为按需——无生词不必读；必读集的 token 成本乘以全部会话数，status 有仪表盯总量
+    // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + 接力棒 + 近 1 日志）。
+    // INDEX 是导航目录（项目定位 + 记忆文件清单），开场只需知道有哪些文件可查，不必通读 5KB；
+    // glossary 更进一步降为按需——无生词不必读。必读集的 token 成本乘以全部会话数，status 有仪表盯总量
     const indexPath = path.join(proj.memDir, 'INDEX.md');
-    if (emit('PROJECT', indexPath)) shown.push({ f: 'INDEX.md', b: sizeOf(indexPath) });
+    if (emit('NAV', indexPath)) shown.push({ f: 'INDEX.md', b: sizeOf(indexPath), mode: 'nav' });
     const loopsPath = path.join(proj.memDir, 'open-loops.md');
     const dig = batonDigest(proj);
     if (dig) {
@@ -368,7 +369,9 @@ function renderRecall(opts) {
     const rr = reflectReminder(proj);
     if (rr) console.log(`# ${memoryData(rr)}`);
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
-    console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
+    // boot 压缩：指针块每场常驻注入，已详述 search / log 的用法与参数，hook 载荷不必再教一遍。
+    if (opts.boot) console.log('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');
+    else console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
     // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
     // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
@@ -438,7 +441,8 @@ function renderRecall(opts) {
     const half = batchHalfState(proj);
     if (half) console.log(`# ${memoryData(half)}`);
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
-    console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
+    // boot 模式这句已并进上面的压缩行（指针块常驻也有完整版），不重复占 hook 载荷。
+    if (!opts.boot) console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }
   return { shown, globalB, weekRows, weekDays };
 }
