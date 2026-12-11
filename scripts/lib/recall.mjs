@@ -239,6 +239,11 @@ function renderRecall(opts) {
     // 空指纹会让写前对账 fail-open（见 boot.mjs 头注）。
     console.log(`# project_root: ${proj.root}`);
     console.log(`# memory_dir: ${proj.memDir}`);
+  } else if (opts.boot) {
+    // 宿主没给 cwd 时不能只写「未找到」——模型会把陈述句当结论，不会自己补一次 recall。
+    // 条件式指令：只在「本会话确实在项目里」时才有下一步动作，非项目目录不会空跑。
+    console.log(`# project: 未找到（当前目录 ${cwd}）`);
+    console.log('# 若本会话在项目内，先跑 kom recall --cwd <项目根>；项目根指含 .keep-memory/ 的目录');
   } else {
     console.log('# project: 未找到项目记忆（向上未发现 .keep-memory/INDEX.md）');
   }
@@ -376,7 +381,9 @@ function renderRecall(opts) {
     // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
     // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
   } else {
-    console.log('# 仅加载全局层；若当前目录是项目根，执行 kom init 建立项目记忆');
+    console.log(opts.boot
+      ? '# 仅加载全局层；项目层未命中（若在项目内，按上方提示重跑 recall）'
+      : '# 仅加载全局层；若当前目录是项目根，执行 kom init 建立项目记忆');
   }
 
   const scene = gitScene(proj?.root ?? cwd,

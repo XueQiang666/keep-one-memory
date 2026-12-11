@@ -445,6 +445,24 @@
       "allowEmpty": true,
       "label": "接力棒漂移/锚点检查的关闭项",
       "why": "回滚口径：单项检查可在本项目关掉（version / misses / checked / logdone / batch / anchors），其余项目不受影响；空列表 = 全开"
+    },
+    "budget.bootLogKB": {
+      "value": 2048,
+      "type": "int",
+      "scope": "global",
+      "min": 64,
+      "max": 65536,
+      "label": "开场命中账本体积上限（KB）",
+      "why": "单机每次开场一行；2MB 约容纳数万场，足够 doctor 看趋势，又不至于把 run/ 撑成档案柜"
+    },
+    "budget.bootLogKeepDays": {
+      "value": 90,
+      "type": "int",
+      "scope": "global",
+      "min": 1,
+      "max": 3650,
+      "label": "开场命中账本保留天数",
+      "why": "与运行回执的 90 天窗口对齐；更老的记录对「最近 N 场」没有意义"
     }
   },
   "fixed": [

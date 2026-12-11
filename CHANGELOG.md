@@ -3,6 +3,20 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.120 — 2026-12-11
+
+### 修复：hook 开场在主用宿主上静默降级（UG-01）
+
+- **背景**：WorkBuddy AI 的 SessionStart hook 有回执，但注入首行是 `# project: 未找到项目记忆`——工作区就是项目根。根因不是 kom 没读 stdin（`input.cwd` 早已支持），而是该宿主既不给 stdin cwd、hook 命令也不带 `--cwd`；`boot` 退回应用目录后只注入全局层，且不报错。
+- **cwd 解析（`boot.mjs`）**：优先级改为 `--cwd > KOM_PROJECT_DIR > stdin.cwd > 进程目录`。`KOM_PROJECT_DIR` 只在目录自身含 `.keep-memory/INDEX.md` 或 `docs/memory/INDEX.md` 时采用；无效值不冒充项目，记 `envInvalid`。
+- **降级输出（`recall.mjs`）**：boot 未命中项目层时不再只写陈述句，改为「未找到（当前目录 X）」+「若本会话在项目内，先跑 `kom recall --cwd <项目根>`」；手动 recall 文案不变。
+- **开场账本（新增 `boot-log.mjs`）**：每场 boot 往 `run/boot.jsonl` 追加 `{ts, entry, hit, cwd, cwdSource, envInvalid, root}`，按 `budget.bootLogKB`（默认 2048KB）+ `budget.bootLogKeepDays`（默认 90 天）双剪；`KOM_READ_ONLY=1` 不写。
+- **宿主矩阵（`doctor --hooks`）**：按宿主列出「配置 / 回执 / 近 20 场项目层命中 / 结论」，专门区分「有回执但项目层 0 命中」——回执只证明进程跑过，不证明读到了项目记忆。
+- **取证**：`KOM_DEBUG_HOOK=1` 落 `local/hook-input/<entry>-<ts>.json`，只记可能承载项目根的字段名与值（`cwd` / `dir` / `workspace` / `project` / `root` 等），不落全量 payload（`transcript_path` 等不进来）。
+- **文档**：`SKILL.md` / `SKILL.en.md` 的 doctor 行补 `--hooks`；`references/command-reference.md` 增 `doctor --hooks` 条目。
+- **验证**：`npm run check` 139/139；组 28 / 78 / 110 / 202 通过（组 202 新增 13 条断言：无 cwd 降级、stdin cwd、`KOM_PROJECT_DIR`、无效 env、账本 hit、只读不写账本、debug 取证、doctor 矩阵）；全量并行 4164 通过 / 11 失败，失败全部落在 G54（F-25）与 G82（M9/B45）——已在干净树 `git stash` 复现，属存量红，与本版无关。
+- **未做**：不自动改宿主 hook 命令去带 `--cwd`（要用户确认宿主配置）；不解析 `workspace` / `projectDir` 等非标准字段（先靠取证确认，不猜）。
+
 ## 0.0.119 — 2026-12-08
 
 ### 优化：开场注入与检索输出瘦身（日常 token 消耗）

@@ -14,6 +14,7 @@ import { cmdDoctorTeam } from './team.mjs';
 import { collectDrift, formatDriftItem } from './drift.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { HOOK_TARGETS, inspectHookTarget, presentTargets } from './hooks.mjs';
+import { bootLogPath, readBootRecords } from './boot-log.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { gitRun } from './git.mjs';
 import { inspectRegistry, projectPitch } from './registry-read.mjs';
@@ -466,6 +467,58 @@ function projectSection(r) {
   }
 }
 
+// ---------- 宿主开场矩阵（doctor --hooks） ----------
+// 回答的不是「hook 装没装」，而是「hook 跑了之后有没有读到项目层」。
+// 回执只证明进程跑过；项目层命中要看 run/boot.jsonl 的 hit 字段——
+// WorkBuddy AI 实测有回执、项目层 0 命中（宿主没给 cwd），只看回执会误判成正常。
+function cmdDoctorHooks() {
+  const proj = findProject(CWD);
+  const present = new Set(presentTargets().map(t => t.id));
+  const records = readBootRecords();
+  const byEntry = new Map();
+  for (const row of records) {
+    const entry = String(row.entry || 'unknown');
+    const list = byEntry.get(entry) || [];
+    list.push(row);
+    byEntry.set(entry, list);
+  }
+  console.log('kom doctor --hooks — 宿主开场矩阵');
+  console.log(`  开场账本：${bootLogPath()}${exists(bootLogPath()) ? '' : '（尚无记录，重开一个会话再看）'}`);
+  if (!proj) console.log('  当前不在项目内：回执列不可用；在项目根重跑可看完整矩阵');
+  if (!present.size) { info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh）'); return; }
+  let attention = 0;
+  for (const target of HOOK_TARGETS) {
+    if (!present.has(target.id)) continue;
+    const hook = inspectHookTarget(target, true);
+    const configured = hook.start?.state === 'ok';
+    const rows = (byEntry.get(target.id) || []).slice(-20);
+    const hits = rows.filter(r => r.hit).length;
+    const runtime = proj
+      ? runtimeForEntry(target.id, proj, { installed: true, configured, readOnly: !!target.readOnly })
+      : null;
+    let receiptState = '—';
+    if (runtime) {
+      if (runtime.status === 'ok') receiptState = '有';
+      else if (runtime.status === 'stale') receiptState = '过期';
+      else if (runtime.status === 'unverified') receiptState = '无';
+      else if (runtime.status === 'readonly') receiptState = '只读';
+      else receiptState = runtime.label;
+    }
+    let verdict;
+    if (target.readOnly) verdict = '只读，不写证据';
+    else if (!configured) verdict = '未安装';
+    else if (receiptState === '无') verdict = '无回执';
+    else if (receiptState === '过期') verdict = '证据过期';
+    else if (!rows.length) verdict = '有回执，无开场账本';
+    else if (!hits) verdict = '有回执但项目层 0 命中';
+    else verdict = '正常';
+    const line = `${target.name} | 配置 ${configured ? '是' : '否'} | 回执 ${receiptState} | 近 ${rows.length} 场命中 ${hits} | ${verdict}`;
+    if (verdict === '正常' || verdict === '只读，不写证据') info(line);
+    else { warn(line); attention++; }
+  }
+  if (attention) info(`需关注 ${attention} 个宿主：优先看「有回执但项目层 0 命中」——hook 跑了但没读到项目记忆`);
+}
+
 export function cmdDoctor(args = {}) {
   if (args.flags && args.flags.team && args.flags['fix-credentials']) {
     throw userError('--team 与 --fix-credentials 不能同时使用：前者只读，后者写全局登记册');
@@ -473,6 +526,7 @@ export function cmdDoctor(args = {}) {
   // 团队面独立成一条体检线：它只看 git 协作卫生（个人层入库 / 点文件 / 冲突 / owners），
   // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
   if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
+  if (args.flags && args.flags.hooks) { cmdDoctorHooks(); return; }
   const report = createReport();
   if (args.flags && args.flags['fix-credentials']) {
     if (!exists(GLOBAL_HOME)) report.bad(`全局记忆不存在（${GLOBAL_HOME}），无法修复 remote 凭据`);

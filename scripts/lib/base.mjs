@@ -182,7 +182,7 @@ export function assertEditorWriteSafe(args, cmd, opts = {}) {
 // R7-08：无上限 readFileSync(0) 会让畸形/超大 payload 打爆常驻钩子进程——分段读取，
 // 超限按 fail-open 口径丢弃（boot 不依赖 stdin 也能开场，capture 退回手工形态）。
 export const HOOK_INPUT_MAX = 1024 * 1024;
-export function readHookInput() {
+export function readHookInputRaw() {
   if (process.stdin.isTTY) return null;
   const chunks = [];
   let size = 0;
@@ -198,7 +198,11 @@ export function readHookInput() {
   } catch { return null; }
   const raw = Buffer.concat(chunks).toString('utf8');
   if (!raw.trim()) return null;
-  try { return JSON.parse(raw); } catch { return null; }
+  try { return { raw, json: JSON.parse(raw) }; } catch { return { raw, json: null }; }
+}
+
+export function readHookInput() {
+  return readHookInputRaw()?.json ?? null;
 }
 
 // 会话标识：只留可打印字符并限长；缺失返回空串（调用方退回单槽行为）。

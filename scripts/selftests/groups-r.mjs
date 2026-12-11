@@ -218,7 +218,8 @@ function G110() {
     fs.rmSync(path.join(MEM(s), 'INDEX.md'));
     const r = kom(['boot'], s);
     assert('B14 无项目记忆时 boot 仍退出 0', r.code === 0, r.out + r.err);
-    assert('B14 明确告知未找到项目记忆', /未找到项目记忆/.test(r.out), r.out);
+    assert('B14 明确告知未找到项目记忆', /未找到（当前目录|项目记忆）/.test(r.out), r.out);
+    assert('B14 给出 recall 兜底指令', r.out.includes('kom recall --cwd'), r.out);
   }
 
   // B15 boot 不落展示账：hook 每次开新会话都触发，记进 presented 会让「展示次数」这个分母虚高，
