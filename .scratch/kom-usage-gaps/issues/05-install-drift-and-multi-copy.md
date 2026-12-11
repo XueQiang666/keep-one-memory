@@ -75,3 +75,7 @@ Blocked by: 无
   - **落地修订（补）**：`doctor --fix` 与 `install --repair` 同口径——默认只预演，`--yes` 才落盘；`KOM_READ_ONLY=1` 拒收。
   - **落地修订（补）**：未登记目录只报告 + 给 `kom editors register <目录>`，**不自动登记**（登记会让 wire 开始维护那些宿主的指针块，属改变接入面，须由用户明示）。
 - 2026-12-11：**真机落盘待用户放行**。权限策略拦下机器级改动（18 个 junction + 11 处指针块），命令已备好：先 `node scripts/kom.mjs install --repair` 看清单，再 `node scripts/kom.mjs install --repair --yes --force-own-all`。旧副本目录按落地修订保留 30 天做回滚。
+- 2026-12-11：**发布 + 落地路径改道（owner 拍板）**。0.0.121 已导出发布仓并推 GitHub（`XueQiang666/keep-one-memory` main=`0fb3082`、tag `v0.0.121`），owner 选择“在 magpie 里面更新”，因此：
+  - **落地修订第一条作废**：本机安装源继续是 magpie library 拷贝 `C:\Users\14520\.config\magpie\library\skills\keep-one-memory`（更新后即 0.0.121），不再把 18 个 junction 统一改指仓库本体。
+  - `--repair` 的定位从“本机收敛到单一目标”改为“副本/指针漂移自检 + 定向修复”；CR-010 所有权守卫、`--force-own` 显式确认、`wire` 默认不改写别处指针三条契约不变。
+  - magpie 更新后旧副本目录仍保留（30 天回滚约定照旧）。
