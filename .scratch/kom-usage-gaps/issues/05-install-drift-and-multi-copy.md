@@ -1,6 +1,6 @@
 # UG-05 部署漂移与多副本
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 无
 
@@ -69,3 +69,9 @@ Blocked by: 无
 - 2026-12-11：落卡。17 项漂移是当前最确定、最容易验收的一批。
 - 2026-12-11：复审修订。原方案“自动删链接重建 junction”被现有 `own` 所有权守卫推翻；改为 `--target` + `--force-own` 显式确认，`wire` 报错不改写。
 - 2026-12-11：拍板落地。废弃旧副本、统一指向仓库；`--repair` 默认带 `wire`。可开工。
+- 2026-12-11：实现完成（0.0.121）。新增 `scripts/lib/repair.mjs`（`install --repair` 与 `doctor --fix` 共用）、`wire --rewrite` 自检、`kom editors register`；自测组 203 / 204 通过。
+  - **落地修订（补）**：`--target` 缺省取**当前运行这份本体**（`skillSourceInfo().self`），不是方案里写的 `skillSourceInfo().dir`。理由：`dir` 在 dist 新鲜时是 `dist/skill`，而落地修订已定「dist/skill 只做发布产物、不作本机安装源」；取本体后，开发仓＝仓库根、打包＝dist/skill，两个场景都自洽。
+  - **落地修订（补）**：`--force-own` 做成可重复值开关（逐条确认），另给 `--force-own-all`——但它只覆盖「链接目标确实是另一份 keep-one-memory 拷贝」的项（有 `scripts/kom.mjs` 且带 `SKILL.md` / `package.json`），用户自己的目录不因批量开关被改。
+  - **落地修订（补）**：`doctor --fix` 与 `install --repair` 同口径——默认只预演，`--yes` 才落盘；`KOM_READ_ONLY=1` 拒收。
+  - **落地修订（补）**：未登记目录只报告 + 给 `kom editors register <目录>`，**不自动登记**（登记会让 wire 开始维护那些宿主的指针块，属改变接入面，须由用户明示）。
+- 2026-12-11：**真机落盘待用户放行**。权限策略拦下机器级改动（18 个 junction + 11 处指针块），命令已备好：先 `node scripts/kom.mjs install --repair` 看清单，再 `node scripts/kom.mjs install --repair --yes --force-own-all`。旧副本目录按落地修订保留 30 天做回滚。

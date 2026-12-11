@@ -180,7 +180,13 @@ function G35() {
     assert('doctor 点名指向旧副本的脚本路径退出码 1', r.code === 1, r.out + r.err);
     assertIncludes('doctor 旧副本路径原文可见', r.out, 'old-skill');
     assertIncludes('doctor 旧副本给重跑 wire 指引', r.out, '重跑 kom wire');
-    assert('wire 修复后 doctor 恢复绿灯', kom(['wire'], s).code === 0 && kom(['doctor'], s).code === 0);
+    // UG-05：wire 指向别处时报错不改写（静默改写会让「指针指向哪份代码」不可审计），
+    // 改写要显式 --rewrite——因此 doctor 恢复绿灯的路径是 wire --rewrite，不是裸 wire。
+    const w = kom(['wire'], s);
+    assert('wire 指向别处时退出码 1 且不改写', w.code === 1 && (read(claudeMd(s)) || '').includes('old-skill'),
+      w.out + w.err);
+    assert('wire 报错时给出改写开关', /kom wire --rewrite/.test(w.out + w.err), w.out + w.err);
+    assert('wire --rewrite 后 doctor 恢复绿灯', kom(['wire', '--rewrite'], s).code === 0 && kom(['doctor'], s).code === 0);
   }
 
   {

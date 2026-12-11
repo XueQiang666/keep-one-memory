@@ -28,7 +28,9 @@ export function cmdInit(args) {
       info('提示：多机/多编辑器同步可把 KOM_HOME 指向云盘目录，详见 references/sync-guide.md');
     }
     console.log('# 向各编辑器指令文件写入全局记忆指针（wire）');
-    wireGlobal(args);
+    // init 是显式接入动作：指针块里的脚本路径指向别处时也照写（用户主动要求接入），
+    // 这与「kom wire 默认报错不改写」的纪律不冲突——那条针对的是被动重跑 wire。
+    wireGlobal(args, { rewrite: true });
     // hook 建议只在项目层首次初始化时发一次：全局层刚建完再说一遍是同一句话重复。
     return;
   }

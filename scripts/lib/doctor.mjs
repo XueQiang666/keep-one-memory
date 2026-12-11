@@ -21,7 +21,8 @@ import { inspectRegistry, projectPitch } from './registry-read.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 import { dirManifest } from './deliverable.mjs';
 import { distState, skillSourceDir } from './build-skill.mjs';
-import { deployFix, inspectDeploymentRows, inspectSkillPath } from './deploy-inspect.mjs';
+import { deployFix, discoverUnregisteredEditors, inspectDeploymentRows, inspectSkillPath } from './deploy-inspect.mjs';
+import { cmdInstallRepair } from './repair.mjs';
 import { createReport, runSections } from './report.mjs';
 
 // ---------- 体检（doctor）—— 部署新鲜度与健康检查 ----------
@@ -84,45 +85,9 @@ export function deadLocalLinks(memDir, files) {
   return out;
 }
 
-// 已知指令文件名：注册表里出现过的文件名 + 项目内常见契约名。
-// 未注册检测只认这些特征，不按目录名硬编码——新增编辑器不需要先改探测表。
-const KNOWN_INSTRUCTION_FILES = [...new Set([
-  ...EDITOR_REGISTRY.filter(e => e.file).map(e => path.basename(e.file)),
-  'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'QWEN.md',
-])];
-
-// 未注册的编辑器配置目录：扫 TOOLS_HOME 的点目录与 .config 一层，发现「像编辑器配置」
-// 但不在注册表里的目录。只提示不阻断——接入新编辑器可以走 editors.json，不必改代码。
-// hasSkill 单独给出而不是让调用方从 via 文案里猜：两者都命中时 via 只报指令文件，
-// 技能副本仍需比对（「未注册」只说明没进 wire 的指针维护，不说明可以不检查）。
-// extraDirs = editors.json 自定义条目已解析的配置目录（自定义注册同样算「已注册」）。
-export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
-  const out = [];
-  const registered = new Set([
-    ...EDITOR_REGISTRY.map(e => path.resolve(toolsHome, e.dir)),
-    path.resolve(toolsHome, '.meituan-catpaw'),
-    ...extraDirs.map(d => path.resolve(d)),
-  ]);
-  const candidates = [];
-  try {
-    for (const e of fs.readdirSync(toolsHome, { withFileTypes: true })) {
-      if (e.isDirectory() && e.name.startsWith('.')) candidates.push(path.join(toolsHome, e.name));
-    }
-  } catch { return out; }
-  try {
-    const cfg = path.join(toolsHome, '.config');
-    for (const e of fs.readdirSync(cfg, { withFileTypes: true })) {
-      if (e.isDirectory()) candidates.push(path.join(cfg, e.name));
-    }
-  } catch { /* 无 .config：只有点目录候选 */ }
-  for (const dir of candidates) {
-    if (registered.has(path.resolve(dir))) continue;
-    const hit = KNOWN_INSTRUCTION_FILES.find(f => exists(path.join(dir, f)));
-    const hasSkill = exists(path.join(dir, 'skills', 'keep-one-memory'));
-    if (hit || hasSkill) out.push({ dir, via: hit ? `含 ${hit}` : '含 skills/keep-one-memory', hasSkill });
-  }
-  return out;
-}
+// 未注册编辑器目录的发现口径已下沉 deploy-inspect.mjs（doctor 与 repair 共用同一份）。
+// 这里保留再导出，既有调用方（自测组）不用改。
+export { discoverUnregisteredEditors } from './deploy-inspect.mjs';
 
 // 目录清单：相对路径 → 内容哈希。doctor 用它做交付物比对——只比 kom.mjs 单文件
 // 测不到 SKILL.md / references / templates 的拷贝漂移（反馈#6①）。
@@ -297,7 +262,7 @@ function pointerSection(r) {
       } else {
         const same = samePath(actual, expectReal);
         if (!same) {
-          r.bad(`${e.name}：指针块脚本指向旧副本（${scriptPath} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire`);
+          r.bad(`${e.name}：指针块脚本指向旧副本（${scriptPath} → ${actual}），当前本体是 ${expectReal} → 重跑 kom wire --rewrite（wire 默认不改写指向别处的指针）`);
         }
       }
     } else if (m[1].includes('recall')) {
@@ -519,6 +484,11 @@ function cmdDoctorHooks() {
   if (attention) info(`需关注 ${attention} 个宿主：优先看「有回执但项目层 0 命中」——hook 跑了但没读到项目记忆`);
 }
 
+// doctor --fix：只执行白名单（repair + wire），不加 --yes 只预演不改盘。
+function cmdDoctorFix(args) {
+  cmdInstallRepair(args, { title: 'kom doctor --fix — 按白名单修复部署（repair + wire）' });
+}
+
 export function cmdDoctor(args = {}) {
   if (args.flags && args.flags.team && args.flags['fix-credentials']) {
     throw userError('--team 与 --fix-credentials 不能同时使用：前者只读，后者写全局登记册');
@@ -527,6 +497,7 @@ export function cmdDoctor(args = {}) {
   // 与部署新鲜度是两回事——混在默认输出里会被当噪音跳过。
   if (args.flags && args.flags.team) { cmdDoctorTeam(); return; }
   if (args.flags && args.flags.hooks) { cmdDoctorHooks(); return; }
+  if (args.flags && args.flags.fix) { cmdDoctorFix(args); return; }
   const report = createReport();
   if (args.flags && args.flags['fix-credentials']) {
     if (!exists(GLOBAL_HOME)) report.bad(`全局记忆不存在（${GLOBAL_HOME}），无法修复 remote 凭据`);

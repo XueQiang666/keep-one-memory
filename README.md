@@ -148,7 +148,9 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 |---|---|
 | `init --global` / `init` | 初始化全局层 / 项目层，写编辑器与仓库指针；结尾提示装 SessionStart 钩子（`--no-hook` 静默） |
 | `install [--link] [--dry-run]` | 一键接入：预检 + 全局层 + 指针；`--link` 为已装编辑器建技能目录链接（不覆盖已有路径） |
-| `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据 |
+| `install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all]` | 部署修复：把各编辑器的技能安装点收敛到同一目标（缺省＝当前运行这份本体）；**默认只预演不动盘**，`--yes` 才落盘；指向其他目录的链接需 `--force-own <路径>`（可重复）或 `--force-own-all` 显式确认，旧拷贝重拷前自动备份 |
+| `editors register <目录>` / `editors list` | 登记装了技能副本但没登记的编辑器目录（只写全局 `editors.json`，不移动任何文件）；`list` 列登记册与未登记目录 |
+| `wire` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据；指针块脚本路径指向别的副本时 `wire` 报错不改写，`--rewrite` 才改 |
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
 | `boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属，宿主跑的就是它 |
 | `hook install|status|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |

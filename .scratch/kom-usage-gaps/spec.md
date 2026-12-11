@@ -132,3 +132,4 @@ UG-08（占位与口径，独立可做，收尾清理）
 - 2026-12-11：三路复审后修订。UG-02 / UG-05 原为 blocker，现已改为可执行方案；UG-07 降级为依赖 UG-06。
 - 2026-12-11：按建议落定 8 项取舍，各卡“待拍板”改为“落地修订”。
 - 2026-12-11：UG-01 已 resolved（0.0.120）：boot cwd 兜底、降级指令、`run/boot.jsonl`、`doctor --hooks` 落地；真机 hook 生效依赖 UG-05。
+- 2026-12-11：UG-05 已 resolved（0.0.121）：`install --repair` / `doctor --fix` 修复通道、`wire --rewrite` 指针自检、`kom editors register` 落地，自测组 203 / 204 通过；真机落盘（18 个 junction + 11 处指针块）待用户放行。剩余 6 张：UG-02 / 03 / 04 / 06 / 07 / 08。

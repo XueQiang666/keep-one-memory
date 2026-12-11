@@ -28,9 +28,18 @@ export function usage() {
                              --dir 只接受 .keep-memory 或 docs/memory（记忆层必须能被自动发现）
   kom install [--link] [--dry-run] [--force]  一键接入：Node 预检 + 全局层 + 编辑器指针（+ --link 技能目录链接）
                              幂等；不建项目层；--dry-run 只报告不写；--force 越过临时目录护栏（防死链）
+  kom install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]
+                             部署修复：把技能安装点收敛到同一目标（缺省＝当前运行这份本体）
+                             默认只预演不动盘，--yes 才落盘；「指向其他目录」默认不碰，
+                             需 --force-own <路径>（可重复）或 --force-own-all 显式确认
+                             旧拷贝重拷前备份到 <全局层>/local/console-backup/；落盘后默认带 wire
+  kom editors register <目录> | list
+                             登记装了技能副本但没登记的编辑器目录（写全局 editors.json；不移动任何文件）
+                             登记后 wire 维护指针、install --repair 收敛它的技能副本
   kom build [--check]        构建标准安装包 dist/skill：只含运行时交付物，附 dist/skill.manifest.json
                              链接/拷贝安装与 doctor 比对都以它为源；--check 只校验是否与仓库一致（不一致退出 1）
-  kom wire                   （重）写全局指针：装新编辑器 / 改 KOM_HOME / 换机器后重跑
+  kom wire [--rewrite]        （重）写全局指针：装新编辑器 / 改 KOM_HOME / 换机器后重跑
+                             指针块脚本路径指向别的副本时默认报错不改写（--rewrite 才改）
                              自定义入口 KOM_HOME/editors.json（init --global 自动创建含填写样例）
                              KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；
                              内联 profile「沟通与协作」前 5 条进指针块（指针死链时偏好仍必达）
@@ -181,9 +190,10 @@ export function usage() {
                              只监听 127.0.0.1，页面/API 带本机令牌、Host/Origin 校验与 CSP；
                              修复与卸载先出差异计划，确认后加锁、备份、原子写入并复核；
                              不支持任意第三方 SKILL 或用户自定义 hook 编辑；KOM_READ_ONLY=1 拒收
-  kom doctor [--team|--fix-credentials]
+  kom doctor [--team|--fix-credentials|--fix]
                              部署与健康体检：skill 拷贝新鲜度、指针块版本、旧候选区、.gitignore 排除行、
                              全局登记册 remote 凭据扫描（只列位置，不回显原文）
+                             --fix 按白名单修复部署（repair + wire；默认只预演，--yes 才落盘）
                              --team 只看团队协作卫生：local/ 是否被误入库、本机状态文件是否进库、
                              记忆层有无冲突标记、owners.md 是否可解析
                              --fix-credentials 脱敏存量登记册；同时应轮换已暴露 token 或改用 credential helper；

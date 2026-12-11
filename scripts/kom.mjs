@@ -110,6 +110,7 @@ import { cmdSync } from './lib/sync.mjs';
 import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdHook } from './lib/hooks.mjs';
 import { cmdInit } from './lib/init.mjs';
+import { cmdEditors } from './lib/editors-cmd.mjs';
 import { cmdInstall } from './lib/install.mjs';
 import { cmdFocus, cmdLog } from './lib/loops.mjs';
 import { cmdMemver } from './lib/memory.mjs';
@@ -145,6 +146,7 @@ assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 const READ_ONLY_ALLOWED = new Set(['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge', 'sync']);
 if (cmd && readOnlyMode()) {
   if (cmd === 'doctor' && args.flags['fix-credentials']) fail('KOM_READ_ONLY=1：doctor --fix-credentials 会写全局登记册，已被拒收');
+  if (cmd === 'doctor' && args.flags.fix) fail('KOM_READ_ONLY=1：doctor --fix 会改部署（技能安装点与指针），已被拒收');
   if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
@@ -161,6 +163,7 @@ try {
     case 'init': cmdInit(args); break;
     case 'install': cmdInstall(args); break;
     case 'wire': wireGlobal(args); break;
+    case 'editors': cmdEditors(args); break;
     case 'unwire': cmdUnwire(args); break;
     case 'forget': cmdForget(args); break;
     case 'recall': cmdRecall(); break;

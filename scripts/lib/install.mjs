@@ -13,6 +13,7 @@ import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, ma
 import { skillSourceDir, distState } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 import { skillMode, skillTarget, skillTargets, skillSourceInfo, inspectSkillPath, inspectSkillInstall, deployFix, inspectDeploymentRows } from './deploy-inspect.mjs';
+import { cmdInstallRepair } from './repair.mjs';
 
 // 兼容既有调用方：部署判定已下沉 deploy-inspect.mjs，这里只再导出。
 export { skillMode, skillTarget, skillTargets, skillSourceInfo, inspectSkillPath, inspectSkillInstall, deployFix, inspectDeploymentRows };
@@ -189,6 +190,11 @@ function printLinkRows(rows, dry) {
 }
 
 export function cmdInstall(args) {
+  // --repair 独立成一条修复通道：不重跑 init --global（全局层已在），只收敛技能安装点 + 指针。
+  if (args.flags.repair) {
+    cmdInstallRepair(args);
+    return;
+  }
   const dry = !!args.flags['dry-run'];
   console.log('kom install — 一键接入（全局记忆层 + 编辑器指针 + 可选技能链接）');
 
