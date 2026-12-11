@@ -8,8 +8,12 @@ export { safeCommandToken };
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'check', 'anchors'];
+export const VALUE_OPTIONS = ['dir', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix'];
+
+// 可重复的值开关：--force-own <路径> 可以给多次（逐条确认「指向其他目录」的安装点）。
+// 其余值开关重复出现仍报错——多义重复值会静默改变行为。
+export const REPEATABLE_VALUE_OPTIONS = ['force-own'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，关闭 last-read 指纹与批次自动认领等写副作用。
 // 写命令在入口统一拒收。
@@ -21,8 +25,9 @@ export function readOnlyMode() {
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
 export const CMD_SWITCHES = {
   init:    { options: ['dir'], flags: ['global', 'no-hook'] },
-  install: { options: [], flags: ['link', 'dry-run', 'force'] },
-  wire:    { options: [], flags: ['force'] },
+  install: { options: ['target', 'force-own'], flags: ['link', 'dry-run', 'force', 'repair', 'yes', 'no-wire', 'force-own-all'] },
+  wire:    { options: [], flags: ['force', 'rewrite'] },
+  editors: { options: [], flags: [] },
   unwire:  { options: [], flags: ['project', 'force'] },
   forget:  { options: ['dir'], flags: ['force', 'dry-run'] },
   recall:  { options: [], flags: [] },
@@ -39,7 +44,7 @@ export const CMD_SWITCHES = {
   release: { options: ['doc', 'if-ver'], flags: [] },
   drift:   { options: [], flags: ['anchors'] },
   harvest: { options: ['days'], flags: [] },
-  doctor:  { options: [], flags: ['team', 'fix-credentials'] },
+  doctor:  { options: [], flags: ['team', 'fix-credentials', 'hooks', 'fix', 'yes'] },
   build:   { options: [], flags: ['check'] },
   merge:   { options: [], flags: ['json'] },
   sync:    { options: [], flags: ['json'] },
@@ -84,6 +89,14 @@ export function parseArgs(argv) {
   const options = {};
   const positional = [];
   const seenValues = new Set();
+  // 可重复值开关：累加为数组；其余值开关重复出现仍报错（多义重复值会静默改变行为）
+  const setValue = (key, v) => {
+    if (REPEATABLE_VALUE_OPTIONS.includes(key)) {
+      options[key] = [...(Array.isArray(options[key]) ? options[key] : []), v];
+    } else {
+      options[key] = v;
+    }
+  };
   // 白名单外一律拒绝：拼错开关（--if-verse）或缺值会让写保护静默消失且退出码 0，
   // 这比直接报错危险得多（审计 D1）
   for (let i = 0; i < argv.length; i++) {
@@ -97,7 +110,7 @@ export function parseArgs(argv) {
           + `  写保护开关拼错会静默失效（如 --if-verse），故一律拒绝而不放行`);
       }
       if (VALUE_OPTIONS.includes(key)) {
-        if (seenValues.has(key)) throw userError(`值开关 --${key} 重复出现；请只保留一个值`);
+        if (seenValues.has(key) && !REPEATABLE_VALUE_OPTIONS.includes(key)) throw userError(`值开关 --${key} 重复出现；请只保留一个值`);
         seenValues.add(key);
       }
       if (eq !== -1) {
@@ -114,7 +127,7 @@ export function parseArgs(argv) {
           throw userError(`--${key}= 需要一个值（例：--${key} <值>）\n`
             + '  空值不会被当成缺省：多义空值会静默改变行为（如 --days= 会被当成 0＝全量转存）');
         }
-        options[key] = v;
+        setValue(key, v);
         continue;
       }
       if (VALUE_OPTIONS.includes(key)) {
@@ -124,7 +137,7 @@ export function parseArgs(argv) {
           const why = v && v.startsWith('--') ? `（下一个参数 ${v} 是开关，不能被当成值）` : '';
           throw userError(`--${key} 需要一个值${key === 'if-ver' ? '（先跑 kom memver 取指纹；留空请写成 --if-ver=）' : `（例：--${key} <值>）`}${why}`);
         }
-        options[key] = v;
+        setValue(key, v);
         continue;
       }
       flags[key] = true;

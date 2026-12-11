@@ -6,11 +6,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, realOrResolve, stripComments, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { HOOK_TARGETS, inspectHookTarget } from './hooks.mjs';
-import { findProject } from './project.mjs';
+import { findProject, samePath } from './project.mjs';
 import { approvedPrefHashes, ensurePrefApprovalsMigrated, ensurePrefBaseline, prefHash } from './prefs.mjs';
 import { applyHostChanges } from './host-write.mjs';
 
@@ -186,9 +186,9 @@ function pointerHookStartInstalled(entry) {
   catch { return false; }
 }
 
-export function pointerBlockLines(entry) {
+export function pointerBlockLines(entry, cliDir = SKILL_DIR) {
   const home = GLOBAL_HOME.split(path.sep).join('/');
-  const komCli = path.join(SKILL_DIR, 'scripts', 'kom.mjs').split(path.sep).join('/');
+  const komCli = path.join(cliDir, 'scripts', 'kom.mjs').split(path.sep).join('/');
   // 单引号避免 PowerShell/POSIX 对路径中的 $ 等字符求值；按本机 shell 转义单引号。
   const quotedCli = "'" + komCli.replace(/'/g, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
   const inline = profileInlinePrefs();
@@ -213,10 +213,44 @@ export function pointerBlockLines(entry) {
   ];
 }
 
-export function pointerWritePlan(entry) {
+export function pointerWritePlan(entry, cliDir = SKILL_DIR) {
   const before = readForRewrite(entry.file);
-  const next = upsertBlockText(before, pointerBlockLines(entry), entry.header || `# ${path.basename(entry.file)}`);
+  const next = upsertBlockText(before, pointerBlockLines(entry, cliDir), entry.header || `# ${path.basename(entry.file)}`);
   return { file: entry.file, before, after: next.text, state: next.state, changed: next.state !== 'broken' && before !== next.text };
+}
+
+// 指针块里记的脚本路径（`node <path> recall`）：doctor / wire 自检共用一份解析。
+// 指针块没有 recall 行或格式不可识别时返回 null——那属于「块不存在/旧版」，由正常写入路径处理。
+export function pointerScriptPath(content) {
+  const m = (content || '').match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
+  const block = m ? m[1] : '';
+  const pm = block.match(/`node (.+?) recall`/);
+  if (!pm) return null;
+  let scriptPath = pm[1];
+  if (scriptPath.startsWith("'") && scriptPath.endsWith("'")) {
+    scriptPath = scriptPath.slice(1, -1).split(process.platform === 'win32' ? "''" : "'\"'\"'").join("'");
+  } else if (scriptPath.startsWith('"') && scriptPath.endsWith('"')) {
+    scriptPath = scriptPath.slice(1, -1);
+  }
+  return scriptPath;
+}
+
+// 指针块脚本路径与「当前运行入口」不一致的入口清单。
+// 静默改写会让「指针指向哪份代码」不可审计——所以 wire 默认只报不改，要改必须显式 --rewrite。
+// 路径已失效（悬空/不存在）不算「指向别处」：那是死指针，由正常写入路径修。
+export function pointerScriptMismatches(cliDir = SKILL_DIR) {
+  const cliReal = realOrResolve(path.join(cliDir, 'scripts', 'kom.mjs'));
+  const out = [];
+  for (const e of loadEditorEntries()) {
+    if (!exists(e.file)) continue;
+    const content = readText(e.file) || '';
+    const scriptPath = pointerScriptPath(content);
+    if (!scriptPath) continue;
+    const actual = realOrNull(scriptPath);
+    if (!actual) continue;
+    if (!samePath(actual, cliReal)) out.push({ editor: e.name, file: e.file, from: actual, to: cliReal });
+  }
+  return out;
 }
 
 // R7-15：editors.json 自定义条目的落点核验——file 解析后既不在编辑器配置根（TOOLS_HOME）、
@@ -232,13 +266,17 @@ export function customTargetOutsideRoots(entry) {
   return !inside(TOOLS_HOME) && !inside(GLOBAL_HOME);
 }
 
-export function wireGlobal(args = {}) {
+export function wireGlobal(args = {}, opts = {}) {
   // 护栏（P0 事故回归）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时——多半是把
   // 测试环境变量带进了真实 shell——写入会把真实编辑器指针指向临时目录，指针文件随后被清理
   // 就成死链、必达通道静默断链。沙箱自测两边都在临时目录下不受影响；确要越线加 --force
   assertEditorWriteSafe(args, 'wire');
   // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
   lockForCommand(GLOBAL_HOME, 'wire');
+  // 指针块里的脚本路径指向别处时，默认**报错不改写**：静默改写会让「指针指向哪份代码」
+  // 不可审计（UG-05）。要改必须显式 --rewrite；init/install 这类显式接入动作自带改写意图。
+  const cliDir = opts.cliDir || SKILL_DIR;
+  const rewrite = opts.rewrite === true || !!(args.flags && args.flags.rewrite);
   ensurePrefBaseline();
   // 审批回执迁移不依赖是否有可写指针目标：旧安装第一次跑 wire 就该把 local 证明并入根文件，
   // 否则 B 机同步到根文件之前，A 机的审批仍只在本机可见（CR-015）。
@@ -250,6 +288,14 @@ export function wireGlobal(args = {}) {
   }
   if (!exists(GLOBAL_HOME)) {
     warn(`全局记忆尚未初始化（${GLOBAL_HOME}），先跑 kom init --global；指针仍会写入`);
+  }
+  const mismatches = pointerScriptMismatches(cliDir);
+  if (mismatches.length && !rewrite) {
+    warn(`指针块脚本指向的不是当前运行入口（${mismatches.length} 个入口）——本次未写入：`);
+    for (const m of mismatches) warn(`  ${m.editor}：${m.from} → 应为 ${m.to}`);
+    info('确认改写：kom wire --rewrite（静默改写会让「指针指向哪份代码」不可审计）');
+    process.exitCode = 1;
+    return;
   }
   let wired = 0;
   const skipped = [];
@@ -268,7 +314,7 @@ export function wireGlobal(args = {}) {
       warn(`自定义入口 ${e.name} 的落点在已登记编辑器目录之外：${e.file}（editors.json 明示的路径，本次照写）`);
       outside.push(e.name);
     }
-    const plan = pointerWritePlan(e);
+    const plan = pointerWritePlan(e, cliDir);
     if (plan.state === 'broken') { broken.push(e.name); continue; }
     wired++;
     planned.push({ name: e.name, file: e.file, state: plan.state, changed: plan.changed });

@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.119
+version: 0.0.121
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -177,9 +177,11 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ```bash
 node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层 + 写各编辑器指针
 node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针；--link 建技能目录链接；不建项目层
+node <skill目录>/scripts/kom.mjs install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]  # 部署修复：把技能安装点收敛到同一目标（默认只预演，--yes 才落盘）
 node <skill目录>/scripts/kom.mjs build [--check]  # 构建标准安装包 dist/skill；--check 只校验与仓库是否一致
 node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针；--dir 只接受 .keep-memory 或 docs/memory
-node <skill目录>/scripts/kom.mjs wire            # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑
+node <skill目录>/scripts/kom.mjs wire [--rewrite] # （重）写全局指针：装新编辑器、改 KOM_HOME、换机器后重跑；指向别处时报错不改写，--rewrite 才改
+node <skill目录>/scripts/kom.mjs editors register <目录> | list  # 编辑器目录登记：把装了技能副本但没登记的目录纳入维护面
 node <skill目录>/scripts/kom.mjs recall          # 开场清单 + git 现场 + MEMVER + 指针自检
 node <skill目录>/scripts/kom.mjs status          # 两层健康度与新鲜度（含开场注入量、观测账健康仪表）
 node <skill目录>/scripts/kom.mjs ui [--out <路径|->] [--open]  # 单文件只读面板（零脚本零外链）：概览/文件健康/冷条目/未收口/活跃度
@@ -201,7 +203,7 @@ node <skill目录>/scripts/kom.mjs harvest [--days <N>]  # 采集既有指令文
 node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库）
 node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：R@5/MRR@5，负例占比 <20% 直接失败
 node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # 候选膨胀压测：候选数与 BM25 尾部降级
-node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials]   # 体检；--team 团队卫生；--fix-credentials 脱敏存量 remote（只读拒收）
+node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials|--hooks|--fix]   # 体检；--team 团队卫生；--hooks 宿主开场矩阵（配置/回执/项目层命中）；--fix 按白名单修复部署（repair + wire，默认只预演，--yes 才落盘）；--fix-credentials 脱敏存量 remote（只读拒收）
 node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
 node <skill目录>/scripts/kom.mjs sync [--json]    # 全局层同步体检（只读）：未提交/领先落后（不 fetch）、个人层是否入库、.gitignore 覆盖 local/ 与 run/、云盘冲突副本
 ```

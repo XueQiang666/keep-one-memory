@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, editorInstalled, editorSkillTargets, realOrNull, realOrResolve } from './base.mjs';
+import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, editorInstalled, editorSkillTargets, exists, realOrNull, realOrResolve } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir } from './build-skill.mjs';
 import { samePath } from './project.mjs';
@@ -130,14 +130,58 @@ export function inspectDeploymentRows() {
   return rows;
 }
 
-// 统一修复建议（CR-010）：copy 宿主只给拷贝命令，link 宿主才给 junction 命令。
-// 「指向其他目录」是所有权问题：不能靠 mklink 覆盖，必须人工确认后删除再重装。
+// 统一修复建议（CR-010 / UG-05）：copy 宿主只给拷贝命令，link 宿主才给 junction 命令。
+// 「指向其他目录」是所有权问题：不能靠 mklink 覆盖，必须人工确认后删除再重装——
+// 现在有 `kom install --repair` 这条通道：默认只预演，处理它要显式 --force-own <路径>。
 export function deployFix(target, mode = 'link', label = '') {
   if (label === '指向其他目录') {
-    return `保留不动；确认不再需要后手工删除，再执行 kom install --link`;
+    return `保留不动；确认后可改指：kom install --repair --yes --force-own "${target || '<目标>'}"（默认只预演）；`
+      + `或手工删除后执行 kom install --link`;
   }
   if (mode === 'copy') {
-    return `重新拷贝：kom install --link，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`;
+    return `重新拷贝：kom install --repair --yes，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`;
   }
-  return `删除该目录后重建 junction：cmd /c mklink /J "${target || '<目标>'}" "${SKILL_DIR}"`;
+  return `修复：kom install --repair --yes（默认只预演）；或删除该目录后重建 junction：cmd /c mklink /J "${target || '<目标>'}" "${SKILL_DIR}"`;
+}
+
+// ---------- 未登记编辑器目录（doctor 与 repair 共用同一份发现口径） ----------
+//
+// 已知指令文件名：注册表里出现过的文件名 + 项目内常见契约名。
+// 未注册检测只认这些特征，不按目录名硬编码——新增编辑器不需要先改探测表。
+const KNOWN_INSTRUCTION_FILES = [...new Set([
+  ...EDITOR_REGISTRY.filter(e => e.file).map(e => path.basename(e.file)),
+  'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'QWEN.md',
+])];
+
+// 未注册的编辑器配置目录：扫 TOOLS_HOME 的点目录与 .config 一层，发现「像编辑器配置」
+// 但不在注册表里的目录。只提示不阻断——接入新编辑器可以走 editors.json，不必改代码。
+// hasSkill 单独给出而不是让调用方从 via 文案里猜：两者都命中时 via 只报指令文件，
+// 技能副本仍需比对（「未注册」只说明没进 wire 的指针维护，不说明可以不检查）。
+// extraDirs = editors.json 自定义条目已解析的配置目录（自定义注册同样算「已注册」）。
+export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
+  const out = [];
+  const registered = new Set([
+    ...EDITOR_REGISTRY.map(e => path.resolve(toolsHome, e.dir)),
+    path.resolve(toolsHome, '.meituan-catpaw'),
+    ...extraDirs.map(d => path.resolve(d)),
+  ]);
+  const candidates = [];
+  try {
+    for (const e of fs.readdirSync(toolsHome, { withFileTypes: true })) {
+      if (e.isDirectory() && e.name.startsWith('.')) candidates.push(path.join(toolsHome, e.name));
+    }
+  } catch { return out; }
+  try {
+    const cfg = path.join(toolsHome, '.config');
+    for (const e of fs.readdirSync(cfg, { withFileTypes: true })) {
+      if (e.isDirectory()) candidates.push(path.join(cfg, e.name));
+    }
+  } catch { /* 无 .config：只有点目录候选 */ }
+  for (const dir of candidates) {
+    if (registered.has(path.resolve(dir))) continue;
+    const hit = KNOWN_INSTRUCTION_FILES.find(f => exists(path.join(dir, f)));
+    const hasSkill = exists(path.join(dir, 'skills', 'keep-one-memory'));
+    if (hit || hasSkill) out.push({ dir, via: hit ? `含 ${hit}` : '含 skills/keep-one-memory', hasSkill });
+  }
+  return out;
 }

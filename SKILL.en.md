@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.119
+version: 0.0.121
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -129,9 +129,11 @@ How `<skill-dir>` is resolved: use the skill base directory injected by the host
 ```bash
 node <skill-dir>/scripts/kom.mjs init --global   # init global layer + pointers in editor instruction files (once)
 node <skill-dir>/scripts/kom.mjs install [--link] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors); no project layer
+node <skill-dir>/scripts/kom.mjs install --repair [--target <dir>] [--yes] [--force-own <path>] [--force-own-all] [--no-wire]  # deployment repair: converge every skill install point onto one target (dry-run by default; --yes writes)
 node <skill-dir>/scripts/kom.mjs build [--check]  # build the standard install package dist/skill (runtime deliverables + manifest only); --check verifies it still matches the repo; link/copy installs and doctor compare against it
 node <skill-dir>/scripts/kom.mjs init            # project init + registry + repo AGENTS.md pointer (existing layer reused; --dir only .keep-memory or docs/memory)
-node <skill-dir>/scripts/kom.mjs wire            # (re)write global pointers: new editor, changed KOM_HOME, new machine
+node <skill-dir>/scripts/kom.mjs wire [--rewrite] # (re)write global pointers: new editor, changed KOM_HOME, new machine; a pointer aimed at another copy is reported, not silently rewritten (--rewrite applies it)
+node <skill-dir>/scripts/kom.mjs editors register <dir> | list  # register editor config dirs (skill copies present but unregistered) so wire and repair manage them
 node <skill-dir>/scripts/kom.mjs recall          # startup list + git scene + MEMVER + pointer self-check (no tidy)
 node <skill-dir>/scripts/kom.mjs status          # health and freshness of both layers (incl. injection and observation-ledger health meters)
 node <skill-dir>/scripts/kom.mjs ui [--out <path|->] [--open]  # single-file read-only panel (no scripts, no external links): overview / file health / cold entries / open loops / activity; never writes memory
@@ -153,7 +155,7 @@ node <skill-dir>/scripts/kom.mjs harvest [--days <N>]  # collect instruction fil
 node <skill-dir>/scripts/kom.mjs capture [--drop [date]]  # end-of-session fallback: today's traces into local/pending (not committed); --drop removes
 node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails
 node <skill-dir>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 candidate-bloat benchmark: strict AND vs option A candidate counts and BM25 tail degradation (A hitting the cap is the kill criterion)
-node <skill-dir>/scripts/kom.mjs doctor [--team|--fix-credentials]   # deployment + health check; --team = team hygiene only; --fix-credentials sanitizes stored remotes (rejected in read-only mode)
+node <skill-dir>/scripts/kom.mjs doctor [--team|--fix-credentials|--hooks|--fix]   # deployment + health check; --team = team hygiene only; --hooks = host boot matrix (config/receipt/project-layer hit); --fix repairs deployment on a whitelist (repair + wire; dry-run by default, --yes writes); --fix-credentials sanitizes stored remotes (rejected in read-only mode)
 node <skill-dir>/scripts/kom.mjs merge [--json]    # memory-layer conflict report (read-only, never auto-merges): append / rewrite / overlap / deletion + owners
 node <skill-dir>/scripts/kom.mjs sync [--json]    # global-layer sync check (read-only, writes nothing): uncommitted / ahead-behind (no fetch), whether the personal layer and host state are tracked, whether .gitignore covers local/ and run/, cloud conflict copies; exits 1 on blocking findings
 ```

@@ -3,6 +3,35 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.121 — 2026-12-11
+
+### 新增：部署修复通道与指针自检（UG-05）
+
+- **背景**：本机 15 个已登记编辑器 + 3 个未登记目录的技能副本全部指向 `C:\Users\14520\.config\magpie\library\skills\keep-one-memory` 这份旧副本（共 18 个 junction），`~/.claude/CLAUDE.md` 等 11 处指针块的脚本路径同样指向旧副本。后果是**仓库里的改动根本到不了任何宿主**——刚做完的 UG-01（boot cwd 兜底）在真机上等于没做。`kom improve` 的 20 条提案里 17 条是 IMP-DEPLOY。
+- **修复通道（新增 `scripts/lib/repair.mjs`）**：`kom install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]` 把技能安装点收敛到同一个目标目录。目标缺省是**当前运行这份本体**（开发仓＝仓库根，打包＝`dist/skill`）——`dist/skill` 只作发布产物，不作本机安装源。逐安装点判定：未接入→建链接（copy 型宿主铺真实目录）；悬空链接→重建；自有旧拷贝→先备份到 `<全局层>/local/console-backup/` 再重拷（copy 型宿主重拷成真实目录，不建 junction）；**指向其他目录的所有权不明，默认不碰**，要处理必须显式 `--force-own <路径>`（可重复，逐条确认）或 `--force-own-all`（只覆盖「目标确实是另一份 keep-one-memory 拷贝」的项）；用户自己的目录与被文件占用的路径任何开关都不碰。**默认只预演不动盘，`--yes` 才落盘**；回执写 `local/console-backup/repair-<时间戳>.json`。
+- **指针自检（`wire.mjs`）**：指针块里的脚本路径指向别的副本时，`kom wire` **默认报错不改写**（退出码 1 并给 `kom wire --rewrite`）——静默改写会让「指针指向哪份代码」不可审计。`init --global` 与 `install --repair` 属显式接入动作，自带改写意图，不受此限。`doctor` 的「指向旧副本」告警同步改指 `kom wire --rewrite`。
+- **`doctor --fix`（白名单）**：只执行 repair + wire 两项，`--yes` 才落盘，`KOM_READ_ONLY=1` 拒收（与 `--fix-credentials` 同口径）。
+- **编辑器目录登记（新增 `kom editors register <目录>` / `list`）**：把「装了技能副本但没登记」的目录写进全局 `editors.json`（指令文件在目录里探测 `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `QWEN.md` / `RULE.mdc`，都没有就用 `AGENTS.md`），登记后 wire 顺带维护指针、repair 有权收敛它的技能副本；**登记本身不移动任何文件**。
+- **共用发现口径**：`discoverUnregisteredEditors` 从 `doctor.mjs` 下沉到 `deploy-inspect.mjs`，doctor 与 repair 用同一份未登记目录发现逻辑。
+- **文档**：`SKILL.md` / `SKILL.en.md` 脚本节补 `install --repair` / `wire --rewrite` / `editors` / `doctor --fix`；`references/command-reference.md` 增四条对应条目。
+- **验证**：`npm run check` 142/142；新增自测组 203 / 204（各 8 条断言：默认预演零写入、外站链接零变更、`--force-own` 逐条、copy 宿主重拷不建 junction、未登记目录不被触碰、备份留痕、幂等零动作、wire 指向别处报错不改写、`--rewrite` 才改写、只读拒收 `doctor --fix` / `install --repair`）；全量并行 4205 通过 / 11 失败——失败全部落在 G54（F-25 别名/术语提名）与 G82（M9/B45 冷判定），与 0.0.120 的存量基线同批（干净树可复现），与本版无关。
+- **契约变更**：`kom wire` 的指针块脚本路径指向别的副本时**默认报错不改写**（退出码 1 + `kom wire --rewrite` 指引），`init --global` 与 `install --repair` 作为显式接入动作自带改写意图。原 C-01 用例（组 35）随之改为断言新契约：裸 wire 退出 1 且指针原样不动，`wire --rewrite` 后 doctor 恢复绿灯。
+- **未做**：不自动删除旧副本目录（`magpie/library/...`）——只断开链接，目录清理留给用户（落地修订约定保留 30 天做回滚）；不自动登记未登记目录（由用户显式 `kom editors register`）；不改宿主 hook 命令去带 `--cwd`（UG-01 遗留项）。
+
+## 0.0.120 — 2026-12-11
+
+### 修复：hook 开场在主用宿主上静默降级（UG-01）
+
+- **背景**：WorkBuddy AI 的 SessionStart hook 有回执，但注入首行是 `# project: 未找到项目记忆`——工作区就是项目根。根因不是 kom 没读 stdin（`input.cwd` 早已支持），而是该宿主既不给 stdin cwd、hook 命令也不带 `--cwd`；`boot` 退回应用目录后只注入全局层，且不报错。
+- **cwd 解析（`boot.mjs`）**：优先级改为 `--cwd > KOM_PROJECT_DIR > stdin.cwd > 进程目录`。`KOM_PROJECT_DIR` 只在目录自身含 `.keep-memory/INDEX.md` 或 `docs/memory/INDEX.md` 时采用；无效值不冒充项目，记 `envInvalid`。
+- **降级输出（`recall.mjs`）**：boot 未命中项目层时不再只写陈述句，改为「未找到（当前目录 X）」+「若本会话在项目内，先跑 `kom recall --cwd <项目根>`」；手动 recall 文案不变。
+- **开场账本（新增 `boot-log.mjs`）**：每场 boot 往 `run/boot.jsonl` 追加 `{ts, entry, hit, cwd, cwdSource, envInvalid, root}`，按 `budget.bootLogKB`（默认 2048KB）+ `budget.bootLogKeepDays`（默认 90 天）双剪；`KOM_READ_ONLY=1` 不写。
+- **宿主矩阵（`doctor --hooks`）**：按宿主列出「配置 / 回执 / 近 20 场项目层命中 / 结论」，专门区分「有回执但项目层 0 命中」——回执只证明进程跑过，不证明读到了项目记忆。
+- **取证**：`KOM_DEBUG_HOOK=1` 落 `local/hook-input/<entry>-<ts>.json`，只记可能承载项目根的字段名与值（`cwd` / `dir` / `workspace` / `project` / `root` 等），不落全量 payload（`transcript_path` 等不进来）。
+- **文档**：`SKILL.md` / `SKILL.en.md` 的 doctor 行补 `--hooks`；`references/command-reference.md` 增 `doctor --hooks` 条目。
+- **验证**：`npm run check` 139/139；组 28 / 78 / 110 / 202 通过（组 202 新增 13 条断言：无 cwd 降级、stdin cwd、`KOM_PROJECT_DIR`、无效 env、账本 hit、只读不写账本、debug 取证、doctor 矩阵）；全量并行 4164 通过 / 11 失败，失败全部落在 G54（F-25）与 G82（M9/B45）——已在干净树 `git stash` 复现，属存量红，与本版无关。
+- **未做**：不自动改宿主 hook 命令去带 `--cwd`（要用户确认宿主配置）；不解析 `workspace` / `projectDir` 等非标准字段（先靠取证确认，不猜）。
+
 ## 0.0.119 — 2026-12-08
 
 ### 优化：开场注入与检索输出瘦身（日常 token 消耗）
