@@ -1,6 +1,6 @@
 {
   "name": "keep-one-memory",
-  "version": "0.0.121",
+  "version": "0.0.122",
   "private": true,
   "description": "跨编辑器 / 跨会话统一记忆的零依赖 Node 技能包",
   "type": "module",

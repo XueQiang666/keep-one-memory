@@ -19,7 +19,7 @@ import { memVersion } from './memory.mjs';
 import { enumerateEntries, presentedEntryMap, scanEntryLifecycle } from './lifecycle.mjs';
 import { readMetrics } from './metrics.mjs';
 import { readPresented } from './presented.mjs';
-import { fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { countPendingMarks, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 import { latestRecord, legacyDays, legacyPath, readDayRecords, sessionDays } from './pending.mjs';
 import { wrapupGap } from './wrapup.mjs';
 
@@ -44,18 +44,14 @@ function listItems(lines, titleRe) {
     .filter(Boolean);
 }
 
-// 只数共享记忆层里的 [待确认]（围栏内不算：代码示例不应触发提醒）
+// 只数共享记忆层里的真标记：围栏/反引号内的转述、正文顺嘴提到都不算。
+// 口径单点在 markdown.countPendingMarks——面板与 status 行必须是同一个数字（UG-08）。
 function pendingCount(proj) {
   let n = 0;
   for (const f of PROJECT_FILES) {
     const md = readText(path.join(proj.memDir, f));
     if (!md) continue;
-    const lines = md.split(/\r?\n/);
-    const fences = fenceStates(lines);
-    for (let i = 0; i < lines.length; i++) {
-      if (fences[i]) continue;
-      if (/\[待确认/.test(lines[i])) n++;
-    }
+    n += countPendingMarks(md);
   }
   return n;
 }

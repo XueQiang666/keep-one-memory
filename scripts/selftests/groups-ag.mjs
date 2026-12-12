@@ -109,7 +109,7 @@ function G192() {
   const recall = libText('recall.mjs');
   assert('192 runSections 合并返回值', /Object\.assign\(context, produced\)/.test(report), report);
   assert('192 statusGlobal 返回 today', /return \{ today \};/.test(recall), '未找到 statusGlobal 返回值');
-  assert('192 statusProject 返回统计', /return \{ mv, terms, decisions, deprCount, decKB, loops, pending, logs \};/.test(recall), '未找到 statusProject 返回值');
+  assert('192 statusProject 返回统计', /return \{ mv, terms, decisions, decPlaceholders, deprCount, decKB, loops, pending, logs \};/.test(recall), '未找到 statusProject 返回值');
   const cmdStatus = recall.split('export function cmdStatus')[1].split('\n}')[0];
   assert('192 cmdStatus 不再就地挂字段', !/ctx\.today =|Object\.assign\(ctx,/.test(cmdStatus), cmdStatus);
 

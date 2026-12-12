@@ -71,9 +71,12 @@ function scanDeliverables(root, { hash }) {
       } else if (e.isFile() && isDeliverable(r)) {
         files.push(r);
         if (!hash) continue;
+        // 行尾归一（UG-08）：Windows 上拷出来的副本常是 CRLF、仓库是 LF，按原始字节算哈希
+        // 会把「内容完全一致」报成上百处过期，并给出 install --repair 的噪声建议。
+        // 只改哈希输入，不改文件本身——读改写路径（readForRewrite）仍保留原换行。
         const c = readText(p);
         if (c == null) unreadable.push(r);
-        else man.set(r, createHash('md5').update(c).digest('hex').slice(0, 12));
+        else man.set(r, createHash('md5').update(c.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12));
       }
     }
   };

@@ -11,7 +11,7 @@ import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, countPendingMarks, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
 import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
@@ -627,8 +627,11 @@ function statusProject(ctx) {
 
   const terms = countTableRows(readText(path.join(proj.memDir, 'glossary.md')));
   const decMd = readText(path.join(proj.memDir, 'decisions.md')) || '';
-  const decisions = (stripComments(decMd).match(/^###\s+./gm) || [])
-    .filter(h => !h.includes('{{') && !isPlaceholderLine(h)).length;
+  const decHeads = stripComments(decMd).match(/^###\s+./gm) || [];
+  const decisions = decHeads.filter(h => !h.includes('{{') && !isPlaceholderLine(h)).length;
+  // 占位不进决策计数，但必须可见（UG-08）：文件里那几块模板不是决策，
+  // 只报「决策 0 条」会让用户以为文件是空的，而实际是「模板还没填」。
+  const decPlaceholders = decHeads.length - decisions;
   const deprCount = (stripComments(decMd).match(/^###.*\[已废弃/gm) || []).length;
   const decKB = (Buffer.byteLength(decMd, 'utf8') / 1024).toFixed(1);
   // 决策库预警线（B4）：按需层不乘会话数，但每次查证取舍的读档成本随体积线性涨；
@@ -644,11 +647,10 @@ function statusProject(ctx) {
   const loops = (stripComments(readText(path.join(proj.memDir, 'open-loops.md')) || '')
     .split(/\r?\n/).filter(l => OPEN_CHECKBOX_RE.test(l.trim()) && !isPlaceholderLine(l))).length;
 
+  // 「待确认」只数真标记：围栏/反引号内的转述与正文顺嘴提到都不算（口径单点在 markdown.mjs，
+  // 与 ui 面板共用；两处各写一套正则时同一份记忆会给出两个数字）
   let pending = 0;
-  for (const f of PROJECT_FILES) {
-    const md = readText(path.join(proj.memDir, f));
-    if (md) pending += (md.match(/\[待确认\]/g) || []).length;
-  }
+  for (const f of PROJECT_FILES) pending += countPendingMarks(readText(path.join(proj.memDir, f)) || '');
 
   const logs = recentLogs(proj.memDir, 100);
   // 体积盘点（机械转存只归显式 tidy，这里只报告）：棒是每会话全量注入的工作内存，不是档案柜
@@ -697,12 +699,12 @@ function statusProject(ctx) {
   const obsHealth = readHealth(proj);
   info(`观测健康（近 ${obsHealth.days} 天）：跳写 ${obsHealth.totals.skipped} · 写失败 ${obsHealth.totals.writeFailures} · 连续失败最大 ${obsHealth.maxStreak} · 当前坏行 ${obsHealth.totals.badLines} · 不可读 ${obsHealth.totals.readFailures}`);
   if (obsHealth.issues.length) warn(`观测健康明细：${formatHealthIssues(obsHealth)}——修复账本权限/锁竞争/坏行后，删除 local/reflect/health.jsonl 可清空观测`);
-  return { mv, terms, decisions, deprCount, decKB, loops, pending, logs };
+  return { mv, terms, decisions, decPlaceholders, deprCount, decKB, loops, pending, logs };
 }
 
 function statusSignals(ctx) {
-  const { proj, today, terms, decisions, deprCount, decKB, loops, pending, logs } = ctx;
-  info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）· 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
+  const { proj, today, terms, decisions, decPlaceholders, deprCount, decKB, loops, pending, logs } = ctx;
+  info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）${decPlaceholders ? ` · 另有 ${decPlaceholders} 条模板占位未使用` : ''} · 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
   // 别名覆盖（RQ-1）：只观测不门禁——让「没写」在输出里出现，剩下的靠纪律
   const aliasCov = ALIAS_FILES.map(([f, adr]) => ({
     name: f.replace(/\.md$/, ''),

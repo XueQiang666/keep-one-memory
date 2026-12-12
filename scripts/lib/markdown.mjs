@@ -137,6 +137,25 @@ export function fenceStates(lines) {
   });
 }
 
+// 「待确认」标记计数单点（UG-08）：recall 的 status 行与 ui 面板共用，禁止各写一套正则。
+// 两条排除是实测踩出来的（glossary.md 里描述反思周期的词条把计数顶成 1 条）：
+//   1) 围栏与 HTML 注释内的字面量是代码/示例，不是标记（fenceStates 已含注释态）；
+//   2) 反引号 span 内是「转述」（`[待确认]` 三个字在讲机制），不是标记；
+//   3) 只认条目行（列表 / 有序 / 标题）——正文顺嘴提到不算催办。
+const PENDING_ENTRY_RE = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/;
+export function countPendingMarks(markdown) {
+  const lines = String(markdown || '').split(/\r?\n/);
+  const fences = fenceStates(lines);
+  let n = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (fences[i]) continue;
+    const bare = lines[i].replace(/`[^`]*`/g, '');
+    if (!PENDING_ENTRY_RE.test(bare)) continue;
+    n += (bare.match(/\[待确认/g) || []).length;
+  }
+  return n;
+}
+
 // 检索专用解析：不改变上方共享的条目/分区契约。行号始终对应输入原文。
 export function searchUnits(markdown, { adr = false } = {}) {
   let comment = false, fence = null;

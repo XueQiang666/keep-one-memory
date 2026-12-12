@@ -15,6 +15,7 @@ import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.m
 import { findProject, requireProject } from './project.mjs';
 import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 import { cfgInt } from './config.mjs';
+import { appendLog } from './loops.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 
 // ---------- tidy（接力棒机械瘦身）----------
@@ -42,6 +43,24 @@ const DUE_MARK_RE = /[（(]\s*due\s*[:：]\s*(\d{4}-\d{2}-\d{2})\s*[）)]/;
 // 当成意图日期会在 7 天后把活条目静默搬进「已过期的下一步」，且归因还是错的。
 const SNAPSHOT_DATE_RE = /（接自焦点\s*(\d{4}-\d{2}-\d{2})/;
 const EXPIRED_MARK_RE = /\[已过期\s*\d{4}-\d{2}-\d{2}\]/;
+// 头部「最后更新」行的叙事上限（UG-08）：这一行是每会话注入的水位，不是日志。
+// 超过就整段转存当日 log，棒上只留日期 + 指针——只搬不删，原文可检索可回捞。
+export const HEADER_NARRATIVE_MAX = 200;
+
+// 头部叙事收敛：只认「最后更新」这一行；超阈值整段转存当日 log，不裁剪、不改写措辞。
+// 返回 true 表示需要/发生了转存（调用方用于报账）；dry 只改内存副本、不写 log。
+function convergeHeaderNarrative(out, proj, dry = false) {
+  const i = out.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  if (i === -1) return false;
+  const narrative = String(out[i])
+    .replace(/^>\s*最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, '')
+    .replace(/^[\s·・—–-]+/, '')
+    .trim();
+  if (narrative.length <= HEADER_NARRATIVE_MAX) return false;
+  if (!dry) appendLog(proj, '## 结论 / 踩坑', `- ${nowTime()} （接力棒头部叙事转存）${narrative}`, 'tidy');
+  out[i] = `> 最后更新：${todayStr()} · 头部原叙事 ${narrative.length} 字符${dry ? '（预演将转存）' : `，已转存 log/${todayStr()}.md（kom search 可检索）`}`;
+  return true;
+}
 
 // 条目到期日：显式 (due:YYYY-MM-DD) 优先；其次「接自焦点」快照的换防日 + 缓冲天数；
 // 两样都没有返回 null——无明确意图日期的条目机械不可判，交给语义收敛，不猜。
@@ -183,11 +202,14 @@ export function tidyLoops(proj, opts = {}) {
     if (stub) out.push(stub);
   }
 
-  if (!rotated.length && !degraded && !expiredLines.length) {
-    return { moved: 0, doneCount: 0, snapshotCount: 0, sceneCount: 0, stubbed: 0, degraded: 0, intentCount: 0, intentLive };
+  // 头部叙事收敛独立于「有没有条目要搬」：它是每会话注入的成本问题，不该等别的东西过期。
+  // 先收叙事再刷日期——先刷会把「超 200 字符」的正文留下，下一轮还要再判一次。
+  const headerMoved = convergeHeaderNarrative(out, proj, !!opts.dryRun);
+  if (!rotated.length && !degraded && !expiredLines.length && !headerMoved) {
+    return { moved: 0, doneCount: 0, snapshotCount: 0, sceneCount: 0, stubbed: 0, degraded: 0, intentCount: 0, intentLive, headerMoved: false };
   }
   if (opts.dryRun) {
-    return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive };
+    return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
   }
 
   // 过期意图写回文件：分区已存在则插到其末尾（下一个顶格分区标题之前），
@@ -237,7 +259,7 @@ export function tidyLoops(proj, opts = {}) {
     clearArchivePending(pendingPath, archiveTransferId(file, archivePath, rotated.join(eol)));
   }
   markWriter(proj, 'tidy', 'memory');
-  return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive };
+  return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
 }
 
 // 决策轮转：标题带 [已废弃] 的决策条目（ADR-lite 四段式整节）机械搬入 decisions-archive.md。
@@ -671,7 +693,7 @@ export function cmdTidy(args) {
       : [];
     if (candidates.length) info(`需语义收敛候选：${candidates.join('；')}`);
   }
-  if (r && !r.moved && !r.degraded && !r.intentCount && !r.intentLive && !tb.moved) {
+  if (r && !r.moved && !r.degraded && !r.intentCount && !r.intentLive && !r.headerMoved && !tb.moved) {
     if (st && st.bytes > loopsHardBytes(proj)) {
       // 焦点 / 悬而未决 / 单条超预算的大条目不在机械可搬范围：如实点名，不能宣称「在硬预算内」
       warn(`接力棒无需机械瘦身，但 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余在「当前焦点 / 悬而未决」或不可机械搬的大条目，语义压缩放在收尾`);
@@ -684,6 +706,9 @@ export function cmdTidy(args) {
     const dest = dry ? '（预演，未写盘）' : `${ARCHIVE_FILE}${freshVerNote(proj)}`;
     ok(`接力棒瘦身${dry ? '预演' : ''}：转出 ${r.moved} 条（完成态 ${r.doneCount} · 焦点快照 ${r.snapshotCount} · 现场 ${r.sceneCount}）→ ${dest}`);
     if (r.stubbed) info(`其中 ${r.stubbed} 条含待验收/待拍板 → 已留单行「待跟进」桩：处理完勾掉，下次 tidy 自动归档`);
+  }
+  if (r && r.headerMoved) {
+    ok(`接力棒头部收敛${dry ? '（预演）' : ''}：超 ${HEADER_NARRATIVE_MAX} 字符的「最后更新」叙事${dry ? '将' : '已'}转存 log/${todayStr()}.md（棒上只留日期与指针）`);
   }
   if (r && r.intentCount) {
     ok(`意图过期${dry ? '（预演）' : ''}：${r.intentCount} 条超过 ${intentDueDays(proj)} 天未推进 → ${dry ? '（预演，未写盘）' : '「## 已过期的下一步」（原文保留，不再计入开场注入）'}`);
@@ -708,5 +733,5 @@ export function cmdTidy(args) {
       warn(`瘦身后接力棒 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余大条目 / 焦点 / 悬而未决不被机械搬，收尾时做语义压缩`);
     }
   }
-  if (!dry && ((r && (r.moved || r.degraded || r.intentCount)) || (d && d.moved) || (lg.trimmed || []).length || lg.merged || tb.moved)) noteVer(proj, 'write', 'tidy');
+  if (!dry && ((r && (r.moved || r.degraded || r.intentCount || r.headerMoved)) || (d && d.moved) || (lg.trimmed || []).length || lg.merged || tb.moved)) noteVer(proj, 'write', 'tidy');
 }

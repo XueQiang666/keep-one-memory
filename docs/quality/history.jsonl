@@ -90,3 +90,4 @@
 {"version":"0.0.117","date":"2026-12-03","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"审计修复：action SHA 引号 / 意图到期显式 due / 经验候选词元 / CAS 提示分支"}
 {"version":"0.0.118","date":"2026-12-05","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"新增 kom sync 全局层同步体检（只读）"}
 {"version":"0.0.119","date":"2026-12-08","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"开场注入与检索输出瘦身：指针块感知 SessionStart hook（省约3.8KB/场）、接力棒摘要阈值 6→4KB（净省约3.2KB/场）、INDEX 降为 NAV 按需、search 预算按字节计并按文件去重路径、SKILL.md 脚本节压缩 875B；未做缓存友好排序（可缓存前缀仅约200B）"}
+{"version":"0.0.122","date":"2026-12-12","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"UG-08 状态口径统一：模板占位不进检索（--all 才显示并标注）、status 报占位条数、tidy 收 200 字符头部叙事、doctor 外链真实目标/块外登记/CRLF 判一致、待确认计数单点"}
