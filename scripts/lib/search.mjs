@@ -324,6 +324,8 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   }
   const hits = [];
   let skippedUnreadable = 0;
+  // 模板占位被过滤掉的条数（只算首轮，扩展/降级轮不重复报同一批）
+  let placeholders = 0;
   let undated = 0;
   // as-of 下无有效期条目的计数：它们仍返回（默认语义不变），但必须让人看见「这条没有时间依据」
   let asOfUnmarked = 0;
@@ -332,6 +334,15 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   const validityOf = u => {
     if (!validityCache.has(u)) validityCache.set(u, unitValidity(u));
     return validityCache.get(u);
+  };
+  // 模板占位 unit（UG-08）：块内带 `<!-- template -->` 标记，或标题是占位示例且正文没有真实日期。
+  // 为什么不只看标题：标题链会被后续条目继承——用户在模板下面接着写一条真决策时，
+  // 若只认「标题是占位」就会把真条目一起当模板滤掉（组 177 锁着这条）。
+  // 也不看正文措辞：「背景 / 决定 / 原因」是模板词，不是判据。
+  const isTemplateUnit = u => {
+    if ((u.text || '').includes('<!-- template -->')) return true;
+    if (!u.headings.some(h => isPlaceholderLine(h.title))) return false;
+    return !/\b\d{4}-\d{2}-\d{2}\b/.test(String(u.text || '').replace(/<[^>]*>/g, ''));
   };
   const today = todayStr();
   // 规模观测（D-18）：首轮实际读入的解析量，由 cmdSearch 落盘、status 展示
@@ -398,7 +409,16 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       for (const unit of searchUnits(md, { adr: t.category === 'decisions' })) {
         const hay = normalize([...unit.headings.map(h => h.title), unit.text].join('\n'));
         const cov = groups.filter(group => group.some(k => hay.includes(k))).length;
-        if (cov >= minCov) matching.push({ unit, cov });
+        if (cov >= minCov) matching.push({ unit, cov, ph: isTemplateUnit(unit) });
+      }
+      // 占位默认不返回，--all 才显示（UG-08）。计数只认首轮：
+      // 扩展/降级轮会重新命中同一批占位，累加会把「3 条占位」报成 9 条。
+      if (!all) {
+        const phCount = matching.filter(m => m.ph).length;
+        if (phCount) {
+          if (attempt === 0) placeholders += phCount;
+          matching = matching.filter(m => !m.ph);
+        }
       }
       if (since || until) {
         matching = matching.filter(({ unit }) => {
@@ -419,7 +439,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       // 一个标题已有命中的后代正文时，不再单独重复展示该标题。
       const covered = new Set(matching.filter(({ unit }) => unit.type !== 'heading')
         .flatMap(({ unit }) => unit.headings.map(h => h.id)));
-      for (const { unit, cov } of matching) {
+      for (const { unit, cov, ph } of matching) {
         if (unit.type === 'heading' && covered.has(unit.start)) continue;
         const heading = unit.headings.map(h => h.title).join(' > ');
         const deprecated = /\[已废弃[^\]\r\n]*\]/.test(heading) || unit.deprecated;
@@ -436,7 +456,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
         const notYet = !!(validity && validity.from && validity.from > today);
         const exp = path.basename(t.p) === 'conventions.md'
           && unit.headings.some(h => /^经验(?:\s*\/|$)/.test(h.title));
-        hits.push({ t, unit, heading, order, deprecated, titleHits, cov, validity, expired, notYet, exp });
+        hits.push({ t, unit, heading, order, deprecated, titleHits, cov, validity, expired, notYet, exp, placeholder: ph });
       }
     }
   }
@@ -478,7 +498,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   }
   // bm25Tail：尾部降级真的生效时留在返回值里（候选总数 - 打分数），压测据此算触发率；
   // 未触发恒为 0，既有调用方解构不受影响。
-  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
+  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
 }
 
 // ---------- P7 严格 AND 度量通道（0.0.65）----------
@@ -511,7 +531,7 @@ export function cmdSearch(args) {
   if (asOf && !validDay(asOf)) throw userError(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
   const all = !!args.flags.all;
   const proj = findProject(CWD);
-  const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, parsedFiles, parsedBytes, related } =
+  const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, parsedFiles, parsedBytes, related } =
     searchMemory({ proj, kws, scope: contentScope, all, since, until, asOf });
   // 漏检账本记账资格（P1）：真零命中 + 全类别（scope=all）+ 无读取失败（读不到 ≠ 没有）+ 无时间过滤。
   // scope 收窄的零命中不算——那问的是「这一类里有没有」，条目可能在别的类别（如 conventions），
@@ -551,7 +571,7 @@ export function cmdSearch(args) {
     const state = `${hit.deprecated ? '已废弃'
       : hit.expired ? `已过期（止于 ${hit.validity.to}）`
         : hit.notYet ? `未生效（起于 ${hit.validity.from}）`
-          : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}${hit.exp ? ' · 经验' : ''}`;
+          : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}${hit.exp ? ' · 经验' : ''}${hit.placeholder ? ' · 模板占位' : ''}`;
     // 降级轮的每条命中都标自己的覆盖度：汇总行给的是最高值，个体可能只是刚过阈值
     const covTag = degradation ? ` · 部分匹配 ${hit.cov}/${degradation.total} 组` : '';
     const pathLine = seenPaths.has(hit.t.p) ? '' : `   路径：${clipped(hit.t.p, 400)}\n`;
@@ -571,6 +591,10 @@ export function cmdSearch(args) {
   const filesHit = new Set(hits.map(h => h.t.p)).size;
   if (skippedUnreadable) {
     output += `\n! 读取失败：跳过 ${skippedUnreadable} 个文件（权限不足或被占用），结果可能不完整\n`;
+  }
+  // 过滤掉什么必须说：静默减少命中会让「零命中」看起来像记忆里真没有（UG-08）
+  if (placeholders) {
+    output += `\n# 模板占位 ${placeholders} 条未返回（模板还没填的条目不算记忆）：加 --all 可见（同时纳入登记册全部项目层）\n`;
   }
   if (!hits.length) {
     output += skippedUnreadable

@@ -252,8 +252,12 @@ export function stripComments(md) {
   return (md || '').replace(/<!--[\s\S]*?-->/g, '');
 }
 // 整行只是模板占位示例（含 <...> 或 {{...}}）时视为空行
+// `<!-- template -->` 是 0.0.122 起的显式标记：模板正文有「背景：」「决定：」这类真词，
+// 光靠特征串认不出「整块还没填」，标记让 search / status 不必猜措辞（组 205 锁着）。
 export function isPlaceholderLine(line) {
-  const stripped = line.replace(/<[^>]+>/g, '').replace(/\{\{[^}]+\}\}/g, '');
+  const t = String(line);
+  if (/<!--\s*template\s*-->/i.test(t)) return true;
+  const stripped = t.replace(/<[^>]+>/g, '').replace(/\{\{[^}]+\}\}/g, '');
   return !/[一-龥A-Za-z0-9]/.test(stripped);
 }
 

@@ -82,7 +82,9 @@ export function inspectSkillPath(e, target, installed) {
       ? { tone: 'ok', label: '拷贝一致', detail: mode === 'copy' ? '真实目录拷贝与当前仓库交付物一致' : '普通拷贝与当前仓库交付物一致', path: target }
       : { tone: 'warn', label: '拷贝过期', detail: '普通拷贝与当前仓库存在差异', path: target, diffs };
   }
-  return { tone: 'warn', label: '指向其他目录', detail: `链接指向 ${real}`, path: target };
+  // 能解析的链接必须把真实目标带出去：doctor 渲染读的是 st.real，
+  // 只在 detail 里写路径会让合法外链显示成「（无法解析）」（UG-08）。
+  return { tone: 'warn', label: '指向其他目录', detail: `链接指向 ${real}`, path: target, real };
 }
 
 export function inspectSkillInstall(e, installed = true) {

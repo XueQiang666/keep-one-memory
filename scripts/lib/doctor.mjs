@@ -179,7 +179,7 @@ function deploymentSection(r) {
       r.bad(`${label}：${inst} 缺 scripts/kom.mjs，安装不完整`);
     },
     '指向其他目录': (label, inst, mode, st) => {
-      r.bad(`${label}：${inst} 是链接指向其他目录（${st.real || '无法解析'}），不是 keep-one-memory 的拷贝或 junction → 保留不动；确认不再需要后手工删除，再执行 kom install --link`);
+      r.bad(`${label}：${inst} 是链接指向其他目录（${st.real || st.detail || '无法解析'}），不是 keep-one-memory 的拷贝或 junction → 保留不动；确认不再需要后手工删除，再执行 kom install --link`);
     },
     // 拷贝过期：装了但与当前交付物不一致，按差异报告。
     '拷贝过期': (label, inst, mode, st) => {
@@ -314,6 +314,11 @@ function globalSection(r) {
       } else {
         r.caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} 定位缺失，建议「${item.actual}」`);
       }
+    }
+    // 块外登记行只报告不搬（UG-08）：围栏外是人手写的行，机器不碰是既有契约，
+    // 但「没被机器接管」这件事必须可见——否则退册/定位修复都不覆盖它们，用户以为已经是托管状态。
+    if (registry.outside) {
+      r.info(`全局登记册块外有 ${registry.outside} 行登记（projects.md 围栏外）：机器不碰，手工并入块内或删除`);
     }
   }
 }
