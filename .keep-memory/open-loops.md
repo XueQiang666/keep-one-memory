@@ -11,10 +11,11 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] UG-02 接力棒语义（默认换防 + 当日 log 换防区）→ .scratch/kom-usage-gaps/issues/02-next-steps-history-degradation.md；前置已清：安装点均 0.0.121（2026-12-12）
+- [ ] UG-02 接力棒语义（等用户放行再开工）；0.0.122 已发布，magpie 库副本待用户更新（2026-12-12）
 
 ## 下一步
-- （接自焦点 2026-12-11）下一步：把发布仓 0fb3082 + v0.0.121 推到 GitHub（git -C D:/workspace/keep-one-memory-release push origin main --follow-tags），然后在 magpie 内更新技能到 0.0.121；之后回到 UG-02（接力棒语义）
+- （接自焦点 2026-12-12）UG-02 接力棒语义（默认换防 + 当日 log 换防区）→ .scratch/kom-usage-gaps/issues/02-next-steps-history-degradation.md；前置已清：安装点均 0.0.121
+- （接自焦点 2026-12-11）发布仓 0fb3082 + v0.0.121、2948b12 + v0.0.122 均已推 GitHub（CI 全绿，已闭环）；剩余动作是在 magpie 内把技能更新到 0.0.122；之后回到 UG-02（接力棒语义）
 - （接自焦点 2026-12-11）UG-05 真机落盘待用户放行（node scripts/kom.mjs install --repair --yes --force-own-all）；下一步 UG-02（接力棒语义：默认换防 + 当日 log 换防区）
 - （接自焦点 2026-12-11）UG-01 已提交（0.0.120，832718b）；下一步 UG-02（接力棒语义）或 UG-05（真机 hook 仍指向 magpie 旧副本，需 repair 才生效）
 - （接自焦点 2026-12-11）0.0.119 发版收口完成（开发仓 + 发布仓 + tag + Release + CI 全绿）；下一步待用户新令
@@ -31,7 +32,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.121（发布仓 0fb3082 + tag v0.0.121 已推 GitHub；magpie 库副本与 14 个宿主安装点均为 0.0.121，内容与发布仓一致、仅 CRLF/LF 行尾差异）。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）。历史：0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（从 0.0.84 起就错，六个 job 卡在 Set up job；新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验，npm run check 已串联），0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
+- 版本 0.0.122（发布仓 2948b12 + tag v0.0.122 已推 GitHub，CI 两个 push 事件均 success）；magpie 库副本与 14 个宿主安装点仍为 0.0.121，需在 magpie 内更新才拿到 0.0.122（内容与发布仓一致、仅 CRLF/LF 行尾差异）。GitHub Release 页面仍只到 0.0.119（0.0.121 / 0.0.122 未建）。hook status 14 个宿主配置已装（含妙手双账号；Trae / DSH 无 SessionEnd）。历史：0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（从 0.0.84 起就错，六个 job 卡在 Set up job；新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验，npm run check 已串联），0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状：WorkBuddy / WorkBuddy AI / CodeBuddy / Qoder / Qoder CN / Kimi Code 装 SessionStart + SessionEnd；妙手双账号装 App Extension `chat.before` / `chat.after`；Trae / Trae CN / DSH 只有 SessionStart（前三者宿主无 SessionEnd，DSH 只读注入）。妙手备份在全局层 `local/console-backup/`，原 hook 备份在 `.keep-memory/local/hook-backup/`（均 gitignored）
