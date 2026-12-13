@@ -182,7 +182,8 @@ function G28() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     const p = path.join(MEM(s), 'INDEX.md');
-    const lf = read(p);
+    // 基线统一成 LF：模板在 Windows 检出后可能是 CRLF，直接 replace 会造出 \r\r\n
+    const lf = read(p).replace(/\r\n/g, '\n');
     const v1 = kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/)[1];
     fs.writeFileSync(p, lf.replace(/\n/g, '\r\n'), 'utf8');
     assert('F-21 CRLF 重写不改变指纹', kom(['memver'], s).out.includes(v1));
@@ -369,7 +370,7 @@ function G28() {
     assert('两张表的开关全部登记在白名单内', unknown.length === 0, unknown.join(','));
     assert('两张表的开关均非空（除只读命令）',
       CMD_SWITCHES.recall.options.length === 0 && BATCH_SWITCHES.list.options.length === 0
-      && cmdKeys.every(k => CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length > 0 || ['recall', 'status', 'memver', 'drift', 'doctor', 'improve'].includes(k)),
+      && cmdKeys.every(k => CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length > 0 || ['recall', 'status', 'memver', 'drift', 'doctor', 'improve', 'editors'].includes(k)),
       cmdKeys.map(k => `${k}:${CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length}`).join(' '));
   }
 

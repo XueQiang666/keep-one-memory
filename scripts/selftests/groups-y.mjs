@@ -7,6 +7,7 @@ import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, 
 import { tryAcquireLock, lockFileFor } from '../lib/lock.mjs';
 import { appendMetric } from '../lib/metrics.mjs';
 import { writeRecord } from '../lib/pending.mjs';
+import { groups as groupsY2 } from './groups-y2.mjs';
 
 function base() {
   const s = sandbox({ git: true });
@@ -847,42 +848,6 @@ function G160() {
   assert('K-D03 无 remote、路径缺失与非 Git 项目不误报', !noFalse.out.includes('全局登记册漂移'), noFalse.out);
 }
 
-function G161() {
-  group('K-D02 tidy 与开场上限条数口径');
-
-  const withNext = (items) => tidySandbox([
-    '# 未竟事项', '', '## 当前焦点', '', '- [ ] 当前事项', '',
-    '## 下一步', '', ...items, '', '## 悬而未决', '',
-  ].join('\n'));
-
-  {
-    const s = withNext(Array.from({ length: 23 }, (_, i) => `- [ ] 短待办 ${i + 1}`));
-    const before = read(path.join(MEM(s), 'open-loops.md'));
-    const r = kom(['tidy', '--dry-run'], s);
-    assert('K-D02 短条目多数仍退出 0', r.code === 0, r.out + r.err);
-    assertIncludes('K-D02 报告下一步条数超限', r.out, '条数超限：23 条 > 开场上限 12 条');
-    assertIncludes('K-D02 给出语义收敛候选', r.out, '需语义收敛候选');
-    assert('K-D02 不再无条件报告无需瘦身', !r.out.includes('接力棒无需瘦身：'), r.out);
-    assert('K-D02 预演不改接力棒', read(path.join(MEM(s), 'open-loops.md')) === before);
-    assert('K-D02 预演不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
-  }
-
-  {
-    const items = ['- [x] 已完成待办', ...Array.from({ length: 22 }, (_, i) => `- [ ] 短待办 ${i + 1}`)];
-    const r = kom(['tidy', '--dry-run'], withNext(items));
-    assertIncludes('K-D02 有机械转存候选时仍报原始条数超限', r.out, '条数超限：23 条 > 开场上限 12 条');
-    assertIncludes('K-D02 机械转存与条数告警同时存在', r.out, '转出 1 条');
-    const candidateLine = r.out.split(/\r?\n/).find(l => l.includes('需语义收敛候选')) || '';
-    assert('K-D02 语义候选排除已完成项', !candidateLine.includes('已完成待办'), candidateLine);
-  }
-
-  {
-    const r = kom(['tidy', '--dry-run'], withNext(Array.from({ length: 12 }, (_, i) => `- [ ] 短待办 ${i + 1}`)));
-    assertIncludes('K-D02 12 条以内仍报告无需瘦身', r.out, '接力棒无需瘦身：');
-    assert('K-D02 12 条以内不报条数超限', !r.out.includes('条数超限'), r.out);
-  }
-}
-
 function G162() {
   group('华为码道宿主识别与目录拷贝修复');
 
@@ -949,5 +914,6 @@ function G162() {
 export const groups = [
   { n: 140, fn: G140 }, { n: 141, fn: G141 }, { n: 142, fn: G142 }, { n: 143, fn: G143 },
   { n: 144, fn: G144 }, { n: 145, fn: G145 }, { n: 146, fn: G146 }, { n: 147, fn: G147 },
-  { n: 148, fn: G148 }, { n: 160, fn: G160 }, { n: 161, fn: G161 }, { n: 162, fn: G162 },
+  { n: 148, fn: G148 }, { n: 160, fn: G160 }, { n: 162, fn: G162 },
+  ...groupsY2,
 ];
