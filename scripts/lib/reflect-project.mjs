@@ -7,14 +7,67 @@ import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, 
 import { fenceStates, glossaryTerms } from "./markdown.mjs";
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from "./memory.mjs";
 import { lockForCommand } from "./lock.mjs";
-import { syncDismissExport } from "./learned.mjs";
+import { aggregateDismissedTerms, learnedMinProjects, syncDismissExport } from "./learned.mjs";
 import { touchActivity } from "./registry.mjs";
 import { appendLog } from "./loops.mjs";
 import { appendMetric, readMetrics } from "./metrics.mjs";
 import { cfgInt } from "./config.mjs";
 import { scanEntryLifecycle, formatLifecycleSection } from "./lifecycle.mjs";
 import { findMissLedger, REFLECT_SCAN_FILES } from "./reflect-read.mjs";
-import { buildReflectSnapshot, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { buildReflectSnapshot, EXP_PHRASE_RE, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { NOISE_LABELS } from "./term-noise.mjs";
+
+// 句式候选的预览口径：**首句给上下文 + 命中子句给信号**，不按前缀截断。
+// 为什么：真教训常写在长条目的后半段，而「这条讲什么」写在开头——只给前缀，读的人看到「完成…：」
+// 就判它是流水行（RC-07 的抽样正是这么把本仓最厚三条判成噪声的）；只给命中子句，又丢掉钩子
+// （`…没有用兜底告警替代根因` 单独摆着，看不出这条讲的是复审路径的验收判据）。
+// 子句只按中文句读（。；;）切，不切逗号：逗号会把「必须 A，否则 B」这种因果拆成两半，只剩威胁没有理由。
+const PHRASE_EXCERPT_MAX = 140;
+function phraseExcerpt(text) {
+  const s = oneline(text);
+  if (s.length <= PHRASE_EXCERPT_MAX) return s;
+  const cut = (x, n) => (x.length > n ? `${x.slice(0, n)}…` : x);
+  const parts = s.split(/(?<=[。；;])/).map(p => p.trim()).filter(Boolean);
+  const at = parts.findIndex(p => EXP_PHRASE_RE.test(p));
+  // 首句自带信号：这一句就是它，不必再拼
+  if (at <= 0) return cut(parts[0] || s, PHRASE_EXCERPT_MAX);
+  return `${cut(parts[0], 60)}…${cut(parts[at], 100)}`;
+}
+
+// 经验候选落地文件（RC-09 B）：日期 / 原文 / 来源 `文件:行号` / `单日|跨日` 标注，两条通道分开。
+// 与终端报告的区别只在两处：给**完整原文**（文件是用来读的，不是每行都有预算），以及明确写出
+// 「这里到 conventions 之间没有自动通道」——否则下一个人会以为攒着攒着就自动进经验分区了。
+function pendingExperienceMarkdown(exp, date) {
+  const tok = (exp && exp.items) || [];
+  const ph = (exp && exp.phrases && exp.phrases.items) || [];
+  const total = tok.length + ph.length;
+  const lines = [
+    `# 待沉淀经验候选（${date}）`,
+    '',
+    `- 计数：标识符 ${tok.length} / 句式 ${ph.length} / 合计 ${total} 条`,
+    `- 来源：kom reflect ${date} 的报告快照（local/reflect/${date}.md）`,
+    '- 纪律：本文件只供人 / agent 挑选，与 conventions.md「经验 / 反模式」之间**没有**自动通道；',
+    '  经验条目要「适用 / 做法 / 边界 / 置信度」四段语义，机械写只会造噪音（`--apply` 不处理经验候选）。',
+    '',
+  ];
+  if (!total) {
+    lines.push('无候选：本次扫描没有可提名的经验行（零候选 ≠ 零扫描——扫描量见同日快照）。');
+    return `${lines.join('\n')}\n`;
+  }
+  lines.push(`## 标识符通道（${tok.length} 条：同一标识符跨 ≥2 天重复）`, '');
+  if (!tok.length) lines.push('- （本次无）');
+  for (const it of tok) {
+    lines.push(`- ${it.token}（${it.days.length} 天：${it.days.join('、')}）`);
+    for (const e of it.evidence) lines.push(`  来源：log/${e.file}:${e.line}（${e.day}）`);
+  }
+  lines.push('', `## 句式通道（${ph.length} 条：中文叙述型教训，一次即列）`, '');
+  if (!ph.length) lines.push('- （本次无）');
+  for (const it of ph) {
+    lines.push(`- [${it.count > 1 ? `跨日 ${it.count} 次` : '单日'}] ${oneline(it.text)}`);
+    lines.push(`  来源：log/${it.file}:${it.line}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
 
 function scanLine(scan, missDays, life = null, unreadable = null) {
   if (!scan) return null;
@@ -30,7 +83,8 @@ function scanLine(scan, missDays, life = null, unreadable = null) {
     : '';
   return `扫描量：重复结论 ${b.dup.files} 文件/${b.dup.entries} 条目 · 老化 ${b.stale.files} 文件/${b.stale.entries} 条目`
     + ` · 缺词 ${b.missing.files} 日报/${b.missing.entries} 术语 · 漏检近 ${missDays} 天 ${b.miss.files} 日报/${b.miss.entries} 条 miss`
-    + (b.exp ? ` · 待沉淀经验 ${b.exp.files} 日报/${b.exp.entries} 条结论` : '')
+    + (b.exp ? ` · 待沉淀经验 ${b.exp.files} 日报/${b.exp.entries} 条 token 结论` : '')
+    + (b.exp && b.exp.phraseEntries ? `/${b.exp.phraseEntries} 条句式候选行` : '')
     + (b.miss.autoPending ? `（含自动起账待裁决 ${b.miss.autoPending}）` : '')
     + (b.cold && (b.cold.files || b.cold.entries) ? ` · 冷条目 ${b.cold.files} 文件/${b.cold.entries} 条目` : '')
     + (b.supersede ? ` · supersedes ${b.supersede.files} 文件/${b.supersede.entries} 单元` : '')
@@ -44,6 +98,15 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
   const missDays = limits.missDays ?? cfgInt(null, 'reflect.missLedgerDays');
   const missingTerms = (missing && missing.terms) || [];
   const learnedSkipped = (missing && missing.learnedSkipped) || 0;
+  // RC-02：噪声过滤与截断都要能被看见——「0 个候选」与「15 条被规则挡掉」是两件事
+  const noise = (missing && missing.filtered) || null;
+  const noiseNote = (() => {
+    if (!noise || !noise.total) return '';
+    const parts = Object.entries(NOISE_LABELS)
+      .filter(([k]) => noise.byRule[k])
+      .map(([k, label]) => `${label} ${noise.byRule[k]}`);
+    return `过滤 ${noise.total} 条噪声（${parts.join(' / ')}）`;
+  })();
   const gaps = limits.supersede || [];
   const lines = [`# kom reflect — 确定性反思候选（${todayStr()}）`, ''];
   const sl = scanLine(scan, missDays, limits.lifecycle, limits.unreadable);
@@ -57,13 +120,23 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
     lines.push('');
   }
   if (!dups.length && !stale.length && !missingTerms.length && !missLedger.total && !gaps.length
-    && !(limits.experience && limits.experience.total)) {
-    // 被判噪 / 停用词拦下的词不是「没发现」：零候选里必须能看出「过滤掉了多少」
+    && !(limits.experience && limits.experience.total)
+    // 句式通道单独判零：只看 exp.total 会让「标识符 0 / 句式 10」落进「无候选」，
+    // 而诊断的结论恰恰是标识符通道只覆盖 7% 语料——把新通道的产出算成零等于白做。
+    && !(limits.experience && limits.experience.phrases && limits.experience.phrases.total)) {
+    // 被判噪 / 停用词拦下的词不是「没发现」：零候选里必须能看出「过滤掉了多少」。
+    // 人工确认过的（判噪 / 已学）与规则派生的（命令名 / 扩展名…）口径不同，分开说：
+    // 前者是「有人看过并判定为噪声」，后者是「机械规则拦下」——混成一句会把误杀也说成已确认。
     const suppressed = [];
     if (dismissedCount) suppressed.push(`${dismissedCount} 个已判噪`);
     if (learnedSkipped) suppressed.push(`${learnedSkipped} 个已学停用词`);
-    lines.push(suppressed.length
-      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${suppressed.join('、')}（均已确认过，不再列出：--list-dismissed / --list-learned 查看）。`
+    const humanNote = suppressed.length
+      ? `${suppressed.join('、')}（均已确认过，不再列出：--list-dismissed / --list-learned 查看）`
+      : '';
+    const noisePart = noiseNote ? `${noiseNote}（规则派生，非人工确认）` : '';
+    const side = [humanNote, noisePart].filter(Boolean).join('；');
+    lines.push(side
+      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${side}。`
       : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零）。');
     lines.push('零候选 ≠ 零扫描：上面一行是本次实际扫描量；扫描量为零才是检测器没跑。');
     // 冷条目不是行动候选（不进「无候选」的判定），但信号要在必经路径可见：一行指向详情
@@ -104,12 +177,46 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
       : '';
     lines.push(`  - ${m.term}（${m.kind}，${m.files} 个日报文件${note}）`);
   }
+  if (noiseNote) {
+    lines.push(`  ${noiseNote}——命令表 / 文件后缀 / 分支与远程名 / 项目名 / 记忆层文件名均从环境事实派生，不靠加长 stopwords`);
+  }
+  if (missing && missing.truncated) {
+    const t = missing.truncated;
+    lines.push(`  截断：过滤后 ${t.total} 条按「日报文件数降序 + 词字典序」取前 ${t.cap} 条，丢弃 ${t.dropped} 条（未补齐）`);
+  }
+  const sd = limits.singleDismissed;
+  if (sd && sd.count) {
+    lines.push(`  跨项目判噪：${sd.count} 个词仅 1 个项目判噪（未达 ${sd.min} 项目门槛，不写入全局停用词表），已判噪但仍在候选里可见：${sd.terms.slice(0, 10).join('、')}${sd.terms.length > 10 ? ' 等' : ''}`);
+  }
   if (limits.experience) {
     const exp = limits.experience;
-    lines.push(`待沉淀经验候选（同一标识符跨 ≥2 天「结论 / 踩坑」重复，经验分区未收录；只报告不写入）：${exp.total} 个`);
+    const ph = exp.phrases || { total: 0, items: [], flowCount: 0, truncated: null };
+    // 两条通道恒各占一行表头，0 也写 0——块整体消失会让「扫了没找到」和「通道没跑」看起来一样。
+    // 本仓实测就是标识符 0 / 句式 10，缺了这行表头，读者只会以为经验检测整个没生效。
+    lines.push(`待沉淀经验候选 · 标识符通道（同一标识符跨 ≥2 天「结论 / 踩坑」重复，经验分区未收录；只报告不写入）：${exp.total} 条`);
     for (const it of exp.items) {
       lines.push(`  - ${it.token}（${it.days.length} 天：${it.days.join('、')}）`);
-      for (const e of it.evidence) lines.push(`    证据 ${e.day}：${oneline(e.text).slice(0, 80)}`);
+      for (const e of it.evidence) {
+        lines.push(`    证据 ${e.day}${e.file ? `（${e.file}:${e.line}）` : ''}：${oneline(e.text).slice(0, 80)}`);
+      }
+    }
+    // 句式通道（RC-07）单列：与标识符通道并列不替代，两条判据互不覆盖——
+    // 标识符靠「同一个词反复出现」，句式靠「中文叙述里有因果/祈使信号」，
+    // 混成一张表会让人以为「有 token 的才叫经验」。
+    lines.push(`待沉淀经验候选 · 句式通道（中文叙述型教训，信号词取自 capture-rules；不要求跨日，只报告不写入）：${ph.total} 条`);
+    for (const it of ph.items) {
+      const tag = it.count > 1 ? `${it.count} 次` : '单日';
+      lines.push(`  - [${tag}] ${phraseExcerpt(it.text)}（${it.file}:${it.line}）`);
+      if (it.count > 1) {
+        for (const e of it.evidence.slice(1)) lines.push(`    另见 ${e.day}（${e.file}:${e.line}）：${oneline(e.text).slice(0, 80)}`);
+      }
+    }
+    if (ph.truncated) {
+      const t = ph.truncated;
+      lines.push(`  截断：按「出现次数降序 + 天数降序 + 原文」取前 ${t.cap} 条，丢弃 ${t.dropped} 条（未补齐）`);
+    }
+    if (ph.total) {
+      lines.push('  写入纪律：经验条目需「适用 / 做法 / 边界 / 置信度」四段，机械写只会造噪音——挑真教训手工落 `conventions.md` 经验分区');
     }
   }
   if (missLedger.total) {
@@ -262,7 +369,21 @@ export function runProjectReflect(proj, args) {
   const experience = findExperienceCandidates(proj, scan.exp);
   // 条目生命周期（M9）：冷条目是信息段不是行动候选，不进零候选分支与候选总数
   const life = scanEntryLifecycle(proj, scan.cold, snapshot);
-  const dismissedCount = Object.keys(readDismissed(proj)).length;
+  const ownDismissed = Object.keys(readDismissed(proj));
+  const dismissedCount = ownDismissed.length;
+  // 判噪回流门槛可见（RC-02 C）：只有 1 个项目判噪的词够不到学习门槛，既不进全局停用词表，
+  // 也不该在报告里隐身——否则「跨项目判噪 0 个待确认」会被读成「没人判过噪」。
+  // 本项目自己判过的词要排除：它们已在「N 个已判噪」里交代，再列一遍会让
+  // 「判噪后不再列为候选」这类断言与阅读都失真。
+  let singleDismissed = null;
+  try {
+    const own = new Set(ownDismissed.map(k => k.toLowerCase()));
+    const single = aggregateDismissedTerms().rows
+      .filter(r => r.count === 1 && !own.has(r.term.toLowerCase()));
+    if (single.length) {
+      singleDismissed = { count: single.length, terms: single.map(r => r.term), min: learnedMinProjects() };
+    }
+  } catch { /* 无全局判噪摘要：本机房未回流过，跳过 */ }
   // 重放闭环（M6）：报告漏检段带上次重放结果（无则提示命令）
   const lastReplay = readMetrics(proj, 0).filter(o => o && o.cmd === 'replay').pop() || null;
   // 判噪回流（M4）：把本项目判噪词表刷新进全局摘要（中心聚合只读这份摘要，不读别人的 local/）。
@@ -285,6 +406,7 @@ export function runProjectReflect(proj, args) {
     supersede,
     experience,
     unreadable,
+    singleDismissed,
   });
   console.log(sanitizeTerminalText(report));
   // 读取失败不静默消失（F-16）：有跳过的文件时显式交代，「0 候选」与「没读到」可分
@@ -299,6 +421,9 @@ export function runProjectReflect(proj, args) {
       cmd: 'reflect',
       dup: dups.length, stale: stale.length, missing: missing.terms.length, miss: missed.total,
       cold: life.cold.length, supersede: supersede.length, exp: experience.total,
+      // 句式通道单独记账：两条通道的产出混成一个数，答不了「这一版比上一版好」——
+      // 标识符是存量（跨日重复才提），句式是增量（每次新写的结论都可能提）。
+      expPhrase: (experience.phrases && experience.phrases.total) || 0,
       learnedSkipped: missing.learnedSkipped,
       scanned: {
         dup: scan.dup.files || 0, stale: scan.stale.files || 0,
@@ -311,6 +436,13 @@ export function runProjectReflect(proj, args) {
   // 候选区快照（local/ 不入 git、不入 MEMVER；当日重跑覆盖刷新）
   const reflectDir = path.join(proj.memDir, 'local', 'reflect');
   writeText(path.join(reflectDir, `${todayStr()}.md`), `${report}\n`);
+  // 经验候选落地（RC-09 B）：候选过去只活在一次 stdout 里，会话一结束就没了——下一个 agent
+  // 既不知道有候选，也无处可读。落地为可读文件只是「看得见」，与 conventions 的经验分区之间
+  // 没有任何自动通道：四段语义必须人 / agent 写。
+  // 每次运行整文件覆盖（不是追加）：同一候选在两次运行里重复累积，等于把「攒量」当「进展」。
+  try {
+    writeText(path.join(reflectDir, 'pending-experience.md'), pendingExperienceMarkdown(experience, todayStr()));
+  } catch { /* local/ 写不进去不影响报告与主契约 */ }
 
   if (!apply) {
     noteVer(proj, 'read', 'reflect');
@@ -324,6 +456,14 @@ export function runProjectReflect(proj, args) {
   if (words && missing.terms.length && !exists(path.join(proj.memDir, 'glossary.md'))) {
     throw userError('glossary.md 不存在，无法执行 --apply --words；未写入任何重复条目标记');
   }
+  // 写入前设闸（RC-02 B）：被噪声规则拦下的词逐条交代「为什么不写」。
+  // 这条命令的产物是不可逆的术语表污染源（glossary 同时是 expandKeywords 的唯一词源），
+  // 只打印「写入 N 条」而不说「跳过 M 条及其规则」，等于让用户无从发现规则错杀。
+  if (words) {
+    for (const r of ((missing.filtered && missing.filtered.rows) || [])) {
+      info(`跳过 ${r.term}：${NOISE_LABELS[r.rule] || r.rule}（${r.files} 个日报文件）`);
+    }
+  }
   // 无跨文件事务（与 tidy 同边界）：逐文件原子写，中途失败已落盘的标记不回滚，重跑幂等
   const { marked, touched, skipped } = applyMergeDuplicates(proj, dups, todayStr());
   const wordsNote = words ? applyAppendMissingTerms(proj, missing.terms, todayStr()) : { added: 0 };
@@ -334,7 +474,8 @@ export function runProjectReflect(proj, args) {
   if (skipped) info(`${skipped} 组 ADR 重复候选未做机械废弃：decisions.md 必须按整节语义判断`);
   if (words) {
     if (wordsNote.added > 0) ok(`glossary 已登记 ${wordsNote.added} 个「待补定义」词条（定义需 agent 撰写补全）`);
-    else info('缺词候选均已在 glossary 中或无可登记词条，未追加');
+    else if (!missing.terms.length) info('无可写入词条：过滤后候选为 0，glossary 未改动');
+    else info('缺词候选均已在 glossary 中，未追加');
   } else if (missing.terms.length) {
     info(`另有 ${missing.terms.length} 个缺词候选，需补词时跑 kom reflect --apply --words`);
   }

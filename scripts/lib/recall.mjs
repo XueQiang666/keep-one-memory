@@ -11,24 +11,24 @@ import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, countPendingMarks, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
-import { DECISIONS_ARCHIVE_FILE } from './paths.mjs';
-import { PREF_STALE_DAYS, globalFreshness } from './prefs.mjs';
+import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
+import { PREF_STALE_DAYS, scanGlobalEntries } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
 import { scaleStatusBlock } from './scale.mjs';
 import { runSections } from './report.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
-import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, wrapupNote } from './wrapup.mjs';
+import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, lessonStats, wrapupNote } from './wrapup.mjs';
 import { pendingNote, unclosedNote } from './capture.mjs';
 import { SESSION_WINDOW_DAYS, summarize as summarizeSessions } from './pending.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
 import { scanGlobalTimeliness, timelinessDays } from './timeliness.mjs';
 import { findCrossProjectPatterns, crossSimMin, pairwiseMaxEntries } from './cross.mjs';
 import { crossDismissCandidates, learnedMinProjects } from './learned.mjs';
-import { evalCoverage, findMissLedger, formatReflectSummary, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
+import { evalCoverage, findMissLedger, formatReflectSummary, pendingExperienceCount, reflectLastSummary, reflectReminder } from './reflect-read.mjs';
 import { collectDrift, formatDriftHead, formatDriftItem } from './drift.mjs';
 import { coldFiles } from './hits.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
@@ -98,9 +98,22 @@ export function sceneDeclaration(proj) {
 // （条数曾硬编码 12 与 config 双源，调参不生效——F-14 接回参数单点）
 export const BATON_DIGEST_CLIP = 120;
 
-function clipLine(s, n) {
+// 摘要截断（RC-03 C）：切在语义边界，并标注丢掉多少字。
+// 原实现直接 slice(n)+'…'，实测把「下一步」第 1 条切在 `…；前…`，丢掉尾部
+// 「前置已清：安装点均 0.0.121」——正是收尾要对账的闭环残留；读者也无法判断
+// 省略号后面是 2 个字还是 200 个字。现在在窗口后 20% 内找最近的标点断开，
+// 找不到才硬切，行尾统一带「（+N 字）」。
+const CLIP_BREAK_RE = /[；。，、·]/;
+export function clipLine(s, n) {
   const t = s.trim();
-  return t.length > n ? `${t.slice(0, n)}…` : t;
+  if (t.length <= n) return t;
+  const from = Math.floor(n * 0.8);
+  const tail = t.slice(from, n);
+  let cut = n;
+  for (let i = tail.length - 1; i >= 0; i--) {
+    if (CLIP_BREAK_RE.test(tail[i])) { cut = from + i; break; }
+  }
+  return `${t.slice(0, cut)}…（+${t.length - cut} 字）`;
 }
 
 // 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 12 条、现场；其余计数与路径提示。
@@ -276,7 +289,13 @@ function renderRecall(opts) {
   if (inlineBad.length) console.log('# 内联偏好是 profile 的复制品：块内文本可能过时，以 profile 全文为准');
   // 偏好层停滞提醒：全局层没有进度类命令那样的机械保底，容易静默停摆（2026-09 实测 17 天零更新）——
   // 在开场这个必经点轻推一次；写一条 pref 即自灭，确无新增 --stale-ok 消音 30 天
-  const fresh = exists(GLOBAL_HOME) ? globalFreshness() : null;
+  // 「没条目」与「日期是模板占位」必须分开说：前者是新装机的正常态（不响铃），后者是坏行（要修），
+  // 两者都拿不到 gap，只看 globalFreshness() 的 null 无法区分，故先扫一遍再判。
+  const gscan = exists(GLOBAL_HOME) ? scanGlobalEntries() : null;
+  const fresh = gscan ? gscan.newest : null;
+  if (gscan && gscan.placeholder) {
+    console.log(`! 全局偏好层 ${gscan.placeholder} 行模板占位（日期是 <日期> 之类字面量，不计入条目）→ kom pref --fix-dates 补成真实日期`);
+  }
   if (fresh && !staleDismissed()) {
     const gap = daysBetween(fresh.date, todayStr());
     if (gap > PREF_STALE_DAYS) {
@@ -288,7 +307,9 @@ function renderRecall(opts) {
     // INDEX 是导航目录（项目定位 + 记忆文件清单），开场只需知道有哪些文件可查，不必通读 5KB；
     // glossary 更进一步降为按需——无生词不必读。必读集的 token 成本乘以全部会话数，status 有仪表盯总量
     const indexPath = path.join(proj.memDir, 'INDEX.md');
-    if (emit('NAV', indexPath)) shown.push({ f: 'INDEX.md', b: sizeOf(indexPath), mode: 'nav' });
+    // mode 由 paths.mjs 的导航判据派生（RC-05）：检索侧按同一个判据把导航排到知识之后，
+    // 注入侧按同一个判据只标目录字节——两边各写一份「谁是导航」迟早会分叉。
+    if (emit('NAV', indexPath)) shown.push({ f: 'INDEX.md', b: sizeOf(indexPath), mode: isNavFile('INDEX.md') ? 'nav' : undefined });
     const loopsPath = path.join(proj.memDir, 'open-loops.md');
     const dig = batonDigest(proj);
     if (dig) {
@@ -321,12 +342,18 @@ function renderRecall(opts) {
     const today = todayStr();
     weekRows = [];
     weekDays = [];
+    // 分母（RC-03 B）：只看「读到了几篇」和「结论段空几篇」，与注入条数分开记——
+    // 45% 的日志结论段是空的，而注入取 1 条，两者在输出上都表现为「没有 LESSON」。
+    let scanned = 0;
+    let lessonTotal = 0;
+    let emptyLesson = 0;
     for (const f of recentLogs(proj.memDir, 7)) {
       const day = path.basename(f, '.md');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || daysBetween(day, today) > 7) continue;
       const md = readText(f);
       if (!md) continue;
-      let sec = '', taken = 0, lessons = 0;
+      scanned++;
+      let sec = '', taken = 0, lessons = 0, lessonCount = 0;
       for (const line of md.split(/\r?\n/)) {
         if (/^##\s/.test(line)) { sec = /^##\s*结论/.test(line) ? 'lesson' : /^##\s*完成/.test(line) ? 'done' : ''; continue; }
         const m = line.match(/^-\s+(.*\S)/);
@@ -335,17 +362,34 @@ function renderRecall(opts) {
           const text = m[1].length > 60 ? `${m[1].slice(0, 60)}…` : m[1];
           weekRows.push(`SUMMARY ${memoryData(`${day} · ${text}`)}`);
           taken++;
-        } else if (sec === 'lesson' && lessons < 1) {
-          const text = m[1].length > 70 ? `${m[1].slice(0, 70)}…` : m[1];
-          weekRows.push(`LESSON ${memoryData(`${day} · ${text}`)}`);
-          lessons++;
+        } else if (sec === 'lesson') {
+          lessonCount++;
+          if (lessons < 1) {
+            const text = m[1].length > 70 ? `${m[1].slice(0, 70)}…` : m[1];
+            weekRows.push(`LESSON ${memoryData(`${day} · ${text}`)}`);
+            lessons++;
+          }
         }
       }
+      lessonTotal += lessonCount;
+      if (!lessonCount) emptyLesson++;
       if (taken || lessons) weekDays.push(day);
     }
     if (weekRows.length) {
       console.log(`# 近 7 天日志摘要（${weekDays.length} 篇，每篇「完成」前 2 条 +「结论/踩坑」前 1 条；全文按需读）`);
       weekRows.forEach(r => console.log(r));
+    }
+    // LESSON 分母必须显式（RC-03 B）：0 条不等于「这几天没干活」，也不等于「检测器没跑」。
+    // 近 7 天实测 4 篇全空时，旧输出里整段消失，看起来和「写了很多但都没被取到」一样。
+    // 有 LESSON 时给「注入几条 / 另有几条」——每篇只取 1 条，11 条的日志被压成 1 条，
+    // 不给差量的话，读者会以为这篇只写过一条结论。
+    if (scanned) {
+      if (lessonTotal) {
+        const injected = weekRows.filter(r => r.startsWith('LESSON ')).length;
+        console.log(`# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${lessonTotal - injected} 条未注入，全文按需读原文）`);
+      } else {
+        console.log(`# LESSON 0 条：近 7 天 ${scanned} 篇日志，结论段空 ${emptyLesson} 篇——结论/踩坑是下一场唯一的过程信号；补写用 kom log "<结论>" --note`);
+      }
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
     const wrap = wrapupNote(proj);
@@ -495,11 +539,13 @@ export function countTableRows(md) {
 const ALIAS_LINE_RE = /^[ \t]+别名[：:]/m;
 const ALIAS_CELL_RE = /别名[：:]/;
 const ENTRY_UNIT_TYPES = new Set(['adr', 'list', 'table']);
-const ALIAS_FILES = [['decisions.md', true], ['conventions.md', false], ['glossary.md', false]];
+// 第三项是 searchUnits 的模式（RC-04：conventions 的经验分区按整节切分，四段行不再
+// 各算一个条目——它们结构上不可能带「别名：」续行，计进分母只会把 8/8 显示成 8/20）
+const ALIAS_FILES = [['decisions.md', { adr: true }], ['conventions.md', { exp: true }], ['glossary.md', {}]];
 
-function aliasCoverage(md, { adr = false } = {}) {
+function aliasCoverage(md, { adr = false, exp = false } = {}) {
   const lines = String(md || '').split(/\r?\n/);
-  const units = searchUnits(md, { adr }).filter(u => {
+  const units = searchUnits(md, { adr, exp }).filter(u => {
     if (!ENTRY_UNIT_TYPES.has(u.type)) return false;
     // 表头行 = 单行 table unit 且紧随其后的原始行是分隔行。u.end 是 1-based，lines[u.end] 即下一行
     return !(u.type === 'table' && u.lines.length === 1 && TABLE_SEPARATOR_RE.test(lines[u.end] || ''));
@@ -541,7 +587,14 @@ function statusGlobal(ctx) {
       if (!newest || mtime > newest.mtime) newest = { f, mtime };
     }
     if (newest) info(`全局最后更新：${todayStr(newest.mtime)}（${newest.f}）`);
-    const fresh = globalFreshness();
+    // 内容日期口径与 mtime 口径并列：mtime 那行说的是「文件被碰过」，这里说的是「有没有真条目」。
+    // 模板态下两者会长期停在同一天，而铃永远不响——把「0 条」显式说出来，别让沉默被读成「一切正常」。
+    const gscan = scanGlobalEntries();
+    const fresh = gscan.newest;
+    if (!gscan.entries) {
+      if (gscan.placeholder) warn(`全局偏好层 0 条真条目（${gscan.placeholder} 行模板占位，日期未替换）→ kom pref --fix-dates`);
+      else info('全局偏好层 0 条（模板态）：跨项目稳定的偏好用 kom pref "<结论>" 写入第一条');
+    }
     if (fresh && !staleDismissed()) {
       const gap = daysBetween(fresh.date, today);
       if (gap > PREF_STALE_DAYS) {
@@ -565,12 +618,52 @@ function statusGlobal(ctx) {
     if (tl.verified) info(`全局记忆 [已验证] ${tl.verified} 条`);
     // 零候选必须自证扫过（M0-b）：没这行时「0 条」与「没扫」在输出上完全一样
     if (!tl.pending.length && !tl.expired.length) {
-      info(`全局时效：扫描 ${tlScan.files} 文件 / ${tlScan.entries} 条目，无超期条目与失效指针`);
+      info(`全局时效：扫描 ${tlScan.files} 文件 / ${tlScan.entries} 条目${tlScan.entries ? '' : gscan.placeholder ? '（无真条目，仅模板占位）' : '（模板态，无内容可校验）'}，无超期条目与失效指针`);
     }
   } else {
     warn('全局记忆未初始化 → kom init --global');
   }
   return { today };
+}
+
+// 复用四层（RC-08）：展示 / 提及 / 显式 / 引擎。
+// 为什么拆四层：旧口径把「复用」定义成三重前提的交集（跑过 search ∧ 日志写了 `.md` 文件名 ∧ 指纹未失效），
+// 任一不成立即报 0——「读完照做」这种最常见形态不含文件名，结构上不可能被计数；而外部只看到 0，
+// 分不清「没人跑」和「没人用」。四层各带分母，0 也带原因（有数据时不出归因行，避免噪声）。
+// 兼容：metrics 的 usedAuto 保留一个版本周期（= 提及层提到的文件数），新行另带 usedMention（按 log 行计的 1/0），
+// 两者同一行可对照；历史行只有 usedAuto，分子退回 `usedAuto > 0` 判定。
+function reuseSignalLines(proj, hitS, engS) {
+  const pRows = readPresented(proj, 30);
+  const searches = pRows.filter(r => r.cmd === 'search');
+  const recalls = pRows.filter(r => r.cmd === 'recall').length;
+  const shown = searches.reduce((n, r) => n + (Number(r.shown) || 0), 0);
+  const logRows = readMetrics(proj, 30).filter(m => m && m.cmd === 'log');
+  // 提及层：分母 = 近 30 天 log 行数（每条 log 都是一次「读完写摘要」的判断机会）；
+  // 分子 = 摘要点到过**本次展示过的**文件名的 log 行数。按行计而非按文件计：一份日志提到三个文件
+  // 仍只是「这一次复用了」，按文件计会让长日志重复加权，把分母撑成假象。
+  const mentioned = logRows.filter(m => (m.usedMention != null ? Number(m.usedMention) > 0 : Number(m.usedAuto) > 0)).length;
+  // 显式层：分母 = 尝试数（生效 + 因指纹失效被拒）。只报生效数会把「没人写 hit:」
+  // 与「写了但条目已改、指纹全失效」显示成同一个 0，而这两种情况该做的动作正相反。
+  const invalidHits = logRows.reduce((n, m) => n + (Number(m.hitInvalid) || 0), 0);
+  const hitTry = hitS.total + invalidHits;
+  const lines = [
+    `复用信号（近 30 天）：展示 recall ${recalls} 次 / search ${searches.length} 次（${shown} 条目）`
+    + ` · 提及 ${mentioned}/${logRows.length} 条 log · 显式 ${hitS.total}/${hitTry}${invalidHits ? `（${invalidHits} 条因指纹失效被拒）` : ''}`
+    + ` · 引擎 ${engS.total} 次`,
+  ];
+  // 归因只给「空」的层，且理由必须来自实际计数——有数据时加一行解释就是噪声
+  const notes = [];
+  if (!searches.length) {
+    notes.push(logRows.length
+      ? `search ${searches.length} 次 → 检索侧无展示，提及层分子恒 0（${logRows.length} 条 log 里就算写了文件名也无从对照，不是「没复用」）`
+      : `search ${searches.length} 次 → 检索侧无展示；近 30 天也无 log 行 → 提及层没有分母`);
+  }
+  if (!hitTry) notes.push('显式 0/0 → 没人写 hit:（不是命中全被拒；kom log 正文写 hit: <文件>[:<指纹>] 即累积）');
+  if (!mentioned && logRows.length && searches.length) {
+    notes.push(`提及 0/${logRows.length} → 有展示但摘要没点到被展示的文件名（读完照做而不点名，这层看不见）`);
+  }
+  if (notes.length) lines.push(`  归因：${notes.join('；')}`);
+  return lines;
 }
 
 function statusProject(ctx) {
@@ -579,6 +672,15 @@ function statusProject(ctx) {
   const missing = PROJECT_FILES.filter(f => !exists(path.join(proj.memDir, f)));
   if (missing.length) warn(`文件缺失：${missing.join(', ')}`);
   else ok('项目文件齐全');
+  // 未裁决冲突块（RC-06）：`<<<<<<<` 还在说明 fork 没合完。检索会跳过冲突段（那两侧
+  // 都不是「记忆」，是两个人的说法），但跳过必须能在这里被看见，否则用户只会觉得「记忆少了」
+  const conflicted = [...PROJECT_FILES, OWNERS_FILE].filter(f => {
+    const md = readText(path.join(proj.memDir, f));
+    return !!md && conflictRanges(md).length > 0;
+  });
+  if (conflicted.length) {
+    warn(`未裁决冲突块：${conflicted.join('、')} 含 <<<<<<< 标记——search 会跳过冲突段（不计入命中），裁决后再搜；协作面冲突看 kom doctor --team`);
+  }
   const mv = memVersion(proj);
   if (mv.ver !== '-') info(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
   // 规模观测（D-18）：先让「每次遍历/解析多少」可见，实测触发阈值再谈缓存优化
@@ -663,11 +765,6 @@ function statusProject(ctx) {
     }
   }
   const { stats: hitS, cold, engine: engS } = coldFiles(proj);
-  if (hitS.total) {
-    info(`命中反馈（近 30 天）：${hitS.total} 次 / ${hitS.byFile.length} 个文件（kom log 正文写 hit: <文件>[:<指纹>] 记引用）`);
-  } else {
-    info('命中反馈：近 30 天无记录（kom log 正文写 hit: <文件>[:<指纹>] 即可累积，用来区分活记忆/冷记忆）');
-  }
   // 引擎侧消费（L2 补充）：与显式命中分开列——它答的是「哪个文件还在被引擎读」，
   // 不是「哪条记忆支撑了判断」；合并成单一命中率会让两个口径都失真（CR-12 同理）。
   if (engS.total) {
@@ -683,19 +780,11 @@ function statusProject(ctx) {
     info(`漏检账本（近 ${cfgInt(proj, 'reflect.missLedgerDays')} 天）：${missLedgerS.total} 条`
       + (missLedgerS.autoPending ? `，其中自动起账待裁决 ${missLedgerS.autoPending} 条（search 零命中，无期望）——kom reflect 看明细，裁决后 kom log 写 miss: <词> → <期望>` : ''));
   }
-  // 展示-使用账本（M1/M2）：presented 是分母，used 分显式与文件级自动两档，永不合并成单一命中率
-  const pRows = readPresented(proj, 30);
-  if (pRows.length) {
-    const searches = pRows.filter(r => r.cmd === 'search');
-    const recalls = pRows.filter(r => r.cmd === 'recall').length;
-    const shownN = searches.reduce((n, r) => n + (Number(r.shown) || 0), 0);
-    const autoUsed = readMetrics(proj, 30)
-      .filter(m => m.cmd === 'log').reduce((n, m) => n + (Number(m.usedAuto) || 0), 0);
-    info(`展示信号（近 30 天）：recall ${recalls} 次 · search ${searches.length} 次 / 展示 ${shownN} 条`
-      + ` · 自动文件级命中 ${autoUsed} 次（显式命中见上一行）`);
-  } else {
-    info('展示信号：近 30 天无记录（recall / search 跑过即累积；只读模式不写）');
-  }
+  // 复用信号（RC-08）：一个「用上了吗」的问题过去被压成一个 usedAuto 数，三处前提任一不成立即 0，
+  // 而 0 不带原因——读者无法区分「没人跑」「没人用」「写了但被拒」。四层各报各的分母，不再合成率。
+  for (const line of reuseSignalLines(proj, hitS, engS)) info(line);
+  // 展示-使用账本（M1/M2）已并入上面的复用段（RC-08）：分母与四层分子必须同段出现，
+  // 分开两行时「展示 0 条」与「自动命中 0 次」看起来是两个无关的 0。
   const obsHealth = readHealth(proj);
   info(`观测健康（近 ${obsHealth.days} 天）：跳写 ${obsHealth.totals.skipped} · 写失败 ${obsHealth.totals.writeFailures} · 连续失败最大 ${obsHealth.maxStreak} · 当前坏行 ${obsHealth.totals.badLines} · 不可读 ${obsHealth.totals.readFailures}`);
   if (obsHealth.issues.length) warn(`观测健康明细：${formatHealthIssues(obsHealth)}——修复账本权限/锁竞争/坏行后，删除 local/reflect/health.jsonl 可清空观测`);
@@ -706,9 +795,9 @@ function statusSignals(ctx) {
   const { proj, today, terms, decisions, decPlaceholders, deprCount, decKB, loops, pending, logs } = ctx;
   info(`术语 ${terms} 条 · 决策 ${decisions} 条（${decKB}KB）${decPlaceholders ? ` · 另有 ${decPlaceholders} 条模板占位未使用` : ''} · 未竟事项 ${loops} 条 · 待确认 ${pending} 条`);
   // 别名覆盖（RQ-1）：只观测不门禁——让「没写」在输出里出现，剩下的靠纪律
-  const aliasCov = ALIAS_FILES.map(([f, adr]) => ({
+  const aliasCov = ALIAS_FILES.map(([f, mode]) => ({
     name: f.replace(/\.md$/, ''),
-    ...aliasCoverage(readText(path.join(proj.memDir, f)) || '', { adr }),
+    ...aliasCoverage(readText(path.join(proj.memDir, f)) || '', mode),
   }));
   info(`别名覆盖：${aliasCov.map(c => `${c.name} ${c.withAlias}/${c.total}`).join(' · ')}`);
   // 空文件（total=0）不提示：没有条目就没有可覆盖的对象，报了只会制造噪音
@@ -731,6 +820,13 @@ function statusSignals(ctx) {
     const lastDay = logEndDate(last, today);
     const gap = daysBetween(lastDay, today);
     info(`最近日志：${last}${gap === 0 ? '（今天）' : gap > 0 ? `（${gap} 天前）` : ''}`);
+    // 结论段空转（RC-03 B）：与 recall 同源（lessonStats），两个界面不各报一套数。
+    // 「写了日志」不等于「留下过程」——没有结论的日志，下一场只能看到做完了什么。
+    const ls = lessonStats(proj, 7);
+    if (ls.days) {
+      info(`近 ${ls.windowDays} 天结论：${ls.items} 条（${ls.days} 篇日志，${ls.empty} 篇结论段空）`
+        + `${ls.empty ? '——结论/踩坑是下一场唯一的过程信号，kom log "<结论>" --note 补写' : ''}`);
+    }
     if (gap > 7) warn(`已 ${gap} 天没有日志，记忆可能过时；若项目已搁置可忽略`);
   } else {
     warn('还没有任何日志，完成任务后用 kom log "摘要" 记录');
@@ -775,6 +871,12 @@ function statusSignals(ctx) {
   }
   const rsLine = formatReflectSummary(reflectLastSummary(proj));
   if (rsLine) info(rsLine);
+  // 经验候选落地文件（RC-09 B）：条数从文件读、不重跑检测器——两处各算一次会出现两个数字。
+  // 文件不在（没跑过 reflect）就不显示：这一行是「有东西可处置」的提示，不是「你还没跑」的催促。
+  const pendingExp = pendingExperienceCount(proj);
+  if (pendingExp !== null) {
+    info(`待沉淀经验候选 ${pendingExp} 条（local/reflect/pending-experience.md，只报告不写入：${pendingExp ? '挑真教训手工落经验分区' : '本次无可提名'}）`);
+  }
   const rrem = reflectReminder(proj);
   if (rrem) warn(rrem);
   if (deprCount) warn(`决策有 ${deprCount} 条 [已废弃] 未轮转：kom tidy 机械搬入 ${DECISIONS_ARCHIVE_FILE}（查取舍时不必翻尸体，原文永不删）`);

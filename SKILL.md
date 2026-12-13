@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.122
+version: 0.0.124
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -10,6 +10,14 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 让任何代码编辑器里的 AI 助手共享同一份记忆。记忆全部是**编辑器无关的 Markdown 文件**：
 全局长期记忆放在用户目录，项目记忆放在项目仓库里，换编辑器、换机器、开新会话都能接上。
 技能自身的版本与变更历史见 `CHANGELOG.md`。
+
+## 首次加载自检（只做一次）
+
+- 若全局层（`~/.keep-one-memory/profile.md`）不存在，或当前宿主的指令文件里没有 keep-one-memory 指针块：
+  先在本技能目录执行 `node scripts/kom.mjs setup`（会把本体自举到 `~/.agents/skills/keep-one-memory`，
+  再 `install --link --hook`，幂等）。通用安装器（`npx skills add` / 手工拷贝）只复制文件、不执行脚本，
+  这一步必须补上。
+- 完成后新会话由钩子 / 指针自动注入；同一台机器只需一次。诊断：`kom doctor`。
 
 ## 何时使用
 
@@ -110,7 +118,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
    ——下一场靠指针直达判断现场，而不是拿关键词猜着搜（搜不到就重走一遍）。
 2. 追加/更新今日 `log`：写摘要与结论，不堆过程；但**必须留路径**——非平凡探索记
    「试过什么 → 哪条死了 → 为什么改道」，写进「结论 / 踩坑」分区。依据了哪份记忆就在摘要里点名
-   （“按 decisions.md 的 X 口径”）——这一句同时是 usedAuto 的判定依据和 eval 的任务类题源。
+   （“按 decisions.md 的 X 口径”，写 `按 decisions 的 X 口径` 同样计）——这一句同时是提及层的分子和 eval 的任务类题源。
    有取舍的结论**必须落 `decisions.md`**（带别名），不能只写在 log 里：log 按日期翻，decisions 可检索。
 3. 跨项目可复用的新习惯按 capture-rules 的「提升」规则进全局层：项目层先标 `[待提升]`，第 3 个项目
    复现后 `kom pref` 进入待审队列，本人交互批准后再手工摘标。
@@ -176,7 +184,8 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 
 ```bash
 node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层 + 写各编辑器指针
-node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针；--link 建技能目录链接；不建项目层
+node <skill目录>/scripts/kom.mjs install [--link] [--hook] [--dry-run]  # 一键接入：预检 + 全局层 + 指针；--link 建技能目录链接；--hook 装会话钩子；不建项目层
+npx -y github:XueQiang666/keep-one-memory#<tag>  # GitHub 直装：自举到 ~/.agents/skills 后执行 install --link --hook
 node <skill目录>/scripts/kom.mjs install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]  # 部署修复：把技能安装点收敛到同一目标（默认只预演，--yes 才落盘）
 node <skill目录>/scripts/kom.mjs build [--check]  # 构建标准安装包 dist/skill；--check 只校验与仓库是否一致
 node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针；--dir 只接受 .keep-memory 或 docs/memory

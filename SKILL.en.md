@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.122
+version: 0.0.124
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -15,6 +15,15 @@ the skill itself lives in `CHANGELOG.md`.
 > English mirror of `SKILL.md`. The `version` in `SKILL.md` frontmatter is the single source of
 > truth; this file must match it (enforced by selftest group 104). Reference docs under
 > `references/` are currently written in Chinese.
+
+## First-load check (once)
+
+- If the global layer (`~/.keep-one-memory/profile.md`) is missing, or the active host's instruction
+  file has no keep-one-memory pointer block: run `node scripts/kom.mjs setup` from this skill
+  directory (it bootstraps the body to `~/.agents/skills/keep-one-memory`, then runs
+  `install --link --hook`, idempotent). Generic installers (`npx skills add`, manual copy) only copy
+  files and never run scripts, so this step must be done once.
+- Afterwards hooks/pointers inject automatically in new sessions. Diagnose with `kom doctor`.
 
 ## When to use
 
@@ -79,7 +88,7 @@ Two kinds of content, two ways to write them (details in [references/capture-rul
 ### 3. Flush at the end — task done, session ending, "let's stop here"
 
 1. Update `open-loops.md`: current state, next step, open questions, debugging scene (the key to resuming in another editor). End the focus line with an **evidence pointer**: `→ evidence: docs/plan/xxx.md §2 / log/2026-11-20.md 21:24 / commit 91767b0` — the next session goes straight to where the judgement was made instead of guessing keywords.
-2. Append/update today's `log`: summary and conclusions, no process dump — but **keep the path**: non-trivial exploration records "what was tried → what died → why we switched". Name the memory you relied on ("per the X rule in decisions.md") — that sentence is both the basis for usedAuto and the task-class source for eval. Conclusions that involved a trade-off **must land in `decisions.md`** (with aliases), not only in the log: logs are read by date, decisions are searchable.
+2. Append/update today's `log`: summary and conclusions, no process dump — but **keep the path**: non-trivial exploration records "what was tried → what died → why we switched". Name the memory you relied on ("per the X rule in decisions.md" — "in decisions" without the extension counts too) — that sentence is both the numerator of the mention layer and the task-class source for eval. Conclusions that involved a trade-off **must land in `decisions.md`** (with aliases), not only in the log: logs are read by date, decisions are searchable.
 3. Cross-project habits follow capture-rules' "promotion" path: mark `[promote]` in the project layer, and after it shows up in a 3rd project run `kom pref` to queue it; a human approves it in an interactive terminal before the mark is removed by hand.
 4. Remind the user: project memory syncs with git; the global layer depends on a cloud drive/repository (see sync-guide).
 
@@ -128,7 +137,8 @@ How `<skill-dir>` is resolved: use the skill base directory injected by the host
 
 ```bash
 node <skill-dir>/scripts/kom.mjs init --global   # init global layer + pointers in editor instruction files (once)
-node <skill-dir>/scripts/kom.mjs install [--link] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors); no project layer
+node <skill-dir>/scripts/kom.mjs install [--link] [--hook] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors, --hook installs session hooks); no project layer
+npx -y github:XueQiang666/keep-one-memory#<tag>  # GitHub install: bootstrap to ~/.agents/skills, then install --link --hook
 node <skill-dir>/scripts/kom.mjs install --repair [--target <dir>] [--yes] [--force-own <path>] [--force-own-all] [--no-wire]  # deployment repair: converge every skill install point onto one target (dry-run by default; --yes writes)
 node <skill-dir>/scripts/kom.mjs build [--check]  # build the standard install package dist/skill (runtime deliverables + manifest only); --check verifies it still matches the repo; link/copy installs and doctor compare against it
 node <skill-dir>/scripts/kom.mjs init            # project init + registry + repo AGENTS.md pointer (existing layer reused; --dir only .keep-memory or docs/memory)

@@ -66,6 +66,9 @@ function collectHostRecords(proj) {
       skillMode: e.skillMode || null,
       dynamic: e.dynamic || null,
       hook: e.hook || null,
+      canonical: !!e.canonical,
+      instructionsViaAgents: !!e.instructionsViaAgents,
+      skillsViaAgents: !!e.skillsViaAgents,
     });
   }
   for (const e of loadEditorEntries()) add(e);

@@ -7,13 +7,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, ok, realOrNull, warn } from './base.mjs';
+import { spawnSync } from 'node:child_process';
+import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, legacySkillTargets, ok, realOrNull, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
 import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir, distState } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 import { skillMode, skillTarget, skillTargets, skillSourceInfo, inspectSkillPath, inspectSkillInstall, deployFix, inspectDeploymentRows } from './deploy-inspect.mjs';
-import { cmdInstallRepair } from './repair.mjs';
+import { cmdInstallRepair, isKomCopyDir } from './repair.mjs';
+import { installHooksForDetected } from './hooks.mjs';
 
 // 兼容既有调用方：部署判定已下沉 deploy-inspect.mjs，这里只再导出。
 export { skillMode, skillTarget, skillTargets, skillSourceInfo, inspectSkillPath, inspectSkillInstall, deployFix, inspectDeploymentRows };
@@ -146,6 +148,9 @@ function linkSkillDirs(args) {
   });
   for (const e of EDITOR_REGISTRY.filter(x => x.skillSub)) {
     if (!editorInstalled(e)) continue;
+    // 继承型宿主（DSH / Step Code / Kimi）不往自己的目录铺第二份；通用入口由
+    // canonical 那条（通用 .agents）负责，循环后统一回报状态。
+    if (e.skillsViaAgents && !e.canonical) continue;
     const mode = skillMode(e);
     const plan = mode === 'copy' ? skillCopyPlan(e, args) : skillLinkPlan(e, args);
     if (!plan.targets.length) {
@@ -168,7 +173,62 @@ function linkSkillDirs(args) {
       }
     }
   }
+  // 继承型宿主：通用根装好后它们就能扫到；这里只回报，不再写宿主目录。
+  const canonical = agentsSkillTarget();
+  const canonicalState = inspectSkillPath({ skillMode: 'link' }, canonical, true);
+  for (const e of EDITOR_REGISTRY.filter(x => x.skillsViaAgents && !x.canonical && x.skillSub)) {
+    if (!editorInstalled(e)) continue;
+    rows.push({
+      name: e.name,
+      state: canonicalState.tone === 'ok' ? 'inherited' : 'inherited-missing',
+      target: canonical,
+    });
+  }
   return rows;
+}
+
+// 旧版落点迁移：改走通用根后，历史安装可能还在宿主目录留着一份。
+// 只摘「kom 自己的链接」（悬空或指向本仓库/标准包），真实目录拷贝只报告不动盘——
+// 删拷贝是不可逆动作，交给用户确认；通用根没装好时一律不摘，避免把唯一一份拆没。
+function pruneLegacySkillLinks(dry) {
+  const rows = [];
+  const canonicalState = inspectSkillPath({ skillMode: 'link' }, agentsSkillTarget(), true);
+  if (canonicalState.tone !== 'ok') return rows;
+  const src = skillSourceInfo();
+  for (const e of EDITOR_REGISTRY.filter(x => x.skillsViaAgents && !x.canonical)) {
+    for (const target of legacySkillTargets(e)) {
+      let lst = null;
+      try { lst = fs.lstatSync(target); } catch { continue; }
+      if (!lst.isSymbolicLink()) {
+        if (lst.isDirectory() && exists(path.join(target, 'scripts', 'kom.mjs'))) {
+          rows.push({ name: e.name, state: 'legacy-copy', target });
+        }
+        continue;
+      }
+      const real = realOrNull(target);
+      // 旧链接可能指向上一份本体（仓库 / dist / 旧的稳定副本），不一定是当前运行入口；
+      // 只要目标确实是一份 keep-one-memory 拷贝，就认作自家链接（与 repair --force-own-all 同口径）。
+      const own = !real || samePath(real, src.self) || (src.packaged && samePath(real, src.real)) || isKomCopyDir(real);
+      if (!own) { rows.push({ name: e.name, state: 'legacy-other', target }); continue; }
+      if (dry) { rows.push({ name: e.name, state: 'would-prune', target }); continue; }
+      try {
+        fs.unlinkSync(target);
+      } catch {
+        try { fs.rmdirSync(target); } catch { /* 已经不在了 */ }
+      }
+      rows.push({ name: e.name, state: 'pruned', target });
+    }
+  }
+  return rows;
+}
+
+function printPruneRows(rows) {
+  for (const r of rows) {
+    if (r.state === 'pruned') ok(`${r.name}：已移除旧落点链接 → ${r.target}（技能改由通用 .agents 提供）`);
+    else if (r.state === 'would-prune') info(`${r.name}：将移除旧落点链接 → ${r.target}（--dry-run 未执行）`);
+    else if (r.state === 'legacy-copy') warn(`${r.name}：旧落点还有一份真实目录拷贝 → ${r.target}（未自动删除；确认后可手工移除，通用根已可用）`);
+    else if (r.state === 'legacy-other') warn(`${r.name}：旧落点是指向其他目录的链接，未处理 → ${r.target}`);
+  }
 }
 
 function printLinkRows(rows, dry) {
@@ -182,11 +242,36 @@ function printLinkRows(rows, dry) {
     else if (r.state === 'copied-now') ok(`${r.name}：技能目录已拷贝 → ${r.target}（该宿主只认真实目录）`);
     else if (r.state === 'would-link') info(`${r.name}：将建立技能链接 → ${r.target}（--dry-run 未执行）`);
     else if (r.state === 'would-copy') info(`${r.name}：将拷贝技能目录 → ${r.target}（--dry-run 未执行）`);
+    else if (r.state === 'inherited') ok(`${r.name}：技能经通用入口提供 → ${r.target}`);
+    else if (r.state === 'inherited-missing') warn(`${r.name}：通用技能目录尚未接入 → ${r.target}（先修好通用 .agents 安装点）`);
     else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不是本仓库的接入，未覆盖——先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
     else if (r.state === 'unavailable') warn(`${r.name}：${r.reason}`);
     else warn(`${r.name}：技能接入失败（${r.reason}）→ ${r.target}`);
   }
   void dry;
+}
+
+// setup：通用安装器（npx skills add / 手工拷贝）装完的首次自检。
+// 安装器可能把技能放在项目内或某个宿主的 skills 目录；指针与钩子都写绝对路径，
+// 必须先把本体自举到 ~/.agents/skills/keep-one-memory（稳定落点）再从那里安装。
+// 已在稳定位置时直接等价 install --link --hook。
+export function cmdSetup(args = {}) {
+  const stable = agentsSkillTarget();
+  const dry = !!args.flags?.['dry-run'];
+  const readOnly = process.env.KOM_READ_ONLY === '1';
+  if (!samePath(SKILL_DIR, stable) && !dry && !readOnly) {
+    info(`自举：${SKILL_DIR} → ${stable}`);
+    copyDeliverablesAtomically(SKILL_DIR, stable);
+    const child = spawnSync(process.execPath, [
+      path.join(stable, 'scripts', 'kom.mjs'), 'install', '--link',
+      ...(args.flags?.['no-hook'] ? [] : ['--hook']),
+    ], { stdio: 'inherit', cwd: process.cwd(), env: { ...process.env, KOM_BOOTSTRAPPED: '1' } });
+    if (child.error) throw invariantError(`自举后执行失败：${child.error.message}`);
+    process.exitCode = child.status == null ? 1 : child.status;
+    return;
+  }
+  if (!samePath(SKILL_DIR, stable)) info('setup：--dry-run / 只读模式，从当前副本预演（未自举）');
+  cmdInstall({ ...args, flags: { ...args.flags, link: true, hook: !args.flags?.['no-hook'] } });
 }
 
 export function cmdInstall(args) {
@@ -240,12 +325,25 @@ export function cmdInstall(args) {
     console.log('# 技能目录链接（--link）');
     const rows = linkSkillDirs(args);
     printLinkRows(rows, dry);
-    const failed = rows.filter(row => row.state === 'failed');
+    // 旧落点（宿主自己的 skills 目录）迁移：通用根可用时只摘自家链接，拷贝留给人确认。
+    const pruned = pruneLegacySkillLinks(dry);
+    printPruneRows(pruned);
+    const failed = rows.filter(row => row.state === 'failed' || row.state === 'inherited-missing');
     if (failed.length) {
       throw invariantError(`${failed.length} 个技能目标接入失败：${failed.map(row => row.target).join('、')}`);
     }
   } else {
     info('未加 --link：技能目录需自行放/链接到编辑器的 skills 目录（见 README「安装」）');
+  }
+
+  // 3b) 可选：会话钩子（--hook）。npx 引导器默认带上，宿主重启后开场自动注入。
+  if (args.flags.hook) {
+    console.log('# 会话钩子（--hook）');
+    if (dry) {
+      info('--dry-run：将向已检测到的宿主写入 SessionStart / SessionEnd 钩子（未执行）');
+    } else {
+      installHooksForDetected(args);
+    }
   }
 
   // 4) 下一步：把「装完之后干什么」写死，避免装完就停在这儿。

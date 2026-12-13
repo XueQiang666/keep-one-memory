@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, realOrResolve, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, agentsInstructionFile, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, realOrResolve, stripComments, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { HOOK_TARGETS, inspectHookTarget } from './hooks.mjs';
@@ -68,7 +68,9 @@ export function upsertBlock(file, blockLines, newFileHeader) {
 }
 
 function entryInstalled(entry) {
-  const registered = EDITOR_REGISTRY.find(e => e.file === entry.file);
+  // 注册表里的 file 是相对 TOOLS_HOME 的登记值，entry.file 是绝对路径——不能直接字符串比较，
+  // 否则 canonical 入口（目录不存在也算已安装）永远匹配不上，setup 首次运行时指针被跳过。
+  const registered = EDITOR_REGISTRY.find(e => e.file && path.resolve(TOOLS_HOME, e.file) === path.resolve(entry.file));
   return registered ? editorInstalled(registered) : !!(entry.dir && exists(entry.dir));
 }
 
@@ -242,6 +244,9 @@ export function pointerScriptMismatches(cliDir = SKILL_DIR) {
   const cliReal = realOrResolve(path.join(cliDir, 'scripts', 'kom.mjs'));
   const out = [];
   for (const e of loadEditorEntries()) {
+    // 继承型入口的块会被 wire 摘除，不参与「指向旧副本」的阻塞判定；
+    // 否则旧安装一跑 wire 就被错配拦下，去重永远到不了。
+    if (e.instructionsViaAgents && !e.canonical) continue;
     if (!exists(e.file)) continue;
     const content = readText(e.file) || '';
     const scriptPath = pointerScriptPath(content);
@@ -267,12 +272,21 @@ export function customTargetOutsideRoots(entry) {
 }
 
 export function wireGlobal(args = {}, opts = {}) {
+  // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖。
+  // 锁必须随函数释放：install --hook 在同一进程里接着装钩子，靠退出钩子兜底会撞自己的锁。
+  const lock = lockForCommand(GLOBAL_HOME, 'wire');
+  try {
+    return wireGlobalLocked(args, opts);
+  } finally {
+    lock.release();
+  }
+}
+
+function wireGlobalLocked(args = {}, opts = {}) {
   // 护栏（P0 事故回归）：KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时——多半是把
   // 测试环境变量带进了真实 shell——写入会把真实编辑器指针指向临时目录，指针文件随后被清理
   // 就成死链、必达通道静默断链。沙箱自测两边都在临时目录下不受影响；确要越线加 --force
   assertEditorWriteSafe(args, 'wire');
-  // 指针写入是跨编辑器共享的接入状态：串行化，避免并发 wire 把同一块写成半套/互相覆盖
-  lockForCommand(GLOBAL_HOME, 'wire');
   // 指针块里的脚本路径指向别处时，默认**报错不改写**：静默改写会让「指针指向哪份代码」
   // 不可审计（UG-05）。要改必须显式 --rewrite；init/install 这类显式接入动作自带改写意图。
   const cliDir = opts.cliDir || SKILL_DIR;
@@ -282,7 +296,10 @@ export function wireGlobal(args = {}, opts = {}) {
   // 否则 B 机同步到根文件之前，A 机的审批仍只在本机可见（CR-015）。
   ensurePrefApprovalsMigrated();
   if (KOM_HOME_EXPLICIT) {
-    const targets = loadEditorEntries().filter(e => exists(e.file) || entryInstalled(e)).map(e => e.file);
+    const targets = loadEditorEntries()
+      .filter(e => !(e.instructionsViaAgents && !e.canonical))
+      .filter(e => exists(e.file) || entryInstalled(e))
+      .map(e => e.file);
     info(`KOM_HOME 已显式指定：${GLOBAL_HOME}（默认 ${path.join(os.homedir(), '.keep-one-memory')}）`);
     info(`本次指针写入目标：${targets.length ? targets.join('、') : '（无已安装编辑器）'}`);
   }
@@ -303,7 +320,11 @@ export function wireGlobal(args = {}, opts = {}) {
   const outside = [];
   const changes = [];
   const planned = [];
+  const inherited = [];
   for (const e of loadEditorEntries()) {
+    // 宿主内核自己会读 ~/.agents/AGENTS.md：再写一份就是同一段指令注入两次。
+    // 这里只维护通用入口；遗留的宿主块在下面统一摘除（通用块有效时才摘）。
+    if (e.instructionsViaAgents && !e.canonical) { inherited.push(e); continue; }
     const installed = entryInstalled(e);
     if (!exists(e.file) && !installed) {
       skipped.push(e.name);
@@ -324,6 +345,22 @@ export function wireGlobal(args = {}, opts = {}) {
   for (const plan of planned) {
     if (plan.state === 'created') ok(`${plan.name} 已创建 ${path.basename(plan.file)} 并写入指针`);
     else ok(`${plan.name} 指针已${plan.state === 'updated' ? '更新' : '写入'}：${plan.file}`);
+  }
+  // 继承型入口去重：通用块有效后，宿主自己那份 kom 块就是同一段指令的第二份注入。
+  // 只删 kom 标记块（文件里其他内容原样保留）；通用块没写成就一律不动，避免拆掉唯一一份。
+  const genericEntry = loadEditorEntries().find(e => e.canonical);
+  const genericOk = !!genericEntry && exists(genericEntry.file)
+    && blockState(readText(genericEntry.file) || '') === 'valid';
+  for (const e of inherited) {
+    if (!exists(e.file)) continue;
+    const before = readForRewrite(e.file);
+    const state = before == null ? 'none' : blockState(before);
+    if (state === 'none') continue;
+    if (state === 'broken') { warn(`${e.name}：${e.file} 存在残缺的 kom 标记块，未去重 → 手工修复后重跑 kom wire`); continue; }
+    if (!genericOk) { info(`${e.name}：通用入口尚未就绪，保留现有指针块（重跑 kom wire 会再试去重）`); continue; }
+    const next = removeBlockText(e.file, before);
+    if (next.state === 'deleted') { fs.rmSync(e.file, { force: true }); ok(`${e.name}：已删除仅含指针的 ${path.basename(e.file)}（改由 ~/.agents 提供）`); }
+    else if (next.state === 'removed') { writeText(e.file, next.text); ok(`${e.name}：已移除重复指针块（全局指令由 ~/.agents/AGENTS.md 提供）`); }
   }
   for (const name of skipped) info(`跳过 ${name}（未安装）`);
   if (broken.length) {
@@ -374,6 +411,16 @@ export function inspectPointerEntry(entry, installed = true) {
   const pathLabel = entry.file;
   if (!installed) return { tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: pathLabel };
   if (!entry.file) return { tone: 'info', label: '按需加载', detail: '没有已知全局指令入口', path: '无' };
+  // 内核自己会读 ~/.agents/AGENTS.md：这里报的是通用入口的状态，而不是宿主自己那份
+  // （那份只可能是旧安装遗留，wire 会摘掉）。
+  if (entry.instructionsViaAgents && !entry.canonical) {
+    const generic = { ...entry, file: agentsInstructionFile(), canonical: true, instructionsViaAgents: true };
+    const state = inspectPointerEntry(generic, true);
+    if (state.tone === 'ok') {
+      return { tone: 'ok', label: '经 .agents 覆盖', detail: '全局指令由通用入口提供（内核会读 ~/.agents/AGENTS.md）', path: generic.file };
+    }
+    return { ...state, label: state.label === '待写入' ? '待写入 .agents' : state.label, detail: `通用入口：${state.detail}`, path: generic.file };
+  }
   if (!exists(entry.file)) return { tone: 'warn', label: '待写入', detail: '宿主已安装，但指令文件尚未创建', path: pathLabel };
   const content = readText(entry.file);
   if (content == null) return { tone: 'bad', label: '不可读', detail: '指令文件读取失败', path: pathLabel };
@@ -392,6 +439,11 @@ export function inspectPointerEntry(entry, installed = true) {
     scriptPath = scriptPath.slice(1, -1);
   }
   const actual = realOrNull(scriptPath);
+  // npx 缓存会被回收：指向 _npx 的指针当下能跑、过几天静默断链，必须当场点名。
+  // 先按原始文本判，缓存已被清掉时 realOrNull 为 null，不能落进泛化的「路径失效」。
+  if (/[\\/]_npx[\\/]/i.test(scriptPath)) {
+    return { tone: 'bad', label: '指向 npx 缓存', detail: `recall 脚本在会被清理的 npx 缓存：${scriptPath}（用 npx 安装器重装到 ~/.agents/skills）`, path: pathLabel };
+  }
   if (!actual) return { tone: 'bad', label: '路径失效', detail: `recall 脚本不存在：${scriptPath}`, path: pathLabel };
   const expected = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
   const same = process.platform === 'win32'

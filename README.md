@@ -15,21 +15,46 @@
 
 ## 安装
 
-先取到仓库（任选其一）：
+一条命令（推荐，GitHub 直装）：
 
 ```bash
-git clone https://github.com/<owner>/keep-one-memory.git   # 也可换成你自己的 fork 地址
+npx -y github:XueQiang666/keep-one-memory#<tag>
+```
+
+它会先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存
+随时会被清理，指针与钩子写进缓存路径就会几天后静默失效），再从这份稳定副本执行
+`install --link --hook`：初始化全局层、向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能、
+并给它们装 SessionStart / SessionEnd 钩子。常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）；
+`npx -y github:XueQiang666/keep-one-memory#<tag> doctor` 可把任意 kom 子命令转交给稳定副本。
+版本用 tag 或 commit 钉死（默认分支会漂移）。装完多数宿主需重启（启动时快照 hooks 配置）。
+
+也可以走 Agent Skills 生态的通用安装器（`npx skills`，要求 Node ≥ 22.20）：
+
+```bash
+npx skills@latest add XueQiang666/keep-one-memory@<tag> -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@<tag> -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+```
+
+它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
+它会先把本体自举到 `~/.agents/skills/keep-one-memory`（项目级安装也不会把全局钩子指向项目目录），
+再执行 `install --link --hook`（幂等；agent 首次加载时也会按 SKILL.md 的自检提示补这一步）。
+更新用 `npx skills@latest update`，然后重跑一次 `setup`（单项安装的自举副本需要刷新）。多 Agent 同时安装时它自己就用 `~/.agents/skills` 作真实目录、
+各宿主建链接，与 kom 的 canonical 布局一致。
+
+旧流程仍然可用：先取到仓库（任选其一）：
+
+```bash
+git clone https://github.com/XueQiang666/keep-one-memory.git   # 也可换成你自己的 fork 地址
 ```
 
 或直接把本目录放进编辑器或宿主的技能目录，目录名建议 `keep-one-memory`：
 
 ```text
+~/.agents/skills/keep-one-memory      # 跨工具通用入口（npx 安装器的规范落点）
 ~/.claude/skills/keep-one-memory      # Claude Code
 ~/.zcode/skills/keep-one-memory       # ZCode
 ~/.codex/skills/keep-one-memory       # Codex CLI
-~/.dsh/skills/keep-one-memory         # DSH（也可使用公共 ~/.agents/skills）
 ~/.codearts/skills/keep-one-memory    # 华为码道（CodeArts）
-~/.stepcode/agent/skills/keep-one-memory  # Step Code
 ```
 
 Windows 建议用 junction 指向安装目录，而不是手工复制整仓——`kom doctor` 会逐文件比对安装点与基准；
@@ -56,11 +81,13 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 装好后 `kom wire` 会把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件
 （`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.zcode/AGENTS.md`、`~/.gemini/GEMINI.md`、
 `~/.config/opencode/AGENTS.md`、`~/.qwenworkcn/QWEN.md`、`~/.codebuddy/rules/RULE.mdc`、
-`~/.qoder-cn/AGENTS.md`、`~/.kimi-code/AGENTS.md`、`~/.catpaw/AGENTS.md`、`~/.dsh/AGENTS.md`、
+`~/.qoder-cn/AGENTS.md`、`~/.catpaw/AGENTS.md`、`~/.dsh/AGENTS.md`、
 `~/.stepcode/agent/AGENTS.md`、`~/.agents/AGENTS.md`）。目录存在即视为已安装。
-最后一条是跨工具通用入口：Kimi 桌面版这类把品牌目录放在产品私有路径下、每次启动重写的宿主，
-只有 `~/.agents/` 这条读得到。DSH 同时扫描 `~/.dsh/skills` 与 `~/.agents/skills`；公共 Agent 已有有效技能链接时，
-控制台不会重复提示建立 DSH 用户级链接。
+最后一条是跨工具通用入口，也是 npx 安装器的规范落点。**会读 `.agents` 的宿主不再双写**：
+Kimi 内核在品牌入口之后并列加载 `~/.agents/AGENTS.md`，所以不再创建 `~/.kimi-code/AGENTS.md`
+（旧安装的重复块由 `wire` 自动摘除）；DSH、Step Code、Kimi 的技能根也会扫 `~/.agents/skills`，
+因此技能只落通用根，宿主自己的 `skills/` 目录不再铺第二份（旧落点链接由 `install --link` 摘除，
+真实目录拷贝只报告、不自动删除）。
 
 华为码道（CodeArts 0.2.9 桌面版）的配置根是 `~/.codearts`，技能配置在
 `~/.codearts/skills-config.json` 的 `extraPaths` 指向 `~/.codearts/skills`。桌面版只在
@@ -73,7 +100,8 @@ cmd /c mklink /J "%USERPROFILE%\.zcode\skills\keep-one-memory" "D:\path\to\keep-
 Step Code（StepFun 桌面版）的 agent 根是 `~/.stepcode/agent`：全局指令读
 `~/.stepcode/agent/AGENTS.md`，用户级技能目录是 `~/.stepcode/agent/skills`。junction 可直接使用——
 内核枚举目录时会对符号链接目录改用 `stat` 兜底，不像码道只认真实目录。它还会自动扫描
-`~/.agents/skills` 与 `~/.claude/skills`，所以通用入口装过的技能也能看到。当前没有文件式 hooks
+`~/.agents/skills` 与 `~/.claude/skills`，所以技能只装通用入口，不再往
+`~/.stepcode/agent/skills` 铺第二份（否则同一技能会被数三遍）。当前没有文件式 hooks
 配置，等价的自动化只能由扩展的 `tool_call` / `tool_result` / `input` 事件实现，因此 kom 只做
 指针与技能接入，不伪造 hook。
 
@@ -95,11 +123,11 @@ cmd /c mklink /J "D:\KimiData\daimon-share\daimon\skills\keep-one-memory" "D:\pa
 
 判据与命令细节见 `references/command-reference.md` 的「技能目录」段。
 
-一条命令接入（推荐）：`install` 会做 Node 版本预检、初始化全局层、写指针，`--link` 再为**已安装**的
-编辑器建技能目录链接（Windows 用 junction，不需要管理员），已存在的一律不覆盖：
+本地仓库/克隆安装：`install` 会做 Node 版本预检、初始化全局层、写指针，`--link` 再为**已安装**的
+编辑器建技能目录链接（Windows 用 junction，不需要管理员），`--hook` 同时装会话钩子，已存在的一律不覆盖：
 
 ```bash
-node <skill目录>/scripts/kom.mjs install --link    # 幂等；--dry-run 只报告不写
+node <skill目录>/scripts/kom.mjs install --link --hook   # 幂等；--dry-run 只报告不写；--no-hook 跳过钩子
 ```
 
 本地部署控制台：统一查看已安装智能体的 keep-one-memory 技能、指令指针和会话钩子；修复或卸载前先出差异计划，确认后才加锁、备份、写入并复核。服务只监听 `127.0.0.1`，不支持任意第三方 SKILL 管理。
@@ -189,13 +217,13 @@ CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹�
 内部设 `KOM_READ_ONLY=1`，并在 runner 没有全局层时自动建最小 stub——否则干净机器会被 `doctor` 误报成安装不完整：
 
 ```yaml
-- uses: <owner>/keep-one-memory@<sha>
+- uses: XueQiang666/keep-one-memory@<sha>
   with:
     command: doctor
 ```
 
 直接复制 [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) 到目标仓库即可；
-`<owner>` 换成实际仓库属主，`<sha>` 用 40 位 commit SHA 钉死（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
+`<sha>` 用 40 位 commit SHA 钉死（tag 可被移动）。本仓库尚未发布到 npm，因此模板用 action 引用而不是 `npx`。
 
 ## 同步与隐私
 

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, editorInstalled, editorSkillTargets, exists, realOrNull, realOrResolve } from './base.mjs';
+import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, editorInstalled, editorSkillTargets, exists, realOrNull, realOrResolve } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir } from './build-skill.mjs';
 import { samePath } from './project.mjs';
@@ -89,6 +89,17 @@ export function inspectSkillPath(e, target, installed) {
 
 export function inspectSkillInstall(e, installed = true) {
   if (!e.skillSub) return { tone: 'info', label: '不适用', detail: '该宿主没有已知技能目录', path: '无' };
+  // 宿主内核自己会扫 ~/.agents/skills：只认通用根，宿主目录不再铺第二份。
+  // 通用根自身（canonical）不走这条分支，它就是被继承的那个安装点。
+  if (e.skillsViaAgents && !e.canonical) {
+    const target = agentsSkillTarget();
+    if (!installed) return { tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: target };
+    const state = inspectSkillPath({ ...e, skillsViaAgents: false, skillSub: 'skills' }, target, true);
+    if (state.tone === 'ok') {
+      return { ...state, label: '经 .agents 覆盖', detail: '技能由通用入口提供（宿主会扫描 ~/.agents/skills）' };
+    }
+    return { tone: 'warn', label: '待接入 .agents', detail: '通用技能目录尚未接入 → kom install --link', path: target };
+  }
   const targets = skillTargets(e);
   if (!targets.length) {
     return e.dynamic === 'miaoshou'
@@ -117,13 +128,19 @@ export function inspectDeploymentRows() {
   for (const e of EDITOR_REGISTRY) {
     if (!e.skillSub) continue;
     const installed = editorInstalled(e);
-    const targets = editorSkillTargets(e).map(target => inspectSkillPath(e, target, installed));
+    const inherited = !!e.skillsViaAgents && !e.canonical;
+    // 继承型宿主的「安装点」就是通用根：doctor / console 用它渲染「经 .agents 覆盖」，
+    // 不能退回宿主目录（那份已经不写了）。canonical 自己仍按通用根正常检查。
+    const targets = inherited
+      ? [inspectSkillPath(e, agentsSkillTarget(), installed)]
+      : editorSkillTargets(e).map(target => inspectSkillPath(e, target, installed));
     const overall = inspectSkillInstall(e, installed);
     rows.push({
       entry: e,
       name: e.name,
       mode: skillMode(e),
       installed,
+      inherited,
       targets,
       overall,
       attention: installed && (overall.tone === 'warn' || overall.tone === 'bad'),

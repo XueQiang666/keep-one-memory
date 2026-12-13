@@ -6,10 +6,12 @@ import path from 'node:path';
 
 import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
-import { fenceStates } from './markdown.mjs';
+import { conflictRanges, fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
 import { CHANNEL_READ_CMDS, readLastVerInfo } from './memory.mjs';
 import { inlinePrefProblems, loadEditorEntries, localIgnoreEntries, pointerPathProblems } from './wire.mjs';
+import { PROJECT_FILES } from './runtime.mjs';
+import { OWNERS_FILE } from './paths.mjs';
 import { cmdDoctorTeam } from './team.mjs';
 import { collectDrift, formatDriftItem } from './drift.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
@@ -17,7 +19,8 @@ import { HOOK_TARGETS, inspectHookTarget, presentTargets } from './hooks.mjs';
 import { bootLogPath, readBootRecords } from './boot-log.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { gitRun } from './git.mjs';
-import { inspectRegistry, projectPitch } from './registry-read.mjs';
+import { inspectRegistry, isTempPath, projectPitch } from './registry-read.mjs';
+import { scanGlobalEntries } from './prefs.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 import { dirManifest } from './deliverable.mjs';
 import { distState, skillSourceDir } from './build-skill.mjs';
@@ -194,6 +197,15 @@ function deploymentSection(r) {
   };
   for (const row of inspectDeploymentRows()) {
     if (!row.installed) continue;
+    // 继承型宿主（DSH / Step Code / Kimi）：技能由通用入口提供，宿主目录不再铺第二份。
+    // 只报通用根的状态，避免「自己目录没有链接」被误判成未安装。
+    if (row.inherited) {
+      const st = row.targets[0];
+      if (!st) continue;
+      if (st.tone === 'ok') r.ok(`${row.name}：技能经 .agents 共享安装（${st.path}）`);
+      else if (!SILENT_LABELS.has(st.label)) r.caution(`${row.name}：通用技能目录 ${st.path} 状态：${st.label} → kom install --link`);
+      continue;
+    }
     if (!row.targets.length) {
       if (row.entry.dynamic === 'miaoshou') r.info('美团妙手：待检测账号（未发现账号级 skills 目录）');
       continue;
@@ -257,7 +269,9 @@ function pointerSection(r) {
       const expected = path.join(self, 'scripts', 'kom.mjs');
       const expectReal = realOrResolve(expected); // self 已是 realpath，解析失败时按原值比
       const actual = realOrNull(scriptPath); // 路径失效（悬空/不存在）时下面按不存在处理
-      if (!actual) {
+      if (/[\\/]_npx[\\/]/i.test(scriptPath)) {
+        r.bad(`${e.name}：指针指向 npx 缓存（${scriptPath}），缓存被回收后会断链 → 用 npx 安装器重装到 ~/.agents/skills，再 kom wire --rewrite`);
+      } else if (!actual) {
         r.bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
       } else {
         const same = samePath(actual, expectReal);
@@ -319,6 +333,29 @@ function globalSection(r) {
     // 但「没被机器接管」这件事必须可见——否则退册/定位修复都不覆盖它们，用户以为已经是托管状态。
     if (registry.outside) {
       r.info(`全局登记册块外有 ${registry.outside} 行登记（projects.md 围栏外）：机器不碰，手工并入块内或删除`);
+    }
+    // 登记册卫生（RC-10）：路径缺失的行（测试残留、已删目录）会让 `--all` 的「最大来源」
+    // 和 improve 的部署提案按不存在的项目计算。只报告不改写——删哪一行是人做的决定。
+    const dead = registry.rows.filter(row => row.status === 'missing');
+    if (dead.length) {
+      const temps = dead.filter(row => isTempPath(row.root));
+      r.caution(`全局登记册 ${dead.length} 行路径缺失${temps.length ? `（其中 ${temps.length} 条是临时目录残留）` : ''}：跨项目统计与 --all 会被这些空行拖累`);
+      for (const row of dead.slice(0, 5)) r.info(`  projects.md:${row.line} · ${row.name} · ${row.root}`);
+      if (dead.length > 5) r.info(`  …另有 ${dead.length - 5} 行，见 kom doctor --team 的完整登记册清单`);
+      r.info(`清理：kom forget --path <上面某行的路径>（同名多行只删路径相同的那一行）`);
+    } else if (registry.total) {
+      r.ok(`全局登记册 ${registry.total} 行路径均存在`);
+    }
+    // 全局层内容体检（RC-01）：模板占位行会让「停滞铃」永远拿不到基线——文件有内容、日期不是日期，
+    // 于是既不算条目也不响铃，沉默被读成健康。两种坏法分开报：占位要补，纯模板态只需知道「还没写过」。
+    const gscan = scanGlobalEntries();
+    if (gscan.placeholder) {
+      r.caution(`全局偏好层 ${gscan.placeholder} 行日期是模板占位（不计入条目，停滞铃失效）→ kom pref --fix-dates`);
+      for (const u of gscan.unfilled.slice(0, 5)) r.info(`  ${u.f}:${u.line} ${u.text}`);
+    } else if (!gscan.entries) {
+      r.caution('全局偏好层 0 条真条目（模板态）：跨项目稳定的事实尚未沉淀 → kom pref "<结论>" 写入第一条');
+    } else if (gscan.newest) {
+      r.ok(`全局偏好层 ${gscan.entries} 条（跨 ${gscan.files} 文件，最新 ${gscan.newest.date}）`);
     }
   }
 }
@@ -410,6 +447,18 @@ function projectSection(r) {
     }
     if (dead.length > 10) r.bad(`另有 ${dead.length - 10} 个死链未逐条列出`);
     if (!dead.length) r.ok('记忆层内联链接无死链');
+    // 未裁决冲突块（RC-06 转入 RC-09）：`<<<<<<<` 还在说明 fork 没合完，检索会跳过冲突段——
+    // 与 status 同一判据、同一文案骨架。两处各写一套正则时，同一份记忆会给出两种结论。
+    // 放在「死链」之后：两者都是「文件还在但内容不可信」的静态体检项。
+    const conflicted = [...PROJECT_FILES, OWNERS_FILE].filter(f => {
+      const md = readText(path.join(proj.memDir, f));
+      return !!md && conflictRanges(md).length > 0;
+    });
+    if (conflicted.length) {
+      r.bad(`未裁决冲突块：${conflicted.join('、')} 含 <<<<<<< 标记——search 会跳过冲突段（不计入命中），裁决后再搜；协作面冲突看 kom doctor --team`);
+    } else {
+      r.ok('记忆文件无未裁决冲突块');
+    }
     // 批次接力体检：多个批次自称在途且无指针 = 需人工 adopt；单孤儿跑 batch 子命令即自愈，只提示；
     // 指针有效时非当前批次的谎报文件（旧版 close 存档）降为提示
     const bDir = path.join(proj.memDir, 'batches');

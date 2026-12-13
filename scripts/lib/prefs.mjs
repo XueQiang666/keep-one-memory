@@ -250,6 +250,23 @@ export function approvedPrefHashes(file) {
 
 export async function cmdPref(text, args) {
   text = (text || '').trim();
+  // 存量占位修补（RC-01）：模板 `- <日期> ·` 曾被原样落盘，这类行有真实内容但没有日期，
+  // 不进新鲜度统计、也不该被悄悄删掉。--fix-dates 只把日期字段补成今天。
+  if (args.flags['fix-dates']) {
+    if (text || args.options.approve || args.flags['stale-ok']) {
+      throw userError('--fix-dates 单独使用：只修补模板占位日期，不带偏好正文、不与 --approve / --stale-ok 同用');
+    }
+    if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+    const { fixed, changed } = repairUnfilledDates();
+    if (!fixed) {
+      ok('全局偏好层无未替换的日期占位（无需修补）');
+      return;
+    }
+    ok(`已修补 ${fixed} 行模板占位日期（内容原样保留，只换日期字段）`);
+    for (const line of changed) info(`  ${line}`);
+    info('日期取今天：KOM_HOME 在云盘时 mtime 会被同步改动，不如「今天」可信；想改回原日期请直接编辑该行');
+    return;
+  }
   if (args.flags['stale-ok']) {
     if (text || args.options.approve) throw userError('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
     if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
@@ -271,15 +288,65 @@ export async function cmdPref(text, args) {
 
 // 全局层新鲜度按内容日期（条目行 `- YYYY-MM-DD ·`）取最大值，不用 mtime——
 // KOM_HOME 常在云盘，同步会碰 mtime 不碰内容（MEMVER 改内容哈希同理）；无条目的模板态文件不参与
-export function globalFreshness() {
-  let newest = null;
+
+// 未替换的日期占位（模板 `- <日期> ·` / `- {{DATE}} ·`）：这类行**带真实内容**
+// （如「沟通语言：中文」），所以 isPlaceholderLine 的 stripTags 判据认不出；但它没有 ISO 日期，
+// 按内容日期看待会让停滞铃永远拿不到基线。单点判据放这里，prefs / recall / doctor 共用。
+export const UNFILLED_DATE_RE = /^-\s*(?:<[^>]*>|\{\{[^}]*\}\})\s*·/;
+
+// 全局内容层逐行扫描。三件事必须同时给出，否则输出分不清坏法：
+// entries=0 且 placeholder=0 → 模板态（新装机，正常）；entries=0 且 placeholder>0 → 占位没替换（坏）。
+export function scanGlobalEntries() {
+  const out = { entries: 0, placeholder: 0, files: 0, newest: null, unfilled: [] };
   for (const f of GLOBAL_CONTENT_FILES) {
     const md = readText(path.join(GLOBAL_HOME, f));
     if (!md) continue;
-    for (const m of md.matchAll(/^- (\d{4}-\d{2}-\d{2}) ·/gm)) {
-      const date = m[1];
-      if (!newest || date > newest.date) newest = { date, f };
-    }
+    let hit = 0;
+    md.split(/\r?\n/).forEach((line, i) => {
+      if (UNFILLED_DATE_RE.test(line)) {
+        out.placeholder++;
+        out.unfilled.push({ f, line: i + 1, text: line.trim() });
+        return;
+      }
+      const m = /^- (\d{4}-\d{2}-\d{2}) ·/.exec(line);
+      if (!m) return;
+      out.entries++;
+      hit++;
+      if (!out.newest || m[1] > out.newest.date) out.newest = { date: m[1], f };
+    });
+    if (hit) out.files++;
   }
-  return newest;
+  return out;
+}
+
+// 兼容入口：只要最新条目。无真条目时返回 null——调用方要看「为什么是 null」必须走 scanGlobalEntries()，
+// 单看这个返回值区分不了「没写过」与「日期是占位」。
+export function globalFreshness() {
+  return scanGlobalEntries().newest;
+}
+
+// 存量坏行修补：把未替换的日期占位补成真实日期（内容原样保留，只换日期字段）。
+// 日期取今天而非文件 mtime——KOM_HOME 常在云盘，同步会碰 mtime 不碰内容，mtime 比「今天」更不可信。
+// 每条改动都打印，用户想改回原日期可手改；只动日期字段，不删行、不动分区。
+export function repairUnfilledDates() {
+  const scan = scanGlobalEntries();
+  const changed = [];
+  if (!scan.placeholder) return { fixed: 0, changed };
+  lockForCommand(GLOBAL_HOME, 'pref --fix-dates');
+  const today = todayStr();
+  for (const f of GLOBAL_CONTENT_FILES) {
+    const p = path.join(GLOBAL_HOME, f);
+    const raw = readForRewrite(p);
+    if (!raw || !raw.split(/\r?\n/).some(l => UNFILLED_DATE_RE.test(l))) continue;
+    const eol = eolOf(raw);
+    const lines = raw.split(/\r?\n/);
+    lines.forEach((l, i) => {
+      if (!UNFILLED_DATE_RE.test(l)) return;
+      changed.push(`${f}:${i + 1} 日期补为 ${today}：${l.trim()}`);
+      // 只替换行首的占位段，` · ` 之后的正文与出处原样保留
+      lines[i] = l.replace(/^-\s*(?:<[^>]*>|\{\{[^}]*\}\})\s*·/, `- ${today} ·`);
+    });
+    writeText(p, lines.join(eol));
+  }
+  return { fixed: changed.length, changed };
 }

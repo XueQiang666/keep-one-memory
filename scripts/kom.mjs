@@ -5,10 +5,11 @@
 //   node <skill目录>/scripts/kom.mjs init [--dir <目录>]  项目脚手架记忆 + 全局登记 + 仓库 AGENTS.md 指针
 //                                                         （自动探测上层记忆层与 git 根；已有层沿用原位置
 //                                                          （.keep-memory / docs/memory 都沿用），子目录不另立记忆层）
+//   node <skill目录>/scripts/kom.mjs setup                首次加载自检：= install --link --hook（通用安装器装完后跑一次）
 //   node <skill目录>/scripts/kom.mjs wire [--force]       （重）写全局记忆指针到各编辑器指令文件
 //                                                         （KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写——防测试环境变量写坏真实指针；--force 确认）
 //   node <skill目录>/scripts/kom.mjs unwire [--project]   卸载指针块（默认全局层；只拆指针不删数据）
-//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] [--dry-run] 从全局登记册退册（默认仅当前项目；--dry-run 只预览块内/块外行）
+//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] [--path <登记路径>] [--dry-run] 从全局登记册退册（默认仅当前项目；--path 按确切登记路径只删那一行，同名多行用它；--dry-run 只预览块内/块外行）
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集/摘要）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
@@ -23,6 +24,7 @@
 //   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
 //                                                         全局层沉淀跨项目偏好：默认进入 local 待审队列；批准走 kom pref --approve <编号>（仅交互终端）
 //                                                         停滞 14 天提醒，--stale-ok 不落条目只消音 30 天
+//   node <skill目录>/scripts/kom.mjs pref --fix-dates      把模板占位日期（`- <日期> ·`）补成真实日期，内容原样保留
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
 //   node <skill目录>/scripts/kom.mjs log "摘要" [--note|--open] [--focus "一句话"] [--if-ver <指纹>]
 //   node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …
@@ -111,7 +113,7 @@ import { cmdHarvest } from './lib/harvest.mjs';
 import { cmdHook } from './lib/hooks.mjs';
 import { cmdInit } from './lib/init.mjs';
 import { cmdEditors } from './lib/editors-cmd.mjs';
-import { cmdInstall } from './lib/install.mjs';
+import { cmdInstall, cmdSetup } from './lib/install.mjs';
 import { cmdFocus, cmdLog } from './lib/loops.mjs';
 import { cmdMemver } from './lib/memory.mjs';
 import { cmdPref } from './lib/prefs.mjs';
@@ -162,6 +164,9 @@ try {
   switch (cmd) {
     case 'init': cmdInit(args); break;
     case 'install': cmdInstall(args); break;
+    // 通用安装器（npx skills add / 手工拷贝）只复制文件、不执行脚本：首次加载跑一次 setup
+    // 把本体自举到 ~/.agents/skills、再补全局层 / 指针 / 技能链接 / 会话钩子。
+    case 'setup': cmdSetup(args); break;
     case 'wire': wireGlobal(args); break;
     case 'editors': cmdEditors(args); break;
     case 'unwire': cmdUnwire(args); break;

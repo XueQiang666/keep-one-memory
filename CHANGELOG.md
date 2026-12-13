@@ -3,6 +3,41 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.124 — 2026-12-13
+
+### 新增：npx 统一分发与 `.agents` 单写
+
+- **背景**：此前只有「克隆 / 解压 → `node <skill>/scripts/kom.mjs install --link`」一条路，换机器和推给他人成本高。社区通用的 `npx skills add` 只复制文件、不执行脚本，也不会处理本技能需要的全局层 / 指针 / 钩子。
+- **npx 引导器（`scripts/cli.mjs`）**：`npx -y github:XueQiang666/keep-one-memory#<tag>` 先把交付物原子复制到 `~/.agents/skills/keep-one-memory`，再从稳定副本执行 `install --link --hook`；`npx` 缓存会被回收，指针 / 钩子绝不写缓存路径。支持 `--dry-run`、`--no-hook`、任意 kom 子命令透传（如 `doctor`）。
+- **发布形态**：`package.json` 增加 `bin` / `files`；`export-release` 导出时移除 `private`（npm 从 git 安装 / 打包不再被挡）。`npm run check` 148/148；`dist/skill` 118 个交付物（新增 `scripts/cli.mjs`）。
+- **`kom setup` + 生态兼容**：`npx skills@latest add XueQiang666/keep-one-memory@<tag> -g -a …` 装完后在技能目录跑一次 `node scripts/kom.mjs setup`：先自举到 `~/.agents/skills`（项目级安装也不会把全局钩子指向项目目录），再 `install --link --hook`。SKILL.md 增加「首次加载自检」，agent 在缺全局层 / 指针时自行补这一步。实测：多 Agent 安装时 `skills` CLI 自己就用 `.agents/skills` 作真实目录、各宿主建链接；单 Agent 是复制到该宿主目录。
+- **`.agents` 成为 canonical 入口**：注册表新增 `canonical` / `instructionsViaAgents` / `skillsViaAgents`。`.agents` 目录不存在也按「已安装」处理，首跑由 `wire` 创建。
+- **防双写**：Kimi 内核在品牌入口之后并列加载 `~/.agents/AGENTS.md`，不再创建 `~/.kimi-code/AGENTS.md`（旧块由 `wire` 在通用块有效时摘除）；DSH / Step Code / Kimi 会扫 `~/.agents/skills`，技能只落通用根，宿主自己的 `skills/` 不再铺第二份；旧落点链接由 `install --link` 摘除，真实目录拷贝只报告不删除。
+- **死链体检**：`doctor` 与 `hook status` 把指向 `_npx` 缓存的指针 / 钩子单列「指向 npx 缓存（会被清理）」，不再混进泛化的「路径失效」。
+- **其他修复**：`wire` 的全局写锁随函数返回释放（`install --hook` 同进程接着装钩子不再撞自己的锁）；`host-write` 纯新建文件不再留空备份目录；`entryInstalled` 修正相对 / 绝对路径比较，canonical 入口在首次 `setup` 时也能写入。
+- **验证**：`npm run check` 148/148；新增自测组 **220**（npx 自举、setup 自举、双写去重、旧落点迁移、`_npx` 死链）；全量 **4381 通过 / 14 失败**，失败断言与干净 HEAD 逐条一致（G28 F-21×2 + 开关表、G50 单组 60KB、G54 F-25×2、G82 M9×6 + B45，均为存量红）。
+- **契约变更**：①技能规范落点改为 `~/.agents/skills/keep-one-memory`，`install --link` 对继承型宿主不再写宿主目录；②新增 `setup` 子命令；③`install` 新增 `--hook`；④Kimi 不再写 `~/.kimi-code/AGENTS.md`；⑤`doctor` / `hook status` 新增 npx 缓存死链文案。
+- **未做**：未发布 npm 包（只用 GitHub npx / 生态安装器）；Kimi 桌面版（Daimon 传了 `skillDirs`）仍只认品牌私有 skills 目录，需保留 README 的手工链一次例外。
+
+## 0.0.123 — 2026-12-13
+
+### 修复：召回与经验沉淀的系统性复盘（RC-01 – RC-12）
+
+- **背景**：2026-12-12 的诊断（`.scratch/recall-capture-diagnosis/2026-12-12-diagnosis.md`）从四个维度盘出 43 个问题，聚成 9 根因、排成 12 张卡。三条主线：①**召回排序把导航当知识**——问「记忆」时 `INDEX.md` 的目录行排第一，真正的约定排在 10 名外；②**经验沉淀的通道不存在**——72 条中文结论里只有 5 行能提出标识符，跨日重复 token 为 0，检测器产出恒为 0，且候选只活在一次次 stdout 里；③**「0」不带原因**——命中反馈 / 展示信号 / 缺词候选 / 扩展门槛 / 降级门槛都在报 0 或报 3 个字，读者无法区分「没人跑」「没人用」「被规则挡掉」。
+- **排序（`search.mjs` / `paths.mjs`，RC-05）**：新增加导航档 `navRank`——`INDEX.md` 是目录不是知识，`titleHits` 置 0 并排在知识之后；排序链改为 `stateRank → navRank → tier → cov（仅降级轮） → titleHits → exactTier → bm25 → order → start`。`NAV_FILES` / `isNavFile()` 收在 `paths.mjs`，检索侧与注入侧共用同一份判据。实测 `search 记忆`：rank1 从 `INDEX.md:52` 变为 `owners.md:11`。
+- **覆盖与收窄（`search.mjs`，RC-06）**：扩展轮由「命中数 < 3」改为**两扇门**——`hits.length < LOW_HIT_MIN` **或** `hits.every(h => exactTierOf(h, phrase, kws) === 0)`（有命中但一条都没对上整句）。原条件在「凑齐了词却换个说法」的场景下永不触发，实测夹具从 0 命中变为目标命中并排第 1（`glossary 扩展：逆光校准 → 逆光`）。判据从 `cov` 改为 `exactTierOf`——主路径 `minCov = 组数`，`cov` 恒为 n/n，用它判弱命中是死代码。`--all` 跳过登记册里 `status === 'missing'` 的行并**点名**。
+- **门槛可解释（`search.mjs`，RC-12）**：`expandGate` / `degradeGate` 带 `{triggered, reason, groups|hits}`，`reason` 是枚举（`strict|no-alts|enough|low-hits|weak-only` / `not-reached|off|hits|few-groups|degraded`）；报告固定一行 `# 门槛：N 组 · 入列需全组命中 · 扩展 … · 降级 …`。两词组零命中时直说「放宽等于 OR，会引入假阳性」——不解释的门槛等于没有门槛。
+- **经验整节成单元（`markdown.mjs` / `search.mjs`，RC-04）**：`searchUnits(md, {exp:true})`，`EXP_SECTION_RE = /^经验(?:\s*\/|$)/`。一条经验的「适用 / 做法 / 边界 / 置信度」四段过去各自是一个检索单元，四段分别命中、分别占名次，摘要与预算按四份算。
+- **句式通道（`reflect-read-extra.mjs` / `reflect-project.mjs`，RC-07）**：新增与标识符并列的第二条通道——「结论 / 踩坑」行命中 capture-rules 高置信叙述信号（`原来是因为` / `根因` / `排查后定位` ←「踩坑结论」；`不要` ←「纠正/否定」「别动 XX」；`必须` / `应当` ←「项目内约定」的祈使写法；`坑` / `教训` ← 口语指代）且行长 ≥ 12 字即列候选，**不要求跨日**（一次踩坑出一条教训是常态）。已收录抑制按**整节 unit** 比对。本仓实测：标识符 0 条 / 句式 10 条（扫描量行分列 `5 条 token 结论 / 10 条句式候选行`）。候选预览改为「首句给上下文 + 含信号词的子句给信号」，不按前缀截断——前缀截断会让读的人只看到「完成…：」就把整条判成过程汇报（这张卡自己就这么误判过一轮，判据已撤除，记在卡 Comments）。
+- **复用四层（`presented.mjs` / `loops.mjs` / `recall.mjs`，RC-08）**：`kom status` 一行四层带分母——`展示 recall N / search M（K 条目）· 提及 X/Y 条 log · 显式 R/T · 引擎 E 次`，空的层在下一行给**归因**（`search 0 次 → 检索侧无展示，提及层分子恒 0`）。提及匹配带不带 `.md` 等价，边界按 ASCII 字符类判而不用 `\b`（JS 的 `\w` 含 CJK，`看了conventions并照做` 之间没有词边界，而这正是中文日志的常态）；裸名只对「本次确实展示过的文件名」匹配。metrics 增 `usedMention`（按 log 行计）与 `hitInvalid`（被拒的尝试数），`usedAuto` 保留一个版本周期。
+- **触发点与候选可见性（`reflect-read.mjs` / `reflect-project.mjs`，RC-09）**：`reflectDue` 从已有事实派生逾期判据（`距上次 ≥ 7 天`**且**期间有新增日志 / `新增日志 ≥ 5 篇` / `从未跑过且日志 ≥ 3 篇`）——「≥7 天」不单独触发：M0-d 的教训是按日历空催到第三次就被无视，真信号一起被无视。信号优先、逾期兜底（「新增 miss 1 条」不能被降级成「新增 1 篇日志」）。候选落地为 `local/reflect/pending-experience.md`（日期 / 完整原文 / `log/<文件>:<行号>` / `单日`·`跨日`，无候选也写文件，每次整文件覆盖），`status` 的条数**从文件读**、不重跑检测器；与 `conventions.md` 经验分区之间没有任何自动通道。RC-06 转来的 `doctor` 冲突提示一并补上（`<<<<<<<` 未裁决块），与 `status` 共用 `conflictRanges`。
+- **登记册与 `--all` 卫生（`registry*.mjs`，RC-10）**：`assertRegistrableSite()` 在抢锁前拒绝登记临时目录（`os.tmpdir()` 及其子目录，两侧 realpath 后比，Windows 短名 / junction 友好），`touchActivity` 同条件静默返回；真实登记册实测从 **18 条死行清到 3 行全 active**（备份 `%TEMP%\projects.md.bak-rc10`）。逃逸点不是 raw spawn，而是 `groups-z.mjs` R7-12 段的**进程内直调** `registerProject`（worker 无 `KOM_HOME`），已改为子进程 + 注入 `KOM_HOME`，`npm test` 前后登记册 **16 → 16**。`kom forget --path` 退册：路径是唯一查找键，不按名字筛（`--path` 单独给出时曾经报「没有 <basename> 的登记行」）。`registryRows()` 带 `status` 与 `temp` 标记，`doctor` 按路径现场派生登记册卫生。
+- **全局 profile 占位日期（`prefs.mjs`，RC-01）**、**缺词噪声与环境事实派生（`term-noise.mjs`，RC-02）**、**结论段空的可观察（`loops.mjs` / `reflect-project.mjs`，RC-03）** 三卡一并落地，详见各自卡片。
+- **hook 部署口径对账（RC-11，只读）**：本机**自动注入未生效**——10 个 hook 宿主 0 个含 `kom` 条目（5 个 `settings.json` 存在但无 `hooks` 键、5 个无配置文件），`run/boot.jsonl` 从未生成；`run/*.json` 的 29 个是会话写者回执不是 hook 回执。`open-loops.md` 里「hook status 14 个宿主配置已装」是**口径误读**——14 是 `kom hook status` 的逐事件行数（10 宿主 × SessionStart/SessionEnd）。该段已改写并保留原文备查，「装不装」仍待用户决定（另开卡）。
+- **验证**：`npm run check` 146/146；新增自测组 **214–219**（G214 收尾判据与库函数持锁 · G215 导航分档与弱命中扩展 · G216 门槛可解释性 · G217 句式通道 · G218 复用四层 · G219 触发点与候选可见性，合计 ~80 条断言）。全量并行 **4356 通过 / 13 失败**，失败集合与干净 HEAD **逐条一致**（G28 F-21×2 + 两张表、G50 单组文件超 60KB、G54 F-25×2、G82 M9×5 + B45，均为存量红；`git stash` 前后各跑一遍对照确认）。
+- **契约变更**：①`kom search` 排序多一档「导航」（`INDEX.md` 不再与知识条目竞争名次），`--all` 会跳过并点名登记册里路径缺失的行；②`kom reflect` 新增句式通道与两行通道表头（**0 也写 0**），并写 `local/reflect/pending-experience.md`；③`kom status` 的「命中反馈」「展示信号」两行合并为「复用信号」四层 + 归因行，`metrics.jsonl` 的 `log` 行增 `usedMention` / `hitInvalid`；④反思提醒改为「信号优先、逾期兜底」，「从未跑过」不再无条件开口；⑤`kom forget` 支持 `--path`，登记册拒绝临时目录。
+- **未做**：不自动写 `conventions.md` 的经验分区（四段语义必须人 / agent 写，RC-09 只把「看不见」变成「看得见」）；不装 hook（RC-11 拍板 A：真相未清前不动部署）；`kom reflect` 的句式信号词不做语义模型判别（只做确定性词面匹配，误报由人判读）。
+
 ## 0.0.122 — 2026-12-12
 
 ### 修复：状态口径统一（UG-08）

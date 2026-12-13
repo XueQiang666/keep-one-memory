@@ -16,6 +16,7 @@ import { learnedSet, otherProjectDismissals } from './learned.mjs';
 import { normalize } from './normalize.mjs';
 import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits, sectionBounds, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
+import { buildNoiseRules, classifyNoise } from './term-noise.mjs';
 
 // ---------- 反思候选检测（确定性子集）----------
 
@@ -222,10 +223,14 @@ export function readDismissed(proj) {
 //   ① 已学停用词直接不提名（跨项目确认过的噪声，本项目不必再踩一次）；
 //   ② 未达学习门槛但已被别的项目判噪的，候选行标注「已在 X 判噪」——不隐藏，只是不再裸提。
 // 返回 { terms, learnedSkipped }：skipped 是本次扫描里被学习表拦下的候选数（截断前），供报告与指标记账。
+//
+// RC-02：噪声过滤在 **cap 之前**执行，且规则从环境事实派生（term-noise.mjs）。
+// 过滤与截断都不静默——返给调用方的 filtered / truncated 必须进报告：
+// 只把 15 条噪声换成「0 个候选」而不说为什么，等于把「没找到真术语」和「被规则挡掉了」混成一件事。
 export function findMissingTerms(proj, scan = null) {
   const logDir = path.join(proj.memDir, 'log');
   let files = [];
-  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return { terms: [], learnedSkipped: 0 }; }
+  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return emptyMissing(); }
   if (scan) scan.files = files.length;
   const dismissed = new Set(Object.keys(readDismissed(proj)).map(k => k.toLowerCase()));
   const stopwords = new Set(cfgList(proj, 'reflect.stopwords').map(x => String(x).toLowerCase()));
@@ -234,6 +239,10 @@ export function findMissingTerms(proj, scan = null) {
   const cap = cfgInt(proj, 'reflect.missingCap');
   const learned = learnedSet();
   const elsewhere = otherProjectDismissals(proj);
+  // 噪声规则一次建好（内部会跑 git 探测与两处目录扫描），逐词查表，不重复探测
+  const rules = buildNoiseRules(proj);
+  const form = new Map(); // lower -> { bare, dot }：判断「只以 .xxx 形态出现」
+  const filtered = { total: 0, byRule: { cmd: 0, ext: 0, ref: 0, proj: 0, memfile: 0 }, rows: [] };
   const asciiFiles = new Map(); // token -> Set(日报文件)
   const quotedFiles = new Map();
   for (const f of files) {
@@ -255,7 +264,13 @@ export function findMissingTerms(proj, scan = null) {
     lines.forEach((line, i) => {
       if (fence[i]) return;
       for (const m of line.matchAll(/[A-Za-z][A-Za-z0-9_-]{2,}/g)) {
-        if (!stopwords.has(m[0].toLowerCase())) ascii.add(m[0]);
+        const lower = m[0].toLowerCase();
+        if (stopwords.has(lower)) continue;
+        ascii.add(m[0]);
+        // 形态记账：前邻字符是 `.` 记为扩展名形态，否则记为裸词形态
+        const fs0 = form.get(lower) || { bare: 0, dot: 0 };
+        if (m.index > 0 && line[m.index - 1] === '.') fs0.dot++; else fs0.bare++;
+        form.set(lower, fs0);
       }
       for (const m of line.matchAll(/[「『]([^」』\n]{2,12})[」』]/g)) {
         const t = m[1].trim();
@@ -280,6 +295,14 @@ export function findMissingTerms(proj, scan = null) {
     const lower = t.toLowerCase();
     if (collected.has(lower) || dismissed.has(lower)) return;
     if (learned.has(lower)) { learnedSkipped++; return; }
+    const f = form.get(lower) || {};
+    const rule = classifyNoise(t, rules, { dotOnly: f.dot > 0 && !f.bare });
+    if (rule) {
+      filtered.total++;
+      filtered.byRule[rule] = (filtered.byRule[rule] || 0) + 1;
+      filtered.rows.push({ term: t, rule, files: set.size });
+      return;
+    }
     out.push({ term: t, files: set.size, kind, elsewhere: elsewhere.get(lower) || [] });
   };
   for (const [t, set] of asciiFiles) {
@@ -288,9 +311,18 @@ export function findMissingTerms(proj, scan = null) {
   for (const [t, set] of quotedFiles) {
     if (set.size >= quotedMin) push(t, set, '引用术语');
   }
+  const sorted = out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term));
+  // 截断必须点名：过滤后仍超 cap 时，被丢掉的候选数与排序依据要能被读报告的人复原
+  const truncated = sorted.length > cap
+    ? { dropped: sorted.length - cap, cap, total: sorted.length }
+    : null;
+  return { terms: sorted.slice(0, cap), learnedSkipped, filtered, truncated };
+}
+
+function emptyMissing() {
   return {
-    terms: out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term)).slice(0, cap),
-    learnedSkipped,
+    terms: [], learnedSkipped: 0, truncated: null,
+    filtered: { total: 0, byRule: { cmd: 0, ext: 0, ref: 0, proj: 0, memfile: 0 }, rows: [] },
   };
 }
 
@@ -302,13 +334,43 @@ export function findMissingTerms(proj, scan = null) {
 const EXP_TOKEN_RE = /^[A-Za-z][A-Za-z0-9_.-]{2,}$/;
 const expTokenWorthy = (v) => EXP_TOKEN_RE.test(v) && (/[._-]/.test(v) || /[A-Z]/.test(v.slice(1)) || /^E[A-Z]+$/.test(v));
 
+// 句式通道（RC-07）：识别「中文叙述型教训」，与标识符通道并列、不替代。
+// 信号词与 references/capture-rules.md 的「信号清单」逐条对应，不另造判据（两处口径分叉比不识别更糟）：
+//   原来是因为 / 根因 / 排查后定位 ← 「踩坑结论」行原文；
+//   不要 ← 「纠正/否定」（"不要用 X，要用 Y"）与「项目内约定」（"别动 XX"）；
+//   必须 / 应当 ← 「项目内约定」「明确指令」的祈使写法；
+//   坑 / 教训 ← 「踩坑结论」的口语指代（与「原来是因为」同一条信号）。
+// 前三个是复盘专用词，后四个会被汇报句式借用——流水行判读（见下）就是为后者补的。
+// 为什么需要它：72 条结论里只有 6 行含反引号、5 行能提出 worthy token，93% 的语料在第一步就被丢掉；
+// 而按 capture-rules 写的中文结论（「原来是因为…」「排查后定位的根因是…」）恰恰是最该沉淀的。
+export const EXP_PHRASE_RE = /原来是因为|根因|排查后定位|必须|不要|坑|教训|应当/;
+// 行长下限：太短的「必须做」不是教训，只是待办。12 个字符是「一句话说得完一件事」的下限。
+const EXP_PHRASE_MIN_LEN = 12;
+
+// 曾试过「流水行判读」——标题段（剥时间戳后、首个 `：` 前）以完成态动作（完成 / 收尾 / 已推送）
+// 作谓词的判为过程记录、排到末尾。**在本仓语料上精度为 0，已撤**：被判流水的 3 条恰好是最厚的三条——
+// `2026-12-03:22`（尾部「教训：①…④」四条教训）、`2026-11-26:21`（三个深模块建议 + 明确反对的做法）、
+// `2026-11-24:20`（四类根因 + 修复顺序）。误判来源是判读时只看前 160 字，恰好切在「完成…：」之后——
+// 教训不在标题段而在后半段。这暴露的是**展示口径**的问题，不是候选质量的问题：
+// 预览若只给前缀，读的人（和写这个判据的人）都会按「像不像汇报」下结论。修法见 reflect-project.mjs
+// 的 phraseExcerpt（预览改为「含信号的子句」），不再对候选本身加形态门槛。
+
+// 两条通道的空形状必须同构：调用方（报告渲染 / 指标）无条件读 exp.phrases，
+// 只在正常路径给 phrases、异常路径给裸 { total, items } 会让「日志目录不存在」变成渲染期崩溃。
+function emptyExperience() {
+  return {
+    total: 0, items: [],
+    phrases: { total: 0, items: [], truncated: null },
+  };
+}
+
 export function findExperienceCandidates(proj, scan = null) {
   const logDir = path.join(proj.memDir, 'log');
   const days = cfgInt(proj, 'reflect.expCandidateDays');
   const minDays = cfgInt(proj, 'reflect.expMinDays');
   const cap = 10;
   let files = [];
-  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return { total: 0, items: [] }; }
+  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return emptyExperience(); }
   const today = todayStr();
   const recent = files.filter(f => daysBetween(f.slice(0, 10), today) <= days);
   if (scan) scan.files = recent.length;
@@ -335,9 +397,16 @@ export function findExperienceCandidates(proj, scan = null) {
   const collected = new Set(
     normalize(expText).split(/[^a-z0-9_.-]+/).filter(Boolean),
   );
+  // 句式通道的「已收录」按 **unit 级归一化文本** 比对（RC-04 后经验一条 = 一个整节 unit）：
+  // 按行比对会让一条已收录经验的四段各自成为新候选——正是「按行切分」这个老毛病换个位置复发。
+  const expUnits = conv
+    ? searchUnits(conv, { exp: true }).filter(u => u.type === 'exp').map(u => normalize(u.text))
+    : [];
 
   const map = new Map(); // token(lower) -> { token, dates:Set, evidence:[{day,text}] }
+  const phraseMap = new Map(); // 归一化整行 -> { text, count, days:Set, evidence }
   let scanned = 0;
+  let phraseScanned = 0;
   for (const f of recent) {
     const md = readText(path.join(logDir, f));
     if (md === null) continue;
@@ -352,6 +421,23 @@ export function findExperienceCandidates(proj, scan = null) {
       const m = line.match(/^-\s+(.*\S)/);
       if (!m) return;
       const text = m[1];
+      // 句式候选：整行原文为单位（不以 token 为单位），同一行归一化后去重
+      const nline = normalize(text);
+      if (nline.length >= EXP_PHRASE_MIN_LEN && EXP_PHRASE_RE.test(text)) {
+        const covered = expUnits.some(u => u.includes(nline));
+        if (!covered) {
+          const ev = { day, file: f, line: i + 1, text };
+          const prev = phraseMap.get(nline);
+          if (prev) {
+            prev.count++;
+            prev.days.add(day);
+            if (prev.evidence.length < 2 && !prev.evidence.some(x => x.text === text)) prev.evidence.push(ev);
+          } else {
+            phraseMap.set(nline, { text, count: 1, days: new Set([day]), evidence: [ev] });
+          }
+        }
+        phraseScanned++;
+      }
       const tokens = new Set();
       for (const t of text.matchAll(/`([^`\n]{2,60})`/g)) {
         const v = t[1].trim();
@@ -368,17 +454,38 @@ export function findExperienceCandidates(proj, scan = null) {
         if (!map.has(key)) map.set(key, { token: t, dates: new Set(), evidence: [] });
         const e = map.get(key);
         e.dates.add(day);
-        if (e.evidence.length < 2 && !e.evidence.some(x => x.text === text)) e.evidence.push({ day, text });
+        if (e.evidence.length < 2 && !e.evidence.some(x => x.text === text)) e.evidence.push({ day, file: f, line: i + 1, text });
       }
     });
   }
-  if (scan) scan.entries = scanned;
+  if (scan) {
+    scan.entries = scanned;
+    // 句式候选的扫描量与命中量分开记：混进 entries 会让「worthy token 行数 = 5」这条基线漂移
+    scan.phraseEntries = phraseScanned;
+  }
   const items = [...map.values()]
     .filter(x => x.dates.size >= minDays)
     .sort((a, b) => b.dates.size - a.dates.size || a.token.localeCompare(b.token))
     .slice(0, cap)
     .map(x => ({ token: x.token, days: [...x.dates].sort(), evidence: x.evidence }));
-  return { total: items.length, items };
+  // 句式通道不要求跨日：一次踩坑 → 一条教训在中文项目里是常态（本仓 72 条结论跨日重复 0 次），
+  // 拿「同一坑踩两次」当必要条件等于把通道关死。`expMinDays` 在这里改为**排序信号**而非门槛：
+  // 出现次数多的排前面（≥2 次说明是真模式），单日的照样列出但标 `单日`，由人判读。
+  const phrasesAll = [...phraseMap.values()]
+    .sort((a, b) => b.count - a.count || b.days.size - a.days.size || a.text.localeCompare(b.text));
+  // cap 复用 missingCap 的同源配置（不新增键）；截断必须点名，与缺词通道同一纪律
+  const phraseCap = cfgInt(proj, 'reflect.missingCap');
+  const phrases = phrasesAll.slice(0, phraseCap).map(x => ({
+    text: x.text, count: x.count, days: [...x.days].sort(), single: x.days.size < 2,
+    file: x.evidence[0].file, line: x.evidence[0].line, evidence: x.evidence,
+  }));
+  return {
+    total: items.length, items,
+    phrases: {
+      total: phrasesAll.length, items: phrases,
+      truncated: phrasesAll.length > phraseCap ? { dropped: phrasesAll.length - phraseCap, cap: phraseCap } : null,
+    },
+  };
 }
 
 // ---------- supersedes 声明对账（P1-1）----------

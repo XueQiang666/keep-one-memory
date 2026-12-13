@@ -3,12 +3,12 @@
 
 import path from 'node:path';
 
-import { CWD, GLOBAL_HOME, eolOf, envError, info, isPlaceholderLine, ok, readForRewrite, readText, sanitizeGitRemote, stripComments, todayStr, warn, writeText, writeTextQuiet } from './base.mjs';
+import { CWD, GLOBAL_HOME, KOM_HOME_EXPLICIT, eolOf, envError, info, isPlaceholderLine, ok, readForRewrite, readText, sanitizeGitRemote, stripComments, todayStr, userError, warn, writeText, writeTextQuiet } from './base.mjs';
 import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
 import { findProject, samePath } from './project.mjs';
-import { inspectRegistry, isRow, sanitizeProjectsRegistry } from './registry-read.mjs';
+import { inspectRegistry, isRow, isTempPath, sanitizeProjectsRegistry } from './registry-read.mjs';
 
 // 单元格消毒：竖线会劈列（GFM 表格按裸 | 分列），定位语等自由文本里的 | 必须换成近形字符 ¦。
 // 与 reflect.mjs 缺词登记的管道消毒同一先例；不转义 \| 是因为解析侧 split('|') 不认转义，
@@ -19,10 +19,24 @@ const escPipe = (s) => String(s ?? '').replace(/\|/g, '¦');
 export const REG_START = '<!-- keep-one-memory:projects:start -->';
 export const REG_END = '<!-- keep-one-memory:projects:end -->';
 
+// 写入侧拒脏（RC-10）：临时目录不进**真实**登记册。
+//
+// 为什么不依赖「测试自己记得用沙箱」：自测里直调库函数（进程内 import）时，
+// 子进程注入的 KOM_HOME 根本不存在——`groups-z` 的 R7-12 就是这样，每跑一次全量自测
+// 就往真实 `~/.keep-one-memory/projects.md` 追加一行 `proj @ %TEMP%\kom-selftest-…`。
+// 隔离是测试的责任，但登记册的可信度不该由调用方的自觉担保：判据放在写入侧，谁都漏不过去。
+// 沙箱（显式 KOM_HOME，通常就指向临时目录）**不**拦——测试要在临时项目上自由登记。
+export function assertRegistrableSite(root) {
+  if (KOM_HOME_EXPLICIT || !isTempPath(root)) return;
+  throw userError(`拒绝登记临时目录：${root}（自测应使用沙箱 KOM_HOME；登记册已有残留行用 kom forget --path <该路径> 清理）`);
+}
+
 // 在全局 projects.md 登记表中插入/更新一行（只动标记块内的行）。
 // 可重入：调用方已持全局锁（如 touchActivity）时自动跳过二次抢锁，
 // 不再靠调用方传 lock:false 这种隐式契约。
 export function registerProject(root, memDir) {
+  // 判据在抢锁之前：拒绝时不留锁、不写盘，登记册字节不变
+  assertRegistrableSite(root);
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
   // R7-12：自主抢的锁随函数返回释放（finally），不持有到进程退出；外层已持锁则沿用
   const ownLock = holdsLock(GLOBAL_HOME) ? null : lockForCommand(GLOBAL_HOME, 'register-project');
@@ -112,6 +126,10 @@ function registerProjectLocked(registerPath, root, memDir) {
 export function touchActivity(proj) {
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
   if (!readText(registerPath)) return;
+  // 活跃刷新是「尽力而为」的元数据：真实 home 下遇到临时目录项目直接跳过——
+  // registerProject 在同样的条件下会硬拒（那是「新增一行」），这里只是刷新已有行，
+  // 为一条本就不该存在的行抛错会把已经成功的 log/focus 带崩（RC-10）。
+  if (!KOM_HOME_EXPLICIT && isTempPath(proj.root)) return;
   // 全局登记册是跨项目/跨 worktree 共享的元数据，且本函数是「尽力而为」：
   // 抢不到全局锁就跳过本轮（下一个写命令会再试），绝不在无锁下做读-改-写——
   // 否则同机多项目并发时，后写者会把先写者刚登记的行/活跃时间整表覆盖。
@@ -168,38 +186,62 @@ export function sanitizeRegisteredRemotes() {
 // 机器不碰（registerProject 同一契约）。旧格式（无标记块时代）写入的行留在块外，
 // 与手工行无法区分：块内没有而块外有同名行时，明示让用户 --force 确认
 // （可能连手工登记行一并移除），不猜。--dir 退册不必 cd 进目录（清理测试/临时目录的误登记常用）。
+// 名字之外的第二个查找键（RC-10）：同名多行（多个 worktree/clone，或同一批测试沙箱
+// 都叫 `proj`）按名退册会连带删掉不该动的那几行。--path 指定**确切**的登记路径，
+// 只删路径相同的行；与 --dir 同用时名字取 --dir、筛选取 --path。
+function rootOf(raw) {
+  let root = path.resolve(raw);
+  const base = path.basename(root);
+  if (base === '.keep-memory') root = path.dirname(root);
+  else if (base === 'memory' && path.basename(path.dirname(root)) === 'docs') root = path.dirname(path.dirname(root));
+  return root;
+}
+
 export function cmdForget(args) {
   const raw = args.options.dir;
+  const rawPath = args.options.path;
+  if (rawPath && raw) {
+    throw userError('--path 与 --dir 同用时 --dir 只决定项目名、--path 决定删哪一行；只给一个更清楚（同名多行清理用 kom forget --path <路径>）');
+  }
   let root;
-  if (raw) {
-    root = path.resolve(raw);
-    const base = path.basename(root);
-    if (base === '.keep-memory') root = path.dirname(root);
-    else if (base === 'memory' && path.basename(path.dirname(root)) === 'docs') root = path.dirname(path.dirname(root));
+  if (raw || rawPath) {
+    root = rootOf(raw || rawPath);
   } else {
     const found = findProject(CWD);
     if (!found) {
-      throw envError('当前目录不是项目（未找到记忆层）；按名退册请用 kom forget --dir <项目根或记忆层目录>');
+      throw envError('当前目录不是项目（未找到记忆层）；按名退册请用 kom forget --dir <项目根或记忆层目录>，按路径退册用 kom forget --path <登记路径>');
     }
     root = found.root;
   }
-  const name = path.basename(root);
+  let name = path.basename(root);
+  // 路径筛选只认确切登记路径：不做前缀/包含匹配——退册是不可逆动作，宁可「没找到」
+  const byPath = rawPath ? (r) => samePath(r.root, root) : () => true;
+  // 只给 --path 时**路径是唯一查找键**，不按名字筛：登记行里的名字是「登记当时的目录名」，
+  // 与今天这条路径的 basename 可能不同（改了目录名、挂载点不同、测试沙箱），按名筛会漏掉
+  // 本该删的那一行，反而让人以为「登记册里没有」。
+  const byName = rawPath && !raw ? () => true : (r) => r.name === name;
   const registerPath = path.join(GLOBAL_HOME, 'projects.md');
   const md = readForRewrite(registerPath);
   if (!md) throw envError(`全局登记册不存在：${registerPath}（先 kom init --global）`);
   const life = inspectRegistry(md);
-  const targets = life.rows.filter(r => r.name === name);
+  const targets = life.rows.filter(byName).filter(byPath);
+  // 文案用命中行的名字：只给 --path 时 basename 只是路径尾巴，不代表登记行名
+  if (rawPath && !raw && targets.length === 1) name = targets[0].name;
+  // 只给 --path 时的「没找到」文案必须指向路径——按名说「没有 twinA 的登记行」会误导
+  const notFound = (rawPath && !raw)
+    ? `登记册中没有路径 ${root} 的登记行（按路径精确匹配，不做前缀匹配）`
+    : `登记册中没有「${name}」的登记行（${root}）`;
   const inside = targets.filter(r => r.inside);
   const outside = targets.filter(r => !r.inside);
   const force = !!args.flags.force;
   const dryRun = !!args.flags['dry-run'];
-  const suffix = `${raw ? ` --dir ${raw}` : ''}${force ? ' --force' : ''}`;
+  const suffix = `${raw ? ` --dir ${raw}` : ''}${rawPath ? ` --path ${rawPath}` : ''}${force ? ' --force' : ''}`;
   const label = { active: '活跃', uninitialized: '存在未初始化', missing: '路径缺失', archived: '已归档' };
 
   if (dryRun) {
     info(`# 退册预演（不写盘）：${name}`);
     if (!targets.length) {
-      info(`登记册中没有「${name}」的登记行（${root}）`);
+      info(notFound);
       return;
     }
     if (!life.hasBlock) warn('登记册没有机器标记块；实际退册会拒绝，请先手工修复标记块。');
@@ -227,7 +269,7 @@ export function cmdForget(args) {
     info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
     return;
   }
-  const currentTargets = currentLife.rows.filter(r => r.name === name);
+  const currentTargets = currentLife.rows.filter(rawPath && !raw ? () => true : (r) => r.name === name).filter(byPath);
   const currentInside = currentTargets.filter(r => r.inside);
   const currentOutside = currentTargets.filter(r => !r.inside);
   const remove = new Set(currentTargets.filter(r => force || r.inside).map(r => r.line - 1));
@@ -236,7 +278,7 @@ export function cmdForget(args) {
       warn(`「${name}」的 ${currentOutside.length} 行登记在标记块外（旧格式残留或手工登记，机器默认不碰）`);
       info(`确认连同块外行一并退册：kom forget --force${raw ? ` --dir ${raw}` : ''}`);
     } else {
-      info(`登记册中没有「${name}」的登记行（${root}）`);
+      info(notFound);
     }
     return;
   }

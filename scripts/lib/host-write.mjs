@@ -228,7 +228,12 @@ export function rollbackHostChanges(changes) {
 
 export function applyHostChanges(changes, opts = {}) {
   assertHostChangesCurrent(changes);
-  const backup = createHostBackup(changes, opts.plans || [], opts.label || 'host');
+  // 只新建文件（before === null）不需要备份：回滚就是删掉它。否则每次首次写
+  // ~/.agents/AGENTS.md 都会在全局层留下一个只有 manifest 的备份目录（还会被误当个人数据）。
+  const needsBackup = changes.some(change => !(change.type === 'file-write' && (change.before === null || change.before === undefined)));
+  const backup = needsBackup
+    ? createHostBackup(changes, opts.plans || [], opts.label || 'host')
+    : { dir: null, manifest: null };
   const applied = [];
   try {
     for (const change of changes) {
@@ -239,7 +244,8 @@ export function applyHostChanges(changes, opts = {}) {
     return backup;
   } catch (err) {
     rollbackHostChanges(applied);
-    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项；备份保留在：${backup.dir}`;
+    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项；`
+      + (backup.dir ? `备份保留在：${backup.dir}` : '本次只新建文件，回滚即删除，无旧内容需要备份');
     throw err;
   }
 }

@@ -17,14 +17,41 @@ where the last one stopped.
 
 ## Install
 
-Place this repository as a skill in your host's skills directory, preferably named
-`keep-one-memory`:
+One command (recommended, straight from GitHub):
+
+```bash
+npx -y github:XueQiang666/keep-one-memory#<tag>
+```
+
+It bootstraps the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable location:
+the `npx` cache is garbage-collected, and pointers/hooks written there would silently die), then runs
+`install --link --hook` from that copy: global layer, `~/.agents/AGENTS.md` pointer, skill links for
+detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run`, `--no-hook`;
+`npx -y github:XueQiang666/keep-one-memory#<tag> doctor` forwards any kom subcommand to the stable copy.
+Pin a tag or commit (the default branch drifts). Most hosts snapshot hooks at startup, so restart them.
+
+You can also use the generic Agent Skills installer (`npx skills`, Node ≥ 22.20):
+
+```bash
+npx skills@latest add XueQiang666/keep-one-memory@<tag> -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@<tag> -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+```
+
+It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
+installed skill directory: it first bootstraps the body to `~/.agents/skills/keep-one-memory` (so a
+project-level install never leaves global hooks pointing into a project), then runs
+`install --link --hook` (idempotent; the agent also runs it on first load following the SKILL.md check). Update with `npx skills@latest update`, then re-run `setup` (single-agent installs keep a bootstrapped copy that needs refreshing). When several agents are selected,
+the installer itself uses `~/.agents/skills` as the real directory and links each host, matching kom's
+canonical layout.
+
+The clone-and-place flow still works. Place this repository as a skill in your host's skills directory,
+preferably named `keep-one-memory`:
 
 ```text
+~/.agents/skills/keep-one-memory      # cross-tool entry (npx canonical target)
 ~/.claude/skills/keep-one-memory      # Claude Code
 ~/.zcode/skills/keep-one-memory       # ZCode
 ~/.codex/skills/keep-one-memory       # Codex CLI
-~/.stepcode/agent/skills/keep-one-memory  # Step Code
 ```
 
 On Windows, prefer a junction to the repository instead of a copy — `kom doctor` compares
@@ -38,10 +65,13 @@ Then `kom wire` writes the "read global memory first" pointer into installed edi
 user-level instruction files (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 `~/.zcode/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md`,
 `~/.qwenworkcn/QWEN.md`, `~/.codebuddy/rules/RULE.mdc`, `~/.qoder-cn/AGENTS.md`,
-`~/.kimi-code/AGENTS.md`, `~/.catpaw/AGENTS.md`, `~/.stepcode/agent/AGENTS.md`,
+`~/.catpaw/AGENTS.md`, `~/.stepcode/agent/AGENTS.md`,
 `~/.agents/AGENTS.md`). An existing directory counts as installed.
-The last one is the cross-tool entry: hosts that keep their brand directory in a product-private
-path and rewrite it on every launch (Kimi desktop) can only read `~/.agents/`.
+Hosts that also read `.agents` are not written twice: Kimi loads `~/.agents/AGENTS.md` after its brand
+entry, so `~/.kimi-code/AGENTS.md` is no longer created (legacy duplicate blocks are pruned by `wire`);
+DSH, Step Code, and Kimi also scan `~/.agents/skills`, so skills land only there and host-level
+`skills/` copies are not duplicated (`install --link` prunes legacy links; real directory copies are
+reported, never deleted automatically).
 
 Step Code (StepFun desktop) keeps its agent root at `~/.stepcode/agent`: it reads
 `~/.stepcode/agent/AGENTS.md` as global instructions and discovers user skills under
@@ -76,7 +106,7 @@ writes pointers; with `--link` it also links the skill directory into every **in
 (junction on Windows, no admin rights needed). Existing paths are never overwritten:
 
 ```bash
-node <skill-dir>/scripts/kom.mjs install --link    # idempotent; --dry-run only reports
+node <skill-dir>/scripts/kom.mjs install --link --hook    # idempotent; --dry-run only reports
 ```
 
 ## Three steps to start
@@ -147,13 +177,13 @@ minimal stub global layer when the runner has none — otherwise a clean machine
 broken install to `doctor`:
 
 ```yaml
-- uses: <owner>/keep-one-memory@<sha>
+- uses: XueQiang666/keep-one-memory@<sha>
   with:
     command: doctor
 ```
 
 Copy [`templates/github/kom-memory-check.yml`](templates/github/kom-memory-check.yml) into the
-target repository. Replace `<owner>` with the actual repository owner and `<sha>` with the
+target repository. Replace `<sha>` with the
 40-character commit SHA (tags can move). The package is not published to npm yet, so the
 template references the action instead of `npx`.
 
