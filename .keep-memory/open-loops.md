@@ -11,9 +11,13 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 可选：为发布加摘要/签名或固定 commit SHA；修复 projects.md:14 lens 漂移（2026-12-13）
+- [ ] DSH 修复、质量闸行与测试改动待提交；之后升版发布下一版（2026-12-13）
 
 ## 下一步
+- （接自焦点 2026-12-13）DSH 修复、质量闸行与测试改动待提交；之后升版发布 0.0.125
+- （接自焦点 2026-12-13）DSH 修复与质量闸行待提交；之后升版发布 0.0.125
+- （接自焦点 2026-12-13）补 0.0.124 质量闸行并修 G97 期望；DSH 修复待升版发布
+- （接自焦点 2026-12-13）可选：为发布加摘要/签名或固定 commit SHA；修复 projects.md:14 lens 漂移
 - （接自焦点 2026-12-13）可选：为发布加 digest/签名或文档固定 commit SHA，以改善 Snyk 来源评级
 - （接自焦点 2026-12-13）SteamTools 恢复后用 GitHub 源重跑 npx skills add 以修正 lock source；可选修复 projects.md:14 lens 漂移
 - （接自焦点 2026-12-13）开发仓 0a4ad9b/7c87ecd 是否推 Gitee
@@ -41,7 +45,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.123（本机，2026-12-13 升版：RC-01～RC-12 复盘批次，只在本机与仓库，**未推发布仓**）；发布仓上一版 0.0.122（发布仓 2948b12 + tag v0.0.122 已推 GitHub，CI 两个 push 事件均 success）；magpie 库副本与 14 个宿主**安装点**仍为 0.0.121，需在 magpie 内更新才拿到新版本（内容与发布仓一致、仅 CRLF/LF 行尾差异）。GitHub Release 页面仍只到 0.0.119（0.0.121 / 0.0.122 未建）。历史：0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（从 0.0.84 起就错，六个 job 卡在 Set up job；新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验，npm run check 已串联），0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
+- 版本 0.0.124（本机，2026-12-13：npx 引导安装、kom setup 与 .agents 单写）；发布仓 3695ee4 + tag v0.0.124 已推 GitHub（CI 两个事件 success；Release 页未建）；本机安装已切到 ~/.agents/skills（GitHub 源，skills Source 已修正），magpie 库为指向同一副本的链接。历史：0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（从 0.0.84 起就错；新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验，npm run check 已串联）；0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状（2026-12-13 只读对账，RC-11）：**本机自动注入未生效**。10 个 hook 宿主里 0 个含 kom 条目，`~/.keep-one-memory/run/boot.jsonl` 从未生成。上一条「hook status 14 个宿主配置已装」是**口径误读**：`kom hook status` 的 14 行是「10 个宿主 × SessionStart / SessionEnd」逐事件清单，不是 14 个已装宿主；今日实测这 14 行里 13 行为未装 / 未安装（Qoder / Trae / Kimi Code / 妙手连配置目录都没有）。下面「WorkBuddy…Kimi Code 装 SessionStart + SessionEnd、妙手装 App Extension」一段同样只对「曾几何时在别的机器 / 别的 HOME 上装过」成立，本机不适用——保留原文备查，以本次对账为准。真机证据：Qoder CN 的「注入已确认」也无 `boot.jsonl` 落账，只有人工跑 `kom recall` 的输出。下一步若装，验收只认 `boot.jsonl` 出现记录，不认配置文件的静态存在。
