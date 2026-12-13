@@ -175,14 +175,17 @@ function G97() {
   const r4 = kom(['recall'], s);
   assert('recall 消音期内不提示待补', !r4.out.includes('待补证据'), '消音失效');
 
-  // ⑤ init 不写任何编辑器配置（模板只分发不安装）
+  // ⑤ init 不写宿主编辑器配置；0.0.124 起通用 .agents 指针是唯一例外
   {
     const s2 = sandbox();
-    const before = snapshotDir(s2.tools);
     kom(['init', '--global'], s2);
     kom(['init'], s2);
     const after = snapshotDir(s2.tools);
-    assert('init 不写编辑器配置目录', before === after, `${after || '(空)'}`);
+    const rows = after ? after.split(/\r?\n/) : [];
+    const allowed = new Set(['.agents/', '.agents/AGENTS.md']);
+    assert('init 只写通用 .agents 指针、不写宿主配置', rows.every(r => allowed.has(r)), after || '(空)');
+    const pointer = read(path.join(s2.tools, '.agents', 'AGENTS.md')) || '';
+    assert('init 通用指针含 kom 块', pointer.includes('keep-one-memory:start') && pointer.includes('recall'), pointer.slice(0, 200));
   }
 
   // ⑥ 模板三件存在且不写死绝对路径
