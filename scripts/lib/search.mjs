@@ -18,8 +18,12 @@ import { bm25Score, buildIndex } from './bm25.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR, OWNERS_FILE, isNavFile } from './paths.mjs';
 import { findProject, memRelPrefix, realPathInside, samePath } from './project.mjs';
 import { registryRows, sanitizeProjectsRegistry } from './registry-read.mjs';
+import { faultPoint } from './io.mjs';
 
 export { registryRows };
+
+// O-01 导入守卫：入口按需加载时，启动路径不应加载本模块
+faultPoint('import:search');
 
 // ---------- 检索（search）—— 跨层找「记忆里写过什么」，替代全目录盲 grep ----------
 

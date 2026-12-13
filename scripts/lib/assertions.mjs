@@ -171,5 +171,5 @@ export function cmdAssert(proj) {
       cmd: 'assert', files: res.files, asserts: res.items.length - res.marked,
       pass: res.pass, fail: res.fail, unknown: res.unknown, marked: res.marked,
     });
-  } catch { /* 指标落盘失败不阻塞冒烟 */ }
+  } catch { /* 指标落盘失败不阻塞冒烟；真实写失败已由账本层打 stderr（O-09） */ }
 }

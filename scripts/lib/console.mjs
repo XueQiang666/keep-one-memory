@@ -38,6 +38,7 @@ function norm(p) {
   return process.platform === 'win32' ? r.toLowerCase() : r;
 }
 
+// 与 prefs.mjs 的 hostId 同名不同义：这里是注册表 hook id / 目录派生 id。
 function hostId(entry) {
   // R7-16：hook 关联消费注册表声明（entry.hook → HOOK_TARGETS.id），不再按目录二次匹配；
   // 表错配已在 hooks.mjs 加载期报错，这里拿不到就是真没有钩子协议。

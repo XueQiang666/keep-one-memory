@@ -35,6 +35,10 @@ export const DEV_ONLY_PREFIXES = [
   'scripts/quality-record.mjs',
   'scripts/wrapup-stats.mjs',
   'scripts/export-release.mjs',
+  // 压测设施：bench（--from 语料评测）与 bloat（--bloat 候选膨胀）不随包；
+  // scale / pairwise 有生产依赖（status 规模画像 / cross 聚类 / 全局并条），必须保留。
+  'scripts/lib/bench.mjs',
+  'scripts/lib/bloat.mjs',
 ];
 
 export function isDevOnlyDeliverable(rel) {

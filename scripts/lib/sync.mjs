@@ -38,6 +38,7 @@ const COPY_PATTERNS = [
 
 const SYNC_DIR_HINTS = ['onedrive', 'icloud', 'cloudstorage', 'dropbox', '坚果云', 'nutstore', 'syncthing', 'googledrive'];
 
+// 与 repair.mjs 的 normPath 同名不同义：这里统一转 /（win32 小写），用于跨盘比较。
 function normPath(p) {
   let abs = path.resolve(p).replace(/\\/g, '/');
   if (process.platform === 'win32') abs = abs.toLowerCase();
@@ -49,6 +50,7 @@ function unsafeReason(rel) {
   return null;
 }
 
+// 与 team.mjs 的 preview 同名不同义：这里返回字符串（前 3 项 + 「另 N 个」）。
 function preview(list, n = 3) {
   const shown = list.slice(0, n);
   return shown.join('、') + (list.length > n ? ` … 另 ${list.length - n} 个` : '');

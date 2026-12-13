@@ -96,36 +96,10 @@
 
 import { fail, isDegradable, KOM_DEBUG } from './lib/base.mjs';
 import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
-import { cmdBatch, cmdDrift, cmdRelease } from './lib/batch.mjs';
-import { cmdBench } from './lib/bench.mjs';
-import { cmdBoot } from './lib/boot.mjs';
-import { cmdBenchPairwise, cmdBenchScale } from './lib/scale.mjs';
-import { cmdBenchBloat } from './lib/bloat.mjs';
-import { cmdCapture } from './lib/capture.mjs';
-import { cmdConfig } from './lib/config.mjs';
-import { usage } from './lib/usage.mjs';
-import { cmdImprove } from './lib/improve.mjs';
-import { cmdDoctor } from './lib/doctor.mjs';
-import { cmdBuild } from './lib/build-skill.mjs';
-import { cmdMerge } from './lib/team.mjs';
-import { cmdSync } from './lib/sync.mjs';
-import { cmdHarvest } from './lib/harvest.mjs';
-import { cmdHook } from './lib/hooks.mjs';
-import { cmdInit } from './lib/init.mjs';
-import { cmdEditors } from './lib/editors-cmd.mjs';
-import { cmdInstall, cmdSetup } from './lib/install.mjs';
-import { cmdFocus, cmdLog } from './lib/loops.mjs';
-import { cmdMemver } from './lib/memory.mjs';
-import { cmdPref } from './lib/prefs.mjs';
-import { cmdRecall, cmdStatus } from './lib/recall.mjs';
-import { cmdReflect } from './lib/reflect.mjs';
-import { cmdForget } from './lib/registry.mjs';
-import { cmdSearch } from './lib/search.mjs';
-import { cmdTidy } from './lib/tidy.mjs';
-import { cmdUi } from './lib/ui.mjs';
-import { cmdConsole } from './lib/console.mjs';
-import { cmdUnwire, wireGlobal } from './lib/wire.mjs';
 import { installTerminalGuard } from './lib/terminal.mjs';
+
+// O-01：顶层只留启动必需的三件（base / args / terminal），命令模块在各自 case 内按需加载。
+// —— usage 也不能静态留：它连带 config + search（→ lock / memory / project），会吃掉大半收益。
 
 // 全命令统一终端净化（CR-016 复审修复）：argv 解析或错误输出之前就装上，
 // 覆盖 console.* 与 process.stdout/stderr 的所有直接写入。
@@ -134,7 +108,7 @@ installTerminalGuard();
 const argv = process.argv.slice(2);
 // 用法查询先于严格解析拦截：--help 被当未知开关拒收（退出 1）会逼人翻源码
 if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
-  usage();
+  (await import('./lib/usage.mjs')).usage();
   process.exit(0);
 }
 const args = parseArgs(argv);
@@ -162,47 +136,62 @@ if (cmd && readOnlyMode()) {
 // 默认不吐英文堆栈（KOM_DEBUG 时才附），与「判断成败用退出码」的契约一致
 try {
   switch (cmd) {
-    case 'init': cmdInit(args); break;
-    case 'install': cmdInstall(args); break;
+    case 'init': (await import('./lib/init.mjs')).cmdInit(args); break;
+    case 'install': (await import('./lib/install.mjs')).cmdInstall(args); break;
     // 通用安装器（npx skills add / 手工拷贝）只复制文件、不执行脚本：首次加载跑一次 setup
     // 把本体自举到 ~/.agents/skills、再补全局层 / 指针 / 技能链接 / 会话钩子。
-    case 'setup': cmdSetup(args); break;
-    case 'wire': wireGlobal(args); break;
-    case 'editors': cmdEditors(args); break;
-    case 'unwire': cmdUnwire(args); break;
-    case 'forget': cmdForget(args); break;
-    case 'recall': cmdRecall(); break;
-    case 'boot': cmdBoot(args); break;
-    case 'hook': cmdHook(args); break;
-    case 'status': cmdStatus(args); break;
-    case 'memver': cmdMemver(); break;
-    case 'search': cmdSearch(args); break;
-    case 'reflect': cmdReflect(args); break;
-    case 'config': cmdConfig(args); break;
-    case 'improve': cmdImprove(args); break;
-    case 'pref': await cmdPref(args.positional.join(' '), args); break;
-    case 'tidy': cmdTidy(args); break;
-    case 'focus': cmdFocus(args.positional.join(' '), args); break;
-    case 'log': cmdLog(args.positional.join(' '), args); break;
-    case 'batch': cmdBatch(args); break;
-    case 'release': cmdRelease(args); break;
-    case 'drift': cmdDrift(args); break;
-    case 'harvest': cmdHarvest(args); break;
-    case 'capture': cmdCapture(args); break;
-    case 'bench':
-      // 四种口径互斥：--from 真实语料（质量），--scale 单项目规模，--pairwise 两两内核（O(n²)），--bloat 候选膨胀（P6）
-      if (String(args.options?.scale || '').trim()) cmdBenchScale(args);
-      else if (String(args.options?.pairwise || '').trim()) cmdBenchPairwise(args);
-      else if (String(args.options?.bloat || '').trim()) cmdBenchBloat(args);
-      else cmdBench(args);
+    case 'setup': (await import('./lib/install.mjs')).cmdSetup(args); break;
+    case 'wire': (await import('./lib/wire.mjs')).wireGlobal(args); break;
+    case 'editors': (await import('./lib/editors-cmd.mjs')).cmdEditors(args); break;
+    case 'unwire': (await import('./lib/wire.mjs')).cmdUnwire(args); break;
+    case 'forget': (await import('./lib/registry.mjs')).cmdForget(args); break;
+    case 'recall': (await import('./lib/recall.mjs')).cmdRecall(); break;
+    case 'boot': (await import('./lib/boot.mjs')).cmdBoot(args); break;
+    case 'hook': (await import('./lib/hooks.mjs')).cmdHook(args); break;
+    case 'status': (await import('./lib/recall.mjs')).cmdStatus(args); break;
+    case 'memver': (await import('./lib/memory.mjs')).cmdMemver(); break;
+    case 'search': (await import('./lib/search.mjs')).cmdSearch(args); break;
+    case 'reflect': (await import('./lib/reflect.mjs')).cmdReflect(args); break;
+    case 'config': (await import('./lib/config.mjs')).cmdConfig(args); break;
+    case 'improve': (await import('./lib/improve.mjs')).cmdImprove(args); break;
+    case 'pref': {
+      const { cmdPref } = await import('./lib/prefs.mjs');
+      await cmdPref(args.positional.join(' '), args);
       break;
-    case 'ui': cmdUi(args); break;
-    case 'console': cmdConsole(args); break;
-    case 'doctor': cmdDoctor(args); break;
-    case 'build': cmdBuild(args); break;
-    case 'merge': cmdMerge(args); break;
-    case 'sync': cmdSync(args); break;
-    default: usage(); process.exit(cmd ? 1 : 0);
+    }
+    case 'tidy': (await import('./lib/tidy.mjs')).cmdTidy(args); break;
+    case 'focus': (await import('./lib/loops.mjs')).cmdFocus(args.positional.join(' '), args); break;
+    case 'log': (await import('./lib/loops.mjs')).cmdLog(args.positional.join(' '), args); break;
+    case 'batch': (await import('./lib/batch.mjs')).cmdBatch(args); break;
+    case 'release': (await import('./lib/batch.mjs')).cmdRelease(args); break;
+    case 'drift': (await import('./lib/batch.mjs')).cmdDrift(args); break;
+    case 'harvest': (await import('./lib/harvest.mjs')).cmdHarvest(args); break;
+    case 'capture': (await import('./lib/capture.mjs')).cmdCapture(args); break;
+    case 'bench': {
+      // 四种口径互斥，各自按需加载；bench / bloat 是开发设施，安装包里没有。
+      // 缺失时给中文一行——通用 catch 会把 ERR_MODULE_NOT_FOUND 的英文路径漏出来。
+      const devOnly = async (spec, label) => {
+        try { return await import(spec); }
+        catch (e) {
+          if (e && (e.code === 'ERR_MODULE_NOT_FOUND' || e.code === 'MODULE_NOT_FOUND')) {
+            fail(`kom bench ${label} 仅在开发仓可用：安装包不含对应压测设施`);
+          }
+          throw e;
+        }
+      };
+      if (String(args.options?.scale || '').trim()) (await import('./lib/scale.mjs')).cmdBenchScale(args);
+      else if (String(args.options?.pairwise || '').trim()) (await import('./lib/scale.mjs')).cmdBenchPairwise(args);
+      else if (String(args.options?.bloat || '').trim()) (await devOnly('./lib/bloat.mjs', '--bloat')).cmdBenchBloat(args);
+      else (await devOnly('./lib/bench.mjs', '--from')).cmdBench(args);
+      break;
+    }
+    case 'ui': (await import('./lib/ui.mjs')).cmdUi(args); break;
+    case 'console': (await import('./lib/console.mjs')).cmdConsole(args); break;
+    case 'doctor': (await import('./lib/doctor.mjs')).cmdDoctor(args); break;
+    case 'build': (await import('./lib/build-skill.mjs')).cmdBuild(args); break;
+    case 'merge': (await import('./lib/team.mjs')).cmdMerge(args); break;
+    case 'sync': (await import('./lib/sync.mjs')).cmdSync(args); break;
+    default: (await import('./lib/usage.mjs')).usage(); process.exit(cmd ? 1 : 0);
   }
 } catch (e) {
   if (KOM_DEBUG && e && e.stack) console.error(e.stack);

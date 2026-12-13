@@ -14,16 +14,19 @@
 //
 // 隔离：每档独立 os.tmpdir()/kom-bloat-* 沙箱（模板 + 合成日志），不碰真实记忆层；
 // 唯一写真实层的是 local/reflect/bloat.jsonl 账本（派生物，可整目录删）。
+// 共用测量助手：quantile / sizeText 单点在 scale.mjs（依赖方向 bloat → scale，不得反向）；
+// 同名 withSandbox 与 scale.mjs 有意保持两处（差异见函数注释）。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DAY_MS, keepOrCleanSandbox, nowStamp, readText, TEMPLATES, todayStr, userError, writeText } from './base.mjs';
+import { DAY_MS, keepOrCleanSandbox, nowStamp, TEMPLATES, todayStr, userError, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
 import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { BM25_MAX_DOCS, DEGRADE_MIN_GROUPS, searchMemory, searchStrict } from './search.mjs';
+import { quantile, sizeText } from './scale.mjs';
 
 export const BLOAT_FILE = 'local/reflect/bloat.jsonl';
 export const BLOAT_KEYWORD = '燃料';
@@ -76,12 +79,7 @@ export function buildBloatFixture(memDir, docs, today = todayStr()) {
 
 // ---------- 测量 ----------
 
-function quantile(sorted, p) {
-  if (!sorted.length) return 0;
-  const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
-  return sorted[i];
-}
-
+// 与 scale.mjs 的同名沙箱骨架有意保持两处：形参名／临时目录前缀／fixture 构造函数／keepOrCleanSandbox 标签都不同，参数化后不比现状短。
 function withSandbox(docs, fn) {
   const box = fs.mkdtempSync(path.join(os.tmpdir(), 'kom-bloat-'));
   const home = path.join(box, 'home');
@@ -185,31 +183,7 @@ export function appendBloatRecords(proj, run, ts, rows) {
   });
 }
 
-export function readBloatRecords(proj) {
-  const raw = readText(bloatPath(proj));
-  if (!raw) return [];
-  const out = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try { out.push(JSON.parse(line)); } catch { /* 坏行跳过：观测层不阻塞 status */ }
-  }
-  return out;
-}
-
-export function lastBloatRun(proj) {
-  const rows = readBloatRecords(proj);
-  if (!rows.length) return [];
-  const run = rows[rows.length - 1].run || '';
-  if (!run) return [rows[rows.length - 1]];
-  return rows.filter(r => (r.run || '') === run);
-}
-
 // ---------- 命令 ----------
-
-function sizeText(b) {
-  const n = Number(b) || 0;
-  return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${(n / 1024).toFixed(1)}KB`;
-}
 
 export function cmdBenchBloat(args) {
   const raw = String(args.options?.bloat || '').trim();

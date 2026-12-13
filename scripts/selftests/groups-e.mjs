@@ -588,77 +588,12 @@ function G45() {
 
 // ---------- 组 46：架构：模块依赖无环 / 公共解析单点 ----------
 function G46() {
-  group('架构：模块依赖无环 / 公共解析单点');
+  group('公共解析行为 / 路径同一性');
+  // 源码形态与依赖方向断言已集中到组 222（groups-au.mjs）：本组只测行为，避免重构误伤。
 
   const libDir = path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib');
-  const libSource = (f) => read(path.join(libDir, f)) || '';
-  const files = fs.readdirSync(libDir).filter(f => f.endsWith('.mjs'));
-  const deps = new Map();
-  for (const f of files) {
-    const set = new Set();
-    for (const m of libSource(f).matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)) set.add(m[1]);
-    deps.set(f, set);
-  }
-  const missing = [];
-  for (const [f, set] of deps) for (const d of set) if (!files.includes(d)) missing.push(`${f} → ${d}`);
-  assert('本地 import 均指向存在的模块', missing.length === 0, missing.join('、'));
-  // Q2-03：守卫自身不能 0 采集——依赖边必须有非零下界
-  const edgeCount = [...deps.values()].reduce((n, s) => n + s.size, 0);
-  assert('依赖边采集非空', edgeCount > 0, `采集到 ${edgeCount} 条（文件 ${files.length}）`);
-
-  const state = new Map(); // 1 = 访问中，2 = 已完成
-  const cycles = [];
-  const dfs = (f, trail) => {
-    const st = state.get(f) || 0;
-    if (st === 2) return;
-    if (st === 1) { cycles.push([...trail, f].join(' → ')); return; }
-    state.set(f, 1);
-    for (const d of deps.get(f) || []) dfs(d, [...trail, f]);
-    state.set(f, 2);
-  };
-  for (const f of files) dfs(f, []);
-  assert('模块依赖无环', cycles.length === 0, cycles.slice(0, 3).join(' | '));
-
   assert('公共解析模块存在', fs.existsSync(path.join(libDir, 'markdown.mjs')));
-  assert('markdown 四件套齐全', ['sectionBounds', 'itemBlocks', 'firstOpenItem', 'markerBlock']
-    .every(n => new RegExp(`export function ${n}\\(`).test(libSource('markdown.mjs'))));
-  assert('公共常量模块齐全', ['ARCHIVE_FILE', 'DECISIONS_ARCHIVE_FILE', 'LOG_ARCHIVE_DIR']
-    .every(n => new RegExp(`export const ${n}\\b`).test(libSource('paths.mjs'))));
-  // Q3-03：记忆层位置单点 / 登记册行判定单点 / 路径同一性单点
-  assert('记忆层位置常量单点定义', /export const MEM_DIR_RELS = \['\.keep-memory', 'docs\/memory'\]/.test(libSource('project.mjs'))
-    && /for \(const rel of MEM_DIR_RELS\)/.test(libSource('project.mjs')), 'findProject 未用 MEM_DIR_RELS');
-  assert('findOrphanMemDir 使用 MEM_DIR_RELS', /for \(const rel of MEM_DIR_RELS\)/.test(libSource('project.mjs')));
-  assert('recall 使用 MEM_DIR_RELS', /MEM_DIR_RELS/.test(libSource('recall.mjs')));
-  const rowDefs = files.filter(f => /\b(?:export\s+)?const\s+isRow\s*=/.test(libSource(f)));
-  assert('registry isRow 只有一处定义', rowDefs.length === 1 && rowDefs[0] === 'registry-read.mjs', rowDefs.join('、'));
-  assert('registry 复用共享 isRow', /import\s*\{[^}]*\bisRow\b[^}]*\}\s*from\s*['"]\.\/registry-read\.mjs['"]/.test(libSource('registry.mjs')));
   assert('samePath 大小写不敏感（Windows）', process.platform !== 'win32' || samePath('C:\\Temp\\A', 'c:\\temp\\a'));
-
-  // 分层方向锁：读侧不反向依赖写侧命令层，机械瘦身不依赖读侧
-  assert('tidy 不反向依赖 recall', !/from\s+['"]\.\/recall\.mjs['"]/.test(libSource('tidy.mjs')));
-  assert('search 不依赖写侧 tidy', !/from\s+['"]\.\/tidy\.mjs['"]/.test(libSource('search.mjs')));
-  assert('recall 不依赖 batch 命令层', !/from\s+['"]\.\/batch\.mjs['"]/.test(libSource('recall.mjs')));
-  // AF-1：分层守护从「三条禁边」升级为「read 侧只许碰只读面」——
-  // 禁边拦不住没列进清单的边（recall → reflect 就是这么漏的），所以对 reflect 单独加正向规则。
-  assert('AF-1 recall 不 import reflect 写侧', !/from\s+['"]\.\/reflect\.mjs['"]/.test(libSource('recall.mjs')));
-  assert('AF-1 recall 走 reflect 只读面', /from\s+['"]\.\/reflect-read\.mjs['"]/.test(libSource('recall.mjs')));
-  assert('AF-1 reflect 仍 re-export 只读面（旧调用点不破）', /export \* from '\.\/reflect-read\.mjs'/.test(libSource('reflect.mjs')));
-  // 只读层的依赖面白名单在组 117（表驱动，覆盖 recall 之外的读侧模块）
-  assert('分区解析单点（tidy）', !/function\s+(sectionBounds|itemBlocks)\s*\(/.test(libSource('tidy.mjs')));
-  assert('分区解析单点（recall）', !/function\s+batonSection\s*\(/.test(libSource('recall.mjs')));
-
-  // 结构契约单点：分区边界 / 子分区 / 条目 / 勾选框 / 最后更新只在 markdown.mjs 定义
-  const mdSrc = libSource('markdown.mjs');
-  assert('结构契约常量在 markdown.mjs 单点定义',
-    ['SECTION_BOUNDARY_RE', 'SECTION_TITLE_RE', 'SUBSECTION_LINE_RE', 'ITEM_LINE_RE',
-      'OPEN_CHECKBOX_RE', 'DONE_CHECKBOX_RE', 'QUOTE_LINE_RE', 'LAST_UPDATE_RE']
-      .every(k => new RegExp(`export const ${k} =`).test(mdSrc)));
-  assert('各模块不内联分区边界正则（markdown.mjs 之外）',
-    files.filter(f => f !== 'markdown.mjs').every(f => !/\^##\\s\+/.test(libSource(f))));
-  const inlineTitleMatchers = files.filter(f => f !== 'markdown.mjs' && /\^##\\s\*/.test(libSource(f)));
-  assert('分区标题匹配变体已被采集（防守卫 0 采集）', inlineTitleMatchers.length > 0, inlineTitleMatchers.join(','));
-  assert('firstOpenItem 与 status 计数共用 checkbox 规则',
-    /OPEN_CHECKBOX_RE/.test((mdSrc.split('export function firstOpenItem')[1] || '').slice(0, 500)));
 
   {
     const md = '# 根\r\n\r\n## 分区\r\n- parent\r\n  child\r\n- sibling\r\n';
@@ -671,7 +606,6 @@ function G46() {
     assert('旧sectionBounds解析行为保持不变', JSON.stringify(sectionBounds(lines, /^## 分区/)) === JSON.stringify({ head: 2, start: 3, end: 7 }));
     const adr = searchUnits('### ADR\n- 背景\n#### 原因\n- 原因正文\n## 上级终止\n- 另一正文\n', { adr: true }).filter(u => u.type === 'adr');
     assert('ADR下级标题不截断但上级标题终止', adr.length === 1 && adr[0].start === 1 && adr[0].end === 4, JSON.stringify(adr));
-    assert('search依赖公共searchUnits解析', /import\s*\{[^}]*searchUnits[^}]*\}\s*from\s*['"]\.\/markdown\.mjs['"]/.test(libSource('search.mjs')));
   }
 
   // firstOpenItem 兼容有序：焦点写成 1. [ ] 时并行启发式仍能读到——否则有序写法静默失效
@@ -690,7 +624,6 @@ function G46() {
 function G47() {
   group('架构 A5：MEMVER 只计工作状态 / 写入纪元缓存');
 
-  const libSource = (f) => read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', f)) || '';
   const verOf = (s) => (kom(['memver'], s).out.match(/MEMVER ([0-9a-f]{8})/) || [])[1];
 
   {
@@ -728,19 +661,11 @@ function G47() {
     assert('工作状态变化仍触发 CAS 拒写', rej.code === 1, rej.out + rej.err);
     assertIncludes('拒写仍给指纹文案', rej.out + rej.err, 'MEMVER 已从');
   }
-
-  // 源码契约：缓存按写入纪元失效；机械状态写不推进纪元（避免无谓重算）
-  assert('MEMVER 缓存按 WRITE_EPOCH 失效', /WRITE_EPOCH/.test(libSource('memory.mjs')) && /memCache/.test(libSource('memory.mjs')));
-  const baseSrc = libSource('base.mjs');
-  const quietBody = (baseSrc.split('export function writeTextQuiet')[1] || '').slice(0, 200);
-  assert('机械状态写不推进写入纪元', !/WRITE_EPOCH\+\+/.test(quietBody), quietBody);
 }
 
 // ---------- 组 48：架构 A4：跨进程写锁 ----------
 function G48() {
   group('架构 A4：跨进程写锁');
-
-  const libSource = (f) => read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', f)) || '';
 
   // 持锁：focus / tidy / batch 拒写；recall 保持只读；dry-run 不抢锁
   {
@@ -869,20 +794,11 @@ function G48() {
     try { readTextOrThrow(dir); } catch (e) { threw = !!e.komRead; }
     assert('readTextOrThrow：不可读路径抛 komRead 错误', threw);
   }
-
-  // 模块接入契约：写命令模块必须经过写锁
-  assert('写命令模块均接入写锁', ['loops.mjs', 'batch.mjs', 'tidy.mjs']
-    .every(f => /from\s+['"]\.\/lock\.mjs['"]/.test(libSource(f))));
-  assert('全局层写模块均接入写锁', ['prefs.mjs', 'registry.mjs', 'memory.mjs', 'wire.mjs']
-    .every(f => /from\s+['"]\.\/lock\.mjs['"]/.test(libSource(f))));
-  assert('lock 模块只用低层依赖', !/from\s+['"]\.\/(recall|tidy|batch|search)\.mjs['"]/.test(libSource('lock.mjs')));
 }
 
 // ---------- 组 49：低级清理：search 无命中落指纹 / 月报龄 / init 参数 / 死代码 ----------
 function G49() {
   group('低级清理：search 无命中落指纹 / 月报龄 / init 参数 / 死代码');
-
-  const libSource = (f) => read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', f)) || '';
 
   // search 无命中也是读：落 last-read，随后写不被更早的基线误拒
   {
@@ -994,11 +910,6 @@ function G49() {
     assertIncludes('拒收文案说明全局位置由 KOM_HOME 指定', r.out + r.err, '不接受 --dir');
     assert('拒收后不建全局层', read(path.join(s.home, 'profile.md')) === null);
   }
-
-  // 死代码/残注释清理的源码契约
-  assert('NEXT_ITEM_ANY_RE 已清', !/NEXT_ITEM_ANY_RE/.test(libSource('base.mjs')));
-  assert('scaffold forceFiles 已清', !/forceFiles/.test(libSource('project.mjs')));
-  assert('git.mjs 尾部残注释已清', !/登记册路径列比较/.test(libSource('git.mjs')));
 }
 
 // ---------- 组 50：架构 A6：自测拆分 / 组注册完整 ----------

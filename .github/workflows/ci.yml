@@ -22,7 +22,10 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm run check
       - run: npm test
+      # 串行档只保留 Windows + Node 22 一格（锁／junction／CRLF 语义 + 串行时间卡）；
+      # 其余矩阵并行档已覆盖功能面，全格串行只会把 CI 时长翻倍（O-08）。
       - run: npm run test:serial
+        if: matrix.os == 'windows-latest' && matrix.node == 22
       # 部署体检：干净 runner 没有用户全局层，先建 CI 专用最小全局层（不跑 wire，
       # 避免把临时 KOM_HOME 写进真实编辑器配置被安全护栏拒收），否则 doctor 会误报缺文件。
       - name: 初始化 CI 全局层

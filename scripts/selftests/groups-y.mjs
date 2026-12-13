@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
 import { tryAcquireLock, lockFileFor } from '../lib/lock.mjs';
+import { writeJsonlLines } from '../lib/jsonl.mjs';
 import { appendMetric } from '../lib/metrics.mjs';
 import { writeRecord } from '../lib/pending.mjs';
 import { groups as groupsY2 } from './groups-y2.mjs';
@@ -24,6 +25,10 @@ function G140() {
   fs.mkdirSync(metrics, { recursive: true });
   const search = kom(['search', 'RT5_NEGATIVE_UNIQUE_4061'], s);
   assert('RT-5 负向探针：metrics 目录占位时 search 仍退出 0', search.code === 0, search.out + search.err);
+  assert('RT-5 读坏（目录占位）留在静默侧：只有真实写失败才打 stderr', !/旁证账本写入失败/.test(search.err), search.err);
+  let tagged = false;
+  try { writeJsonlLines(metrics, ['x']); } catch (e) { tagged = e?.komLedgerWrite === true; }
+  assert('RT-5 真实写失败打标（账本层据此留 stderr）', tagged);
   assert('RT-5 metrics 失败不连累漏检账', fs.existsSync(path.join(MEM(s), 'local', 'reflect', 'misses.jsonl')), search.out);
 
   const status = kom(['status'], s);

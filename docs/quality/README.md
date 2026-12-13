@@ -66,6 +66,8 @@ node scripts/kom.mjs bench --from docs/quality/bench/paraphrase-28.jsonl   # 当
 node scripts/kom.mjs bench --bloat 100,200,300,500,1000 --rounds 7 --json  # P6 候选膨胀：A 撞 BM25 尾部降级即出局（0.0.64 实测已出局）
 ```
 
+> `bench --from` / `bench --bloat` 是开发仓命令：`scripts/lib/bench.mjs` / `bloat.mjs` 不随安装包发布；安装副本只保留 `bench --scale` / `--pairwise`。
+
 - **只在相对基线上判定**：题目难易变化不该被读成质量变化；要调阈值先改 `baseline.json` 并在 PR 里说明原因。
 - **负例占比 <20% 直接失败**：没有负例就测不出假阳性，R@5 可以靠堆正例刷上去。
 - **seed-300 是自证语料**：题面与装载内容同源，只保证「检索管道没断、排序没退」。换说法/跨域召回以第三方集为准——用 `scripts/bench-convert.mjs` 把自备语料转成同一格式后本地跑，结果同样落 `metrics.jsonl`。

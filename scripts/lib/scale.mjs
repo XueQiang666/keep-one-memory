@@ -108,7 +108,8 @@ export function buildScaleFixture(memDir, n, today = todayStr()) {
 
 // ---------- 测量 ----------
 
-function quantile(sorted, p) {
+// 与 bloat.mjs 共用：单点在此（依赖方向 bloat → scale，不得反向）
+export function quantile(sorted, p) {
   if (!sorted.length) return 0;
   const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
   return sorted[i];
@@ -116,6 +117,7 @@ function quantile(sorted, p) {
 
 // 每档独立沙箱：写路径与读路径各用一个，避免「先量哪个」改变另一个的数字。
 // 同一个沙箱里先跑 memVersion 会把全部文件读进页缓存，之后的「冷读」就名不副实。
+// 与 bloat.mjs 的同名沙箱骨架有意保持两处：形参名／临时目录前缀／fixture 构造函数／keepOrCleanSandbox 标签都不同，参数化后不比现状短。
 function withSandbox(size, fn) {
   const box = fs.mkdtempSync(path.join(os.tmpdir(), 'kom-scale-'));
   const home = path.join(box, 'home');
@@ -168,7 +170,6 @@ export function measureScale(size, rounds = 3) {
 // ---------- 多项目登记册压测档（CR-7 / F-26）----------
 // 只量两两内核（pairwise.mjs）：文件读取是 O(n)，斜率由比较面决定；
 // 夹具纯内存合成，不建沙箱、不碰真实记忆层，比单项目档隔离得更彻底。
-export const PAIRWISE_SIZES = [200, 500, 1000];
 export const PAIRWISE_MAX_SIZE = 5000;
 const PAIRWISE_PROJECTS = 10;
 
@@ -310,7 +311,8 @@ export function lastScaleRun(proj) {
 
 // ---------- 展示 ----------
 
-function sizeText(b) {
+// 与 bloat.mjs 共用：单点在此（依赖方向 bloat → scale）
+export function sizeText(b) {
   const n = Number(b) || 0;
   return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${(n / 1024).toFixed(1)}KB`;
 }

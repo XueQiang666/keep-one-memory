@@ -11,9 +11,18 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 待用户新令（2026-12-13）
+- [ ] 阶段五已收口，等用户决定是否提交/推送；CI 矩阵与 Node18/20、POSIX 待推送后验证（2026-12-13）
 
 ## 下一步
+- （接自焦点 2026-12-13）阶段五（O-07 源码断言归拢 / O-08 CI 缩档 / O-09 空 catch 分类）；或先提交阶段一~三并升版发布，待用户定。
+- （接自焦点 2026-12-13）阶段三（O-02 交付物排除，依赖阶段二已完成）：DEV_ONLY_PREFIXES 加 scripts/lib/bench.mjs + bloat.mjs，入口对 --from/--bloat 缺模块给中文兜底，usage/SKILL.md/SKILL.en.md/command-reference 四处标「仅开发仓」且保留开关词（groups-c1:350-352）；开工前确认。
+- （接自焦点 2026-12-13）阶段二（O-01 入口按需加载）：先在 config/search/recall 顶部加 faultPoint 导入守卫并跑红，再改 kom.mjs 顶层与 case 动态 import、usage 必须动态化；开工前先确认是否继续。
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进阶段一（删 4 个死导出、合并 quantile/sizeText，方向 bloat→scale）；阶段三开工前先改四处文档口径。
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（删 4 死导出、合并 quantile/sizeText，依赖方向须 bloat→scale）无前置可先做。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（删 4 死导出、合并 quantile/sizeText）无前置可先做。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（删 4 死导出、合并 quantile/sizeText）无前置可先做；O-03 是否撤销待用户确认。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（O-05 删 4 个死导出、O-06 合并 quantile/sizeText）无前置可先做；阶段四 O-03/O-04 需用户拍板（console/ui/team/sync 是否随包、调参账本与漏检账本是否降级）。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）待用户新令
 - （接自焦点 2026-12-13）确认 0.0.126 CI 全绿
 - （接自焦点 2026-12-13）提交 13 条修复；视需要升版发布
 - （接自焦点 2026-12-13）确认 0.0.125 CI 全绿后回写发布结论

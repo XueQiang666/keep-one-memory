@@ -49,6 +49,7 @@ export function isKomCopyDir(dir) {
   return exists(path.join(dir, 'SKILL.md')) || exists(path.join(dir, 'package.json'));
 }
 
+// 与 sync.mjs 的 normPath 同名不同义：这里保留反斜杠，只去尾部分隔符（win32 小写）。
 function normPath(p) {
   const s = path.resolve(String(p || '')).replace(/[\\/]+$/, '');
   return process.platform === 'win32' ? s.toLowerCase() : s;

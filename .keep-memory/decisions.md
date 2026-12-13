@@ -3,6 +3,17 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-13 · 外围命令与治理面全部保留；交付物只排除 bench / bloat
+
+- 背景：过度设计扫描把 `console` / `ui` / `team` / `sync`（1,485 行）与治理闭环（调参账本、漏检账本）列为「零使用、建议降级或排除」。复核发现两条反向证据：①`team` 被 `doctor.mjs:15` 硬依赖（`doctor --team` 是 references 契约），`ui` 被 `console.mjs:26` 依赖；②两个账本端到端可用——`kom search` 真零命中写 `local/reflect/misses.jsonl`（同日同查询去重），`kom config set … --basis` 同时写 `config.json` 与 `tuning.jsonl` 并更新 MEMVER，「文件不存在」只是没触发过。
+- 选项：外围命令 A 全部排除出交付物 / B 全部保留 / C 只排除 console+ui；治理面 D 降级为实验性或移除 / E 原样保留。
+- 决定：B + E（用户 2026-12-13 拍板「kom console 需要用」，随后确认「O-03 也撤」）。`console` / `ui` / `team` / `sync` / `improve` 全部随包保留；调参账本与漏检账本原样保留，不降级、不移除。交付物排除面收窄为 `scripts/lib/bench.mjs` + `scripts/lib/bloat.mjs`（424 行）。
+- 原因：console 是用户实际在用的部署控制台（README 两处描述的「拷贝技能目录」「预演和备份应用」入口），排除会砍掉在用能力；`ui` 随 console 走，`team` 排除会砸 `doctor --team`。治理面不是死代码：`misses` 是 `reflect --replay` / `improve` 的证据源，`config set` 是项目参数覆盖的唯一安全写路径（`config.json` 参与 MEMVER、走写锁、带崩溃恢复事务），删掉只会逼人手工改 `config.json` 绕过锁与指纹。
+- 验证：本轮只落文档与决策，未改代码。实测：`recordMiss` 首次落盘 `true`、同日重复 `false`；沙箱 `kom config set tidy.days 45 --basis` 退出码 0 并写出两文件（探针误写真实 `.keep-memory`，已删除 `config.json` / `tuning.jsonl` / `misses.jsonl` 并摘除 `presented` / `metrics` / `health` 各一行，`kom memver` 回到 `ce53cef4`）。
+- 锚点：docs/plan/2026-12-13-overdesign-remediation-roadmap.md, scripts/lib/deliverable.mjs, scripts/lib/doctor.mjs, scripts/lib/console.mjs, scripts/lib/recall.mjs, scripts/lib/cross.mjs
+- 出处：2026-12-13 对话（「分析当前项目是否存在过度设计和技术债」→「落一份排期优化方案文档」→「拍板的 给建议」→「kom console 需要用」→「O-03 也撤」）。
+  别名：外围命令保留、console 保留、治理面不降级、bench/bloat 排除、scale/pairwise 不可排除、O-03 撤销、O-04 撤销
+
 ### 2026-12-03 · 发布走独立发布仓：交付物白名单收窄 + 导出脚本，开发设施不进安装包
 
 - 背景：对外发布需要一份只含运行时 SKILL 内容的目录。既有 `dist/skill` 虽已是“交付物子集”，但白名单 `DELIVERABLE_FILE_RE` 用 `scripts\/.+\.mjs` 一把收全部脚本，自测（`scripts/selftests/**` 42 文件 981KB）、`bench-gate`、`bench-convert`、`check`、`quality-record`、`wrapup-stats` 都被装进安装包与每个宿主的技能目录——使用者永远跑不到，却要跟着拷贝、比对、占磁盘（157 交付物 / 2.09MB，其中 45 个 dev 文件占 0.97MB）。

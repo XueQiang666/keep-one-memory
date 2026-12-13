@@ -195,6 +195,7 @@ function memRelOf(proj) {
   return path.relative(proj.root, proj.memDir).split(path.sep).join('/') || '.keep-memory';
 }
 
+// 与 sync.mjs 的 preview 同名不同义：这里返回行数组（前 2 行、单行 >96 字符截断）。
 function preview(lines) {
   const rows = nonEmpty(lines);
   const shown = rows.slice(0, 2).map(r => (r.length > 96 ? `${r.slice(0, 95)}…` : r));

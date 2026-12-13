@@ -233,11 +233,6 @@ export function daysBetween(a, b) {
 export function eolOf(text) {
   return String(text || '').includes('\r\n') ? '\r\n' : '\n';
 }
-// 连续空行压到一空行（按传入行尾匹配，CRLF 文件不会被漏掉）
-export function collapseBlank(text, eol = '\n') {
-  const unit = eol === '\r\n' ? '\\r\\n' : '\\n';
-  return String(text || '').replace(new RegExp(`(?:${unit}){3,}`, 'g'), eol + eol);
-}
 export function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

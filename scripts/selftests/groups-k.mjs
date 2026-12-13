@@ -769,7 +769,13 @@ function G91() {
     }
     assert('5k 条目命中数正确', hits === 5000, String(hits));
     const p95 = Math.max(...times);
-    assert('5k 条目 P95 未超病理上限 1500ms', p95 < 1500, `p95=${p95}ms times=${times.join(',')}`);
+    // 时间卡只在串行档执行：CI 2 核 × 多 worker 的争抢会把毫秒抖动放大成 flaky；
+    // 并行档只记录读数，功能回归由命中数断言兜住（O-08）。
+    if (process.env.KOM_SELFTEST_GROUPS) {
+      console.log(`  · 5k 条目耗时 ${p95}ms（并行档只记录，时间卡在串行档）`);
+    } else {
+      assert('5k 条目 P95 未超病理上限 1500ms', p95 < 1500, `p95=${p95}ms times=${times.join(',')}`);
+    }
   }
 }
 

@@ -766,7 +766,13 @@ function G157() {
     const elapsed = Date.now() - started;
     // 阈值 5000（R7-T01 定标 2026-11-28）：静机该调用毫秒级完成；并行负载下实测最长 2888ms，
     // 2000 在负载机器上误报。定标保留算法回归兜底：线性→二次退化会让该输入远超 5s。
-    assert('R5-16 病态标题线性完成', elapsed < 5000 && units.length === 1, `${elapsed}ms`);
+    assert('R5-16 病态标题解析为单条', units.length === 1, String(units.length));
+    // 时间卡只在串行档执行：并行档只记录读数（O-08，理由同 groups-k 的 5k 条目耗时）。
+    if (process.env.KOM_SELFTEST_GROUPS) {
+      console.log(`  · R5-16 病态标题耗时 ${elapsed}ms（并行档只记录，时间卡在串行档）`);
+    } else {
+      assert('R5-16 病态标题线性完成', elapsed < 5000, `${elapsed}ms`);
+    }
     const heading = searchUnits('## 标题 ###')[0]?.headings?.[0]?.title;
     assert('R5-16 标题尾部 # 仍正确剥离', heading === '标题', String(heading));
   }

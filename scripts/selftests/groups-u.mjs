@@ -24,17 +24,18 @@ function G117() {
 
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
-    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'health', 'injection', 'learned', 'limits', 'logs',
+    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'health', 'injection', 'io', 'learned', 'limits', 'logs',
       'markdown', 'memory', 'memory-stats', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'scale',
       'report', 'search', 'stale', 'timeliness', 'wire', 'wrapup'],
     injection: ['limits'],
     health: ['base', 'config', 'jsonl', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
     'registry-read': ['base', 'markdown'],
-    search: ['args', 'base', 'engine', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
+    search: ['args', 'base', 'engine', 'io', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
     improve: ['base', 'config', 'deploy-inspect', 'health', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
-    bloat: ['base', 'jsonl', 'lock', 'project', 'search'],
+    // 开发压测：quantile / sizeText 单点在 scale.mjs（方向 bloat → scale，scale 有生产依赖，不得反向）
+    bloat: ['base', 'jsonl', 'lock', 'project', 'scale', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize'],
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
     drift: ['base', 'batch-state', 'config', 'git', 'markdown', 'reflect-read'],
