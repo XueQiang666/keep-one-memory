@@ -166,7 +166,7 @@ function yamlScalar(raw) {
   return String(raw || '').trim().replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2');
 }
 
-function dshMountConfig(raw) {
+function dshMountEntries(raw) {
   const mounts = [];
   let current = null;
   for (const line of String(raw || '').split(/\r?\n/)) {
@@ -191,14 +191,48 @@ function dshMountConfig(raw) {
     else current[prop[1]] = value;
   }
   if (current) mounts.push(current);
-  const matches = mounts.filter(mount => mount.name === DSH_HOOK_PLUGIN);
-  if (!matches.length) return { mounted: false, configPath: '' };
+  return mounts;
+}
+
+function dshAggregateMount(matches) {
   const enabled = matches.filter(mount => !mount.disabled);
   if (!enabled.length) return { mounted: true, disabled: true, configPath: '' };
   if (new Set(enabled.map(mount => mount.configPath)).size > 1) {
     return { mounted: true, ambiguous: true, configPath: '' };
   }
   return { mounted: true, disabled: false, configPath: enabled[0].configPath };
+}
+
+// DSH 安装器既可以把插件挂在 profile 的 cordis.patch.yml，也可以由 bundle 自带
+// cordis.patch.yml；profile 层优先，未命中时按 profile bundles 声明顺序找 bundle 层。
+function dshMountConfig(profile, pkg) {
+  const profileMounts = dshMountEntries(readForRewrite(path.join(profile, 'cordis.patch.yml')))
+    .filter(mount => mount.name === DSH_HOOK_PLUGIN);
+  if (profileMounts.length) return dshAggregateMount(profileMounts);
+  const bundles = Array.isArray(pkg?.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : [];
+  const bundleMounts = [];
+  for (const bundle of bundles) {
+    if (typeof bundle !== 'string' || !bundle.trim()) continue;
+    const patch = readForRewrite(path.join(profile, 'node_modules', ...bundle.split('/'), 'cordis.patch.yml'));
+    if (patch === null) continue;
+    bundleMounts.push(...dshMountEntries(patch).filter(mount => mount.name === DSH_HOOK_PLUGIN));
+  }
+  if (!bundleMounts.length) return { mounted: false, configPath: '' };
+  return dshAggregateMount(bundleMounts);
+}
+
+function dshBundleDeclares(pkg, profile) {
+  const bundles = Array.isArray(pkg?.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : [];
+  for (const bundle of bundles) {
+    if (typeof bundle !== 'string' || !bundle.trim()) continue;
+    const raw = readForRewrite(path.join(profile, 'node_modules', ...bundle.split('/'), 'package.json'));
+    if (raw === null) continue;
+    try {
+      const manifest = JSON.parse(raw);
+      if (manifest.dependencies?.[DSH_HOOK_PLUGIN] || manifest.devDependencies?.[DSH_HOOK_PLUGIN]) return bundle;
+    } catch { /* 坏 bundle 清单按未声明处理 */ }
+  }
+  return '';
 }
 
 function dshPluginState() {
@@ -210,12 +244,18 @@ function dshPluginState() {
     try { pkg = JSON.parse(rawPackage); }
     catch (e) { throw envError(`${packagePath} 不是合法 JSON（${e.message}）：先修好再安装 DSH 钩子`); }
   }
-  const declared = !!(pkg.dependencies?.[DSH_HOOK_PLUGIN] || pkg.devDependencies?.[DSH_HOOK_PLUGIN]);
+  const direct = pkg.dependencies?.[DSH_HOOK_PLUGIN] || pkg.devDependencies?.[DSH_HOOK_PLUGIN];
+  const bundle = direct ? '' : dshBundleDeclares(pkg, profile);
   const physical = exists(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code', 'package.json'));
-  if (!declared || !physical) {
-    return { state: 'missing', profile, problem: `请先安装 ${DSH_HOOK_PLUGIN} 插件，再为 DSH 安装会话钩子` };
+  if (!physical) {
+    if (!direct && !bundle) return { state: 'missing', profile, problem: `请先安装 ${DSH_HOOK_PLUGIN} 插件，再为 DSH 安装会话钩子` };
+    const where = direct ? 'profile 清单' : `bundle ${bundle}`;
+    return { state: 'missing', profile, problem: `${DSH_HOOK_PLUGIN} 已在 ${where} 声明，但 node_modules 里找不到：请重装该插件` };
   }
-  const mount = dshMountConfig(readForRewrite(path.join(profile, 'cordis.patch.yml')));
+  if (!direct && !bundle) {
+    return { state: 'missing', profile, problem: `${DSH_HOOK_PLUGIN} 已存在于 node_modules，但未在 profile 或 bundle 依赖中声明：请在 DSH 中正式安装该插件` };
+  }
+  const mount = dshMountConfig(profile, pkg);
   if (mount.disabled) {
     return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 已挂载但已禁用；请先在 DSH 中启用插件，再安装会话钩子` };
   }
@@ -228,12 +268,13 @@ function dshPluginState() {
   if (!path.isAbsolute(mount.configPath)) {
     return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 必须是绝对路径；请先在 DSH 中修正，再安装会话钩子` };
   }
-  // R7-09：configPath 是 kom-hooks.json 的写入落点，必须落在 DSH profile 目录内——
-  // 口径与妙手扩展的账号目录越界检查一致（配置文件归用户所有，越界即拒绝安装）。
+  // configPath 是实际写入落点：profile 内始终允许；profile 外只接受挂载配置显式声明、
+  // 且仍在用户主目录内的绝对路径（不再强制搬进 profile）。
   const profileRoot = path.resolve(profile);
   const configAbs = path.resolve(mount.configPath);
-  if (configAbs !== profileRoot && !configAbs.startsWith(`${profileRoot}${path.sep}`)) {
-    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 落在 DSH profile 目录之外（${mount.configPath}）：先在 DSH 挂载配置中修正到 profile 内，再安装会话钩子` };
+  const inside = (root, target) => target === root || target.startsWith(`${root}${path.sep}`);
+  if (!inside(profileRoot, configAbs) && !inside(path.resolve(TOOLS_HOME), configAbs)) {
+    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 落在 DSH profile 目录之外（${mount.configPath}）：只允许 profile 内或用户主目录内的绝对路径，请先在 DSH 挂载配置中修正` };
   }
   return { state: 'ready', profile, configPath: path.normalize(mount.configPath), problem: '' };
 }
@@ -338,10 +379,29 @@ function noteToml(t) {
   info('生效条件：Kimi Code 在启动时读 config.toml，装完需重启该客户端；字段只认 event/matcher/command/timeout，别手加');
 }
 
+function jsonHookNested(json) {
+  return !!(json && json.hooks && typeof json.hooks === 'object');
+}
+
+const DSH_FLAT_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'Notification'];
+
+function jsonHasFlatHooks(json) {
+  return !!json && DSH_FLAT_EVENTS.some(key => Object.prototype.hasOwnProperty.call(json, key));
+}
+
+// DSH 桥接文件既可能是 Claude 式 { hooks: {…} }，也可能是顶层平铺 { SessionStart: […] }；
+// 桥接插件优先读 hooks，平铺文件一旦被补出 hooks 层，原有顶层条目会被静默遮蔽。
+function jsonHookMap(json, t) {
+  if (jsonHookNested(json)) return json.hooks;
+  return t?.dsh ? (json || {}) : {};
+}
+
 function jsonInstallText(t, loaded) {
   const json = loaded.json;
   if (t.version && json.version == null) json.version = 1;
-  const hooks = (json.hooks && typeof json.hooks === 'object') ? json.hooks : {};
+  const nested = jsonHookNested(json);
+  const flat = !!t.dsh && !nested && jsonHasFlatHooks(json);
+  const hooks = nested ? json.hooks : (flat ? json : {});
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
   const kept = list.filter(e => !isKomEntry(e));
   const startHooks = [{ type: 'command', command: bootCommand(t), timeout: 15 }];
@@ -354,7 +414,13 @@ function jsonInstallText(t, loaded) {
   const next = { ...hooks, SessionStart: kept };
   if (endKept.length || t.sessionEnd !== false) next.SessionEnd = endKept;
   else delete next.SessionEnd;
-  json.hooks = next;
+  if (flat) {
+    json.SessionStart = next.SessionStart;
+    if (next.SessionEnd === undefined) delete json.SessionEnd;
+    else json.SessionEnd = next.SessionEnd;
+  } else {
+    json.hooks = next;
+  }
   return settingsText(loaded.p, loaded.raw, json);
 }
 
@@ -383,10 +449,11 @@ export function planHookUninstall(t) {
     return { file: loaded.p, before: loaded.raw, after: next.text, changed: loaded.raw !== next.text, removed: next.removed };
   }
   const json = loaded.json;
-  const hooks = json.hooks;
-  const list = Array.isArray(hooks?.SessionStart) ? hooks.SessionStart : [];
+  const nested = jsonHookNested(json);
+  const hooks = jsonHookMap(json, t);
+  const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
   const kept = list.filter(e => !isKomEntry(e));
-  const endList = Array.isArray(hooks?.SessionEnd) ? hooks.SessionEnd : [];
+  const endList = Array.isArray(hooks.SessionEnd) ? hooks.SessionEnd : [];
   const endKept = endList.filter(e => !isCaptureEntry(e));
   const removed = (list.length - kept.length) + (endList.length - endKept.length);
   if (!removed) return { file: loaded.p, before: loaded.raw, after: loaded.raw, changed: false, removed: 0 };
@@ -394,7 +461,7 @@ export function planHookUninstall(t) {
   else delete hooks.SessionStart;
   if (endKept.length) hooks.SessionEnd = endKept;
   else delete hooks.SessionEnd;
-  if (hooks && !Object.keys(hooks).length && !t.hooksFile) delete json.hooks;
+  if (nested && !Object.keys(hooks).length && !t.hooksFile) delete json.hooks;
   const after = settingsText(loaded.p, loaded.raw, json);
   return { file: loaded.p, before: loaded.raw, after, changed: loaded.raw !== after, removed };
 }
@@ -432,10 +499,10 @@ export function inspectHookTarget(t, installed = true) {
   catch (e) { return { applicable: true, tone: 'bad', label: '配置不可读', detail: e.message, path: file, start: null, end: null }; }
   const startEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionStart')
-    : (Array.isArray(loaded.json.hooks?.SessionStart) ? loaded.json.hooks.SessionStart : []).find(isKomEntry);
+    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionStart) ? jsonHookMap(loaded.json, t).SessionStart : []).find(isKomEntry);
   const endEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
-    : (Array.isArray(loaded.json.hooks?.SessionEnd) ? loaded.json.hooks.SessionEnd : []).find(isCaptureEntry);
+    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionEnd) ? jsonHookMap(loaded.json, t).SessionEnd : []).find(isCaptureEntry);
   const start = startEntry ? inspectEntry(startEntry) : { state: 'none' };
   const end = t.sessionEnd === false ? { state: 'na' } : (endEntry ? inspectEntry(endEntry, CAPTURE_CMD_RE) : { state: 'none' });
   const tone = start.state === 'ok' && (end.state === 'ok' || end.state === 'na') ? 'ok' : (start.state === 'none' && end.state === 'none' ? 'warn' : 'bad');
@@ -539,10 +606,10 @@ function statusOne(t) {
   const loaded = loadSettings(t);
   const startEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionStart')
-    : (Array.isArray(loaded.json.hooks?.SessionStart) ? loaded.json.hooks.SessionStart : []).find(isKomEntry);
+    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionStart) ? jsonHookMap(loaded.json, t).SessionStart : []).find(isKomEntry);
   const endEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
-    : (Array.isArray(loaded.json.hooks?.SessionEnd) ? loaded.json.hooks.SessionEnd : []).find(isCaptureEntry);
+    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionEnd) ? jsonHookMap(loaded.json, t).SessionEnd : []).find(isCaptureEntry);
   let bad = false;
   if (!startEntry) {
     info(`— ${t.name}：SessionStart 未装 → kom hook install --target=${t.id}`);

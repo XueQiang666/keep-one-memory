@@ -67,6 +67,33 @@ try {
   write(patchPath, `- insert:\n    - id: kom-hooks-claude-code\n      name: '${pluginName}'\n      config:\n        configPath: './kom-hooks.json'\n`);
   result.checks.relativeConfigBlocked = !!target && /绝对路径/.test(inspectHookTarget(target, true).detail || '');
 
+  // 本机常见形态：插件由 bundle 声明并在 bundle patch 里挂载，configPath 在 profile 外（仍在主目录内）
+  const bundleName = '@local/dsh-hooks-bundle';
+  const bundleDir = path.join(profile, 'node_modules', ...bundleName.split('/'));
+  const outsideConfig = path.join(tools, '.dsh', 'claude-code-hooks', 'hooks.json');
+  fs.mkdirSync(bundleDir, { recursive: true });
+  write(path.join(bundleDir, 'package.json'), JSON.stringify({ name: bundleName, version: '1.0.0', dependencies: { [pluginName]: '0.2.2-rc.5' } }));
+  write(path.join(bundleDir, 'cordis.patch.yml'), `- insert:\n    - id: hooks-claude-code\n      name: '${pluginName}'\n      config:\n        configPath: '${outsideConfig.replace(/\\/g, '/')}'\n`);
+  write(path.join(profile, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [bundleName] } } }));
+  write(patchPath, '');
+  result.checks.bundlePluginReady = !!target && hookConfigPath(target) === outsideConfig;
+  const bundlePlan = target ? planHookInstall(target) : null;
+  result.checks.bundlePluginPlan = !!bundlePlan && !bundlePlan.blocked && bundlePlan.changed;
+  write(path.join(profile, 'package.json'), JSON.stringify({ dependencies: { [pluginName]: '0.2.2-rc.5' } }));
+
+  // 平铺格式：桥接文件本来就是顶层 SessionStart；安装必须原位合并，不能补出 hooks 层遮蔽旧条目
+  write(patchPath, `- insert:\n    - id: kom-hooks-claude-code\n      name: '${pluginName}'\n      config:\n        configPath: '${configPath.replace(/\\/g, '/')}'\n`);
+  write(configPath, `${JSON.stringify({ SessionStart: [{ matcher: '*', hooks: [{ type: 'command', command: 'echo flat-user' }] }] }, null, 2)}\n`);
+  const flatPlan = target ? planHookInstall(target) : null;
+  let flatAfter = {};
+  try { flatAfter = JSON.parse(flatPlan?.after || '{}'); } catch { /* 下方断言会红 */ }
+  result.checks.flatKept = !!flatPlan && !flatPlan.blocked && !flatAfter.hooks
+    && JSON.stringify(flatAfter).includes('echo flat-user') && JSON.stringify(flatAfter).includes('boot --entry=dsh');
+  if (flatPlan && !flatPlan.blocked) {
+    fs.writeFileSync(configPath, flatPlan.after, 'utf8');
+    result.checks.flatHealthy = !!target && inspectHookTarget(target, true).tone === 'ok';
+  }
+
   write(patchPath, `- insert:\n    - id: kom-hooks-claude-code\n      name: '${pluginName}'\n      config:\n        configPath: '${configPath.replace(/\\/g, '/')}'\n`);
   write(configPath, `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo user-hook' }] }] } }, null, 2)}\n`);
   result.checks.mountedPath = !!target && hookConfigPath(target) === configPath;
