@@ -16,7 +16,7 @@
 
 import path from 'node:path';
 
-import { PROJECT_FILES, daysBetween, oneline, readText, todayStr } from './base.mjs';
+import { PROJECT_FILES, daysBetween, isPlaceholderLine, oneline, readText, todayStr } from './base.mjs';
 import { searchUnits, unitFingerprint } from './markdown.mjs';
 import { presentedPruneInfo, readPresented } from './presented.mjs';
 import { cfgInt } from './config.mjs';
@@ -71,6 +71,9 @@ export function enumerateEntries(proj, scan = null, snapshot = null) {
     if (scan) scan.files++;
     const units = snapshot ? snapshot.units(f) : searchUnits(md, { adr: f === 'decisions.md' });
     for (const u of units) {
+      // 模板示例行（如 glossary 的 `<例：…>`）不是记忆条目：计入生命周期会在每个
+      // 新初始化的项目里凭空造出“冷条目”，还会占掉单条查询的前排指纹。
+      if (isPlaceholderLine(u.text)) continue;
       if (scan) scan.entries++;
       const dm = u.text.match(/\d{4}-\d{2}-\d{2}/);
       rows.push({
