@@ -43,7 +43,7 @@ function G197() {
       '# 日志\n\n## 完成\n\n- 复现\n\n## 结论 / 踩坑\n\n- `lock-probe.mjs` 的 sentinel 与 ENOTEMPTY 有关\n');
     const r = kom(['reflect'], s);
     assert('197 reflect 退出 0', r.code === 0, r.out + r.err);
-    assert('197 候选计数为 1', /待沉淀经验候选[^\n]*：1 个/.test(r.out), r.out);
+    assert('197 候选计数为 1', /待沉淀经验候选 · 标识符通道[^\n]*：1 条/.test(r.out), r.out);
     assertIncludes('197 候选点名标识符', r.out, 'lock-probe.mjs');
     assertIncludes('197 证据行带日期', r.out, `证据 ${DAYS_AGO(2)}`);
 
@@ -52,7 +52,7 @@ function G197() {
     const r2 = kom(['reflect'], s);
     // 候选清零后报告走「无候选」分支，不再打印该段；同时 token 不得再出现在输出里
     assert('197 收录后候选归零',
-      !r2.out.includes('待沉淀经验候选（') && !r2.out.includes('lock-probe.mjs'), r2.out);
+      !r2.out.includes('待沉淀经验候选') && !r2.out.includes('lock-probe.mjs'), r2.out);
   }
 
   {

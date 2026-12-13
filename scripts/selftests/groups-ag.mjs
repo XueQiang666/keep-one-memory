@@ -127,8 +127,8 @@ function G192() {
   kom(['init'], s);
   const st = kom(['status'], s);
   assert('192 status 退出 0', st.code === 0, st.out + st.err);
-  assert('192 全局段在前、统计段在后', st.out.indexOf('全局目录') < st.out.indexOf('展示信号'), st.out);
-  assert('192 跨节取到 today', st.out.includes('展示信号') && !st.out.includes('undefined'), st.out);
+  assert('192 全局段在前、统计段在后', st.out.indexOf('全局目录') < st.out.indexOf('复用信号'), st.out);
+  assert('192 跨节取到 today', st.out.includes('复用信号') && !st.out.includes('undefined'), st.out);
 }
 
 // 组 193：CR-019 —— 未完成事务恢复只在命令入口做一次

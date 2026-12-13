@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { GLOBAL_HOME, isPlaceholderLine, readText, remoteHasCredentials, sanitizeGitRemote, stripComments } from './base.mjs';
@@ -6,6 +7,22 @@ import { markerBlock } from './markdown.mjs';
 
 // 登记、退册与生命周期读取共用同一行判定；分隔行、表头与 HTML 注释不算数据。
 export const isRow = (line) => /^\s*\|/.test(line) && !/^\|[\s:|-]+\|\s*$/.test(line) && !line.includes('<!--');
+
+// 临时目录判据（RC-10）：自测沙箱与系统临时目录都是「只应该活在本次进程里」的路径，
+// 不该进长期登记册。两侧都取 realpath 再比——Windows 上 %TEMP% 常带 8.3 短名与 junction，
+// 字面前缀比较在真机上会漏判（沙箱路径就是 realpath 之后的形态）。
+// 判据放在读侧单点导出：写侧（registry.mjs）与体检（doctor）用的是同一份，不各写一套。
+export function isTempPath(p) {
+  if (!p) return false;
+  const norm = (x) => {
+    let real = x;
+    try { real = fs.realpathSync(x); } catch { real = path.resolve(x); }
+    return real.replace(/\\/g, '/').toLowerCase().replace(/\/+$/, '');
+  };
+  const tmp = norm(os.tmpdir());
+  const target = norm(p);
+  return target === tmp || target.startsWith(`${tmp}/`);
+}
 
 function parseRegistry(md) {
   const lines = String(md || '').split(/\r?\n/);
@@ -41,9 +58,14 @@ function statusOf(row) {
   return 'uninitialized';
 }
 
+// 检索面用的登记行：只要块内的行，但每行都带上现场派生的状态。
+// status 让 `--all` 能在读失败前就点名「这条路径不存在」，而不是把失败丢给 readText 静默跳过；
+// temp 让 doctor / 写侧判据不必各自重算临时目录（RC-10）。
+// 既有消费方（search --all / improve / cross）只用 name/root/mem，新增字段是附加，不改语义。
 export function registryRows(md) {
   const source = md ?? readText(path.join(GLOBAL_HOME, 'projects.md'));
-  return parseRegistry(source).rows.filter(r => r.inside);
+  return parseRegistry(source).rows.filter(r => r.inside)
+    .map(r => ({ ...r, status: statusOf(r), temp: isTempPath(r.root) }));
 }
 
 export function inspectRegistry(md) {

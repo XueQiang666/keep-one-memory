@@ -409,11 +409,15 @@ function editorGuardProblems(sources) {
 }
 
 const ADR_GUARDS = [
-  { file: 'search.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*t\.category === 'decisions'\s*\}\)/], mutate: s => s.replace(/adr:\s*t\.category === 'decisions'/, 'adr: false') },
+  // RC-04 起 search 的 searchUnits 多传 exp 模式；RC-06 起 adr 判定改由记忆层文件表派生
+  // （`t.adr`）并保留 category 兜底。守卫语义没变：decisions 的检索必须带 adr 模式。
+  { file: 'search.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*t\.adr === true \|\| t\.category === 'decisions',\s*exp:\s*!!t\.expUnit\s*\}\)/], mutate: s => s.replace(/adr:\s*t\.adr === true \|\| t\.category === 'decisions'/, 'adr: false') },
   { file: 'lifecycle.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
   { file: 'reflect-read-extra.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
   { file: 'hits.mjs', patterns: [/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/], mutate: s => s.replace(/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/, 'searchUnits(md).some(') },
-  { file: 'recall.mjs', patterns: [/ALIAS_FILES = \[\['decisions\.md',\s*true\]/, /aliasCoverage\([^\n]*\{\s*adr\s*\}\)/], mutate: s => s.replace(/\['decisions\.md',\s*true\]/, "['decisions.md', false]") },
+  // ADR 的 readText 走 adr 模式、conventions 走 exp 模式：两条都要登记，否则别名覆盖率会
+  // 拿错切分口径（RC-04 前是 8/20，之后是 8/8）
+  { file: 'recall.mjs', patterns: [/ALIAS_FILES = \[\['decisions\.md',\s*\{\s*adr:\s*true\s*\}\]/, /aliasCoverage\([^\n]*,\s*mode\s*\)/], mutate: s => s.replace(/\['decisions\.md',\s*\{\s*adr:\s*true\s*\}\]/, "['decisions.md', {}]") },
 ];
 
 function adrGuardProblems(sources) {

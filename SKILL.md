@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.122
+version: 0.0.123
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -110,7 +110,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
    ——下一场靠指针直达判断现场，而不是拿关键词猜着搜（搜不到就重走一遍）。
 2. 追加/更新今日 `log`：写摘要与结论，不堆过程；但**必须留路径**——非平凡探索记
    「试过什么 → 哪条死了 → 为什么改道」，写进「结论 / 踩坑」分区。依据了哪份记忆就在摘要里点名
-   （“按 decisions.md 的 X 口径”）——这一句同时是 usedAuto 的判定依据和 eval 的任务类题源。
+   （“按 decisions.md 的 X 口径”，写 `按 decisions 的 X 口径` 同样计）——这一句同时是提及层的分子和 eval 的任务类题源。
    有取舍的结论**必须落 `decisions.md`**（带别名），不能只写在 log 里：log 按日期翻，decisions 可检索。
 3. 跨项目可复用的新习惯按 capture-rules 的「提升」规则进全局层：项目层先标 `[待提升]`，第 3 个项目
    复现后 `kom pref` 进入待审队列，本人交互批准后再手工摘标。

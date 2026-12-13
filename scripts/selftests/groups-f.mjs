@@ -478,10 +478,17 @@ function G60() {
 
   {
     // R3：从未跑过 / 超期且期间有新信号 / 刚跑过 / 消音（M0-d：提醒由新信号触发，不按天数裸催）
+    // RC-09：从未跑过不再是一句常驻话术——日志不够 3 篇就不开口（不变化的提醒等于背景噪声）
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    assertIncludes('R3 从未跑过时提示', kom(['recall'], s).out, '还没跑过 kom reflect');
+    assert('R3 从未跑过且无日志不催', !kom(['recall'], s).out.includes('kom reflect'), '');
+    for (let i = 3; i >= 1; i--) {
+      write(path.join(MEM(s), 'log', `${DAYS_AGO(i)}.md`), `# ${DAYS_AGO(i)}\n\n## 结论 / 踩坑\n\n- 第 ${i} 篇的结论\n`);
+    }
+    const firstRun = kom(['recall'], s);
+    assertIncludes('R3 从未跑过时提示', firstRun.out, '还没跑过 kom reflect');
+    assertIncludes('R3 从未跑过时带日志篇数', firstRun.out, '已有 3 篇日志');
 
     write(path.join(MEM(s), 'local', 'reflect', `${DAYS_AGO(30)}.md`), '# 旧快照\n');
     // M0-d 之后提醒由「新信号」触发：旧快照 + 之后有新条目改动才提醒（单纯超期不再催）。
@@ -520,7 +527,8 @@ function G60() {
     assert('L2 命中已落盘', hits.includes('decisions.md'), hits);
 
     const st = kom(['status'], s);
-    assertIncludes('L2 status 命中统计', st.out, '命中反馈（近 30 天）：1 次');
+    // RC-08：显式命中从独立一行并入「复用信号」四层，分子/分母同段（1 次生效 / 1 次尝试）
+    assertIncludes('L2 status 命中统计', st.out, '显式 1/1');
     assertIncludes('L2 冷记忆列出', st.out, '冷记忆');
     assert('L2 被引用文件不算冷', !st.out.split('冷记忆')[1]?.includes('decisions.md'), st.out);
 
@@ -971,14 +979,7 @@ function G71() {
   assert('E3 消音命令可用', d.code === 0 && d.out.includes('消音'), d.out + d.err);
   assert('E3 消音后不再提', !kom(['status'], s).out.includes('收尾提醒'), '');
 
-  const s2 = sandbox({ git: true });
-  kom(['init', '--global'], s2);
-  kom(['init'], s2);
-  kom(['batch', 'new', 't'], s2);
-  kom(['batch', 'add', 'T1', '测试卡'], s2);
-  kom(['batch', 'start', 'T1'], s2);
-  kom(['log', '今天已记'], s2);
-  assert('E3 有今日日志不提', !kom(['status'], s2).out.includes('收尾提醒'), '');
+  // RC-03 的收尾判据三条（文件级 → 内容级）搬到 groups-ar 的 G214：本文件已顶 G50 的 60KB 线
 
   const s3 = sandbox({ git: true });
   kom(['init', '--global'], s3);

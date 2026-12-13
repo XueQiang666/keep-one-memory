@@ -98,7 +98,11 @@ function G128() {
     const search = libSrc('search.mjs');
     assert('P7 searchStrict 单点存在且三闸齐注入',
       /export function searchStrict\(opts\)[\s\S]*?degrade: false, minCovOverride: null, strict: true/.test(search), '');
-    assert('P7 strict 跳过扩展轮', /if \(strict \|\| !expanded \|\| hits\.length >= LOW_HIT_MIN\) continue/.test(search), '');
+    // RC-05 把原来的一行三选一拆成三条带标签的分支（strict / 无备选 / 命中够）：
+    // 语义没变——strict 仍是**第一条**出口，扩展轮在 strict 通道里永远不发生；
+    // 守卫跟着形态走，仍然锁「strict 先返回」这件事，而不是锁某一行文本。
+    assert('P7 strict 跳过扩展轮', /if \(strict\) \{ expandGate[^\n]*continue; \}/.test(search)
+      && search.indexOf('if (strict) { expandGate') < search.indexOf('usedAlts = expanded.alts;'), '');
     for (const [file, name] of [['bench.mjs', 'bench'], ['reflect-eval.mjs', 'eval/replay'], ['scale.mjs', 'scale'], ['bloat.mjs', 'bloat AND 基线']]) {
       const src = libSrc(file);
       assert(`P7 ${name} 走 searchStrict`, /searchStrict\b/.test(src), file);

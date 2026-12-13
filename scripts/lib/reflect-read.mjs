@@ -163,6 +163,49 @@ export function reflectLastRun(proj) {
   return files.length ? files[files.length - 1].slice(0, 10) : null;
 }
 
+// 逾期判据（RC-09 A）：全部从已有事实派生，不新增状态文件。
+// 上次时间 = local/reflect/ 下 `<YYYY-MM-DD>.md` 的最大日期；新增日志 = log/ 里日期晚于该日的篇数。
+// 三条线：距上次 ≥ 7 天**且**期间有新增日志 / 新增日志 ≥ 5 篇 / 从未跑过且日志 ≥ 3 篇。
+// 为什么「≥7 天」不能单独触发：M0-d 的教训还在——按日历空催到第三次就被无视，真信号一起被无视。
+// 所以时间线与「期间确实有工作」合取：没有新日志就没有可反思的素材，催了也只会看到同样的候选。
+export const REFLECT_DUE_DAYS = 7;
+export const REFLECT_DUE_LOGS = 5;
+export const REFLECT_FIRST_LOGS = 3;
+
+export function reflectDue(proj) {
+  const last = reflectLastRun(proj);
+  let logs = [];
+  try {
+    logs = fs.readdirSync(path.join(proj.memDir, 'log')).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort();
+  } catch { /* 没有 log 目录 = 没有日志 */ }
+  const total = logs.length;
+  const fresh = last ? logs.filter(f => f.slice(0, 10) > last).length : total;
+  const gap = last ? daysBetween(last, todayStr()) : null;
+  let reason = null;
+  if (!last) {
+    if (total >= REFLECT_FIRST_LOGS) reason = `还没跑过 kom reflect（已有 ${total} 篇日志，${REFLECT_FIRST_LOGS} 篇起就该跑一次）`;
+  } else if (fresh >= REFLECT_DUE_LOGS) {
+    reason = `距上次 kom reflect ${gap} 天，之后新增 ${fresh} 篇日志（≥ ${REFLECT_DUE_LOGS} 篇），候选该重新产出一遍`;
+  } else if (gap >= REFLECT_DUE_DAYS && fresh > 0) {
+    reason = `距上次 kom reflect ${gap} 天，之后新增 ${fresh} 篇日志`;
+  }
+  return { due: !!reason, reason, last, gap, fresh, total };
+}
+
+// 候选落地文件（RC-09 B）：local 层，不进共享记忆层、不进 git 追踪范围。
+// 存在的意义只有一个：候选过去只活在一次 stdout 里，会话一结束就没了——下一个 agent 既不知道
+// 有候选，也无处可读。这里是「看得见」，不是「自动写入」：与 conventions 的经验分区之间没有通道。
+export const PENDING_EXPERIENCE_FILE = 'local/reflect/pending-experience.md';
+
+// 从落地文件读条数（status 用，不重跑检测器——重算会让两处数字各说一套）。
+// 文件不存在返回 null（「没跑过」≠「0 条」）；解析不到合计行也返回 null，让调用方显示未知而不是假装 0。
+export function pendingExperienceCount(proj) {
+  const md = readText(path.join(proj.memDir, PENDING_EXPERIENCE_FILE));
+  if (md === null) return null;
+  const m = String(md).match(/合计\s*(\d+)\s*条/);
+  return m ? Number(m[1]) : null;
+}
+
 // 上次反思摘要（M0-c）：直接解析候选区快照正文，不新建状态文件。
 // 快照就是那次运行的完整产物；再开一个 json 只会多一份会漂移的副本（M1 之后统一进账本）。
 // 快照格式随报告演进，解析不到就给 null，让调用方显示「未知」而不是假装 0。
@@ -254,21 +297,31 @@ export function reflectRemindDismissed(proj) {
 }
 
 // 给 recall/status 的提示文本：无需提示时返回 null。
-// M0-d：14 天定时器改为事件驱动——没有新条目 / 新判噪 / 新 miss 就零提醒。
-// 定时器的失败模式是「连续两周没变化也照催」，催到第三次就被无视，真信号一起被无视。
+// 两条触发线，**信号优先、逾期兜底**（RC-09 A 补第二条）：
+//   ① 新信号（M0-d）：条目改动 / 新增判噪 / 新增 miss——具体到「期间改了什么」，信息量最大；
+//   ② 逾期判据（reflectDue）：时间/日志篇数够了但还没有可指认的具体信号。此时不带数字就只是催，
+//      所以文案必须写「距上次 N 天、新增 M 篇」。从未跑过过去是一句常驻话术（不随时间变化 = 背景噪声），
+//      现在要攒够 3 篇日志才开口。
+// 顺序不能反：逾期先命中的话，「新增 miss 1 条」会被降级成「新增 1 篇日志」，读者丢掉的是最该动手的理由。
+// 两条线都过消音闸；文案带候选条数（若有），因为「有候选没处置」才是真正该动手的状态。
 export function reflectReminder(proj) {
   if (!proj || reflectRemindDismissed(proj)) return null;
-  const last = reflectLastRun(proj);
-  if (!last) return '本项目还没跑过 kom reflect（深度反思）：批次关闭后或每周跑一次，候选只报告、处置归 agent';
-  const gap = daysBetween(last, todayStr());
-  const sig = reflectSignalSince(proj);
-  if (!sig || !sig.total) return null; // 无新信号：不按天数催
-  if (gap === 0 && !sig.strong) return null; // 当天已跑且只是条目微动：不一天催两次
-  const parts = [];
-  if (sig.changed) parts.push(`记忆条目改动 ${sig.changed} 个文件`);
-  if (sig.dismiss) parts.push('新增判噪');
-  if (sig.miss) parts.push(`新增 miss ${sig.miss} 条`);
-  return `距上次 kom reflect ${gap} 天（${last}），期间${parts.join('、')}：有新信号才值得再跑一次（kom reflect；--stale-ok 消音 ${REFLECT_REMIND_DAYS} 天）`;
+  const due = reflectDue(proj);
+  const pending = pendingExperienceCount(proj);
+  const cand = pending ? `；待沉淀经验候选 ${pending} 条待处置（local/reflect/pending-experience.md）` : '';
+  const sig = due.last ? reflectSignalSince(proj) : null;
+  if (sig && sig.total) {
+    if (due.gap === 0 && !sig.strong) return null; // 当天已跑且只是条目微动：不一天催两次
+    const parts = [];
+    if (sig.changed) parts.push(`记忆条目改动 ${sig.changed} 个文件`);
+    if (sig.dismiss) parts.push('新增判噪');
+    if (sig.miss) parts.push(`新增 miss ${sig.miss} 条`);
+    return `距上次 kom reflect ${due.gap} 天（${due.last}），期间${parts.join('、')}：有新信号才值得再跑一次（kom reflect；--stale-ok 消音 ${REFLECT_REMIND_DAYS} 天）${cand}`;
+  }
+  if (due.due) {
+    return `${due.reason}：${due.last ? '有新素材才值得再跑一次' : '跑一次把候选产出来'}（kom reflect；--stale-ok 消音 ${REFLECT_REMIND_DAYS} 天）${cand}`;
+  }
+  return null;
 }
 
 // ---------- 评测口径（bench / reflect --eval 共用）----------

@@ -48,6 +48,7 @@ Desktop.ini
 .box-agent-scratch/
 
 # 宿主 / 工具在仓库根生成的本地产物（非本仓源码）
+/.workbuddy/
 /.box-agent/
 /.ci-kom-home/
 /SKILL.reactive.json

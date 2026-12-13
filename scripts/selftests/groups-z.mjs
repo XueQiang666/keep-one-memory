@@ -6,9 +6,8 @@ import { pathToFileURL } from 'node:url';
 
 import { KOM_DIR_FOR_TEST, MEM, ROOT, assert, assertIncludes, claudeMd, group, kom, read, removeLink, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
 import { memoryData } from '../lib/injection.mjs';
-import { GLOBAL_HOME, daysBetween } from '../lib/base.mjs';
+import { daysBetween } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
-import { registerProject } from '../lib/registry.mjs';
 import { archiveTransferId } from '../lib/archive.mjs';
 import { searchUnits } from '../lib/markdown.mjs';
 import { LOCK_STALE_MS, holdsLock, lockFileFor, tryAcquireLock } from '../lib/lock.mjs';
@@ -385,16 +384,7 @@ function G154() {
     assert('R7-02 释放后锁文件已清', !fs.existsSync(file), file);
   }
 
-  // R7-12：库函数自主抢的锁随函数返回释放——不再持有到进程退出（被 console/ui 长驻进程
-  // 复用时会把同键写命令堵死）；两次串行调用不误报 busy。
-  {
-    const s = sandbox({ git: true });
-    kom(['init', '--global'], s);
-    kom(['init'], s);
-    assert('R7-12 登记写入成功', registerProject(s.proj, MEM(s)) === true, 'registerProject 应返回 true');
-    assert('R7-12 调用返回后锁已释放', !holdsLock(GLOBAL_HOME), 'GLOBAL_HOME 锁不应继续持有');
-    assert('R7-12 两次串行调用不误报 busy', registerProject(s.proj, MEM(s)) === true && !holdsLock(GLOBAL_HOME), '第二次调用应成功且释放');
-  }
+  // R7-12（库函数自抢锁）搬到 groups-ar 的 G214：本文件已顶 G50 的 60KB 线
 }
 
 function runHostWrite(s, code) {

@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.122
+version: 0.0.123
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -79,7 +79,7 @@ Two kinds of content, two ways to write them (details in [references/capture-rul
 ### 3. Flush at the end — task done, session ending, "let's stop here"
 
 1. Update `open-loops.md`: current state, next step, open questions, debugging scene (the key to resuming in another editor). End the focus line with an **evidence pointer**: `→ evidence: docs/plan/xxx.md §2 / log/2026-11-20.md 21:24 / commit 91767b0` — the next session goes straight to where the judgement was made instead of guessing keywords.
-2. Append/update today's `log`: summary and conclusions, no process dump — but **keep the path**: non-trivial exploration records "what was tried → what died → why we switched". Name the memory you relied on ("per the X rule in decisions.md") — that sentence is both the basis for usedAuto and the task-class source for eval. Conclusions that involved a trade-off **must land in `decisions.md`** (with aliases), not only in the log: logs are read by date, decisions are searchable.
+2. Append/update today's `log`: summary and conclusions, no process dump — but **keep the path**: non-trivial exploration records "what was tried → what died → why we switched". Name the memory you relied on ("per the X rule in decisions.md" — "in decisions" without the extension counts too) — that sentence is both the numerator of the mention layer and the task-class source for eval. Conclusions that involved a trade-off **must land in `decisions.md`** (with aliases), not only in the log: logs are read by date, decisions are searchable.
 3. Cross-project habits follow capture-rules' "promotion" path: mark `[promote]` in the project layer, and after it shows up in a 3rd project run `kom pref` to queue it; a human approves it in an interactive terminal before the mark is removed by hand.
 4. Remind the user: project memory syncs with git; the global layer depends on a cloud drive/repository (see sync-guide).
 

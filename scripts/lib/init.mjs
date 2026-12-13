@@ -9,6 +9,7 @@ import { gitRun } from './git.mjs';
 import { runHarvest } from './harvest.mjs';
 import { suggestHookInstall } from './hooks.mjs';
 import { MEM_DIR_RELS, assertMemDirInsideRoot, findOrphanMemProject, findProject, memDirHasFiles, orphanMemDirs, scaffold, shadowedMemDirs } from './project.mjs';
+import { scanGlobalEntries } from './prefs.mjs';
 import { registerProject } from './registry.mjs';
 import { ensureLocalIgnored, ensureMemoryGitAttributes, wireGlobal, wireProjectAgents } from './wire.mjs';
 
@@ -22,6 +23,12 @@ export function cmdInit(args) {
     if (!exists(path.join(TEMPLATES, 'global'))) throw userError('模板目录缺失：templates/global');
     const existed = exists(GLOBAL_HOME);
     scaffold(path.join(TEMPLATES, 'global'), GLOBAL_HOME, { DATE: todayStr() });
+    // 模板渲染自检（RC-01）：`{{DATE}}` 没被替换时会留下一行「有内容、没日期」的占位——
+    // 它不进新鲜度统计、也不报错，于是停滞铃永远拿不到基线。落盘即报，别等下次静默。
+    const gph = scanGlobalEntries();
+    if (gph.placeholder) {
+      warn(`全局模板有 ${gph.placeholder} 行日期未替换（${gph.unfilled.map(u => `${u.f}:${u.line}`).join('、')}）→ kom pref --fix-dates`);
+    }
     if (existed) ok(`全局记忆已确认：${GLOBAL_HOME}（已有文件保留未覆盖）`);
     else ok(`全局记忆已初始化：${GLOBAL_HOME}`);
     if (!KOM_HOME_EXPLICIT) {

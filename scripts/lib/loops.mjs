@@ -14,6 +14,7 @@ import { cleanupFlushedPending } from './capture.mjs';
 import { headShort } from './git.mjs';
 import { appendMetric, lastMetric } from './metrics.mjs';
 import { readPresented, usedFilesFromText } from './presented.mjs';
+import { lessonGap } from './wrapup.mjs';
 
 // ---------- 焦点（open-loops 当前焦点）----------
 
@@ -279,9 +280,13 @@ export function cmdLog(text, args) {
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。
   let explicitHits = 0;
+  // 被拒条数单独留：显式层的分母是「尝试数」（生效 + 被拒），只报生效数会把
+  // 「没人写 hit:」和「写了但指纹全失效」显示成同一个 0。
+  let hitInvalid = 0;
   try {
     const hit = recordHits(proj, summary);
     explicitHits = hit.recorded;
+    hitInvalid = hit.invalid.length;
     if (hit.invalid.length) {
       warn(`命中记账跳过 ${hit.invalid.length} 条（目标不存在或条目指纹未命中）：${hit.invalid.slice(0, 3).map(h => h.file).join('、')}——hit: 后写记忆层内相对路径 + search 输出的指纹`);
     }
@@ -297,6 +302,12 @@ export function cmdLog(text, args) {
     appendMetric(proj, {
       cmd: 'log', presented: used.presented, presentedFiles: used.presentedFiles,
       usedExplicit: explicitHits, usedAuto: used.used.length, usedFiles: used.used,
+      // RC-08：提及层按「log 行」计分子，与 usedAuto（提及到的文件数）同存一行可对照——
+      // 旧字段保留一个版本周期（历史行只有它，新行两者都有）。
+      usedMention: used.mentioned ? 1 : 0,
+      // 指纹失效的尝试数：显式层的分母是「尝试数」，不是「生效数」。缺了它就分不清
+      // 「没人写 hit:」与「写了但全被拒」，而这两种情况该做的动作完全相反。
+      hitInvalid: hitInvalid,
     });
   } catch { /* 派生信号失败不影响日志写入 */ }
   // 带 --focus 时指纹由 setFocus 回显（那才是链上最后一次写入）
@@ -308,6 +319,11 @@ export function cmdLog(text, args) {
   } else if (!args.flags.note) {
     // 进度类日志（完成/未竟）该带焦点；知识类（--note）与焦点无关，不催——避免狼来了
     warn('本次 log 未刷新 open-loops 当前焦点：需要时加 --focus "当前在做…"，或跑 kom focus "…"');
+  }
+  // 内容级收尾判据（RC-03 A）：文件写过了 ≠ 留下过程。只在「今日仍无结论条目」时提一句，
+  // 不阻断、不改退出码；带 --note 时今日已有结论，自然不命中（不新增状态文件，靠分区内容判定）。
+  if (!args.flags.note && lessonGap(proj)) {
+    info('今日日志还没有「结论 / 踩坑」条目——试过什么、哪里死了、为什么改道，写进去才传得下去：kom log "<结论>" --note');
   }
   touchActivity(proj);
   noteVer(proj, 'write', 'log');

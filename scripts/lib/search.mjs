@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_DEBUG, PROJECT_FILES, exists, isPlaceholderLine, readText, sanitizeTerminalText, todayStr, userError } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_DEBUG, exists, isPlaceholderLine, readText, sanitizeTerminalText, todayStr, userError } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
@@ -15,7 +15,7 @@ import { noteVer } from './memory.mjs';
 import { normalize } from './normalize.mjs';
 import { tokenize } from './tokenize.mjs';
 import { bm25Score, buildIndex } from './bm25.mjs';
-import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
+import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR, OWNERS_FILE, isNavFile } from './paths.mjs';
 import { findProject, memRelPrefix, realPathInside, samePath } from './project.mjs';
 import { registryRows, sanitizeProjectsRegistry } from './registry-read.mjs';
 
@@ -54,7 +54,32 @@ const SNIPPET_CONTEXT_CHARS = 30;
 // 截断口径（Q3-03 显式标注，不强行统一）：search 按 Unicode 码点（Array.from）裁剪，
 // 保证不劈开代理对；recall 按 UTF-16 .length 做注入预算（与字节上限同量级即可）；
 // tidy 按句读/条目边界搬运，保语义完整。三者服务对象不同，统一反而会引入误裁。
-const SCOPES = ['all', 'decisions', 'open-loops', 'logs', 'batches', 'archive'];
+// 记忆层文件表（RC-06 单一来源）：一个文件 → 一个 category → 一个 scope。
+// 过去 layerTargets / SCOPES / targetMeta 三处各写一份，加 owners.md 时只改了一处（还漏了），
+// 于是同时出现「有文件搜不到」和「搜到了收不窄」。新增文件只改这张表。
+// adr / exp 是切分模式（decisions.md 的 ADR 一条一节、conventions 的经验四段一条一节），
+// 跟在表里是为了让「这个文件怎么切」和「它属于哪个 scope」在同一行可读。
+const FILE_META = [
+  { name: 'INDEX.md', category: 'index', nav: true },
+  { name: 'glossary.md', category: 'glossary' },
+  { name: 'decisions.md', category: 'decisions', adr: true },
+  { name: 'conventions.md', category: 'conventions', exp: true },
+  { name: 'open-loops.md', category: 'open-loops' },
+  { name: OWNERS_FILE, category: 'owners' },
+  // 归档与正本同 category（`--scope decisions` 仍能搜到决策归档），但 archive 标记单独立
+  { name: ARCHIVE_FILE, category: 'open-loops', archive: true },
+  { name: DECISIONS_ARCHIVE_FILE, category: 'decisions', archive: true },
+];
+const FILE_META_BY_NAME = new Map(FILE_META.map(m => [m.name, m]));
+// scope 的展示顺序是稳定契约（报错文案与文档都按它列），不随表内顺序漂移；
+// 表里若新增了未登记的 category，追加到末尾而不是静默丢掉——丢了就又是「收不窄」。
+const SCOPE_ORDER = ['decisions', 'conventions', 'glossary', 'index', 'owners', 'open-loops'];
+const SCOPES = [
+  'all',
+  ...SCOPE_ORDER.filter(c => FILE_META.some(m => m.category === c)),
+  ...FILE_META.map(m => m.category).filter((c, i, a) => !SCOPE_ORDER.includes(c) && a.indexOf(c) === i),
+  'logs', 'batches', 'archive',
+];
 // 规模观测旧落点（local/ 个人层，不入 MEMVER）：0.0.23 起改写 metrics.jsonl，这里只保留回退读
 export const SEARCH_STATS_FILE = 'local/reflect/search-stats.json';
 const points = text => Array.from(text);
@@ -68,14 +93,20 @@ function targetMeta(t) {
   const dir = path.basename(path.dirname(t.p));
   if (dir === 'batches') return { ...t, category: 'batches', archive: false };
   const logs = ['log', LOG_ARCHIVE_DIR].includes(dir);
-  const archive = logs ? dir === LOG_ARCHIVE_DIR || /^\d{4}-\d{2}\.md$/.test(name)
-    : name === ARCHIVE_FILE || name === DECISIONS_ARCHIVE_FILE;
-  const category = logs ? 'logs' : name === 'decisions.md' || name === DECISIONS_ARCHIVE_FILE ? 'decisions'
-    : name === 'open-loops.md' || name === ARCHIVE_FILE ? 'open-loops' : 'other';
+  const meta = FILE_META_BY_NAME.get(name);
+  const category = logs ? 'logs' : meta ? meta.category : 'other';
+  const archive = logs
+    ? dir === LOG_ARCHIVE_DIR || /^\d{4}-\d{2}\.md$/.test(name)
+    : meta ? !!meta.archive : false;
   // 来源层级（排序用）：知识条目 → 日志 → 批次卡 → 归档。层级高于 BM25——
   // 日志里的「miss: 查询 → 文件」会原样命中查询词，纯按分数排会把事件记录顶到知识前面。
   const tier = archive ? 3 : category === 'logs' ? 1 : category === 'batches' ? 2 : 0;
-  return { ...t, category, archive, tier };
+  // 导航档（RC-05）：INDEX.md 与知识条目同属「非归档」，但它是目录不是知识——
+  // 排序里单独一档（navRank），标题词也不算相关性证据。判据来自 paths.mjs 的单点定义，
+  // 与 recall 的 `mode: 'nav'` 同源；日志/批次/归档不接受导航标记。
+  const nav = !logs && !archive && dir !== 'batches' && isNavFile(name);
+  // 切分模式跟表走：decisions 的 ADR 整节、conventions 的经验整节（RC-04）
+  return { ...t, category, archive, tier, nav, adr: !!(meta && meta.adr), expUnit: !!(meta && meta.exp) };
 }
 
 // 先按命中优先选择行，再恢复原顺序；缺行与行内裁剪均显式标记。
@@ -140,10 +171,7 @@ function exactTierOf(hit, phrase, kws) {
 // 本项目沿用相对仓库根的旧形制（.keep-memory/open-loops.md），外层带来源前缀防混淆
 export function layerTargets(memDir, prefix) {
   const t = [];
-  for (const f of PROJECT_FILES) t.push({ label: `${prefix}${f}`, p: path.join(memDir, f) });
-  t.push({ label: `${prefix}${ARCHIVE_FILE}`, p: path.join(memDir, ARCHIVE_FILE) });
-  // 决策归档与接力棒归档同属「只搬不删」：不进开场加载，但必须能被检索，否则轮转即失联
-  t.push({ label: `${prefix}${DECISIONS_ARCHIVE_FILE}`, p: path.join(memDir, DECISIONS_ARCHIVE_FILE) });
+  for (const m of FILE_META) t.push({ label: `${prefix}${m.name}`, p: path.join(memDir, m.name) });
   const pushDir = (d, tag) => {
     let files = [];
     try { files = fs.readdirSync(d).sort(); } catch { return; }
@@ -311,10 +339,17 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     targets.push(...layerTargets(proj.memDir, relPrefix));
   }
   for (const d of related) targets.push(...layerTargets(d, `关联层[${path.basename(path.dirname(d))}]/`));
+  // 登记册里路径不存在的行（测试残留、已删目录）在读之前就摘出来点名（RC-10）：
+  // 靠 readText 失败去计数只能得到一个总数，「哪几个项目没了」才是可行动的信息。
+  const registrySkipped = [];
   if (all) {
     for (const row of registryRows()) {
       const dir = path.join(row.root, row.mem);
       if (proj && samePath(dir, proj.memDir)) continue;
+      if (row.status === 'missing') {
+        registrySkipped.push({ name: row.name, root: row.root, temp: row.temp === true });
+        continue;
+      }
       targets.push(...layerTargets(dir, `${row.name}/${row.mem}/`));
     }
   }
@@ -326,6 +361,10 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   let skippedUnreadable = 0;
   // 模板占位被过滤掉的条数（只算首轮，扩展/降级轮不重复报同一批）
   let placeholders = 0;
+  // 未裁决冲突块（RC-06）：`<<<<<<<` 区间里的 unit 是 fork 的两侧表述，不是记忆；
+  // 不静默丢——文件与条数都要报，否则「少了几条」会被当成记忆里本来就没有
+  let conflictSkipped = 0;
+  const conflictFiles = new Set();
   let undated = 0;
   // as-of 下无有效期条目的计数：它们仍返回（默认语义不变），但必须让人看见「这条没有时间依据」
   let asOfUnmarked = 0;
@@ -349,12 +388,21 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   let parsedFiles = 0, parsedBytes = 0;
   // 扩展重查用到的备选词（首轮命中或未生成备选时为 null，输出不标注）
   let usedAlts = null;
+  // 扩展轮的判定事实（RC-05）：是否触发、为什么没触发。文案归 RC-12 统一输出，
+  // 这里只保证「触发 / 未触发」不靠读源码才知道——reason 取值：
+  // strict（度量通道）| no-alts（无备选词）| enough（命中够且不弱）| low-hits | weak-only
+  let expandGate = { triggered: false, reason: 'skipped', hits: 0 };
+  // 降级轮的判定事实（RC-12）：与 expandGate 同构，供「门槛」行直说为什么放宽/为什么没放宽。
+  // reason 取值：not-reached（度量通道提前 break）| off | hits（已命中）| few-groups | degraded
+  let degradeGate = { triggered: false, reason: 'not-reached', groups: 0 };
   // 降级真正生效时的口径（未生效为 null）：总组数与入列阈值，供输出标注与 metrics 记账
   let degradation = null;
   // 首轮用原始关键词；词面零命中时用 glossary 备选词扩展重查一次（R1）。
   // 扩展是「备选词之间 OR、关键词之间仍 AND」：原始词永远在场，扩展词只负责捞回换了说法的条目。
   const expanded = expandKeywords(kws, glossaryTerms(proj));
   // 组的两种形态各归一化、去重一次，三轮按需取用——不在每轮里重造再各归一化一遍
+  // 整句短语（exactTier 与「弱命中」判定共用）：先算一次，两处不各拼一遍
+  const phrase = normalize(kws.join(' '));
   const kwGroups = dedupeGroups(kws.map(k => [normalize(k)]));
   const altGroups = expanded ? dedupeGroups(expanded.alts.map(g => g.map(normalize))) : null;
   // 轮次顺序（RQ-2）：原词 AND → 扩展词 AND → 覆盖度降级。降级必须是最后一招：
@@ -365,24 +413,40 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
     // 评测专用放宽（P6）：只跑主路径一轮，扩展/降级轮都不存在——量的是 A 单独的候选面
     if (minCovOverride != null && attempt > 0) break;
     if (attempt === 1) {
-      // 低命中扩展（D-14）：首轮命中够多就不扫第二遍；没生成备选也不产噪
+      // 低命中扩展（D-14 + RC-05）：两扇门，任一成立就扩一次。
+      // ① 命中数不足 LOW_HIT_MIN；
+      // ② **命中够多但没有一条对上整句**：每条都只是把查询词散在不同位置（exactTier = 0），
+      //    没有一条真的对上短语。这是 R-A3 的漏口——命中够了就不再找，可「换了说法的那条」
+      //    （只含词条、不含查询词原文）只有扩展轮能捞回。逐词命中不等于答上了问题。
+      //    不用 cov 判：主路径的入列条件就是「所有组都命中」，cov 恒为 n/n（R-S4 已实测），
+      //    拿它当「弱」的判据永远为假，是死代码。整句短语是唯一能区分「对上整句」与「凑齐词」的信号。
+      // 单词查询不在此列：一条词的「整句」就是它自己，判定恒为真，放开等于对所有单词查询放召回。
       // P7 严格通道：度量不吃 glossary 扩展——词条增删不该让跨版本分数漂移
-      if (strict || !expanded || hits.length >= LOW_HIT_MIN) continue;
+      const weakOnly = kwGroups.length >= 2 && hits.length > 0
+        && hits.every(h => exactTierOf(h, phrase, kws) === 0);
+      if (strict) { expandGate = { triggered: false, reason: 'strict', hits: hits.length }; continue; }
+      if (!expanded) { expandGate = { triggered: false, reason: 'no-alts', hits: hits.length }; continue; }
+      if (hits.length >= LOW_HIT_MIN && !weakOnly) {
+        expandGate = { triggered: false, reason: 'enough', hits: hits.length };
+        continue;
+      }
+      expandGate = { triggered: true, reason: weakOnly ? 'weak-only' : 'low-hits', hits: hits.length };
       usedAlts = expanded.alts;
       // 低命中扩展是「合并」而不是重扫替换：首轮已命中的条目不重复入列
       seen = new Set(hits.map(h => `${h.t.p}|${h.unit.start}|${h.unit.type}`));
       groups = altGroups;
     } else if (attempt === 2) {
       // 度量路径不吃降级（P7 起统一经 searchStrict 单点：degrade:false + strict + 无 minCov 放宽）
-      if (!degrade) break;
+      if (!degrade) { degradeGate = { triggered: false, reason: 'off', groups: kwGroups.length }; break; }
       // 前两轮只要有结果就不降级：主路径与扩展的精确性优先于召回。
       // 这一轮已是最后一轮，跳过即终止——用 break 而不是 continue，免得「跳过本轮」和「没有下一轮」靠位置去猜。
-      if (hits.length) break;
+      if (hits.length) { degradeGate = { triggered: false, reason: 'hits', groups: kwGroups.length }; break; }
       // 组复用扩展实际用过的集合（有扩展则含备选词），不另造第四套表述。
       // 分支有组 108 的 B8 锁着：只靠备选词才命中的条目，若这里退回原词就一条也捞不到。
       groups = altGroups ?? kwGroups;
-      if (groups.length < DEGRADE_MIN_GROUPS) break;
+      if (groups.length < DEGRADE_MIN_GROUPS) { degradeGate = { triggered: false, reason: 'few-groups', groups: groups.length }; break; }
       degradation = { total: groups.length, minCov: Math.ceil(groups.length / 2) };
+      degradeGate = { triggered: true, reason: 'degraded', groups: groups.length };
     } else {
       groups = kwGroups;
     }
@@ -406,7 +470,14 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
       // 命中判定与覆盖度同源：cov 一次算出、同时决定入列与排序，不给「算了但没记」留缝
       let matching = [];
-      for (const unit of searchUnits(md, { adr: t.category === 'decisions' })) {
+      for (const unit of searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit })) {
+        if (unit.conflict) {
+          if (attempt === 0) {
+            conflictSkipped++;
+            conflictFiles.add(t.label || path.basename(t.p));
+          }
+          continue;
+        }
         const hay = normalize([...unit.headings.map(h => h.title), unit.text].join('\n'));
         const cov = groups.filter(group => group.some(k => hay.includes(k))).length;
         if (cov >= minCov) matching.push({ unit, cov, ph: isTemplateUnit(unit) });
@@ -446,7 +517,9 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
         // 标题覆盖数（几个查询组进了标题）：既有契约「标题词数优先、连续短语次之」的第一档，
         // 组 14 的 Top3 锁着它——exactTier 只能在覆盖数相同的条目之间再分高下。
         const title = normalize(heading);
-        const titleHits = groups.filter(group => group.some(k => title.includes(k))).length;
+        // 导航单元的标题词不算相关性证据（RC-05）：INDEX 的标题天然由高频词组成（索引 / 目录 / 记忆），
+        // 给它加分等于「越像目录越相关」。非导航 unit 的算法逐字节不变。
+        const titleHits = t.nav ? 0 : groups.filter(group => group.some(k => title.includes(k))).length;
         const key = `${t.p}|${unit.start}|${unit.type}`;
         if (seen && seen.has(key)) continue;
         if (seen) seen.add(key);
@@ -466,6 +539,9 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   // 覆盖度（RQ-2）只在降级轮有区分度：主路径入列即全组命中，cov 恒为 n/n，故旧排序结果不变。
   // 末两级保证同分时同输入同输出。
   const stateRank = h => Number(h.deprecated || h.expired || h.notYet);
+  // 导航档（RC-05）：目录排在知识之后。位置在废弃态之后、来源层级之前——
+  // 废弃/过期的状态语义务必压过类别，否则一条过期知识会排到导航前面再被降权，读起来自相矛盾。
+  const navRank = h => (h.t.nav ? 1 : 0);
   const legacy = (a, b) => stateRank(a) - stateRank(b) ||
     Number(a.t.archive) - Number(b.t.archive) || b.cov - a.cov ||
     a.order - b.order || a.unit.start - b.unit.start;
@@ -480,12 +556,14 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   }
   const queryTokens = tokenize([...new Set((usedAlts || kws.map(normalize)).flat())].join(' '));
   const index = buildIndex(ranked.map(h => h.unit));
-  const phrase = normalize(kws.join(' '));
   for (const h of ranked) { h.exactTier = exactTierOf(h, phrase, kws); h.bm25 = bm25Score(index, h.unit, queryTokens); }
   for (const h of tail) { h.exactTier = 0; h.bm25 = 0; }
   ranked.sort((a, b) => stateRank(a) - stateRank(b) ||
+    navRank(a) - navRank(b) ||
     a.t.tier - b.t.tier ||
-    b.cov - a.cov ||
+    // 覆盖度只降级轮有区分度（主路径入列即全组命中，cov 恒为 n/n）：不进主路径比较，
+    // 免得后来读代码的人以为主路径也按覆盖度分档（RC-05）
+    (degradation ? b.cov - a.cov : 0) ||
     b.titleHits - a.titleHits || b.exactTier - a.exactTier || b.bm25 - a.bm25 ||
     a.order - b.order || a.unit.start - b.unit.start);
   if (tail.length) {
@@ -498,7 +576,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   }
   // bm25Tail：尾部降级真的生效时留在返回值里（候选总数 - 打分数），压测据此算触发率；
   // 未触发恒为 0，既有调用方解构不受影响。
-  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
+  return { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, conflictSkipped, conflictFiles: [...conflictFiles], registrySkipped, expandGate, degradeGate, parsedFiles, parsedBytes, targets: unique, related, bm25Tail: tail.length };
 }
 
 // ---------- P7 严格 AND 度量通道（0.0.65）----------
@@ -531,7 +609,7 @@ export function cmdSearch(args) {
   if (asOf && !validDay(asOf)) throw userError(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
   const all = !!args.flags.all;
   const proj = findProject(CWD);
-  const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, parsedFiles, parsedBytes, related } =
+  const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, conflictSkipped, conflictFiles, registrySkipped, expandGate, degradeGate, parsedFiles, parsedBytes, related } =
     searchMemory({ proj, kws, scope: contentScope, all, since, until, asOf });
   // 漏检账本记账资格（P1）：真零命中 + 全类别（scope=all）+ 无读取失败（读不到 ≠ 没有）+ 无时间过滤。
   // scope 收窄的零命中不算——那问的是「这一类里有没有」，条目可能在别的类别（如 conventions），
@@ -546,6 +624,23 @@ export function cmdSearch(args) {
 
   let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope}${timeNote} · 范围：${scope}\n`;
   output += `# 全局层：${clipped(GLOBAL_HOME, 500)}${proj ? ` · 项目层：${clipped(proj.memDir, 500)}` : ''}\n`;
+  // 门槛行（RC-12）：机制都写对了，但用户看不到「为什么放宽 / 为什么没放宽」——
+  // 两词零命中与三词降级后零命中在旧输出里长得一模一样，只能自己减词试。
+  // 固定一行、不随命中数增长：它是状态说明，不是噪声。数值全部取自本轮实际判定，不重算。
+  const gateGroups = degradeGate.groups || kws.length;
+  const glCount = glossaryTerms(proj).length;
+  const expTxt = expandGate.triggered
+    ? `触发（备选词 ${(usedAlts || []).flat().length} 个）`
+    : expandGate.reason === 'enough' ? `未触发（首轮 ${expandGate.hits} 条 ≥ ${LOW_HIT_MIN}）`
+      : expandGate.reason === 'no-alts' ? `未触发（glossary ${glCount} 条无可扩词条）`
+        : expandGate.reason === 'strict' ? '未触发（严格模式）' : '未进入（度量通道）';
+  const degTxt = degradeGate.triggered ? `已降级（入列 ${degradation.minCov}/${degradation.total} 组）`
+    : degradeGate.reason === 'hits' ? '不适用（已命中）'
+      : degradeGate.reason === 'few-groups'
+        ? (gateGroups === 1 ? '不适用（单词查询：无覆盖度可放宽）'
+          : `不适用（${gateGroups} 组 < ${DEGRADE_MIN_GROUPS}：放宽等于 OR，会引入假阳性）`)
+        : degradeGate.reason === 'off' ? '关闭（度量通道）' : '未进入';
+  output += `# 门槛：${gateGroups} 组 · 入列需全组命中 · 扩展 ${expTxt} · 降级 ${degTxt}\n`;
   if (usedAlts) output += `! glossary 扩展：${clipped(expanded.note.join('；'), 400)}（备选词 OR、原关键词 AND；词条来源 项目层 glossary.md）\n`;
   // 降级必须显式标注（RQ-2）：静默放宽会让用户把部分匹配当成全部命中，比漏检更难发现
   if (degradation) {
@@ -556,6 +651,8 @@ export function cmdSearch(args) {
   }
   const perFile = new Map();
   let shown = 0, limitOmitted = 0, budgetOmitted = 0;
+  // 被每文件上限省掉的是「哪些文件」（RC-12）：只报总数等于告诉人「有东西没给你看」却不说是谁的
+  const limitOmittedBy = new Map();
   // 展示账（M2）：只记真正进了输出的条目——被上限/预算省掉的没端到眼前，不能算「展示过」
   const shownItems = [];
   // 结尾预留独立预算；所有输出一次提交，包含 console.log 的末尾换行。
@@ -566,6 +663,9 @@ export function cmdSearch(args) {
   for (let rank = 0; rank < hits.length; rank++) {
     const hit = hits[rank];
     if (shown >= SEARCH_MAX_SHOWN || (perFile.get(hit.t.p) || 0) >= SEARCH_PER_FILE_SHOWN) {
+      if ((perFile.get(hit.t.p) || 0) >= SEARCH_PER_FILE_SHOWN) {
+        limitOmittedBy.set(hit.t.label, (limitOmittedBy.get(hit.t.label) || 0) + 1);
+      }
       limitOmitted++; continue;
     }
     const state = `${hit.deprecated ? '已废弃'
@@ -592,9 +692,19 @@ export function cmdSearch(args) {
   if (skippedUnreadable) {
     output += `\n! 读取失败：跳过 ${skippedUnreadable} 个文件（权限不足或被占用），结果可能不完整\n`;
   }
+  if (registrySkipped.length) {
+    const names = registrySkipped.slice(0, 3).map(r => `${r.name} @ ${clipped(r.root, 120)}`).join('；');
+    const temps = registrySkipped.filter(r => r.temp).length;
+    output += `\n! 跳过 ${registrySkipped.length} 个登记项（路径不存在${temps ? `，其中 ${temps} 条为临时目录残留` : ''}）：${names}${registrySkipped.length > 3 ? ' 等' : ''}`
+      + '——--all 的跨项目统计不含它们；清理：kom forget --path <上面某行的路径>\n';
+  }
   // 过滤掉什么必须说：静默减少命中会让「零命中」看起来像记忆里真没有（UG-08）
   if (placeholders) {
     output += `\n# 模板占位 ${placeholders} 条未返回（模板还没填的条目不算记忆）：加 --all 可见（同时纳入登记册全部项目层）\n`;
+  }
+  if (conflictSkipped) {
+    const names = conflictFiles.slice(0, 3).join('、');
+    output += `\n! 跳过 ${conflictSkipped} 条：${names}${conflictFiles.length > 3 ? ' 等' : ''} 有未裁决冲突块（\`<<<<<<<\` 标记还在）——两侧表述都不是记忆，先裁决再搜；协作面冲突看 kom doctor --team\n`;
   }
   if (!hits.length) {
     output += skippedUnreadable
@@ -602,6 +712,10 @@ export function cmdSearch(args) {
       : `无命中：${clipped(kws.join('、'), 400)}（检索只覆盖共享记忆层，local/ 个人层与仓库代码不在范围内）\n`;
     if (!skippedUnreadable && expanded) {
       output += `已尝试 glossary 扩展（${clipped(expanded.note.join('；'), 400)}）仍无命中；词条不匹配可先补进 glossary.md\n`;
+    }
+    // 两词组零命中：旧输出只说「没有」，用户分不清「记忆里真没有」与「引擎故意不做两词放宽」（R-A4）
+    if (!skippedUnreadable && degradeGate.reason === 'few-groups' && gateGroups === 2) {
+      output += `两词组不做覆盖度放宽（放宽等于 OR，会引入假阳性）；可减为一个词重试，或换成 glossary 里已有的说法（本层词条 ${glCount} 条）\n`;
     }
     // 漏检自动起账（P1）：全类别真零命中即机械落账，不再靠人记得写 miss: 行。
     // 措辞描述机制而非本次结果：记账是尽力而为（锁忙跳过），且同日重复查询去重后不再新增行——
@@ -630,6 +744,17 @@ export function cmdSearch(args) {
     for (const h of hits) byFile.set(h.t.label, (byFile.get(h.t.label) || 0) + 1);
     const top = [...byFile.entries()].sort((a, b) => b[1] - a[1])[0];
     output += `\n# 继续查看：用 --scope decisions|logs|batches|archive 收窄类别、增减关键词重试，或直接打开各条「路径」；本次最大来源 ${top ? `${top[0]}（${top[1]} 条）` : '无'}`;
+  }
+  // 省略必须点名（RC-12）：两种省略混在一句里时，用户不知道是「文件配额」还是「输出预算」卡的，
+  // 也不知道下次少给点摘要能不能多看到一条。
+  if (limitOmitted) {
+    const rows = [...limitOmittedBy.entries()].sort((a, b) => b[1] - a[1]);
+    const named = rows.slice(0, 5).map(([f, c]) => `${f} ${c} 条`).join(' · ');
+    const restCount = rows.slice(5).reduce((s, row) => s + row[1], 0);
+    output += `\n! 上限省略 ${limitOmitted} 条（每文件上限 ${SEARCH_PER_FILE_SHOWN} 条）：${named || '（无文件级明细）'}${rows.length > 5 ? ` · 其余 ${rows.length - 5} 个文件 ${restCount} 条` : ''}`;
+  }
+  if (budgetOmitted) {
+    output += `\n! 预算省略 ${budgetOmitted} 条（stdout ${SEARCH_STDOUT_LIMIT} 字节预算先于 ${SEARCH_MAX_SHOWN} 条上限生效：单条摘要越长，装得下的条数越少）`;
   }
   output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:指纹> 即记一次命中（status 据此区分活记忆/冷记忆；旧行号写法仍认）';
   console.log(sanitizeTerminalText(output));

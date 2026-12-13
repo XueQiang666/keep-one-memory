@@ -284,26 +284,44 @@ function G16() {
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(20)} · Windows 10 x64 · 出处：init\n`);
 
     const rs = kom(['status'], s);
-    assert('status 停滞提醒 20 天触发', rs.out.includes('全局偏好层') && rs.out.includes('20 天'), rs.out);
+    assert('status 停滞提醒 20 天触发', rs.out.includes('未进新条目') && rs.out.includes('20 天'), rs.out);
     assertIncludes('recall 停滞提醒带 kom pref 指引', kom(['recall'], s).out, 'kom pref');
 
     const future = new Date(Date.now() + 3600e3);
     fs.utimesSync(prof, future, future);
-    assert('status 停滞提醒看内容日期不看 mtime', kom(['status'], s).out.includes('全局偏好层'));
+    assert('status 停滞提醒看内容日期不看 mtime', kom(['status'], s).out.includes('未进新条目'));
 
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(14)} · 边界十四天 · 出处：init\n`);
-    assert('status 14 天整不提醒（阈值 >14）', !kom(['status'], s).out.includes('全局偏好层'));
+    assert('status 14 天整不提醒（阈值 >14）', !kom(['status'], s).out.includes('未进新条目'));
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(15)} · 边界十五天 · 出处：init\n`);
-    assert('status 15 天提醒', kom(['status'], s).out.includes('全局偏好层'));
+    assert('status 15 天提醒', kom(['status'], s).out.includes('未进新条目'));
 
     approvedPref(['pref', '今日新条目验证自灭', '--sec', '环境'], s);
-    assert('pref 写入后停滞提醒自灭', !kom(['status'], s).out.includes('全局偏好层'));
+    assert('pref 写入后停滞提醒自灭', !kom(['status'], s).out.includes('未进新条目'));
+    // 断言的锚点从「全局偏好层」改为告警短语「未进新条目」：RC-01 让模板态也打一行
+    // 「全局偏好层 0 条（模板态）」，同一个名词现在既出现在状态陈述里也出现在停滞铃里，
+    // 继续拿名词当「铃响了」的代理会把状态行误判成告警（0.0.122 前这里没有状态行，所以够用）。
+    // 「铃响没响」只能看告警短语，这也是本组后续断言的统一口径。
 
     const s2 = sandbox();
     kom(['init', '--global'], s2);
     kom(['init'], s2);
     write(path.join(s2.home, 'profile.md'), '# 用户画像\n\n## 环境\n\n<!-- 例：占位 -->\n');
-    assert('模板态无日期条目不误报停滞', !kom(['status'], s2).out.includes('全局偏好层'));
+    assert('模板态无日期条目不误报停滞', !kom(['status'], s2).out.includes('未进新条目'));
+    assert('模板态显式报 0 条（模板态）', kom(['status'], s2).out.includes('全局偏好层 0 条（模板态）'));
+
+    // RC-01 回归：模板占位行（`- <日期> · …`）有真实内容但没有 ISO 日期——
+    // 0.0.122 的 templates/global/profile.md 原样落盘就是这样，结果条目不算、铃永不响、且无人知道。
+    // 三处输出都要点名并指向同一条可执行命令，修完要幂等。
+    write(path.join(s2.home, 'profile.md'), '# 用户画像\n\n## 环境\n\n- <日期> · 语言：中文。出处：init\n');
+    const phStatus = kom(['status'], s2).out;
+    assert('占位行不计入条目也不再静默', phStatus.includes('0 条真条目') && phStatus.includes('kom pref --fix-dates'), phStatus);
+    assert('占位行让 doctor 给出可行动告警', kom(['doctor'], s2).out.includes('kom pref --fix-dates'));
+    assert('占位行让 recall 点名', kom(['recall'], s2).out.includes('模板占位'));
+    kom(['pref', '--fix-dates'], s2);
+    const repaired = read(path.join(s2.home, 'profile.md'));
+    assert('fix-dates 补成真实日期且保留正文', /^- \d{4}-\d{2}-\d{2} · 语言：中文。出处：init$/m.test(repaired), repaired);
+    assert('fix-dates 幂等（第二次无需修补）', kom(['pref', '--fix-dates'], s2).out.includes('无需修补'));
   }
 
   {

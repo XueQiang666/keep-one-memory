@@ -156,8 +156,35 @@ export function countPendingMarks(markdown) {
   return n;
 }
 
+// 未裁决冲突块的行区间（1-based，闭区间）。git 冲突标记只认行首七字符 + 空白/行尾：
+// `<<<<<<< HEAD`、`>>>>>>> branch` 都成立，正文里居中出现的七个尖括号不算。
+const CONFLICT_START_RE = /^<{7}(?:\s|$)/;
+const CONFLICT_END_RE = /^>{7}(?:\s|$)/;
+export function conflictRanges(markdown) {
+  const lines = String(markdown).split(/\r?\n/);
+  const out = [];
+  let from = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (from < 0) {
+      if (CONFLICT_START_RE.test(lines[i])) from = i + 1;
+      continue;
+    }
+    if (CONFLICT_END_RE.test(lines[i])) { out.push([from, i + 1]); from = -1; }
+  }
+  if (from > 0) out.push([from, lines.length]);
+  return out;
+}
+
 // 检索专用解析：不改变上方共享的条目/分区契约。行号始终对应输入原文。
-export function searchUnits(markdown, { adr = false } = {}) {
+// adr：「### 整节」模式（decisions.md 的 ADR 一条即一节）。
+// exp：「经验整节」模式（RC-04）：conventions 的「经验 / 反模式」分区里，一条经验的
+//   适用 / 做法 / 边界 / 置信度四段是同级 `-` 行，按行切分会把一条经验拆成 5 个 unit，
+//   而 AND 命中判定不跨 unit 累计——「导出目录」在适用段、「rmSync」在做法段，两词永远
+//   凑不到同一个 hay 里。四段式的意义就是四个面互相约束，拆开就只剩碎片。
+//   只在**分区标题**匹配时生效（判定复用既有的 `经验` 标题识别，不新造分区枚举）。
+export const EXP_SECTION_RE = /^经验(?:\s*\/|$)/;
+
+export function searchUnits(markdown, { adr = false, exp = false } = {}) {
   let comment = false, fence = null;
   const rows = String(markdown).split(/\r?\n/).map((raw, i) => {
     let text = raw;
@@ -190,12 +217,19 @@ export function searchUnits(markdown, { adr = false } = {}) {
         rows[j].text.includes('|') && cells(rows[j].text).length === columns.length; j++) rows[j].table = true;
   }
   const out = [], chain = [];
+  // 未裁决冲突块（RC-06）：`<<<<<<<` 到 `>>>>>>>` 之间是 fork 的两侧表述，不是记忆正文。
+  // 标记还在就说明没人裁决过——把两侧都当命中返回，等于把「互相矛盾的两句话」当两条记忆，
+  // 而且输出里没有任何标记，读者看不出这是冲突态。未闭合的 `<<<<<<<` 一直算到文件尾：
+  // 不能因为少了收尾标记，就让后半份文件变成「正常正文」。
+  const conflicts = conflictRanges(markdown);
+  const inConflict = no => conflicts.some(([a, b]) => no >= a && no <= b);
   const add = (part, type, headings = chain) => {
     const content = part.filter(r => r.text.trim());
     if (!content.length) return;
     out.push({ type, headings: headings.map(h => ({ ...h })), start: content[0].no,
       end: content.at(-1).no, lines: content.map(r => ({ no: r.no, text: r.text, code: r.code })),
       text: content.map(r => r.text).join('\n'),
+      conflict: content.some(r => inConflict(r.no)),
       deprecated: content.some(r => !r.code && /\[已废弃[^\]\r\n]*\]/.test(r.text)) });
   };
   for (let i = 0; i < rows.length;) {
@@ -203,10 +237,12 @@ export function searchUnits(markdown, { adr = false } = {}) {
     if (row.heading) {
       while (chain.length && chain.at(-1).level >= row.heading.level) chain.pop();
       chain.push(row.heading);
-      if (adr && row.heading.level === 3) {
+      // 整节合并：只有 `###` 级才合并（`##` 是分区本身），且经验模式要求当前处在经验分区内
+      const mergeExp = exp && row.heading.level === 3 && chain.some(h => EXP_SECTION_RE.test(h.title));
+      if ((adr || mergeExp) && row.heading.level === 3) {
         let end = i + 1;
         while (end < rows.length && !(rows[end].heading && rows[end].heading.level <= 3)) end++;
-        add(rows.slice(i, end), 'adr'); i = end;
+        add(rows.slice(i, end), adr ? 'adr' : 'exp'); i = end;
       } else { add([row], 'heading'); i++; }
       continue;
     }

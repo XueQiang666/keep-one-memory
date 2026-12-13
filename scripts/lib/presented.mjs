@@ -121,10 +121,30 @@ export function searchPresented(rows) {
 // 命中记账走 hit: 显式通道（hits.mjs 已支持空格 label），此处不放开。
 const MD_NAME_RE = /([\w\u4e00-\u9fff.-]+\.md)/gi;
 
+// 裸名匹配（RC-08）：文件名带不带 `.md` 等价——「看了 conventions 并照做」是最常见的复用形态，
+// 旧口径只认 `.md` 后缀，把它整类漏掉（本仓 5 条 log 因此全判 0，而实际不是没复用）。
+// 边界不能用 `\b`：JS 的 \w 含 CJK，`看了conventions并照做` 里 c 与「看」之间没有词边界，
+// 而这不带空格的写法正是中文日志的常态。改用 ASCII 字符类做前后断言，中文自然算分隔符。
+// 代价是更松（`index` / `owners` 这类词可能在英文叙述里误撞），所以**只对本次确实展示过的文件名**
+// 做裸名匹配：不是「提到就算」，是「提到且端上来过」——分母仍是展示集合，不会凭空放大。
+const ASCII_EDGE = '[A-Za-z0-9_.-]';
+function bareNameHit(name, text) {
+  const base = String(name).replace(/\.md$/i, '');
+  if (!base) return false;
+  const esc = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<!${ASCII_EDGE})${esc}(?!${ASCII_EDGE})`, 'i').test(text);
+}
+
 export function usedFilesFromText(rows, text) {
   const { files, entries } = searchPresented(rows);
+  const s = String(text || '');
   const mentioned = new Set();
-  for (const m of String(text || '').matchAll(MD_NAME_RE)) mentioned.add(m[1].toLowerCase());
-  const used = [...mentioned].filter(n => files.has(n));
-  return { presented: entries, presentedFiles: files.size, used: used.sort() };
+  for (const m of s.matchAll(MD_NAME_RE)) mentioned.add(m[1].toLowerCase());
+  const used = new Set([...mentioned].filter(n => files.has(n)));
+  // 无扩展名形态只在展示集合里补，且不重复计已命中的
+  for (const name of files) {
+    if (!used.has(name) && bareNameHit(name, s)) used.add(name);
+  }
+  // mentioned 单独给出：分子/分母要按「log 行」算（提及层），按文件算会让长日志重复加权
+  return { presented: entries, presentedFiles: files.size, used: [...used].sort(), mentioned: used.size > 0 };
 }

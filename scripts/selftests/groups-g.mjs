@@ -175,7 +175,9 @@ function G75() {
     '# 决策\n\n### 2026-11-01 · 燃料账户口径\n\n- 决定：燃料账户按卷分配\n');
 
   const st0 = kom(['status'], s);
-  assertIncludes('M2 基线：展示信号无记录', st0.out, '展示信号：近 30 天无记录');
+  // RC-08：一条都没有时不再是「近 30 天无记录」这种无归因的零——四层各写 0，并点明为什么是 0
+  assertIncludes('M2 基线：复用四层全零', st0.out, '复用信号（近 30 天）：展示 recall 0 次 / search 0 次');
+  assertIncludes('M2 基线：零带归因', st0.out, '归因：search 0 次');
 
   // ---------- M2-a：recall 落账 / 去重 / 只读不写 / 不改指纹 ----------
   const rc = kom(['recall'], s);
@@ -205,7 +207,7 @@ function G75() {
     !!sm && sm.files > 0 && sm.bytes > 0 && sm.hits >= 1 && sm.shown >= 1, JSON.stringify(sm));
   const st1 = kom(['status'], s);
   assert('M1 status 读到检索解析量（带日期）', /最近 search 解析 \d{4}-\d{2}-\d{2} · \d+ 文件/.test(st1.out), st1.out);
-  assertIncludes('M2 status 汇总展示信号', st1.out, '展示信号（近 30 天）：recall');
+  assertIncludes('M2 status 汇总展示信号', st1.out, '复用信号（近 30 天）：展示 recall');
 
   // ---------- M2-c：文件级自动命中（两个沙箱，避免「同一秒二次 log」把窗口清空）----------
   const hitS = sandbox({ git: true });
