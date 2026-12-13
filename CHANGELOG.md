@@ -3,6 +3,19 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.125 — 2026-12-13
+
+### 修复：DSH 钩子识别与平铺格式合并
+
+- **背景**：DSH 桥接插件常由 bundle 携带（bundle 在 `dsh.profile.bundles` 声明依赖，挂载写在 bundle 自己的 `cordis.patch.yml`），且 `configPath` 可能指向 profile 外的 `~/.dsh/claude-code-hooks/hooks.json`。旧门禁只认 profile 顶层依赖 + profile patch 挂载 + profile 内路径，会误报“请先安装插件”。
+- **检测放宽**：插件声明接受 profile 依赖或任一已声明 bundle 的依赖；挂载按 profile patch 优先、再沿 bundle patch 查找；`configPath` 允许 profile 外，但仍须为绝对路径且位于用户主目录内。
+- **平铺格式**：桥接文件可能是顶层 `{ SessionStart: … }`（平铺）或 `{ hooks: { … } }`（Claude 式）。桥接插件优先读 `hooks`，给平铺文件补 `hooks` 层会静默遮蔽原有顶层钩子。现在平铺文件原位合并、保留原结构；空文件仍按 `hooks` 结构创建。
+- **回归**：组 136 探针新增“bundle 声明 + bundle 挂载 + profile 外 configPath”与“平铺合并保留用户钩子”用例；组 136/171/220 共 88 条全绿。
+- **存量红收口**：G92 补记 0.0.124 质量闸行并为本版记账（task 3/3 · canary 1/1 · neg 1/1，引擎未变）；G97 期望改为 0.0.124 起的通用 `.agents` 指针（只允许 `.agents/AGENTS.md`，并校验 kom 块）。
+- **验证**：全量 **4387 通过 / 13 失败**，失败集为历史存量（G28×3、G50、G54×2、G82×7），无本批回归。
+- **契约变更**：DSH `configPath` 不再强制 profile 内（限用户主目录内绝对路径）；DSH 已有平铺 hooks 文件保持平铺，不新建 `hooks` 包裹层。
+- **未做**：DSH / Trae CN 无 SessionEnd 事件，散场取证仍需手动 `kom capture`。
+
 ## 0.0.124 — 2026-12-13
 
 ### 新增：npx 统一分发与 `.agents` 单写

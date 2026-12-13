@@ -7,10 +7,10 @@
 // 再 spawn 稳定副本自己的 scripts/kom.mjs；后面的指针 / 链接 / 钩子全部以稳定路径为准。
 //
 // 用法：
-//   npx -y github:owner/keep-one-memory#v0.0.124            # 默认：安装（--link --hook）
-//   npx -y github:owner/keep-one-memory#v0.0.124 --dry-run  # 只预演
-//   npx -y github:owner/keep-one-memory#v0.0.124 --no-hook  # 不装会话钩子
-//   npx -y github:owner/keep-one-memory#v0.0.124 doctor     # 自举后转交任意 kom 子命令
+//   npx -y github:owner/keep-one-memory#v0.0.125            # 默认：安装（--link --hook）
+//   npx -y github:owner/keep-one-memory#v0.0.125 --dry-run  # 只预演
+//   npx -y github:owner/keep-one-memory#v0.0.125 --no-hook  # 不装会话钩子
+//   npx -y github:owner/keep-one-memory#v0.0.125 doctor     # 自举后转交任意 kom 子命令
 //
 // 环境变量：
 //   KOM_SKILL_HOME  覆盖稳定落点（默认 <TOOLS_HOME>/.agents/skills/keep-one-memory；测试用）
