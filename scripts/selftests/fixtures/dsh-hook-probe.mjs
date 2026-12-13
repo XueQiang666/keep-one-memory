@@ -13,7 +13,7 @@ const write = (file, text) => fs.writeFileSync(file, text, 'utf8');
 write(path.join(profile, 'package.json'), '{}\n');
 write(patchPath, '');
 
-const { EDITOR_REGISTRY, SKILL_DIR } = await import('../../lib/base.mjs');
+const { EDITOR_REGISTRY, SKILL_DIR, editorSkillTargets } = await import('../../lib/base.mjs');
 const { HOOK_TARGETS, hookConfigPath, inspectHookTarget, planHookInstall } = await import('../../lib/hooks.mjs');
 const { inspectSkillInstall } = await import('../../lib/install.mjs');
 const { applyConsolePlans, collectConsoleState } = await import('../../lib/console.mjs');
@@ -24,14 +24,17 @@ const editor = EDITOR_REGISTRY.find(e => e.name === 'DSH');
 result.checks.registry = !!editor && editor.dir === '.dsh' && editor.file === '.dsh/AGENTS.md' && editor.skillSub === 'skills'
   && Array.isArray(editor.skillRoots) && editor.skillRoots.includes('.agents/skills');
 result.checks.hookTarget = !!target && target.sessionEnd === false;
-result.checks.skillPath = !!editor && inspectSkillInstall(editor, true).path === path.join(tools, '.dsh', 'skills', 'keep-one-memory');
-const primarySkill = path.join(tools, '.dsh', 'skills', 'keep-one-memory');
-try { if (fs.lstatSync(primarySkill).isSymbolicLink()) fs.rmSync(primarySkill, { force: true }); } catch { /* 不存在 */ }
+// DSH 会同时扫描 ~/.dsh/skills 与 ~/.agents/skills：技能只落通用根，宿主目录不再铺第二份。
 const sharedSkill = path.join(tools, '.agents', 'skills', 'keep-one-memory');
+result.checks.skillPath = !!editor && inspectSkillInstall(editor, true).path === sharedSkill
+  && inspectSkillInstall(editor, true).label === '经 .agents 覆盖';
 fs.mkdirSync(path.dirname(sharedSkill), { recursive: true });
+try { fs.unlinkSync(sharedSkill); } catch { try { fs.rmdirSync(sharedSkill); } catch { /* 已不存在 */ } }
 fs.symlinkSync(SKILL_DIR, sharedSkill, process.platform === 'win32' ? 'junction' : 'dir');
-result.checks.sharedSkillFallback = !!editor && inspectSkillInstall(editor, true).label === '已链接'
+result.checks.sharedSkillFallback = !!editor && inspectSkillInstall(editor, true).label === '经 .agents 覆盖'
   && inspectSkillInstall(editor, true).path === sharedSkill;
+// 旧落点不再被 inspect 报成待链接（迁移由 install --link 摘链接，这里只验证判定口径）。
+result.checks.legacyNotRequired = !!editor && !editorSkillTargets(editor).some(p => p.includes(`${path.sep}.dsh${path.sep}`));
 
 try {
   result.checks.missingPluginState = !!target && inspectHookTarget(target, true).label === '需安装插件';

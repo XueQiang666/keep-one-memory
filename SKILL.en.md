@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.123
+version: 0.0.124
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -15,6 +15,15 @@ the skill itself lives in `CHANGELOG.md`.
 > English mirror of `SKILL.md`. The `version` in `SKILL.md` frontmatter is the single source of
 > truth; this file must match it (enforced by selftest group 104). Reference docs under
 > `references/` are currently written in Chinese.
+
+## First-load check (once)
+
+- If the global layer (`~/.keep-one-memory/profile.md`) is missing, or the active host's instruction
+  file has no keep-one-memory pointer block: run `node scripts/kom.mjs setup` from this skill
+  directory (it bootstraps the body to `~/.agents/skills/keep-one-memory`, then runs
+  `install --link --hook`, idempotent). Generic installers (`npx skills add`, manual copy) only copy
+  files and never run scripts, so this step must be done once.
+- Afterwards hooks/pointers inject automatically in new sessions. Diagnose with `kom doctor`.
 
 ## When to use
 
@@ -128,7 +137,8 @@ How `<skill-dir>` is resolved: use the skill base directory injected by the host
 
 ```bash
 node <skill-dir>/scripts/kom.mjs init --global   # init global layer + pointers in editor instruction files (once)
-node <skill-dir>/scripts/kom.mjs install [--link] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors); no project layer
+node <skill-dir>/scripts/kom.mjs install [--link] [--hook] [--dry-run]  # one-command setup: preflight + global layer + pointers (--link links the skill into installed editors, --hook installs session hooks); no project layer
+npx -y github:<owner>/keep-one-memory#<tag>  # GitHub install: bootstrap to ~/.agents/skills, then install --link --hook
 node <skill-dir>/scripts/kom.mjs install --repair [--target <dir>] [--yes] [--force-own <path>] [--force-own-all] [--no-wire]  # deployment repair: converge every skill install point onto one target (dry-run by default; --yes writes)
 node <skill-dir>/scripts/kom.mjs build [--check]  # build the standard install package dist/skill (runtime deliverables + manifest only); --check verifies it still matches the repo; link/copy installs and doctor compare against it
 node <skill-dir>/scripts/kom.mjs init            # project init + registry + repo AGENTS.md pointer (existing layer reused; --dir only .keep-memory or docs/memory)

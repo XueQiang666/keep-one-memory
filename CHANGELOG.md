@@ -3,6 +3,22 @@
 技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.0.124 — 2026-12-13
+
+### 新增：npx 统一分发与 `.agents` 单写
+
+- **背景**：此前只有「克隆 / 解压 → `node <skill>/scripts/kom.mjs install --link`」一条路，换机器和推给他人成本高。社区通用的 `npx skills add` 只复制文件、不执行脚本，也不会处理本技能需要的全局层 / 指针 / 钩子。
+- **npx 引导器（`scripts/cli.mjs`）**：`npx -y github:<owner>/keep-one-memory#<tag>` 先把交付物原子复制到 `~/.agents/skills/keep-one-memory`，再从稳定副本执行 `install --link --hook`；`npx` 缓存会被回收，指针 / 钩子绝不写缓存路径。支持 `--dry-run`、`--no-hook`、任意 kom 子命令透传（如 `doctor`）。
+- **发布形态**：`package.json` 增加 `bin` / `files`；`export-release` 导出时移除 `private`（npm 从 git 安装 / 打包不再被挡）。`npm run check` 148/148；`dist/skill` 118 个交付物（新增 `scripts/cli.mjs`）。
+- **`kom setup` + 生态兼容**：`npx skills@latest add <owner>/keep-one-memory@<tag> -g -a …` 装完后在技能目录跑一次 `node scripts/kom.mjs setup`：先自举到 `~/.agents/skills`（项目级安装也不会把全局钩子指向项目目录），再 `install --link --hook`。SKILL.md 增加「首次加载自检」，agent 在缺全局层 / 指针时自行补这一步。实测：多 Agent 安装时 `skills` CLI 自己就用 `.agents/skills` 作真实目录、各宿主建链接；单 Agent 是复制到该宿主目录。
+- **`.agents` 成为 canonical 入口**：注册表新增 `canonical` / `instructionsViaAgents` / `skillsViaAgents`。`.agents` 目录不存在也按「已安装」处理，首跑由 `wire` 创建。
+- **防双写**：Kimi 内核在品牌入口之后并列加载 `~/.agents/AGENTS.md`，不再创建 `~/.kimi-code/AGENTS.md`（旧块由 `wire` 在通用块有效时摘除）；DSH / Step Code / Kimi 会扫 `~/.agents/skills`，技能只落通用根，宿主自己的 `skills/` 不再铺第二份；旧落点链接由 `install --link` 摘除，真实目录拷贝只报告不删除。
+- **死链体检**：`doctor` 与 `hook status` 把指向 `_npx` 缓存的指针 / 钩子单列「指向 npx 缓存（会被清理）」，不再混进泛化的「路径失效」。
+- **其他修复**：`wire` 的全局写锁随函数返回释放（`install --hook` 同进程接着装钩子不再撞自己的锁）；`host-write` 纯新建文件不再留空备份目录；`entryInstalled` 修正相对 / 绝对路径比较，canonical 入口在首次 `setup` 时也能写入。
+- **验证**：`npm run check` 148/148；新增自测组 **220**（npx 自举、setup 自举、双写去重、旧落点迁移、`_npx` 死链）；全量 **4381 通过 / 14 失败**，失败断言与干净 HEAD 逐条一致（G28 F-21×2 + 开关表、G50 单组 60KB、G54 F-25×2、G82 M9×6 + B45，均为存量红）。
+- **契约变更**：①技能规范落点改为 `~/.agents/skills/keep-one-memory`，`install --link` 对继承型宿主不再写宿主目录；②新增 `setup` 子命令；③`install` 新增 `--hook`；④Kimi 不再写 `~/.kimi-code/AGENTS.md`；⑤`doctor` / `hook status` 新增 npx 缓存死链文案。
+- **未做**：未发布 npm 包（只用 GitHub npx / 生态安装器）；Kimi 桌面版（Daimon 传了 `skillDirs`）仍只认品牌私有 skills 目录，需保留 README 的手工链一次例外。
+
 ## 0.0.123 — 2026-12-13
 
 ### 修复：召回与经验沉淀的系统性复盘（RC-01 – RC-12）

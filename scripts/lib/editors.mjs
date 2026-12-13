@@ -12,6 +12,11 @@ import { exists } from './io.mjs';
 // skillSub = 技能安装子目录（有值才做安装检查）；
 // hook = 可装会话钩子的宿主与 HOOK_TARGETS 条目的关联声明（R7-16 单点），
 //        由 hooks.mjs 加载期双向核验：漏改一张表从「console 匹配不上静默降级」变启动即报错。
+// canonical = 跨工具通用入口：目录不存在也视为「已安装」（npx 安装器以它为规范落点）；
+// instructionsViaAgents / skillsViaAgents = 宿主内核本身会读 ~/.agents 下的通用入口：
+//        wire 不再写它自己的指令文件、技能也不再往宿主目录铺一份（避免同一份清单/技能被加载两次）。
+//        证据：Kimi 内核 loadAgentsMdForRoots 在品牌入口后并列加载 realHome/.agents/AGENTS.md，
+//        userRoots 技能根是 ~/.agents/skills；DSH 的 skillRoots、Step Code 的自动扫描都含 .agents/skills。
 // 新增编辑器只改这张表；特殊入口仍可走 editors.json。
 export const EDITOR_REGISTRY = [
   { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md', skillSub: 'skills' },
@@ -33,11 +38,15 @@ export const EDITOR_REGISTRY = [
   { name: 'Trae', dir: '.trae', file: null, skillSub: 'skills', hook: 'trae' },
   { name: 'Trae CN', dir: '.trae-cn', file: null, skillSub: 'skills', hook: 'trae-cn' },
   // Kimi Code：数据根 ~/.kimi-code/，全局指令是 $KIMI_CODE_HOME/AGENTS.md（可选，缺了要创建）。
-  { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'kimi-code' },
+  // 内核品牌入口之后会并列加载 ~/.agents/AGENTS.md、技能根走 ~/.agents/skills——
+  // 两处都写就是同一份内容注入两次，所以指令与技能都改由通用入口承担（CLI 与桌面版一致；
+  // 桌面版 Daimon 的私有 skills 目录仍需手工链一次，见 README 例外段）。
+  { name: 'Kimi Code', dir: '.kimi-code', file: '.kimi-code/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'kimi-code', instructionsViaAgents: true, skillsViaAgents: true },
   // 妙手：规则入口固定在 ~/.catpaw/AGENTS.md；技能根随账号放在 ~/.meituan-catpaw/<scope>/skills。
   { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou', hook: 'miaoshou' },
-  // DSH：用户级技能根 ~/.dsh/skills；公共 ~/.agents/skills 由下一条通用入口单独管理。
-  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh' },
+  // DSH：用户级技能根 ~/.dsh/skills；同时扫描 ~/.agents/skills（skillRoots 第二项）。
+  // 技能只落通用根，避免同名技能被扫到两遍；指令仍写 ~/.dsh/AGENTS.md（内核不读通用指令）。
+  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh', skillsViaAgents: true },
   // 华为码道（CodeArts 桌面版）：配置根 ~/.codearts，skills-config.json 的 extraPaths 指向
   // ~/.codearts/skills。它只用 readdirSync(..., {withFileTypes:true}).filter(e => e.isDirectory())
   // 列技能目录，而 Windows junction 的 Dirent.isDirectory() 是 false——链接装进去列表里根本
@@ -50,13 +59,16 @@ export const EDITOR_REGISTRY = [
   // 另外还会扫 ~/.agents/skills 与 ~/.claude/skills。它没有文件式 hooks 配置，等价自动化只能
   // 由扩展的 tool_call / tool_result / input 事件实现，所以这里只接指针与技能。
   // junction 可用：内核 readdir 的 Dirent 对符号链接目录改用 statSync 兜底（与码道不同）。
-  { name: 'Step Code', dir: '.stepcode', file: '.stepcode/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'agent/skills' },
-  // 跨工具通用入口 ~/.agents/AGENTS.md（与上一行是两个文件，两条都要写）：
-  // Kimi 官方文档写明 generic cross-tool instructions 可放这里；内核 loadAgentsMdForRoots 在品牌入口
-  // 之后回退到 realHome/.agents/AGENTS.md 或 agents.md（只取第一个命中）。桌面版（Daimon）的
-  // brandHome 在 D:\KimiData 这类产品私有目录、每次启动被重写，通用入口才是跨版本稳的那条。
-  // 技能根同理：桌面版 userRoots 走 ~/.agents/skills，品牌目录 ~/.kimi-code/skills 它不读。
-  { name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  // 它还会自动扫描 ~/.agents/skills 与 ~/.claude/skills——技能只落通用根，
+  // 否则同一技能会从 .stepcode/agent/skills、.agents/skills、.claude/skills 被数三遍。
+  { name: 'Step Code', dir: '.stepcode', file: '.stepcode/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'agent/skills', skillsViaAgents: true },
+  // 跨工具通用入口 ~/.agents/AGENTS.md：Kimi 官方文档写明 generic cross-tool instructions 可放这里；
+  // 内核 loadAgentsMdForRoots 在品牌入口之后并列加载 realHome/.agents/AGENTS.md，再写
+  // ~/.kimi-code/AGENTS.md 就是同一段指令注入两次——Kimi 自己那份改由通用入口承担。
+  // 桌面版（Daimon）的 brandHome 在 D:\KimiData 这类产品私有目录、每次启动被重写，
+  // 通用入口才是跨版本稳的那条。技能根同理：桌面版 userRoots 走 ~/.agents/skills。
+  // canonical：npx 安装器以这里为规范落点，目录不存在也算「已安装」，首跑由 wire 创建。
+  { name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', canonical: true, instructionsViaAgents: true, skillsViaAgents: true },
 ];
 
 // 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
@@ -66,7 +78,19 @@ export const EDITOR_ENTRIES = EDITOR_REGISTRY.filter(e => e.file).map(e => ({
   dir: path.join(TOOLS_HOME, e.dir),
   file: path.join(TOOLS_HOME, e.file),
   header: e.header,
+  canonical: !!e.canonical,
+  instructionsViaAgents: !!e.instructionsViaAgents,
+  skillsViaAgents: !!e.skillsViaAgents,
 }));
+
+// 跨工具通用入口的两个规范落点：技能根与指令文件。npx 安装器、wire、部署检查共用这一份。
+export function agentsSkillTarget(toolsHome = TOOLS_HOME) {
+  return path.join(toolsHome, '.agents', 'skills', 'keep-one-memory');
+}
+
+export function agentsInstructionFile(toolsHome = TOOLS_HOME) {
+  return path.join(toolsHome, '.agents', 'AGENTS.md');
+}
 
 export function miaoshouProfiles(toolsHome = TOOLS_HOME) {
   const root = path.join(toolsHome, '.meituan-catpaw');
@@ -79,8 +103,9 @@ export function miaoshouProfiles(toolsHome = TOOLS_HOME) {
 
 // 每次调用都重新枚举动态根（妙手多账号）：调用方不得把结果缓存成模块级常量，
 // 否则账号新增/切换后不同消费者会给出不同状态（CR-010 的根因）。
+// skillsViaAgents 的宿主返回空数组：技能只落 ~/.agents/skills，宿主目录不再铺第二份。
 export function editorSkillTargets(e, toolsHome = TOOLS_HOME) {
-  if (!e.skillSub) return [];
+  if (!e.skillSub || (e.skillsViaAgents && !e.canonical)) return [];
   if (e.dynamic === 'miaoshou') {
     return miaoshouProfiles(toolsHome).map(profile => path.join(profile, e.skillSub, 'keep-one-memory'));
   }
@@ -92,7 +117,15 @@ export function editorSkillTargets(e, toolsHome = TOOLS_HOME) {
   return [path.join(dir, e.skillSub, 'keep-one-memory')];
 }
 
+// 旧版落点（宿主自己的 skills 目录）：只用于迁移清理，不再作为安装目标。
+// 早期的 DSH/Step Code/Kimi 都往这里铺过链接或拷贝，改走通用根后要能认出并摘掉。
+export function legacySkillTargets(e, toolsHome = TOOLS_HOME) {
+  if (!e.skillsViaAgents || e.canonical || !e.skillSub || e.dynamic === 'miaoshou') return [];
+  return [path.join(toolsHome, e.dir, e.skillSub, 'keep-one-memory')];
+}
+
 export function editorInstalled(e, toolsHome = TOOLS_HOME) {
+  if (e.canonical) return true;
   if (e.dynamic === 'miaoshou') {
     return exists(path.join(toolsHome, '.catpaw')) || miaoshouProfiles(toolsHome).length > 0;
   }

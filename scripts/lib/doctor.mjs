@@ -197,6 +197,15 @@ function deploymentSection(r) {
   };
   for (const row of inspectDeploymentRows()) {
     if (!row.installed) continue;
+    // 继承型宿主（DSH / Step Code / Kimi）：技能由通用入口提供，宿主目录不再铺第二份。
+    // 只报通用根的状态，避免「自己目录没有链接」被误判成未安装。
+    if (row.inherited) {
+      const st = row.targets[0];
+      if (!st) continue;
+      if (st.tone === 'ok') r.ok(`${row.name}：技能经 .agents 共享安装（${st.path}）`);
+      else if (!SILENT_LABELS.has(st.label)) r.caution(`${row.name}：通用技能目录 ${st.path} 状态：${st.label} → kom install --link`);
+      continue;
+    }
     if (!row.targets.length) {
       if (row.entry.dynamic === 'miaoshou') r.info('美团妙手：待检测账号（未发现账号级 skills 目录）');
       continue;
@@ -260,7 +269,9 @@ function pointerSection(r) {
       const expected = path.join(self, 'scripts', 'kom.mjs');
       const expectReal = realOrResolve(expected); // self 已是 realpath，解析失败时按原值比
       const actual = realOrNull(scriptPath); // 路径失效（悬空/不存在）时下面按不存在处理
-      if (!actual) {
+      if (/[\\/]_npx[\\/]/i.test(scriptPath)) {
+        r.bad(`${e.name}：指针指向 npx 缓存（${scriptPath}），缓存被回收后会断链 → 用 npx 安装器重装到 ~/.agents/skills，再 kom wire --rewrite`);
+      } else if (!actual) {
         r.bad(`${e.name}：指针块脚本路径已失效（${scriptPath}）→ 重跑 kom wire`);
       } else {
         const same = samePath(actual, expectReal);

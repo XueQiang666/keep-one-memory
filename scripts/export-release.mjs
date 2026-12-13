@@ -108,11 +108,14 @@ function transformReadme(text, lang) {
 
 // 发布仓库的 package.json 只保留使用者能跑的脚本：check / test / quality:record 指向的
 // 文件不在交付物白名单里，留着就是必然失败的入口。
+// private 必须去掉：npm 从 git 安装/打包时 private 会挡住 npx github:<owner>/<repo> 的常规流程；
+// bin / files 原样保留（npx 靠 bin 启动引导器，files 限制 npm pack 只带运行时文件）。
 function transformPackageJson(text) {
   const pkg = JSON.parse(text);
   const keep = {};
   for (const [k, v] of Object.entries(pkg.scripts || {})) if (k === 'doctor') keep[k] = v;
   pkg.scripts = keep;
+  delete pkg.private;
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 

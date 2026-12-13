@@ -116,13 +116,16 @@ function G2() {
 
   {
     // 跨工具通用入口 ~/.agents/AGENTS.md：注册表必须有这条，wire 要写得进去。
-    // 与 ~/.kimi-code/AGENTS.md 是两个文件，两条都要写（内核 brandDir 与 realHome/.agents 并列加载）
+    // Kimi 内核在品牌入口之后会并列加载 realHome/.agents/AGENTS.md——两处都写就是重复注入，
+    // 所以 Kimi Code 自己那份不再创建，只保留通用入口（instructionsViaAgents）。
     const s = sandbox();
     fs.mkdirSync(path.join(s.tools, '.agents', 'skills'), { recursive: true });
+    fs.mkdirSync(path.join(s.tools, '.kimi-code'), { recursive: true });
     kom(['init', '--global'], s);
     kom(['wire'], s);
     const md = read(path.join(s.tools, '.agents', 'AGENTS.md')) || '';
     assert('wire 写入通用 .agents/AGENTS.md 指针', md.includes('keep-one-memory:start') && md.includes('收尾要写'), md.slice(0, 200));
+    assert('继承型 Kimi 不再写第二份指针', !fs.existsSync(path.join(s.tools, '.kimi-code', 'AGENTS.md')));
     // 注册表断言（从 A1 组搬来：groups-f.mjs 已到 60KB 预警线）
     const baseSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'editors.mjs')) || '';
     assert('注册表同时登记通用 .agents 与 Kimi Code 入口',

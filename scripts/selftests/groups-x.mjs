@@ -535,9 +535,10 @@ function G136() {
     && fs.existsSync(path.join(s.tools, '.qoder', 'settings.json')) && !fs.existsSync(config), batch.out + batch.err);
 
   const linked = kom(['install', '--link'], s);
-  const skill = path.join(s.tools, '.dsh', 'skills', 'keep-one-memory');
-  assert('D4 install --link 认识 DSH 技能目录',
-    linked.code === 0 && fs.existsSync(skill) && fs.lstatSync(skill).isSymbolicLink(), linked.out + linked.err);
+  const skill = path.join(s.tools, '.agents', 'skills', 'keep-one-memory');
+  assert('D4 install --link 认识 DSH 技能目录（落通用根，不重复铺宿主目录）',
+    linked.code === 0 && fs.existsSync(skill) && fs.lstatSync(skill).isSymbolicLink()
+    && !fs.existsSync(path.join(s.tools, '.dsh', 'skills', 'keep-one-memory')), linked.out + linked.err);
 
   const probe = path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftests', 'fixtures', 'dsh-hook-probe.mjs');
   const r = spawnSync(process.execPath, [probe], {

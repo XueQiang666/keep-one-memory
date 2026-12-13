@@ -292,6 +292,10 @@ function inspectEntry(entry, cmdRe = KOM_CMD_RE) {
   // 只把脚本/可执行类引号项当路径：--note "稍后补" 这类参数不该被判死链
   const paths = quoted.filter(p => /\.(?:exe|cmd|mjs|js)$/i.test(p));
   if (!paths.length) return { state: 'unparsed', command: cmd.command };
+  // npx 缓存目录随时会被清理：装成「指向 _npx」的 hook 当下能跑、过几天静默失效。
+  // 这条与「路径不存在」分开报，给出可执行的迁移出路。
+  const volatile = paths.filter(p => /[\\/]_npx[\\/]/i.test(p));
+  if (volatile.length) return { state: 'stale', command: cmd.command, missing: volatile, volatile: true };
   const missing = paths.filter(p => !pathUsable(p));
   if (missing.length) return { state: 'stale', command: cmd.command, missing };
   return { state: 'ok', command: cmd.command };
@@ -547,7 +551,8 @@ function statusOne(t) {
     if (r.state === 'unparsed') {
       info(`— ${t.name}：SessionStart 已装但命令里解析不出脚本路径（多为手工改写）→ 重跑 kom hook install --target=${t.id}`);
     } else if (r.state === 'stale') {
-      console.log(`✗ ${t.name}：SessionStart 命令里的路径已失效（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
+      const why = r.volatile ? '指向 npx 缓存（会被清理）' : '路径已失效';
+      console.log(`✗ ${t.name}：SessionStart 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
       bad = true;
     } else {
       ok(`${t.name}：SessionStart 已装（startup，--format=${t.format}）`);
@@ -562,7 +567,8 @@ function statusOne(t) {
     if (r.state === 'unparsed') {
       info(`— ${t.name}：SessionEnd 已装但命令里解析不出脚本路径 → 重跑 kom hook install --target=${t.id}`);
     } else if (r.state === 'stale') {
-      console.log(`✗ ${t.name}：SessionEnd 命令里的路径已失效（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
+      const why = r.volatile ? '指向 npx 缓存（会被清理）' : '路径已失效';
+      console.log(`✗ ${t.name}：SessionEnd 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
       bad = true;
     } else {
       ok(`${t.name}：SessionEnd 已装（capture --hook）`);
@@ -571,31 +577,44 @@ function statusOne(t) {
   return { bad };
 }
 
+// install/uninstall 只处理「配置目录已存在」的目标：没装这个编辑器就不该凭空造一个配置根
+function installTargets(targets, args) {
+  const present = targets.filter(t => presentTargets().some(x => x.id === t.id));
+  // B21：hook 写的是真实编辑器配置（settings.json / hooks.json / config.toml），护栏与 wire 同源
+  assertEditorWriteSafe(args, 'hook install');
+  const skipped = targets.filter(t => !present.includes(t));
+  if (!present.length) {
+    warn(`未发现任何目标编辑器的配置目录（TOOLS_HOME=${TOOLS_HOME}）：${targets.map(t => t.dir).join(' / ')}`);
+    return { installed: 0, skipped };
+  }
+  const blocked = present.map(t => {
+    let problem = '';
+    try { problem = hookInstallProblem(t); } catch (e) { problem = e.message; }
+    return problem ? { target: t, problem } : null;
+  }).filter(Boolean);
+  if (targets.length === 1 && (targets[0].id === 'dsh' || targets[0].id === 'miaoshou') && blocked.length) {
+    throw userError(`钩子前置检查未通过：\n${blocked.map(x => x.problem).join('\n')}`);
+  }
+  for (const item of blocked) warn(`— ${item.target.name}：${item.problem}（跳过）`);
+  const blockedIds = new Set(blocked.map(item => item.target.id));
+  const installed = present.filter(t => !blockedIds.has(t.id));
+  for (const t of installed) installOne(t);
+  for (const t of skipped) info(`— ${t.name}：跳过（无 ${path.join(TOOLS_HOME, t.dir)}）`);
+  return { installed: installed.length, skipped: skipped.length + blocked.length };
+}
+
+// 一键安装（install --hook / npx 引导器）用：对全部已检测到的宿主装钩子，
+// 与 kom hook install 不带 --target 完全同一条路径，避免两套口径。
+export function installHooksForDetected(args = {}) {
+  return installTargets(HOOK_TARGETS, args);
+}
+
 export function cmdHook(args = {}) {
   const sub = args.positional[0] || '';
   const targets = pickTargets(args);
-  // install/uninstall 只处理「配置目录已存在」的目标：没装这个编辑器就不该凭空造一个配置根
   const present = targets.filter(t => presentTargets().some(x => x.id === t.id));
   if (sub === 'install') {
-    // B21：hook 写的是真实编辑器配置（settings.json / hooks.json / config.toml），护栏与 wire 同源
-    assertEditorWriteSafe(args, 'hook install');
-    const skipped = targets.filter(t => !present.includes(t));
-    if (!present.length) {
-      warn(`未发现任何目标编辑器的配置目录（TOOLS_HOME=${TOOLS_HOME}）：${targets.map(t => t.dir).join(' / ')}`);
-      return;
-    }
-    const blocked = present.map(t => {
-      let problem = '';
-      try { problem = hookInstallProblem(t); } catch (e) { problem = e.message; }
-      return problem ? { target: t, problem } : null;
-    }).filter(Boolean);
-    if (targets.length === 1 && (targets[0].id === 'dsh' || targets[0].id === 'miaoshou') && blocked.length) {
-      throw userError(`钩子前置检查未通过：\n${blocked.map(x => x.problem).join('\n')}`);
-    }
-    for (const item of blocked) warn(`— ${item.target.name}：${item.problem}（跳过）`);
-    const blockedIds = new Set(blocked.map(item => item.target.id));
-    for (const t of present.filter(t => !blockedIds.has(t.id))) installOne(t);
-    for (const t of skipped) info(`— ${t.name}：跳过（无 ${path.join(TOOLS_HOME, t.dir)}）`);
+    installTargets(targets, args);
     return;
   }
   if (sub === 'uninstall') {

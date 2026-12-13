@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.123
+version: 0.0.124
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -10,6 +10,14 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 让任何代码编辑器里的 AI 助手共享同一份记忆。记忆全部是**编辑器无关的 Markdown 文件**：
 全局长期记忆放在用户目录，项目记忆放在项目仓库里，换编辑器、换机器、开新会话都能接上。
 技能自身的版本与变更历史见 `CHANGELOG.md`。
+
+## 首次加载自检（只做一次）
+
+- 若全局层（`~/.keep-one-memory/profile.md`）不存在，或当前宿主的指令文件里没有 keep-one-memory 指针块：
+  先在本技能目录执行 `node scripts/kom.mjs setup`（会把本体自举到 `~/.agents/skills/keep-one-memory`，
+  再 `install --link --hook`，幂等）。通用安装器（`npx skills add` / 手工拷贝）只复制文件、不执行脚本，
+  这一步必须补上。
+- 完成后新会话由钩子 / 指针自动注入；同一台机器只需一次。诊断：`kom doctor`。
 
 ## 何时使用
 
@@ -176,7 +184,8 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 
 ```bash
 node <skill目录>/scripts/kom.mjs init --global   # 初始化全局层 + 写各编辑器指针
-node <skill目录>/scripts/kom.mjs install [--link] [--dry-run]  # 一键接入：预检 + 全局层 + 指针；--link 建技能目录链接；不建项目层
+node <skill目录>/scripts/kom.mjs install [--link] [--hook] [--dry-run]  # 一键接入：预检 + 全局层 + 指针；--link 建技能目录链接；--hook 装会话钩子；不建项目层
+npx -y github:<owner>/keep-one-memory#<tag>  # GitHub 直装：自举到 ~/.agents/skills 后执行 install --link --hook
 node <skill目录>/scripts/kom.mjs install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]  # 部署修复：把技能安装点收敛到同一目标（默认只预演，--yes 才落盘）
 node <skill目录>/scripts/kom.mjs build [--check]  # 构建标准安装包 dist/skill；--check 只校验与仓库是否一致
 node <skill目录>/scripts/kom.mjs init            # 项目初始化 + 登记 + 仓库 AGENTS.md 指针；--dir 只接受 .keep-memory 或 docs/memory

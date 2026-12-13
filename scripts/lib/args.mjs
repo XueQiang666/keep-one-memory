@@ -25,7 +25,8 @@ export function readOnlyMode() {
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
 export const CMD_SWITCHES = {
   init:    { options: ['dir'], flags: ['global', 'no-hook'] },
-  install: { options: ['target', 'force-own'], flags: ['link', 'dry-run', 'force', 'repair', 'yes', 'no-wire', 'force-own-all'] },
+  install: { options: ['target', 'force-own'], flags: ['link', 'hook', 'dry-run', 'force', 'repair', 'yes', 'no-wire', 'force-own-all'] },
+  setup:   { options: [], flags: ['dry-run', 'force', 'no-hook'] },
   wire:    { options: [], flags: ['force', 'rewrite'] },
   editors: { options: [], flags: [] },
   unwire:  { options: [], flags: ['project', 'force'] },

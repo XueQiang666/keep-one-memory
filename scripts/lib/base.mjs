@@ -10,7 +10,7 @@ import {
   SKILL_DIR, TEMPLATES, CWD, GLOBAL_HOME, KOM_HOME_EXPLICIT, KOM_DEBUG,
   keepOrCleanSandbox, TOOLS_HOME, GLOBAL_FILES, DAY_MS, PROJECT_FILES,
 } from './runtime.mjs';
-import { EDITOR_REGISTRY, EDITOR_ENTRIES, miaoshouProfiles, editorSkillTargets, editorInstalled } from './editors.mjs';
+import { EDITOR_REGISTRY, EDITOR_ENTRIES, miaoshouProfiles, editorSkillTargets, editorInstalled, legacySkillTargets, agentsSkillTarget, agentsInstructionFile } from './editors.mjs';
 import { realOrResolve } from './io.mjs';
 
 // 再导出：既有调用方仍从 base.mjs 取这些符号，拆分不动 70+ 调用方。
@@ -18,6 +18,7 @@ export {
   SKILL_DIR, TEMPLATES, CWD, GLOBAL_HOME, KOM_HOME_EXPLICIT, KOM_DEBUG,
   keepOrCleanSandbox, TOOLS_HOME, GLOBAL_FILES, DAY_MS, PROJECT_FILES,
   EDITOR_REGISTRY, EDITOR_ENTRIES, miaoshouProfiles, editorSkillTargets, editorInstalled,
+  legacySkillTargets, agentsSkillTarget, agentsInstructionFile,
 };
 export {
   readText, readForRewrite, readTextOrThrow, writeErrMsg, WRITE_EPOCH,
