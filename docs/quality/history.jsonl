@@ -97,3 +97,4 @@
 {"version":"0.0.124","date":"2026-12-13","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"分发批次：npx 引导安装、kom setup 自举与 .agents 单写；检索引擎与排序未变，冻结查询集分数未漂移"}
 {"version":"0.0.125","date":"2026-12-13","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"DSH 钩子检测与平铺合并修复；检索引擎与排序未变，冻结查询集分数未漂移"}
 {"version":"0.0.126","date":"2026-12-13","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"生命周期跳过模板占位行；检索引擎与排序未变，冻结查询集分数未漂移"}
+{"version":"0.0.127","date":"2026-12-14","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"首装自动打开控制台；检索引擎与排序未变，冻结查询集分数未漂移"}

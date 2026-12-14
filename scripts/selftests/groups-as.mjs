@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { KOM, KOM_DIR_FOR_TEST, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { shouldAutoConsole } from '../lib/args.mjs';
 
 const CLI = path.join(KOM_DIR_FOR_TEST, 'scripts', 'cli.mjs');
 
@@ -44,6 +45,7 @@ function G220() {
 
     const r = cli(['--no-hook'], s);
     assert('220 cli 退出 0', r.code === 0, r.out);
+    assert('220 非 TTY 首装不自动启控制台', !r.out.includes('正在打开控制台'), r.out.slice(-300));
     const stable = path.join(s.tools, '.agents', 'skills', 'keep-one-memory');
     assert('220 已自举到通用技能根', fs.existsSync(path.join(stable, 'scripts', 'kom.mjs')), stable);
     assert('220 自举后不带 npx 缓存路径', !stable.includes(`${path.sep}_npx${path.sep}`), stable);
@@ -107,6 +109,16 @@ function G220() {
       `# AGENTS.md\n\n<!-- keep-one-memory:start -->\n- 有 Node 时先跑一次 \`node "${npx}" recall\`\n<!-- keep-one-memory:end -->\n`);
     const doc = kom(['doctor'], s);
     assertIncludes('220 指针指向 npx 缓存被点名', doc.out, '指针指向 npx 缓存');
+  }
+
+  // ④ 首装自动启控制台的门槛：首装 + TTY 才启，其余模式一律跳过
+  {
+    assert('220 首装 TTY 自动启控制台', shouldAutoConsole({ firstInstall: true, tty: true }));
+    assert('220 非 TTY 不启控制台', !shouldAutoConsole({ firstInstall: true, tty: false }));
+    assert('220 非首装不启控制台', !shouldAutoConsole({ firstInstall: false, tty: true }));
+    assert('220 --no-console 不启控制台', !shouldAutoConsole({ firstInstall: true, tty: true, noConsole: true }));
+    assert('220 --dry-run 不启控制台', !shouldAutoConsole({ firstInstall: true, tty: true, dry: true }));
+    assert('220 只读模式不启控制台', !shouldAutoConsole({ firstInstall: true, tty: true, readOnly: true }));
   }
 }
 
