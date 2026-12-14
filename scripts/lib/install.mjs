@@ -244,7 +244,7 @@ function printLinkRows(rows, dry) {
     else if (r.state === 'would-copy') info(`${r.name}：将拷贝技能目录 → ${r.target}（--dry-run 未执行）`);
     else if (r.state === 'inherited') ok(`${r.name}：技能经通用入口提供 → ${r.target}`);
     else if (r.state === 'inherited-missing') warn(`${r.name}：通用技能目录尚未接入 → ${r.target}（先修好通用 .agents 安装点）`);
-    else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不是本仓库的接入，未覆盖——先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
+    else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不是本仓库的接入，未覆盖——可在 kom console 应用「接管旧接入」计划（改名备份后建链，不删目录），或先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
     else if (r.state === 'unavailable') warn(`${r.name}：${r.reason}`);
     else warn(`${r.name}：技能接入失败（${r.reason}）→ ${r.target}`);
   }
