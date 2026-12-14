@@ -39,6 +39,10 @@ function G220() {
     fs.mkdirSync(path.join(s.tools, '.stepcode', 'agent'), { recursive: true });
     write(path.join(s.tools, '.kimi-code', 'AGENTS.md'),
       '# AGENTS.md\n\n<!-- keep-one-memory:start -->\n- 旧入口\n<!-- keep-one-memory:end -->\n');
+    // DSH 0.3+ 内核并列读 ~/.agents/AGENTS.md：宿主那份 kom 块是同一段指令的第二份注入，
+    // wire 应摘块保内容（用户自己的行必须原样留下）。
+    write(path.join(s.tools, '.dsh', 'AGENTS.md'),
+      '# dsh 用户说明\n\n<!-- keep-one-memory:start -->\n- 旧 DSH 入口\n<!-- keep-one-memory:end -->\n- 用户自己的行\n');
     const legacy = path.join(s.tools, '.dsh', 'skills', 'keep-one-memory');
     fs.mkdirSync(path.dirname(legacy), { recursive: true });
     fs.symlinkSync(KOM_DIR_FOR_TEST, legacy, process.platform === 'win32' ? 'junction' : 'dir');
@@ -58,6 +62,9 @@ function G220() {
     assert('220 继承型 Kimi 旧指针已摘除',
       !fs.existsSync(path.join(s.tools, '.kimi-code', 'AGENTS.md'))
       || !String(read(path.join(s.tools, '.kimi-code', 'AGENTS.md')) || '').includes('keep-one-memory:start'));
+    const dshMd = read(path.join(s.tools, '.dsh', 'AGENTS.md')) || '';
+    assert('220 DSH 重复指针块已摘除', !dshMd.includes('keep-one-memory:start'), dshMd);
+    assert('220 DSH 用户自己的内容保留', dshMd.includes('用户自己的行'), dshMd);
     assert('220 旧落点链接已摘除', !fs.existsSync(legacy));
     assert('220 Step Code 不再铺宿主 skills', !fs.existsSync(path.join(s.tools, '.stepcode', 'agent', 'skills', 'keep-one-memory')));
 

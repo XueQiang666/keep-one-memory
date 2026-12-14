@@ -1008,6 +1008,11 @@ function G27() {
     assert('项目 AGENTS 含收尾要写', projectMd.includes('收尾要写') && projectMd.includes('kom log'), projectMd.slice(-200));
     assert('全局指针块含检索引导', globalMd.includes('search <关键词'), globalMd.slice(-400));
     assert('项目 AGENTS 含检索引导', projectMd.includes('kom search'), projectMd.slice(-400));
+    // 项目块瘦身：只留项目入口 + 收尾，通用操作交给全局块（DSH 0.3+ 同时加载两份）
+    const projectBlock = (projectMd.match(/<!-- keep-one-memory:start -->([\s\S]*?)<!-- keep-one-memory:end -->/) || [])[1] || '';
+    const bullets = projectBlock.split(/\r?\n/).filter(l => l.startsWith('- '));
+    assert('项目块恰好 3 行（入口 / 约定 / 收尾）', bullets.length === 3, projectBlock);
+    assert('项目块不再重复通用检索说明', !projectBlock.includes('查具体条目先检索') && !projectBlock.includes('脚本路径见本机全局指令文件'), projectBlock);
     assertIncludes('recall 末尾提示收尾要写', kom(['recall'], s).out, '收尾要写');
     assertIncludes('recall 提示 log/focus 命令', kom(['recall'], s).out, 'kom log "<摘要>" --focus');
   }

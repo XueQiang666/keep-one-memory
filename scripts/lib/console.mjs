@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 
 import {
   EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, editorInstalled, envError, editorWriteSafeProblem,
-  exists, readText, userError,
+  exists, readText, realOrNull, userError,
 } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { lockForCommand } from './lock.mjs';
@@ -105,6 +105,10 @@ function collectHostRecords(proj) {
 function hashChanges(changes) {
   return createHash('sha256').update(JSON.stringify(changes.map(c => ({
     type: c.type, target: c.target, before: c.before, after: c.after, source: c.source || null,
+    // 接管类变更的独有字段也要进哈希：备份落点或原链接变了，计划就不能按旧预演应用。
+    ...(c.backup ? { backup: c.backup } : {}),
+    ...(c.beforeLink ? { beforeLink: c.beforeLink } : {}),
+    ...(c.beforeReal ? { beforeReal: c.beforeReal } : {}),
   })))).digest('hex');
 }
 
@@ -145,6 +149,61 @@ function makePlan(host, kind, title, changes, extra = {}) {
   };
 }
 
+// 接管旧接入：目标已存在但不是本仓库的接入时，install 只会提示「先自行移走」。
+// 这里把它变成显式计划，原则只有一条——不删除用户目录：
+//   链接（含悬空）→ 只替换链接本身；真实目录 → 改名备份后建链/拷贝。
+function buildTakeoverPlan(host, source) {
+  const label = host.skill.label;
+  const target = host.skill.path;
+  const mode = skillMode(host.entry);
+  if (label === '非自有目录') {
+    // 备份名由目标 + 目录身份派生：同一次预演与重扫得到同一个名字，计划哈希才稳定；
+    // 用户目录内容一变（身份变），计划自然失效，要求重新预演。
+    const identity = pathIdentity(target) || '';
+    const backup = `${target}.kom-backup-${createHash('sha1').update(`${target}:${identity}`).digest('hex').slice(0, 8)}`;
+    const changes = [
+      {
+        type: 'dir-move', target, backup, beforeStat: identity || null,
+        before: '真实目录（非本仓库接入）', after: `改名备份 → ${backup}`,
+      },
+      mode === 'copy'
+        ? { type: 'dir-copy', target, source, before: '（已移走）', after: `+ keep-one-memory 真实目录拷贝 ← ${source}` }
+        : { type: 'link-create', target, source, before: '（已移走）', after: `+ keep-one-memory → ${source}` },
+    ];
+    return makePlan(host, 'skill-takeover', '接管旧目录：改名备份后改为标准接入', changes, {
+      checks: [
+        '旧目录只改名，不删除、不复制内容',
+        '应用前核对目录身份与计划哈希，目录被替换就拒绝',
+        `备份与目标同目录（rename）：${backup}`,
+        '应用后复核链接 / 拷贝与标准源一致',
+      ],
+      rollback: '删除本计划新建的链接或拷贝，再把备份目录原名移回；用户原目录内容保持不变。',
+    });
+  }
+  if (label === '指向其他目录' || label === '链接失效') {
+    const beforeLink = (() => { try { return fs.readlinkSync(target); } catch { return ''; } })();
+    const beforeReal = realOrNull(target);
+    const changes = [{
+      type: 'link-repoint', target, source, beforeStat: null,
+      beforeLink, beforeReal,
+      before: `链接 → ${beforeReal || beforeLink || '（不可解析）'}`,
+      after: `链接 → ${source}`,
+    }];
+    return makePlan(host, 'skill-takeover', label === '链接失效' ? '接管失效链接：重建到标准安装' : '重定向链接：改为指向标准安装', changes, {
+      checks: [
+        '只替换链接本身，不触碰原指向目录的内容',
+        '应用前核对原链接目标，链接被别人改过就拒绝',
+        '应用后复核准入源与标准安装一致',
+      ],
+      rollback: `重建原链接 → ${beforeReal || beforeLink || '（原链接）'}；目标目录内容不受影响。`,
+    });
+  }
+  // 文件占用 / 无法校验：不生成写操作，只给一张需人工处理的指引卡。
+  return makePlan(host, 'skill-takeover', '接管旧接入（需要人工处理）', [], {
+    blocked: `${label}：${host.skill.detail}。控制台不会删除或覆盖该路径，请先手动移走 / 清理后重新扫描。`,
+  });
+}
+
 function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) {
   const plans = [];
   // 安装源单点：dist/skill（标准安装包）优先，未构建/已过期时退回仓库整目录。
@@ -178,6 +237,9 @@ function buildRepairPlans(records = collectHostRecords(), args = { flags: {} }) 
       plans.push(makePlan(host, 'skill-link', '建立 keep-one-memory 技能链接', changes, {
         blocked: p.blocked || p.safetyProblem || '',
       }));
+    } else if (host.entry.skillSub && !host.entry.dynamic
+      && ['非自有目录', '指向其他目录', '链接失效', '路径被文件占用', '无法校验'].includes(host.skill.label)) {
+      plans.push(buildTakeoverPlan(host, source));
     }
     if (host.entry.file && (host.pointer.tone === 'warn' || host.pointer.tone === 'bad')) {
       try {
@@ -248,7 +310,19 @@ function publicPlan(plan) {
     changes: plan.changes.map(c => ({
       type: c.type,
       target: c.target,
-      diff: c.type === 'dir-copy'
+      diff: c.type === 'link-repoint'
+        ? [
+          { type: 'ctx', text: `target: ${c.target}` },
+          { type: 'del', text: `- 链接 → ${c.beforeReal || c.beforeLink || '（不可解析）'}` },
+          { type: 'add', text: `+ 链接 → ${c.source}` },
+        ]
+        : c.type === 'dir-move'
+          ? [
+            { type: 'ctx', text: `target: ${c.target}` },
+            { type: 'del', text: '- 原目录整树（改名为备份，不删除）' },
+            { type: 'add', text: `+ 备份位置：${c.backup}` },
+          ]
+          : c.type === 'dir-copy'
         ? [
           { type: 'ctx', text: `target: ${c.target}` },
           { type: 'add', text: `+ keep-one-memory 真实目录拷贝 ← ${c.source || SKILL_DIR}（SKILL.md / config.defaults.json / scripts / references / templates）` },
@@ -339,11 +413,15 @@ export function applyConsolePlans(previews, opts = {}) {
       if (plan.hash !== preview.hash) throw hostConflict(409, `计划内容已变化，请重新预演：${plan.id}`);
       if (plan.blocked) throw userError(plan.blocked);
       if (!plan.changes.length) throw userError(`计划没有可应用变更：${plan.id}`);
+      // 同一计划内的目标可以出现多次（接管 = 先移走旧目录、再在原路径建链/拷贝），
+      // 冲突检测只拦「不同计划写同一目标」。
+      const withinPlan = new Set();
       for (const c of plan.changes) {
         const key = norm(c.target);
         if (targets.has(key)) throw userError(`多个计划写入同一目标，已拒绝：${c.target}`);
-        targets.add(key);
+        withinPlan.add(key);
       }
+      for (const key of withinPlan) targets.add(key);
       selected.push(plan);
     }
     const changes = selected.flatMap(p => p.changes);

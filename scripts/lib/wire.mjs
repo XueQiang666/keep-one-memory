@@ -463,12 +463,10 @@ export function wireProjectAgents(root, memDir) {
   const lines = [
     `- 项目记忆（开工先读）：\`${rel}/INDEX.md\`（定位 / 常用命令 / 术语）与 \`${rel}/open-loops.md\`（进度接力棒，接着上次干）。`,
     `- 本项目约定见 \`${rel}/conventions.md\`；历史决策见 \`${rel}/decisions.md\`。`,
-    // 项目块也写检索引导：它是随 git 走、跨机器生效的那一份，不依赖本机是否装了钩子。
-    `- 查具体条目先检索：\`kom search <关键词…>\`（条目级、带 id；跨层含日志与归档），比盲读文件快。`,
-    // 项目块同样要写「收尾」：只在开场读、收尾不写，接力棒与日志会停在旧水位（用户反馈的断链点）。
-    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：用 \`kom log "<摘要>" --focus "<下一步>"\`（或 \`kom focus "<焦点>"\`）更新 \`${rel}/open-loops.md\` 与当日 \`${rel}/log/\`；不写等于下次会话从旧水位开始。`,
-    // 项目块随 git 走、跨机器共享，不写本机绝对路径；指向全局指针块里已写好的脚本路径（审计 D7）
-    `- kom 脚本路径见本机全局指令文件（如 ~/.claude/CLAUDE.md）的 keep-one-memory 块；没有 Node 或找不到脚本时，直接读上述 Markdown 记忆即可，不阻塞。`,
+    // 通用操作（recall / search / log 的完整用法、脚本路径）由全局指令块承担。
+    // 项目块只留「项目入口 + 收尾」：同时加载全局与项目指令的宿主（DSH 0.3+）不会把同一段注入两次；
+    // 项目文件随 git 走，对没读全局的宿主仍有入口与收尾提醒。
+    `- 收尾要写（任务完成 / 会话将结束）：\`kom log "<摘要>" --focus "<下一步>"\`（或 \`kom focus "<焦点>"\`）更新 \`${rel}/open-loops.md\` 与当日 \`${rel}/log/\`；检索用 \`kom search\`，脚本路径见本机全局指令块。`,
   ];
   const file = path.join(root, 'AGENTS.md');
   const st = upsertBlock(file, lines, '# AGENTS.md');

@@ -45,8 +45,10 @@ export const EDITOR_REGISTRY = [
   // 妙手：规则入口固定在 ~/.catpaw/AGENTS.md；技能根随账号放在 ~/.meituan-catpaw/<scope>/skills。
   { name: '美团妙手', id: 'miaoshou', dir: '.catpaw', file: '.catpaw/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'miaoshou', hook: 'miaoshou' },
   // DSH：用户级技能根 ~/.dsh/skills；同时扫描 ~/.agents/skills（skillRoots 第二项）。
-  // 技能只落通用根，避免同名技能被扫到两遍；指令仍写 ~/.dsh/AGENTS.md（内核不读通用指令）。
-  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh', skillsViaAgents: true },
+  // 0.3.0-rc.1 起指令加载也并列读 ~/.agents/AGENTS.md（注入源会列出 ~/.dsh/AGENTS.md、
+  // ~/.agents/AGENTS.md 与项目 AGENTS.md 三处）；再写宿主那份就是同一块指令注入两次，
+  // 所以指令与技能都只由通用入口承担，宿主遗留块由 wire 摘除。
+  { name: 'DSH', dir: '.dsh', file: '.dsh/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillRoots: ['.dsh/skills', '.agents/skills'], hook: 'dsh', instructionsViaAgents: true, skillsViaAgents: true },
   // 华为码道（CodeArts 桌面版）：配置根 ~/.codearts，skills-config.json 的 extraPaths 指向
   // ~/.codearts/skills。它只用 readdirSync(..., {withFileTypes:true}).filter(e => e.isDirectory())
   // 列技能目录，而 Windows junction 的 Dirent.isDirectory() 是 false——链接装进去列表里根本
