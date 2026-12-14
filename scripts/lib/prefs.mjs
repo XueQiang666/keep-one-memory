@@ -41,6 +41,7 @@ const PREF_APPROVALS_LEGACY = () => path.join(GLOBAL_HOME, 'local', 'pref-approv
 const PREF_APPROVALS_MIGRATED = () => path.join(GLOBAL_HOME, 'local', 'pref-approvals.migrated');
 const PREF_BASELINE_FILE = () => path.join(GLOBAL_HOME, 'pref-baseline.json');
 
+// 与 console.mjs 的 hostId 同名不同义：这里是 hostname:user（偏好审批归属）。
 function hostId() {
   return `${os.hostname()}:${os.userInfo().username}`;
 }

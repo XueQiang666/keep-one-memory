@@ -23,8 +23,12 @@ export function appendBootRecord(record) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, `${JSON.stringify(record)}\n`, 'utf8');
-    pruneBootLog();
-  } catch { /* 账本失败不阻塞开场 */ }
+  } catch (e) {
+    // 真实写失败留一行 stderr（O-09）；读坏／坏行仍静默。开场本身不因此阻塞。
+    console.error(`! 开场账本写入失败（${e?.code || e?.message || 'write'}）：${file}`);
+    return;
+  }
+  pruneBootLog();
 }
 
 export function readBootRecords() {
@@ -78,5 +82,7 @@ export function pruneBootLog() {
   }
   try {
     fs.writeFileSync(file, kept.slice(from).map(line => `${line}\n`).join(''), 'utf8');
-  } catch { /* 重写失败不影响已追加记录 */ }
+  } catch (e) { /* 重写失败不影响已追加记录，但留一行 stderr（O-09） */
+    console.error(`! 开场账本裁剪写入失败（${e?.code || e?.message || 'write'}）：${file}`);
+  }
 }

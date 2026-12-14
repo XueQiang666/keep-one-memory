@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.126
+version: 0.0.127
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -210,8 +210,8 @@ node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  #
 node <skill目录>/scripts/kom.mjs drift [<文档>] [--anchors]    # 卡片勾选态 vs git 提交对账；--anchors 检查决策锚点
 node <skill目录>/scripts/kom.mjs harvest [--days <N>]  # 采集既有指令文件 + git 近史为记忆种子
 node <skill目录>/scripts/kom.mjs capture [--drop [日期]]  # 收尾兜底：今天动过的痕迹落 local/pending（不入库）
-node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：R@5/MRR@5，负例占比 <20% 直接失败
-node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # 候选膨胀压测：候选数与 BM25 尾部降级
+node <skill目录>/scripts/kom.mjs bench --from <语料.jsonl> [--with <目录>] [--json]  # 召回评测：R@5/MRR@5，负例占比 <20% 直接失败（仅开发仓可用，不随安装包）
+node <skill目录>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # 候选膨胀压测：候选数与 BM25 尾部降级（仅开发仓可用，不随安装包）
 node <skill目录>/scripts/kom.mjs doctor [--team|--fix-credentials|--hooks|--fix]   # 体检；--team 团队卫生；--hooks 宿主开场矩阵（配置/回执/项目层命中）；--fix 按白名单修复部署（repair + wire，默认只预演，--yes 才落盘）；--fix-credentials 脱敏存量 remote（只读拒收）
 node <skill目录>/scripts/kom.mjs merge [--json]    # 记忆层冲突报告（只读）：并列新增/同键改写/条目重叠/一方删除 + owners 归属
 node <skill目录>/scripts/kom.mjs sync [--json]    # 全局层同步体检（只读）：未提交/领先落后（不 fetch）、个人层是否入库、.gitignore 覆盖 local/ 与 run/、云盘冲突副本

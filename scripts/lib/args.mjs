@@ -21,6 +21,12 @@ export function readOnlyMode() {
   return process.env.KOM_READ_ONLY === '1';
 }
 
+// 首装自动启控制台的门槛：只有首次自举 + 交互终端才启；预演、只读、--no-console 一律不启。
+// 非 TTY（CI、脚本、管道）必须跳开，否则 npx 安装会挂在控制台进程上不返回。
+export function shouldAutoConsole({ firstInstall, dry = false, readOnly = false, noConsole = false, tty = false } = {}) {
+  return !!firstInstall && !dry && !readOnly && !noConsole && !!tty;
+}
+
 // 开关适用性按命令校验：parseArgs 只拒未知开关，而功能类开关指错了命令
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
 export const CMD_SWITCHES = {

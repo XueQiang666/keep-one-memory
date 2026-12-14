@@ -24,8 +24,9 @@ npx -y github:XueQiang666/keep-one-memory#<tag>
 它会先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存
 随时会被清理，指针与钩子写进缓存路径就会几天后静默失效），再从这份稳定副本执行
 `install --link --hook`：初始化全局层、向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能、
-并给它们装 SessionStart / SessionEnd 钩子。常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）；
-`npx -y github:XueQiang666/keep-one-memory#<tag> doctor` 可把任意 kom 子命令转交给稳定副本。
+并给它们装 SessionStart / SessionEnd 钩子。常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、
+`--no-console`（首装后不自动打开控制台）；**首次安装且终端可交互时，装完会自动拉起 `kom console`**
+（Ctrl+C 停止，不驻留后台）。`npx -y github:XueQiang666/keep-one-memory#<tag> doctor` 可把任意 kom 子命令转交给稳定副本。
 版本用 tag 或 commit 钉死（默认分支会漂移）。装完多数宿主需重启（启动时快照 hooks 配置）。
 
 也可以走 Agent Skills 生态的通用安装器（`npx skills`，要求 Node ≥ 22.20）：

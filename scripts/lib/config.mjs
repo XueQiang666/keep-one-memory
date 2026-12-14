@@ -17,6 +17,10 @@ import { SKILL_DIR, envError, info, invariantError, isDegradable, nowStamp, ok, 
 import { lockForCommand } from './lock.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
+import { faultPoint } from './io.mjs';
+
+// O-01 导入守卫：入口按需加载时，启动路径不应加载本模块（io.faultPoint 双闸，生产环境完全惰性）
+faultPoint('import:config');
 
 export const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
 export const PROJECT_CONFIG_NAME = 'config.json';

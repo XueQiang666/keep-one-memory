@@ -7,14 +7,29 @@ export function readJsonlLines(file) {
   return raw ? raw.split(/\r?\n/).filter(line => line.trim()) : [];
 }
 
+// 写失败打标：旁证账本层据此把「真实写失败」与「读坏／跳过」分开——
+// 只有前者留 stderr（O-09），后者保持静默（如 B10 的账本路径被目录占位）。
+function markLedgerWrite(e) {
+  if (e && typeof e === 'object') e.komLedgerWrite = true;
+  return e;
+}
+
 export function writeJsonlLines(file, lines) {
-  writeText(file, lines.length ? `${lines.join('\n')}\n` : '');
+  try {
+    writeText(file, lines.length ? `${lines.join('\n')}\n` : '');
+  } catch (e) {
+    throw markLedgerWrite(e);
+  }
 }
 
 export function updateJsonl(file, update) {
   const prev = readForRewrite(file) || '';
   const next = update(prev);
-  writeText(file, next);
+  try {
+    writeText(file, next);
+  } catch (e) {
+    throw markLedgerWrite(e);
+  }
   return next;
 }
 

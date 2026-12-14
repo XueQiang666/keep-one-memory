@@ -7,10 +7,11 @@
 // 再 spawn 稳定副本自己的 scripts/kom.mjs；后面的指针 / 链接 / 钩子全部以稳定路径为准。
 //
 // 用法：
-//   npx -y github:owner/keep-one-memory#v0.0.126            # 默认：安装（--link --hook）
-//   npx -y github:owner/keep-one-memory#v0.0.126 --dry-run  # 只预演
-//   npx -y github:owner/keep-one-memory#v0.0.126 --no-hook  # 不装会话钩子
-//   npx -y github:owner/keep-one-memory#v0.0.126 doctor     # 自举后转交任意 kom 子命令
+//   npx -y github:owner/keep-one-memory#v0.0.127                    # 默认：安装（--link --hook）
+//   npx -y github:owner/keep-one-memory#v0.0.127 --dry-run          # 只预演
+//   npx -y github:owner/keep-one-memory#v0.0.127 --no-hook          # 不装会话钩子
+//   npx -y github:owner/keep-one-memory#v0.0.127 --no-console       # 首装后不自动打开控制台
+//   npx -y github:owner/keep-one-memory#v0.0.127 doctor             # 自举后转交任意 kom 子命令
 //
 // 环境变量：
 //   KOM_SKILL_HOME  覆盖稳定落点（默认 <TOOLS_HOME>/.agents/skills/keep-one-memory；测试用）
@@ -22,6 +23,7 @@ import { spawnSync } from 'node:child_process';
 
 import { SKILL_DIR, TOOLS_HOME, agentsSkillTarget, realOrResolve } from './lib/base.mjs';
 import { copyDeliverablesAtomically } from './lib/deliverable.mjs';
+import { shouldAutoConsole } from './lib/args.mjs';
 
 const argv = process.argv.slice(2);
 
@@ -38,6 +40,7 @@ function help() {
                                                 （--link 技能接入 + --hook 会话钩子 + 全局指针）
   npx -y github:XueQiang666/<repo>#<tag> --dry-run  只预演，不写盘
   npx -y github:XueQiang666/<repo>#<tag> --no-hook  不装会话钩子
+  npx -y github:XueQiang666/<repo>#<tag> --no-console  首装后不自动打开控制台
   npx -y github:XueQiang666/<repo>#<tag> <命令…>    自举后转交任意 kom 子命令（如 doctor / recall）
 环境变量：KOM_HOME（记忆层）/ KOM_TOOLS_HOME（编辑器配置根）/ KOM_SKILL_HOME（稳定落点）`);
 }
@@ -60,16 +63,18 @@ const firstPositional = argv.find(a => !a.startsWith('-'));
 const passthroughMode = !!firstPositional && firstPositional !== 'install';
 
 // 允许的开关：其余一律拒绝，避免 --no-hok 这类拼错被静默忽略。
-const ALLOWED = new Set(['--dry-run', '--force', '--no-hook']);
+const ALLOWED = new Set(['--dry-run', '--force', '--no-hook', '--no-console']);
 const installArgs = [];
 const unknown = [];
 let noHook = false;
+let noConsole = false;
 let dry = false;
 if (!passthroughMode) {
   for (const a of argv) {
     if (a.startsWith('--')) {
       if (!ALLOWED.has(a)) { unknown.push(a); continue; }
       if (a === '--no-hook') noHook = true;
+      else if (a === '--no-console') noConsole = true;
       else if (a === '--dry-run') dry = true;
       else installArgs.push(a);
     } else if (a !== 'install') {
@@ -78,12 +83,14 @@ if (!passthroughMode) {
   }
 }
 if (unknown.length) {
-  console.error(`✗ 未知参数 ${unknown.join(' ')}；支持：--dry-run --force --no-hook（其余请直接给 kom 子命令）`);
+  console.error(`✗ 未知参数 ${unknown.join(' ')}；支持：--dry-run --force --no-hook --no-console（其余请直接给 kom 子命令）`);
   process.exit(1);
 }
 
 const alreadyStable = realOrResolve(SKILL_DIR) === realOrResolve(stable);
 const readOnly = process.env.KOM_READ_ONLY === '1';
+// 首装判据要在自举前取：npx 每次都在缓存目录里跑，alreadyStable 恒为 false，不能用来判断“首次”。
+const firstInstall = !dry && !readOnly && !fs.existsSync(path.join(stable, 'scripts', 'kom.mjs'));
 if (!alreadyStable && !dry && !readOnly) {
   try {
     copyDeliverablesAtomically(SKILL_DIR, stable);
@@ -121,5 +128,17 @@ const r = spawnSync(process.execPath, [kom, ...childArgs], {
 if (r.error) {
   console.error(`✗ 执行稳定副本失败：${r.error.message}`);
   process.exit(1);
+}
+
+// 首装收尾：终端可交互时直接把控制台拉起来（装完就能看宿主状态与变更计划）。
+// 只在安装成功、首次自举、TTY 下触发；控制台是前台进程，Ctrl+C 停止，不驻留后台。
+const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+if (!passthroughMode && r.status === 0 && shouldAutoConsole({ firstInstall, dry, readOnly, noConsole, tty })) {
+  console.log('# 首次安装完成：正在打开控制台（Ctrl+C 停止；以后用 kom console 单独启动）');
+  spawnSync(process.execPath, [kom, 'console'], {
+    cwd: process.cwd(),
+    stdio: 'inherit',
+    env: { ...process.env, KOM_BOOTSTRAPPED: '1' },
+  });
 }
 process.exit(r.status == null ? 1 : r.status);

@@ -38,6 +38,10 @@ function recordHealth(proj, ledger, kind, code = '') {
   } catch { /* 健康账失败不递归上报 */ }
 }
 
+function reportLedgerWriteFailure(ledger, e) {
+  console.error(`! 旁证账本写入失败（${ledger}，${e?.code || e?.message || 'write'}）：本轮不记`);
+}
+
 export function observeLedgerWrite(proj, ledger, fn) {
   let completed = false;
   try {
@@ -46,12 +50,17 @@ export function observeLedgerWrite(proj, ledger, fn) {
       return fn();
     }, {
       onSkip: () => recordHealth(proj, ledger, 'skip'),
-      onError: e => recordHealth(proj, ledger, 'write-fail', String(e?.code || 'lock')),
+      onError: e => {
+        recordHealth(proj, ledger, 'write-fail', String(e?.code || 'lock'));
+        reportLedgerWriteFailure(ledger, e);
+      },
     });
     if (completed) recordHealth(proj, ledger, 'ok');
     return value;
   } catch (e) {
     recordHealth(proj, ledger, 'write-fail', String(e?.code || 'write'));
+    // 只有真实写失败打 stderr；读坏（如账本路径不可读）仍静默（O-09）。
+    if (e?.komLedgerWrite) reportLedgerWriteFailure(ledger, e);
     throw e;
   }
 }

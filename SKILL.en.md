@@ -1,7 +1,7 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.126
+version: 0.0.127
 metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 ---
 
@@ -163,8 +163,8 @@ node <skill-dir>/scripts/kom.mjs release <version> [--doc <authoritative-doc>]  
 node <skill-dir>/scripts/kom.mjs drift [<doc>] [--anchors]    # card checkboxes vs git commits; --anchors checks decision anchors (missing / stale / touched later)
 node <skill-dir>/scripts/kom.mjs harvest [--days <N>]  # collect instruction files + recent git history as memory seeds
 node <skill-dir>/scripts/kom.mjs capture [--drop [date]]  # end-of-session fallback: today's traces into local/pending (not committed); --drop removes
-node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails
-node <skill-dir>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 candidate-bloat benchmark: strict AND vs option A candidate counts and BM25 tail degradation (A hitting the cap is the kill criterion)
+node <skill-dir>/scripts/kom.mjs bench --from <corpus.jsonl> [--with <dir>] [--json]  # recall eval: R@5/MRR@5 in a sandbox; negative ratio <20% fails (dev checkout only; not shipped)
+node <skill-dir>/scripts/kom.mjs bench --bloat <docs…> [--rounds N] [--json]  # P6 candidate-bloat benchmark: strict AND vs option A candidate counts and BM25 tail degradation (A hitting the cap is the kill criterion; dev checkout only, not shipped)
 node <skill-dir>/scripts/kom.mjs doctor [--team|--fix-credentials|--hooks|--fix]   # deployment + health check; --team = team hygiene only; --hooks = host boot matrix (config/receipt/project-layer hit); --fix repairs deployment on a whitelist (repair + wire; dry-run by default, --yes writes); --fix-credentials sanitizes stored remotes (rejected in read-only mode)
 node <skill-dir>/scripts/kom.mjs merge [--json]    # memory-layer conflict report (read-only, never auto-merges): append / rewrite / overlap / deletion + owners
 node <skill-dir>/scripts/kom.mjs sync [--json]    # global-layer sync check (read-only, writes nothing): uncommitted / ahead-behind (no fetch), whether the personal layer and host state are tracked, whether .gitignore covers local/ and run/, cloud conflict copies; exits 1 on blocking findings

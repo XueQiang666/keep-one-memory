@@ -408,12 +408,6 @@ export function monthlyHasDay(prev, raw) {
   return !!body && prev.includes(body);
 }
 
-// 标记行是否整行存在（行首严格匹配）：用于识别「有标记但正文缺失」的可疑半状态。
-export function hasMarkerLine(prev, marker) {
-  if (!prev) return false;
-  return prev.split(/\r?\n/).some(l => l.trim() === marker);
-}
-
 // 日志双阈值：① 单日超 16KB → 完成分区旧条目转存 log/archive/；
 // ② 单日 >90 天或日报总量 >512KB → 按月合并（字节触发只选 30 天以上，近期日报永不合并）。
 // 逐行原文保留 = search 命中集不变（行号随位置漂移属预期）；recall/status 的 logSortKey

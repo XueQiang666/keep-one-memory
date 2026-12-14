@@ -35,6 +35,10 @@ import { formatHealthIssues, readHealth } from './health.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
+import { faultPoint } from './io.mjs';
+
+// O-01 导入守卫：入口按需加载时，启动路径不应加载本模块
+faultPoint('import:recall');
 
 // ---------- recall ----------
 

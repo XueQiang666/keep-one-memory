@@ -160,7 +160,7 @@ export function usage() {
                              手工 capture 也可用 --entry 标注来源）
                              写 local/pending/<date>.json（不进 MEMVER/不入 git）；同日重跑幂等
                              --drop 删除当日证据（默认今天）；不自动生成日志内容
-  kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]
+  kom bench --from <语料.jsonl> [--with <目录>] [--json] [--verbose]   （仅开发仓可用：安装包不含 bench.mjs）
                              召回评测（P0-2）：语料装载到临时沙箱（不碰真实记忆层），
                              逐题调检索算 R@5 / MRR@5 / negFp，一次运行落一行 metrics（cmd=bench）
                              --with 用外部 decisions.md / glossary.md 覆盖沙箱内容文件
@@ -179,7 +179,7 @@ export function usage() {
                              纯内存夹具，不建沙箱、不碰真实记忆层；输出首末档斜率判定
                              条目超限（cross.pairwiseMaxEntries）时的降级计数在
                              status --cross / tidy --global 输出里，不在这里
-  kom bench --bloat <docs[,docs…]> [--rounds 1..20] [--json]
+  kom bench --bloat <docs[,docs…]> [--rounds 1..20] [--json]   （仅开发仓可用：安装包不含 bloat.mjs）
                              候选膨胀压测（P6，方案 A 前置）：一日志一文档、每文档 1 条含高频词，
                              n=3/n=4 查询对照 严格AND vs A(minCov=ceil(n/2)) 的候选数、膨胀倍数、
                              BM25_MAX_DOCS=200 尾部降级触发与冷/热读耗时；A 任一档撞降级即出局判据
