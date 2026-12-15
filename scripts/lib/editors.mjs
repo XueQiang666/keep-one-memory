@@ -64,6 +64,16 @@ export const EDITOR_REGISTRY = [
   // 它还会自动扫描 ~/.agents/skills 与 ~/.claude/skills——技能只落通用根，
   // 否则同一技能会从 .stepcode/agent/skills、.agents/skills、.claude/skills 被数三遍。
   { name: 'Step Code', dir: '.stepcode', file: '.stepcode/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'agent/skills', skillsViaAgents: true },
+  // PI 家族：pi agent（CLI）与 PI-Desktop 共用 agent 根 ~/.pi/agent，全局指令都是
+  // ~/.pi/agent/AGENTS.md。PI-Desktop 侧已按安装包核对：agent-runtime 只读这一处全局入口，
+  // 再叠项目链路 AGENTS.override.md → AGENTS.md → CLAUDE.md → .claude/CLAUDE.md（各 32KB 截断）。
+  // 它不读 ~/.agents/AGENTS.md，所以这条不能声明 instructionsViaAgents——通用入口在这里不生效，
+  // 指针必须写进宿主自己的入口文件。
+  // 技能：PI-Desktop 的扫描根是 ~/.claude/skills、<项目>/.claude/skills、~/.agents/skills、
+  // <项目>/.agents/skills（安装包 scanExternalSkills），通用根已覆盖，技能只落通用根。
+  // 检测：pi CLI 配置根 ~/.pi，桌面版数据根 ~/.pi-desktop（首启才建）——两个都算已安装，
+  // 否则只装桌面版的机器永远不写指针。没有文件式钩子（只有插件生命周期回调），不装 hook。
+  { name: 'PI Agent / PI-Desktop', dir: '.pi', altDirs: ['.pi-desktop'], file: '.pi/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillsViaAgents: true },
   // 跨工具通用入口 ~/.agents/AGENTS.md：Kimi 官方文档写明 generic cross-tool instructions 可放这里；
   // 内核 loadAgentsMdForRoots 在品牌入口之后并列加载 realHome/.agents/AGENTS.md，再写
   // ~/.kimi-code/AGENTS.md 就是同一段指令注入两次——Kimi 自己那份改由通用入口承担。
@@ -126,10 +136,25 @@ export function legacySkillTargets(e, toolsHome = TOOLS_HOME) {
   return [path.join(toolsHome, e.dir, e.skillSub, 'keep-one-memory')];
 }
 
+// 宿主的全部检测目录（主目录 + altDirs）：同一宿主的两条安装形态（pi CLI 的 ~/.pi
+// 与桌面版数据根 ~/.pi-desktop）都要算「已安装」，只认主目录会漏。
+export function editorDirs(e, toolsHome = TOOLS_HOME) {
+  return [e.dir, ...(Array.isArray(e.altDirs) ? e.altDirs : [])]
+    .filter(Boolean)
+    .map(dir => (path.isAbsolute(dir) ? dir : path.join(toolsHome, dir)));
+}
+
+// 展示与取键用的主目录：优先取真实存在的那个（控制台卡片、差异预演都要指向在盘的那条），
+// 都不存在时退回注册表主目录。与 editorDirs 一样每次重算，不做模块级缓存。
+export function editorPrimaryDir(e, toolsHome = TOOLS_HOME) {
+  const dirs = editorDirs(e, toolsHome);
+  return dirs.find(dir => exists(dir)) || dirs[0] || '';
+}
+
 export function editorInstalled(e, toolsHome = TOOLS_HOME) {
   if (e.canonical) return true;
   if (e.dynamic === 'miaoshou') {
     return exists(path.join(toolsHome, '.catpaw')) || miaoshouProfiles(toolsHome).length > 0;
   }
-  return exists(path.isAbsolute(e.dir) ? e.dir : path.join(toolsHome, e.dir));
+  return editorDirs(e, toolsHome).some(dir => exists(dir));
 }

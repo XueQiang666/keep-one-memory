@@ -75,6 +75,7 @@ git clone https://github.com/XueQiang666/keep-one-memory.git   # 也可换成你
 或直接把本目录放进编辑器或宿主的技能目录，目录名建议 `keep-one-memory`：
 
 ```text
+# PI Agent / PI-Desktop 也读这一行（桌面版另扫 ~/.claude/skills）
 ~/.agents/skills/keep-one-memory      # 跨工具通用入口（npx 安装器的规范落点）
 ~/.claude/skills/keep-one-memory      # Claude Code
 ~/.zcode/skills/keep-one-memory       # ZCode
@@ -119,6 +120,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | DSH | 通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件，仅 SessionStart（只读模式运行） |
 | 华为码道（CodeArts 桌面版） | 只认真实目录：走目录拷贝安装，不写全局指针 |
 | Step Code | 读 `~/.stepcode/agent/AGENTS.md`，复用 `~/.agents/skills`；无文件式 hooks |
+| PI Agent / PI-Desktop | pi CLI 与桌面版共用 `~/.pi/agent/AGENTS.md`（桌面版不读 `~/.agents/AGENTS.md`），复用 `~/.agents/skills`；无文件式钩子 |
 | 美团妙手 | `~/.catpaw/AGENTS.md` + 各登录账号技能链接；App Extension 注入 `chat.before` |
 | Kimi 桌面版 | 技能根在产品私有路径，需手工 junction 且新开会话生效 |
 

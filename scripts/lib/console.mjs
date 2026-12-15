@@ -5,7 +5,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 import {
-  EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, editorInstalled, envError, editorWriteSafeProblem,
+  EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, editorInstalled, editorPrimaryDir, envError, editorWriteSafeProblem,
   exists, readText, realOrNull, userError,
 } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
@@ -59,7 +59,7 @@ function collectHostRecords(proj) {
   for (const e of EDITOR_REGISTRY) {
     add({
       name: e.name,
-      dir: path.join(TOOLS_HOME, e.dir),
+      dir: editorPrimaryDir(e),
       file: e.file ? path.join(TOOLS_HOME, e.file) : null,
       header: e.header,
       skillSub: e.skillSub || null,

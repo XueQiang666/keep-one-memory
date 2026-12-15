@@ -3,6 +3,19 @@
 技能版本以 `SKILL.md` frontmatter 的 `metadata.version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
 
+## 0.1.1 — 2026-12-15
+
+### 新增：接入 PI Agent / PI-Desktop（共用 `~/.pi/agent` 全局入口）
+
+- **背景**：pi agent（CLI）与 PI-Desktop 共用 agent 根 `~/.pi/agent`，全局指令都读 `~/.pi/agent/AGENTS.md`；此前 kom 不认识这条入口，装了这两个宿主的机器开场没有记忆指针，只能靠人记得手动跑 `kom recall`。
+- **注册表**：新增一行 `PI Agent / PI-Desktop`（`dir: '.pi'`、`altDirs: ['.pi-desktop']`、`file: '.pi/agent/AGENTS.md'`）。判定依据：PI-Desktop 安装包的 `agent-runtime` 只从这一处读全局入口（再叠项目链路 `AGENTS.override.md` → `AGENTS.md` → `CLAUDE.md` → `.claude/CLAUDE.md`，各 32KB 截断），**不读** `~/.agents/AGENTS.md`，所以这条不声明 `instructionsViaAgents`——通用入口在这里不生效，指针必须写进宿主自己的文件。
+- **检测**：`editorDirs` / `editorPrimaryDir` 支持 `altDirs`，`~/.pi`（pi CLI）或 `~/.pi-desktop`（桌面版数据根，首次启动才建）任一存在即算已安装；只装桌面版的机器不再是「未安装」而被静默跳过。`doctor` / 控制台 / 未注册目录发现都改走同一口径。
+- **技能**：桌面版扫 `~/.claude/skills`、`<项目>/.claude/skills`、`~/.agents/skills`、`<项目>/.agents/skills`，通用根已覆盖，技能只落 `~/.agents/skills`（`skillsViaAgents`），不往 `~/.pi/agent/skills` 铺第二份。
+- **钩子**：两者都没有文件式会话钩子（桌面版只有插件生命周期与操作回调），kom 只做指针与技能接入，不伪造 hook。
+- **回归**：新增组 224（双检测目录判定 / 只装桌面版也写指针 / 两处都不存在不凭空建目录 / 二次 wire 幂等 / 不双写技能 / doctor 口径）。
+- **验证**：`npm run check` 156/156；全量自测见当日日志。
+- **兼容性**：无命令与输出格式变化；未装 PI 系列的机器行为不变（该行仍按未安装跳过）。首次接入需先启动一次宿主生成 `~/.pi-desktop`（或已装 pi CLI 的 `~/.pi`），再跑 `kom wire`。
+
 ## 0.1.0 — 2026-12-15
 
 ### 兼容：SKILL.md frontmatter 对齐 Agent Skills 规范，README 结构重排

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, editorInstalled, editorSkillTargets, exists, realOrNull, realOrResolve } from './base.mjs';
+import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, editorDirs, editorInstalled, editorSkillTargets, exists, realOrNull, realOrResolve } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir } from './build-skill.mjs';
 import { samePath } from './project.mjs';
@@ -180,7 +180,7 @@ const KNOWN_INSTRUCTION_FILES = [...new Set([
 export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
   const out = [];
   const registered = new Set([
-    ...EDITOR_REGISTRY.map(e => path.resolve(toolsHome, e.dir)),
+    ...EDITOR_REGISTRY.flatMap(e => editorDirs(e, toolsHome)).map(dir => path.resolve(dir)),
     path.resolve(toolsHome, '.meituan-catpaw'),
     ...extraDirs.map(d => path.resolve(d)),
   ]);
