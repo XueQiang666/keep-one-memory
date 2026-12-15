@@ -11,9 +11,12 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 等用户决定 0.0.128 是否提交/发布；真机 HUAWEI 的 ZCode 旧目录可用控制台接管验证（2026-12-14）
+- [ ] 重启 DSH 验证注入只剩 .agents + 项目两源；HUAWEI 机器装 v0.0.129 并验证控制台接管 ZCode 旧目录（2026-12-14）
 
 ## 下一步
+- （接自焦点 2026-12-14）重启 DSH 验证注入只剩 .agents + 项目两源；可选清理接力棒漂移（open-loops:66）；HUAWEI 机器可验证控制台接管 ZCode 旧目录
+- （接自焦点 2026-12-14）确认 0.0.129 CI 全绿（main+tag）；本机跑 npx #v0.0.129 刷新稳定副本并摘除 ~/.dsh/AGENTS.md 重复块；HUAWEI 机器可验证控制台接管 ZCode 旧目录
+- （接自焦点 2026-12-14）等用户决定 0.0.128 是否提交/发布；真机 HUAWEI 的 ZCode 旧目录可用控制台接管验证
 - （接自焦点 2026-12-14）确认 0.0.127 CI 全绿（main+tag）；HUAWEI 机器用 npx github:XueQiang666/keep-one-memory#v0.0.127 重装验证首装自动开控制台
 - （接自焦点 2026-12-14）等用户决定 0.0.127 是否提交/发布（发布仓打 v0.0.127 后新机器可用）；TTY 正路径未真机验证
 - （接自焦点 2026-12-14）观察 dsh 钩子稳定性；dsh 再升级时同步升桥接包版本（npm tag next/0.3.x）
@@ -45,10 +48,6 @@
 - （接自焦点 2026-12-13）0.0.124：npx 安装器与 .agents 单写已落地（未升版/未导出发布仓）；下一步升版 + CHANGELOG + export-release + 推 GitHub，并真机验证一次 npx 安装
 - （接自焦点 2026-12-13）UG-02 接力棒语义（等用户放行再开工）；0.0.122 已发布，magpie 库副本待用户更新
 - （接自焦点 2026-12-12）UG-02 接力棒语义（默认换防 + 当日 log 换防区）→ .scratch/kom-usage-gaps/issues/02-next-steps-history-degradation.md；前置已清：安装点均 0.0.121
-- （接自焦点 2026-12-11）发布仓 0fb3082 + v0.0.121、2948b12 + v0.0.122 均已推 GitHub（CI 全绿，已闭环）；剩余动作是在 magpie 内把技能更新到 0.0.122；之后回到 UG-02（接力棒语义）
-- （接自焦点 2026-12-11）UG-05 真机落盘待用户放行（node scripts/kom.mjs install --repair --yes --force-own-all）；下一步 UG-02（接力棒语义：默认换防 + 当日 log 换防区）
-- （接自焦点 2026-12-11）UG-01 已提交（0.0.120，832718b）；下一步 UG-02（接力棒语义）或 UG-05（真机 hook 仍指向 magpie 旧副本，需 repair 才生效）
-- （接自焦点 2026-12-11）0.0.119 发版收口完成（开发仓 + 发布仓 + tag + Release + CI 全绿）；下一步待用户新令
 - [ ] 提交 P2 审计修复（0.0.117：check-actions 引号盲区 / 意图到期只认显式 due / 经验候选词元判定），补 CHANGELOG 与 kom log
 - [ ] 排期文档第六节未覆盖项：Node 18／POSIX CI、断电持久性、真实并发压测、宿主真机验证（源文档已不在仓库，开工前先确认是否仍有效）
 
@@ -62,7 +61,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.124（本机，2026-12-13：npx 引导安装、kom setup 与 .agents 单写）；发布仓 3695ee4 + tag v0.0.124 已推 GitHub（CI 两个事件 success；Release 页未建）；本机安装已切到 ~/.agents/skills（GitHub 源，skills Source 已修正），magpie 库为指向同一副本的链接。历史：0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（从 0.0.84 起就错；新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验，npm run check 已串联）；0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
+- 版本 0.0.129（本机，2026-12-14：控制台接管旧接入、DSH 指令去重与项目指针块瘦身）；发布仓 556f166 + tag v0.0.129 已推 GitHub（CI main #24 / tag #25 均 success），本机稳定副本已升 0.0.129 并摘除 ~/.dsh/AGENTS.md 重复块。历史：0.0.124 npx 引导安装与 .agents 单写；0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验）；0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状（2026-12-13 只读对账，RC-11）：**本机自动注入未生效**。10 个 hook 宿主里 0 个含 kom 条目，`~/.keep-one-memory/run/boot.jsonl` 从未生成。上一条「hook status 14 个宿主配置已装」是**口径误读**：`kom hook status` 的 14 行是「10 个宿主 × SessionStart / SessionEnd」逐事件清单，不是 14 个已装宿主；今日实测这 14 行里 13 行为未装 / 未安装（Qoder / Trae / Kimi Code / 妙手连配置目录都没有）。下面「WorkBuddy…Kimi Code 装 SessionStart + SessionEnd、妙手装 App Extension」一段同样只对「曾几何时在别的机器 / 别的 HOME 上装过」成立，本机不适用——保留原文备查，以本次对账为准。真机证据：Qoder CN 的「注入已确认」也无 `boot.jsonl` 落账，只有人工跑 `kom recall` 的输出。下一步若装，验收只认 `boot.jsonl` 出现记录，不认配置文件的静态存在。
