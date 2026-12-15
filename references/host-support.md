@@ -19,6 +19,7 @@
 ~/.catpaw/AGENTS.md
 ~/.dsh/AGENTS.md
 ~/.stepcode/agent/AGENTS.md
+~/.pi/agent/AGENTS.md
 ~/.agents/AGENTS.md
 ```
 
@@ -50,6 +51,33 @@ agent 根是 `~/.stepcode/agent`：全局指令读 `~/.stepcode/agent/AGENTS.md`
 不再往 `~/.stepcode/agent/skills` 铺第二份（否则同一技能会被数三遍）。当前没有文件式 hooks 配置，
 等价的自动化只能由扩展的 `tool_call` / `tool_result` / `input` 事件实现，因此 kom 只做指针与技能接入，
 不伪造 hook。
+
+## PI Agent / PI-Desktop（pi CLI 与桌面版共用 agent 根）
+
+两个宿主共用一份全局指令：pi CLI 的配置根是 `~/.pi/agent`，PI-Desktop 也从
+`~/.pi/agent/AGENTS.md` 读全局指令（安装包 `agent-runtime` 里只读这一处，**不读**
+`~/.agents/AGENTS.md`），所以注册表合成一行、只写这一个文件——写两份就是同一段指令注入两次。
+
+项目层由宿主自己读：从工作区根向上取第一个命中的 `AGENTS.override.md` → `AGENTS.md` →
+`CLAUDE.md` → `.claude/CLAUDE.md`（全局与项目各 32KB 截断）。因此项目里若放了
+`AGENTS.override.md`，kom 写在项目 `AGENTS.md` 的指针会被跳过——要么把项目入口放进 override，
+要么删掉 override，否则开场读记忆不生效。
+
+宿主还认 `~/.pi/agent/SYSTEM.md`（整段替换系统提示）与 `APPEND_SYSTEM.md`（追加）；kom 只写
+`AGENTS.md`，不碰这两个：替换系统提示的风险远大于收益。
+
+技能：桌面版扫描 `~/.claude/skills`、`<项目>/.claude/skills`、`~/.agents/skills`、
+`<项目>/.agents/skills`（安装包 `scanExternalSkills`；`PI_DESKTOP_AGENTS_DIR` 可改通用根），
+通用根已覆盖，所以技能只落 `~/.agents/skills`，不往宿主目录铺第二份。pi CLI 本机未装，
+只核对了全局指令入口这一条，技能根未做真机验证——读不到通用根时靠指针块里的 recall / search /
+log 命令行即可工作。
+
+检测：`~/.pi`（pi CLI）或 `~/.pi-desktop`（桌面版数据根，首次启动才建）任一存在都视为已安装；
+只认 `~/.pi` 会让只装桌面版的机器永远不写指针。首次接入时先启动一次宿主，再跑 `kom wire`。
+
+钩子：两者都没有文件式会话钩子。桌面版只有插件生命周期回调（`onLoad` / `onUnload`）与
+`onPanelInvoke` / `onRendererCall` 这类操作回调，不是 `SessionStart` / `SessionEnd` 宿主事件，
+kom 只做指针与技能接入，不伪造 hook；要更早注入只能写一个 PI-Desktop 插件，那是另一件事。
 
 ## 美团妙手
 

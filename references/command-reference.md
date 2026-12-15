@@ -93,6 +93,15 @@ cmd /c mklink /J "%DAIMON_SKILLS_ROOT%\keep-one-memory" "D:\path\to\keep-one-mem
 文件式 hooks 配置，等价的自动化只能由扩展的 `tool_call` / `tool_result` / `input` 事件实现，`hook`
 目标清单不含它。
 
+**PI Agent / PI-Desktop（pi CLI 与桌面版共用 agent 根）走普通链接形状。** 全局指令入口是
+`~/.pi/agent/AGENTS.md`：pi CLI 的配置根就是 `~/.pi/agent`，桌面版 `agent-runtime` 也只读这一处
+（不读 `~/.agents/AGENTS.md`），所以注册表合成一行、`instructionsViaAgents` 不适用。项目层由宿主自己读
+`AGENTS.override.md` → `AGENTS.md` → `CLAUDE.md` → `.claude/CLAUDE.md`（各 32KB 截断），项目 `AGENTS.md`
+被 `AGENTS.override.md` 抢先时 kom 的项目指针会被跳过。技能只落 `~/.agents/skills`（桌面版
+`scanExternalSkills` 扫 `~/.agents/skills` 与 `~/.claude/skills`，`PI_DESKTOP_AGENTS_DIR` 可改通用根）。
+检测目录是 `~/.pi` 与 `~/.pi-desktop` 两条（桌面版数据根首启才建，注册表用 `altDirs` 声明），
+只认主目录会让只装桌面版的机器永远不写指针。两者都没有文件式会话钩子，`hook` 目标清单不含它。
+
 ## 开场与健康度
 
 | 命令 | 说明 |

@@ -4,7 +4,7 @@ description: "Unified memory across editors and sessions. Use when starting work
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   openclaw:
     emoji: "🧠"
     requires:
@@ -60,7 +60,7 @@ the skill itself lives in `CHANGELOG.md`.
 | Dedupe / merge / expiry / multi-project promotion | [references/memory-hygiene.md](references/memory-hygiene.md) |
 | Moving machines, cloud-drive sync, team sharing trade-offs | [references/sync-guide.md](references/sync-guide.md) |
 | Every command option | [references/command-reference.md](references/command-reference.md) |
-| Per-host differences and special cases (CodeArts / Step Code / MiaoShou / Kimi desktop / DSH) | [references/host-support.md](references/host-support.md) |
+| Per-host differences and special cases (CodeArts / Step Code / PI Agent and PI-Desktop / MiaoShou / Kimi desktop / DSH) | [references/host-support.md](references/host-support.md) |
 | What the memory files look like | templates/ (already copied by init — write on the copy) |
 
 ## Execution checklist: three moments

@@ -83,6 +83,7 @@ git clone https://github.com/XueQiang666/keep-one-memory.git   # or your own for
 Or place this directory as a skill in your host's skills directory, preferably named `keep-one-memory`:
 
 ```text
+# PI Agent / PI-Desktop also reads this line (the desktop app also scans ~/.claude/skills)
 ~/.agents/skills/keep-one-memory      # cross-tool entry (npx canonical target)
 ~/.claude/skills/keep-one-memory      # Claude Code
 ~/.zcode/skills/keep-one-memory       # ZCode
@@ -133,6 +134,7 @@ node <skill-dir>/scripts/kom.mjs console --no-open    # default port 4765; --por
 | DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only) |
 | CodeArts (Huawei desktop) | Real directories only: copy install, no global pointer |
 | Step Code | Reads `~/.stepcode/agent/AGENTS.md`, reuses `~/.agents/skills`; no file-based hooks |
+| PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; no file-based hooks |
 | Meituan MiaoShou | `~/.catpaw/AGENTS.md` + per-account skill links; App Extension injects `chat.before` |
 | Kimi desktop | Skill root lives in a product-private path; manual junction, effective in a new session |
 

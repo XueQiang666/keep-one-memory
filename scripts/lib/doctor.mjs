@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorInstalled, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { conflictRanges, fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -222,7 +222,7 @@ function deploymentSection(r) {
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
   for (const e of EDITOR_REGISTRY) {
     if (e.file || !e.skillSub) continue;
-    if (!exists(path.join(TOOLS_HOME, e.dir))) continue;
+    if (!editorInstalled(e)) continue;
     r.info(`${e.name}：无全局指令入口（按需加载：靠 skill 触发或项目指针）`);
   }
   // 发现到配置目录但未注册的编辑器：装了技能副本就照常做新鲜度比对——注册只决定

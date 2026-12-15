@@ -4,7 +4,7 @@ description: "跨编辑器/跨会话统一记忆。开始项目工作、切换�
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   openclaw:
     emoji: "🧠"
     requires:
@@ -58,7 +58,7 @@ metadata:
 | 去重 / 合并 / 过期 / 多项目提升 | [references/memory-hygiene.md](references/memory-hygiene.md) |
 | 换机器、配置云盘同步、团队共享取舍 | [references/sync-guide.md](references/sync-guide.md) |
 | 命令行全部参数与选项 | [references/command-reference.md](references/command-reference.md) |
-| 各宿主差异与特例（华为码道 / Step Code / 美团妙手 / Kimi 桌面版 / DSH） | [references/host-support.md](references/host-support.md) |
+| 各宿主差异与特例（华为码道 / Step Code / PI Agent 与 PI-Desktop / 美团妙手 / Kimi 桌面版 / DSH） | [references/host-support.md](references/host-support.md) |
 | 记忆文件长什么样 | templates/（init 时已复制到目标位置，直接在副本上写） |
 
 ## 执行清单（三个时刻）
