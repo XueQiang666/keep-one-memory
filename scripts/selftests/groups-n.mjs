@@ -112,7 +112,18 @@ function G104() {
 
   // ① 英文入口存在且与中文同版本（两处分叉会让「英文用户看到的能力」悄悄落后）
   assert('D2 SKILL.en.md 存在且非空', en.length > 4096, `${en.length}B`);
-  const verOf = (s) => ((s.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '').match(/^version:\s*(\d+\.\d+\.\d+)\s*$/m);
+  const verOf = (s) => {
+    const fm = (s.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
+    if (/^version:/m.test(fm)) return null; // 顶层 version 违反 Agent Skills 规范
+    const lines = [];
+    let inMeta = false;
+    for (const line of fm.split(/\r?\n/)) {
+      if (/^metadata:\s*$/.test(line)) { inMeta = true; continue; }
+      if (inMeta && /^\s+\S/.test(line)) lines.push(line);
+      else if (inMeta) break;
+    }
+    return lines.join('\n').match(/^\s+version:\s*["']?(\d+\.\d+\.\d+)["']?\s*$/m);
+  };
   const zv = verOf(zh), ev = verOf(en);
   assert('D2 英文入口与 SKILL.md 同版本', !!zv && !!ev && zv[1] === ev[1], `zh=${zv && zv[1]} en=${ev && ev[1]}`);
   assert('D2 英文入口 name 保持 keep-one-memory', /^name:\s*keep-one-memory\s*$/m.test(en), '');

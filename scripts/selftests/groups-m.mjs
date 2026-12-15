@@ -21,8 +21,27 @@ function G102() {
   assertIncludes('V1 CHANGELOG 有版本倒序说明', changelog.slice(0, 400), '最新在上');
 
   const fm = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  const skillVer = fm ? (fm[1].match(/^version:\s*(\d+\.\d+\.\d+)\s*$/m) || [])[1] : null;
-  assert('V2 SKILL.md frontmatter 有 version', !!skillVer, String(skillVer));
+  const fmText = fm ? fm[1] : '';
+  // Agent Skills 规范只允许 6 个顶层字段；version 等扩展只能放 metadata（否则 skills-ref validate 拒收）
+  const ALLOWED_FM = ['allowed-tools', 'compatibility', 'description', 'license', 'metadata', 'name'];
+  const topKeys = [...fmText.matchAll(/^([A-Za-z][A-Za-z0-9-]*):/gm)].map(m => m[1]);
+  const badKeys = topKeys.filter(k => !ALLOWED_FM.includes(k));
+  assert('V2 frontmatter 只含规范允许的顶层字段', badKeys.length === 0, `多余字段：${badKeys.join(',') || '无'}`);
+  assert('V2 frontmatter 必需字段 name/description 齐全',
+    topKeys.includes('name') && topKeys.includes('description'), topKeys.join(','));
+  // metadata 块（块映射里的缩进行），版本号在其下
+  const metaLines = [];
+  {
+    let inMeta = false;
+    for (const line of fmText.split(/\r?\n/)) {
+      if (/^metadata:\s*$/.test(line)) { inMeta = true; continue; }
+      if (inMeta && /^\s+\S/.test(line)) metaLines.push(line);
+      else if (inMeta) break;
+    }
+  }
+  const meta = metaLines.join('\n');
+  const skillVer = (meta.match(/^\s+version:\s*["']?(\d+\.\d+\.\d+)["']?\s*$/m) || [])[1] || null;
+  assert('V2 SKILL.md frontmatter metadata.version 有版本', !!skillVer, String(skillVer));
   assert('V2 SKILL.md 与 package.json 版本一致', !!skillVer && skillVer === pkg.version,
     `skill=${skillVer} pkg=${pkg.version}`);
 
@@ -54,7 +73,6 @@ function G102() {
 
   // V6 标准骨架：入口是「技能卡」而不是「能力说明书」——frontmatter 要有平台元数据，
   // 正文要能回答「何时用 / 按什么清单做 / 产出什么形态」三问，否则模型得读完整篇才动手。
-  const meta = fm ? (fm[1].match(/^metadata:\s*(.+)$/m) || [])[1] || '' : '';
   assert('V6 frontmatter 带 openclaw 元数据', /openclaw/.test(meta) && /emoji/.test(meta), meta);
   assert('V6 frontmatter 声明 node 依赖', /bins/.test(meta) && /node/.test(meta), meta);
   const skeleton = ['## 何时使用', '## 执行清单', '## 输出标准'];

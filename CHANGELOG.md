@@ -1,7 +1,19 @@
 # 更新日志
 
-技能版本以 `SKILL.md` frontmatter 的 `version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
+技能版本以 `SKILL.md` frontmatter 的 `metadata.version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
+
+## 0.1.0 — 2026-12-15
+
+### 兼容：SKILL.md frontmatter 对齐 Agent Skills 规范，README 结构重排
+
+- **背景**：官方校验器 `skills-ref validate` 拒绝顶层 `version` 字段（规范只允许 `name` / `description` / `license` / `compatibility` / `metadata` / `allowed-tools` 六个顶层字段），claude.ai 上传与 Skills API 等严格实现也会拒收。
+- **frontmatter**：`SKILL.md` 与 `SKILL.en.md` 删除顶层 `version`，版本迁入 `metadata.version`（块映射）；补可选字段 `license: MIT` 与 `compatibility`（Node.js ≥ 18 零依赖，git 可选）。
+- **守卫**：组 102（V2）新增顶层字段白名单与必需字段断言，版本读取改为 `metadata.version`；组 104（D2）同步；`skills-ref validate .` 由失败转通过。
+- **文档**：README 中英重写首屏（特性速览 / 目录 / 可直接复制的 `npx ...#v0.1.0` / 宿主支持表）；宿主特例下沉到新增的 `references/host-support.md`（references 8 → 9 篇）；命令速查补齐 `setup` / `config` / `bench --bloat` / `doctor --fix` / `install` 开关；文档清单与文件数口径纠偏；`export-release` 切节时同步清理 TOC 死链。
+- **CI**：开发仓与发布仓矩阵补 Node 26（`[18, 20, 22, 26]`，串行档仍只留 Windows + 22）。
+- **兼容性**：无命令 / 输出格式变化；既有安装与记忆层无需迁移。
+- **验证**：`skills-ref validate .` 通过；`npm run check` 155/155；`npm test` 4441/0；导出 127 文件（交付物 117）。
 
 ## 0.0.129 — 2026-12-14
 

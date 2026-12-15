@@ -100,3 +100,4 @@
 {"version":"0.0.127","date":"2026-12-14","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"首装自动打开控制台；检索引擎与排序未变，冻结查询集分数未漂移"}
 {"version":"0.0.128","date":"2026-12-14","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"控制台接管旧接入（备份后重定向/建链）；检索引擎与排序未变，冻结查询集分数未漂移"}
 {"version":"0.0.129","date":"2026-12-14","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"DSH 指令去重（.agents 承担，宿主块摘除）；检索引擎与排序未变，冻结查询集分数未漂移"}
+{"version":"0.1.0","date":"2026-12-15","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Agent Skills 规范合规（frontmatter 迁 metadata.version）+ README 重构；检索引擎与排序未变，冻结查询集分数未漂移"}

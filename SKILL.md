@@ -1,8 +1,14 @@
 ---
 name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
-version: 0.0.129
-metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
+license: MIT
+compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
+metadata:
+  version: "0.1.0"
+  openclaw:
+    emoji: "🧠"
+    requires:
+      bins: ["node"]
 ---
 
 # Keep One Memory（kom）
@@ -31,7 +37,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 
 ## 版本与升级规则
 
-- 以本文件 frontmatter 的 `version` 为唯一版本来源，格式 `MAJOR.MINOR.PATCH`，初始 `0.0.1`。
+- 以本文件 frontmatter 的 `metadata.version` 为唯一版本来源，格式 `MAJOR.MINOR.PATCH`，初始 `0.0.1`。
 - 每次改动本技能的指令、脚本、参考或模板：patch 加 1，并在仓库根 `CHANGELOG.md` 顶部追加版本与
   实际变更摘要；同一批交付只升一次。日常读写记忆不触发升级。
 - 自动升级只能改 patch，主版本和次版本保持不变（例如 `0.0.1 → 0.0.2`），patch 不自动进位。
@@ -52,6 +58,7 @@ metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
 | 去重 / 合并 / 过期 / 多项目提升 | [references/memory-hygiene.md](references/memory-hygiene.md) |
 | 换机器、配置云盘同步、团队共享取舍 | [references/sync-guide.md](references/sync-guide.md) |
 | 命令行全部参数与选项 | [references/command-reference.md](references/command-reference.md) |
+| 各宿主差异与特例（华为码道 / Step Code / 美团妙手 / Kimi 桌面版 / DSH） | [references/host-support.md](references/host-support.md) |
 | 记忆文件长什么样 | templates/（init 时已复制到目标位置，直接在副本上写） |
 
 ## 执行清单（三个时刻）

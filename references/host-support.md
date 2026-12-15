@@ -1,0 +1,80 @@
+# 宿主支持与特例
+
+本技能对宿主只做三件事：写用户级指令指针（`kom wire`）、把技能放进宿主技能目录（`kom install --link`）、
+写会话钩子（`kom hook install`）。宿主配置目录存在即视为已安装；多数宿主启动时快照 hooks 配置，装完需重启。
+
+## 通用指针与技能根
+
+`kom wire` 把「先读全局记忆」的指针写进各编辑器已有的用户级指令文件：
+
+```text
+~/.claude/CLAUDE.md
+~/.codex/AGENTS.md
+~/.zcode/AGENTS.md
+~/.gemini/GEMINI.md
+~/.config/opencode/AGENTS.md
+~/.qwenworkcn/QWEN.md
+~/.codebuddy/rules/RULE.mdc
+~/.qoder-cn/AGENTS.md
+~/.catpaw/AGENTS.md
+~/.dsh/AGENTS.md
+~/.stepcode/agent/AGENTS.md
+~/.agents/AGENTS.md
+```
+
+最后一条是跨工具通用入口，也是 npx 安装器的规范落点。
+
+**会读 `.agents` 的宿主不再双写**：Kimi 内核在品牌入口之后并列加载 `~/.agents/AGENTS.md`，所以不再创建
+`~/.kimi-code/AGENTS.md`（旧安装的重复块由 `wire` 自动摘除）；DSH、Step Code、Kimi 的技能根也会扫
+`~/.agents/skills`，因此技能只落通用根，宿主自己的 `skills/` 目录不再铺第二份（旧落点链接由
+`install --link` 摘除，真实目录拷贝只报告、不自动删除）。
+
+## 华为码道（CodeArts 0.2.9 桌面版）
+
+配置根是 `~/.codearts`，技能配置在 `~/.codearts/skills-config.json` 的 `extraPaths` 指向
+`~/.codearts/skills`。桌面版只在 `~/.codearts/skills` 下按真实目录枚举技能（`readdirSync` 的
+`Dirent.isDirectory()` 对 junction 为 false），junction 装进去不会出现在技能列表里，因此码道走
+**目录拷贝安装**：`kom install --link` 或 `kom console` 的「拷贝 keep-one-memory 技能目录」都会从
+`dist/skill`（未构建时从仓库）只铺交付物，不复制仓库文档与测试噪音；控制台为它生成 `skill-copy`
+修复计划（不是 junction）。
+
+未在 `skills.local.json` 登记的技能还可能被客户端的已安装列表过滤掉，拷贝后若仍不显示，用客户端
+「技能与规则 → 导入」走一次官方登记。官方文档中的 `~/.codeartsdoer/skills` 属于 IDE/CLI 变体，
+桌面版不读取。当前未发现读取全局 `AGENTS.md` 的代码路径，因此只做技能接入与修复，不写全局指针。
+
+## Step Code（StepFun 桌面版）
+
+agent 根是 `~/.stepcode/agent`：全局指令读 `~/.stepcode/agent/AGENTS.md`，用户级技能目录是
+`~/.stepcode/agent/skills`。junction 可直接使用——内核枚举目录时会对符号链接目录改用 `stat` 兜底，
+不像码道只认真实目录。它还会自动扫描 `~/.agents/skills` 与 `~/.claude/skills`，所以技能只装通用入口，
+不再往 `~/.stepcode/agent/skills` 铺第二份（否则同一技能会被数三遍）。当前没有文件式 hooks 配置，
+等价的自动化只能由扩展的 `tool_call` / `tool_result` / `input` 事件实现，因此 kom 只做指针与技能接入，
+不伪造 hook。
+
+## 美团妙手
+
+使用稳定规则入口 `~/.catpaw/AGENTS.md`，技能链接自动写入每个已登录账号的
+`~/.meituan-catpaw/<scope>/skills/keep-one-memory`。`kom hook install --target=miaoshou` 安装并启用
+`kom.keep-one-memory` App Extension：`chat.before` 注入记忆指令，`chat.after` 在可归属项目时写散场取证；
+不会改 Desktop 内部的 `catdesk-session-hooks.json`。当前妙手事件不提供项目 `cwd`，因此无 `cwd` 时
+注入项目内 `recall` / `log` 指令，不伪造自动取证；宿主返回 `cwd` 时才自动执行 `boot` / `capture`。
+安装、修复与卸载都可通过 `kom console` 预演和备份应用。
+
+## Kimi 桌面版（技能根在用户主目录外）
+
+`install --link` 只链注册表里的 `<配置目录>/skills/keep-one-memory` 这个形状。Kimi 桌面版把技能根放在
+产品私有路径（本机 `D:\KimiData\daimon-share\daimon\skills`），而且**一旦宿主传了 `skillDirs`，内核就不再读
+`~/.agents/skills`**，所以要手工链一次、并且新开会话才生效：
+
+```bat
+cmd /c mklink /J "D:\KimiData\daimon-share\daimon\skills\keep-one-memory" "D:\path\to\keep-one-memory"
+```
+
+判据与命令细节见 [command-reference.md](command-reference.md) 的「技能目录」段。
+
+## DSH
+
+钩子通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件读取当前 profile 的 `kom-hooks.json`。安装或修复前
+会先检查插件是否已安装并在 `cordis.patch.yml` 挂载，且 `configPath` 必须为绝对路径；缺插件时提示先安装，
+未挂载时提示先挂载，两种前置条件不满足都不会写配置。DSH 仅支持 SessionStart，命令以 `KOM_READ_ONLY=1`
+运行；profile 默认 `desktop`，可用 `KOM_DSH_PROFILE` 显式指定。

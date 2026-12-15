@@ -11,8 +11,8 @@
 
 | 类别 | 内容 | 是否进安装包 |
 | --- | --- | --- |
-| 运行时 | `SKILL.md`、`config.defaults.json`、`package.json`、`scripts/kom.mjs`、`scripts/lib/**`、`references/**`、`templates/**` | 是（112 个） |
-| 开发设施 | `scripts/selftest*.mjs`、`scripts/selftests/**`、`bench-gate`、`bench-convert`、`bench-continuity`、`check`、`quality-record`、`wrapup-stats`、`export-release` | 否（46 个） |
+| 运行时 | `SKILL.md`、`config.defaults.json`、`package.json`、`scripts/kom.mjs`、`scripts/lib/**`、`references/**`、`templates/**` | 是（117 个） |
+| 开发设施 | `scripts/selftest*.mjs`、`scripts/selftests/**`、`bench-gate`、`bench-convert`、`bench-continuity`、`check`、`quality-record`、`wrapup-stats`、`export-release` | 否（74 个） |
 | 仓库文件 | `README`、`CHANGELOG`、`LICENSE`、`docs/`、`.scratch/`、`.keep-memory/`、`research/`、`action.yml` | 否 |
 
 组 195（`scripts/selftests/groups-ah.mjs`）守卫这条边界：新增 dev 脚本若没登记前缀，自测会红。
@@ -30,7 +30,7 @@ node scripts/export-release.mjs --out ../keep-one-memory-release --owner <你的
 - `--force`：目标目录已有旧导出时覆盖。
 - `--no-verify`：跳过导出后的自检（构建 / 安装包一致性 / 干净环境体检），不建议。
 
-导出结果（121 个文件）：
+导出结果（127 个文件）：
 
 ```
 .github/workflows/ci.yml     ← 来自 docs/release/ci.yml
@@ -40,14 +40,14 @@ node scripts/export-release.mjs --out ../keep-one-memory-release --owner <你的
 action.yml
 CHANGELOG.md
 LICENSE
-README.md                    ← 删掉「开发与自测」节
-README.en.md                 ← 删掉「Development」节
+README.md                    ← 删掉「开发与自测」「发布」节
+README.en.md                 ← 删掉「Development」「Release」节
 SKILL.md
 SKILL.en.md
 config.defaults.json
 package.json                 ← scripts 只留 doctor
-references/**                ← 8 篇
-scripts/**                   ← kom.mjs + lib/ 81 个
+references/**                ← 9 篇
+scripts/**                   ← kom.mjs + lib/ 84 个
 templates/**                 ← 19 个
 ```
 
@@ -71,7 +71,7 @@ git push -u origin main
 ## 后续发版
 
 1. 开发仓改完、全量自测绿（`npm test`）。
-2. 升版本：`package.json`、`SKILL.md`、`SKILL.en.md` 三处 `version` 同步，`CHANGELOG.md` 顶部追加一节，`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
+2. 升版本：`package.json`、`SKILL.md`、`SKILL.en.md` 三处版本同步（后两者为 `metadata.version`），`CHANGELOG.md` 顶部追加一节，`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
 3. `node scripts/kom.mjs build` 重建 `dist/skill`。
 4. 提交并推送开发仓。
 5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`。
@@ -81,7 +81,7 @@ git push -u origin main
 
 `docs/release/ci.yml` 是发布仓专用的工作流（导出时自动复制过去），只跑：
 
-- `node scripts/kom.mjs doctor`（矩阵 ubuntu-latest / windows-latest × Node 18 / 20 / 22）
+- `node scripts/kom.mjs doctor`（矩阵 ubuntu-latest / windows-latest × Node 18 / 20 / 22 / 26）
 - `node scripts/kom.mjs build`
 - `node scripts/kom.mjs build --check`
 

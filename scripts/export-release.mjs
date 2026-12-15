@@ -101,7 +101,11 @@ function transformReadme(text, lang) {
     ? cutSection(text, '## 开发与自测', '## 文档', 'zh')
     : cutSection(text, '## Development', '## Docs', 'en');
   // 文档列表里那句「组 104 守卫」是维护者的自测约定，发布仓库没有自测组。
-  return cut
+  // 目录（Contents）里指向被切掉两节的锚点一并摘掉，不留死链。
+  const stripNav = lang === 'zh'
+    ? (s) => s.replace(/\[开发与自测\]\(#开发与自测\)\s*·\s*/g, '').replace(/\[发布\]\(#发布\)\s*·\s*/g, '')
+    : (s) => s.replace(/\[Development\]\(#development\)\s*·\s*/g, '').replace(/\[Release\]\(#release\)\s*·\s*/g, '');
+  return stripNav(cut)
     .replace(/\n*（与 SKILL\.md 同版本，组 104 守卫）/g, '')
     .replace(/\n*\(same version as SKILL\.md, guarded by group 104\)/g, '');
 }

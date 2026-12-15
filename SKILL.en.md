@@ -1,8 +1,14 @@
 ---
 name: keep-one-memory
 description: "Unified memory across editors and sessions. Use when starting work in a project, switching editors or sessions, restoring what you were doing, when the user says remember this, or when a task should leave context for the next session."
-version: 0.0.129
-metadata: { "openclaw": { "emoji": "🧠", "requires": { "bins": ["node"] } } }
+license: MIT
+compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
+metadata:
+  version: "0.1.0"
+  openclaw:
+    emoji: "🧠"
+    requires:
+      bins: ["node"]
 ---
 
 # Keep One Memory（kom）
@@ -12,7 +18,7 @@ long-term global memory lives in your home directory, project memory lives in th
 switching editors, machines or sessions picks up where the last one stopped. Version history for
 the skill itself lives in `CHANGELOG.md`.
 
-> English mirror of `SKILL.md`. The `version` in `SKILL.md` frontmatter is the single source of
+> English mirror of `SKILL.md`. The `metadata.version` in `SKILL.md` frontmatter is the single source of
 > truth; this file must match it (enforced by selftest group 104). Reference docs under
 > `references/` are currently written in Chinese.
 
@@ -36,7 +42,7 @@ the skill itself lives in `CHANGELOG.md`.
 
 ## Version and upgrade rules
 
-- The `version` in `SKILL.md` frontmatter is the single source of truth; format `MAJOR.MINOR.PATCH`, starting at `0.0.1`.
+- The `metadata.version` in `SKILL.md` frontmatter is the single source of truth; format `MAJOR.MINOR.PATCH`, starting at `0.0.1`.
 - Every change to this skill's instructions, scripts, references or templates bumps the patch by 1 and prepends the version and a real change summary to `CHANGELOG.md` at the repository root; one delivery bumps once. Day-to-day memory reads/writes do not bump the skill.
 - Automatic bumps may only change the patch. `MAJOR`/`MINOR` stay put, e.g. `0.0.1 → 0.0.2`; the patch never carries over.
 - **Never raise `MAJOR` or `MINOR` without the user's explicit approval for that specific upgrade** — explain the reason and target version, ask, then act.
@@ -54,6 +60,7 @@ the skill itself lives in `CHANGELOG.md`.
 | Dedupe / merge / expiry / multi-project promotion | [references/memory-hygiene.md](references/memory-hygiene.md) |
 | Moving machines, cloud-drive sync, team sharing trade-offs | [references/sync-guide.md](references/sync-guide.md) |
 | Every command option | [references/command-reference.md](references/command-reference.md) |
+| Per-host differences and special cases (CodeArts / Step Code / MiaoShou / Kimi desktop / DSH) | [references/host-support.md](references/host-support.md) |
 | What the memory files look like | templates/ (already copied by init — write on the copy) |
 
 ## Execution checklist: three moments
