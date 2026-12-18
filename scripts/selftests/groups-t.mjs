@@ -28,7 +28,7 @@ function G112() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     kom(['focus', '修复登录超时问题'], s);
-    const r = kom(['focus', '修复登录超时问题并补充单元测试'], s);
+    const r = kom(['focus', '修复登录超时问题并补充单元测试', '--keep-old'], s);
     const loops = read(path.join(MEM(s), 'open-loops.md'));
     const nextBody = sectionOf(loops, /^##\s*下一步.*$/m);
     assert('CR-1 子串情形有归档提示', /旧焦点已挪进/.test(r.out), r.out + r.err);
@@ -44,7 +44,7 @@ function G112() {
     const p = path.join(MEM(s), 'open-loops.md');
     write(p, insertUnder(read(p), /^##\s*下一步/, '- 联调支付接口'));
     kom(['status'], s); // 手工改接力棒后重读指纹，否则写前对账按并行写拒绝
-    const r = kom(['focus', '修复支付回调'], s);
+    const r = kom(['focus', '修复支付回调', '--keep-old'], s);
     const nextBody = sectionOf(read(p), /^##\s*下一步.*$/m);
     const count = (nextBody.match(/联调支付接口/g) || []).length;
     assert('CR-1 真重复不重复插入', count === 1, nextBody);
@@ -61,7 +61,7 @@ function G112() {
     const p = path.join(MEM(s), 'open-loops.md');
     write(p, insertUnder(read(p), /^##\s*备注 \/ 现场状态/, '- 关注登录超时问题'));
     kom(['status'], s);
-    kom(['focus', '修复支付回调'], s);
+    kom(['focus', '修复支付回调', '--keep-old'], s);
     const nextBody = sectionOf(read(p), /^##\s*下一步.*$/m);
     assert('CR-1 现场子串不拦归档', nextBody.includes('接自焦点') && nextBody.includes('登录超时问题'), nextBody);
   }
@@ -75,7 +75,7 @@ function G112() {
     const p = path.join(MEM(s), 'open-loops.md');
     write(p, insertUnder(read(p), /^##\s*下一步/, '- [x] 数据迁移脚本'));
     kom(['status'], s);
-    kom(['focus', '重构导出模块'], s);
+    kom(['focus', '重构导出模块', '--keep-old'], s);
     const nextBody = sectionOf(read(p), /^##\s*下一步.*$/m);
     assert('CR-1 完成态不冒充未竟归档', nextBody.includes('接自焦点') && nextBody.includes('数据迁移脚本'), nextBody);
   }

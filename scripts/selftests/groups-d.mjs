@@ -769,7 +769,7 @@ function G40() {
     assert('脚本声明了 LOG_HEADINGS', !!m, '未找到 LOG_HEADINGS');
     if (m) {
       const heads = [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
-      assert('LOG_HEADINGS 含三个分区', heads.length === 3, JSON.stringify(heads));
+      assert('LOG_HEADINGS 含四个分区', heads.length === 4, JSON.stringify(heads));
       for (const h of heads) {
         assert(`日志模板含分区 ${h}`, tplLog.includes(h), tplLog);
       }

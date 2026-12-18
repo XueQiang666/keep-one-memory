@@ -286,13 +286,13 @@ function G31() {
 
   {
     // 反馈#9 + B77：完成态只看复选框契约——正文含 ✅ 的 `- [ ]` 快照仍是未竟，
-    // 换防照旧进「下一步」；只有 `- [x]` 才改道当日 log「完成」。连续两次换防不重复同一快照。
+    // --keep-old 时照旧以快照进「下一步」；只有 `- [x]` 才改道当日 log「完成」。连续两次换防不重复同一快照。
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
     write(path.join(MEM(s), 'open-loops.md'),
       '# 未竟事项\n\n## 当前焦点\n\n- [ ] 批次RX：W9 ✅(0.1.0，排期回写待补) → 下一步 W10 卡十\n\n## 下一步\n\n1. 旧计划\n');
-    const r = kom(['focus', '手工新焦点'], s);
+    const r = kom(['focus', '手工新焦点', '--keep-old'], s);
     assert('含 ✅ 快照的换焦点成功', r.code === 0, r.err);
     const nextBody = read(path.join(MEM(s), 'open-loops.md'))
       .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
@@ -302,7 +302,7 @@ function G31() {
     assert('B77 快照内容整体保留', nextBody.includes('W10 卡十'));
 
     // 连续换防：第二次换防不把已在「下一步」的快照再搬一份
-    const r2 = kom(['focus', '再换一次焦点'], s);
+    const r2 = kom(['focus', '再换一次焦点', '--keep-old'], s);
     assert('B77 第二次换防成功', r2.code === 0, r2.err);
     const r2next = read(path.join(MEM(s), 'open-loops.md'))
       .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
@@ -314,7 +314,7 @@ function G31() {
     kom(['init'], s2);
     write(path.join(MEM(s2), 'open-loops.md'),
       '# 未竟事项\n\n## 当前焦点\n\n- [ ] 在途任务\n- [x] 已完成事项\n\n## 下一步\n');
-    kom(['focus', '混合换焦点'], s2);
+    kom(['focus', '混合换焦点', '--keep-old'], s2);
     const next2 = read(path.join(MEM(s2), 'open-loops.md'))
       .split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
     assertIncludes('未竟项仍进「下一步」', next2, '在途任务');

@@ -154,8 +154,8 @@ node <skill-dir>/scripts/kom.mjs config unset <param> --basis "<reason>"        
 node <skill-dir>/scripts/kom.mjs improve        # read-only proposals from metrics/candidates/dismissals/misses/deployment: evidence → proposal → acceptance → rollback; no evidence key, no proposal
 node <skill-dir>/scripts/kom.mjs pref "<conclusion>" [--sec <section>] [--src <source>] [--style|--tool]   # queues by default; approve with pref --approve <id> in an interactive terminal
 node <skill-dir>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # explicit mechanical tidy of baton + decisions + logs
-node <skill-dir>/scripts/kom.mjs focus "one line" [--if-ver <fp>]   # refresh open-loops focus only (fails without a baton)
-node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--if-ver <fp>]  # --note/--open are exclusive; entries carry commit:<short sha> as write baseline (omitted outside git)
+node <skill-dir>/scripts/kom.mjs focus "one line" [--keep-old|--done] [--if-ver <fp>]   # refresh current focus; old focus goes to today's log「换防」by default, --keep-old keeps it in next steps, --done into done
+node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…" [--note|--open] [--keep-old|--done] [--if-ver <fp>]  # --note/--open are exclusive; entries carry commit:<short sha> as write baseline (omitted outside git)
 node <skill-dir>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # batch execution (one card in flight)
 node <skill-dir>/scripts/kom.mjs release <version> [--doc <authoritative-doc>]  # release batch (4 standard cards)
 node <skill-dir>/scripts/kom.mjs drift [<doc>] [--anchors]    # card checkboxes vs git commits; --anchors checks decision anchors (missing / stale / touched later)

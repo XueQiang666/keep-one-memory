@@ -646,7 +646,7 @@ function G25() {
     kom(['init'], s);
     write(path.join(MEM(s), 'open-loops.md'),
       '# 未竟事项\n\n> 最后更新：2026-01-01\n\n## 当前焦点\n\n- [ ] 在途甲（2026-01-01）\n- [ ] 在途乙\n\n## 下一步\n\n1. 旧计划\n');
-    const r = kom(['focus', '新焦点'], s);
+    const r = kom(['focus', '新焦点', '--keep-old'], s);
     assert('多行焦点换焦点成功', r.code === 0, r.err);
     const loops = read(path.join(MEM(s), 'open-loops.md'));
     const focusBody = loops.split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';

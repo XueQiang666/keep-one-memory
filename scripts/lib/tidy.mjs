@@ -38,7 +38,7 @@ export const tidyDays = (proj) => cfgInt(proj, 'tidy.days');
 // 原文保留、可捞回，但不再进入开场注入的「下一步」计数。
 export const intentDueDays = (proj) => cfgInt(proj, 'tidy.intentDueDays');
 const DUE_MARK_RE = /[（(]\s*due\s*[:：]\s*(\d{4}-\d{2}-\d{2})\s*[）)]/;
-// 只认「接自焦点」前缀的日期（取日期走 markdown.snapshotDate 单点）：那是 tidy 自己写的换防快照，
+// 只认「接自焦点」前缀的日期（取日期走 markdown.snapshotDate 单点）：那是 focus --keep-old 写入的换防快照，
 // 日期语义明确（= 换防日）。裸的行尾日期（「（2026-11-20）」）不收——它可能来自参考资料、来源、
 // 验收记录，当成意图日期会在 7 天后把活条目静默搬进「已过期的下一步」，且归因还是错的。
 const EXPIRED_MARK_RE = /\[已过期\s*\d{4}-\d{2}-\d{2}\]/;

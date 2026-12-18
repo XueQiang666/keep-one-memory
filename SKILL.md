@@ -198,8 +198,8 @@ node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"  
 node <skill目录>/scripts/kom.mjs improve        # 只读改进提案：证据→建议→验收→回滚，无证据不成文
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]   # 默认待审；pref --approve <编号> 仅交互终端
 node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 显式执行棒 + 决策 + 日志的机械瘦身
-node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]   # 只刷新 open-loops 当前焦点（接力棒缺失即失败）
-node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--if-ver <指纹>]  # --note/--open 互斥；条目附 commit:<短 SHA>
+node <skill目录>/scripts/kom.mjs focus "一句话" [--keep-old|--done] [--if-ver <指纹>]   # 只刷新当前焦点；旧焦点默认进当日 log「换防」，--keep-old 留下一步，--done 进完成
+node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--keep-old|--done] [--if-ver <指纹>]  # --note/--open 互斥；条目附 commit:<短 SHA>
 node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # 批次执行（一次一卡）
 node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  # 发布批次（4 张标准卡）
 node <skill目录>/scripts/kom.mjs drift [<文档>] [--anchors]    # 卡片勾选态 vs git 提交对账；--anchors 检查决策锚点

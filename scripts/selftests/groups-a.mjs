@@ -472,8 +472,10 @@ function G6() {
     const focusBody = loops.split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
     const nextBody = loops.split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
     assert('旧焦点移出当前焦点分区', !focusBody.includes('重构登录模块'), focusBody);
-    assertIncludes('旧焦点归档进「下一步」', nextBody, '接自焦点');
-    assertIncludes('归档内容是旧焦点本身', nextBody, '重构登录模块');
+    const daily = read(path.join(MEM(s), 'log', `${TODAY}.md`)) || '';
+    assertIncludes('默认换防：旧焦点进当日 log「换防」区', daily, '## 换防');
+    assertIncludes('换防条目带被取代标记', daily, '（被新焦点取代）重构登录模块');
+    assert('旧焦点不再进「下一步」', !nextBody.includes('重构登录模块') && !nextBody.includes('接自焦点'), nextBody);
     const register = read(path.join(s.home, 'projects.md'));
     assert('focus 刷新最近活跃', register.includes(`| ${TODAY} |`), register);
   }

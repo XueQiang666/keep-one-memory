@@ -9,7 +9,7 @@ export { safeCommandToken };
 // ---------- 参数解析与入口 ----------
 
 export const VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates'];
+export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'keep-old', 'done'];
 
 // 可重复的值开关：--force-own <路径> 可以给多次（逐条确认「指向其他目录」的安装点）。
 // 其余值开关重复出现仍报错——多义重复值会静默改变行为。
@@ -46,8 +46,8 @@ export const CMD_SWITCHES = {
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
   pref:    { options: ['src', 'sec', 'approve'], flags: ['style', 'tool', 'stale-ok', 'fix-dates'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
-  focus:   { options: ['if-ver'], flags: [] },
-  log:     { options: ['focus', 'if-ver'], flags: ['note', 'open'] },
+  focus:   { options: ['if-ver'], flags: ['keep-old', 'done'] },
+  log:     { options: ['focus', 'if-ver'], flags: ['note', 'open', 'keep-old', 'done'] },
   release: { options: ['doc', 'if-ver'], flags: [] },
   drift:   { options: [], flags: ['anchors'] },
   harvest: { options: ['days'], flags: [] },

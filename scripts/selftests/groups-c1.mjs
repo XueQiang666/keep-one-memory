@@ -141,7 +141,7 @@ function G28() {
     kom(['init'], s2);
     write(path.join(MEM(s2), 'open-loops.md'),
       '# 未竟事项\n\n## 当前焦点\n\n- [ ] 在途甲\n  - 已排除：假设A\n- [x] 已勾行\n手写散文\n\n## 下一步\n\n1. 旧计划\n');
-    const r = kom(['focus', '新焦点'], s2);
+    const r = kom(['focus', '新焦点', '--keep-old'], s2);
     assert('含非清单内容的换焦点成功', r.code === 0, r.err);
     const loops2 = read(path.join(MEM(s2), 'open-loops.md'));
     const next2 = loops2.split(/^##\s*下一步.*$/m)[1]?.split(/^##\s/m)[0] ?? '';
@@ -156,7 +156,7 @@ function G28() {
     kom(['init', '--global'], s3);
     kom(['init'], s3);
     write(path.join(MEM(s3), 'open-loops.md'), '# 未竟事项\n\n## 当前焦点\n\n- [ ] 旧任务A\n\n## 备注\n\n- x\n');
-    const r3 = kom(['focus', '无下一步分区'], s3);
+    const r3 = kom(['focus', '无下一步分区', '--keep-old'], s3);
     assert('缺「下一步」分区仍成功', r3.code === 0, r3.err);
     assertIncludes('缺「下一步」分区显式告警', r3.out + r3.err, '暂留');
     const focus3 = read(path.join(MEM(s3), 'open-loops.md')).split(/^##\s*当前焦点.*$/m)[1]?.split(/^##\s/m)[0] ?? '';

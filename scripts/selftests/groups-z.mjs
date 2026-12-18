@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, MEM, ROOT, assert, assertIncludes, claudeMd, group, kom, read, removeLink, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, ROOT, TODAY, assert, assertIncludes, claudeMd, group, kom, read, removeLink, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
 import { memoryData } from '../lib/injection.mjs';
 import { daysBetween } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
@@ -661,10 +661,12 @@ function G156() {
     const r = kom(['focus', '新焦点'], s);
     const after = read(loops) || '';
     const focusBeforeNext = after.split('## 下一步')[0];
-    assert('R5-20 焦点围栏原样归档', r.code === 0 && after.includes('焦点代码甲\n> 围栏引用\n\n\n  焦点代码乙'), after);
+    const daily = read(path.join(MEM(s), 'log', `${TODAY}.md`)) || '';
+    assert('R5-20 焦点围栏整体进 log「换防」区',
+      r.code === 0 && daily.includes('## 换防') && daily.includes('焦点代码甲\n> 围栏引用\n\n\n  焦点代码乙'), daily);
     assert('R6-07 围栏引用行不被提到焦点顶部', !focusBeforeNext.includes('> 围栏引用'), focusBeforeNext);
     assert('R6-07 围栏外引导仍保留', focusBeforeNext.includes('> 模板引导'), focusBeforeNext);
-    assert('R5-20 归档不吞掉后续分区', after.includes('## 下一步') && after.includes('原有下一步'), after);
+    assert('R5-20 归档不吞掉后续分区', after.includes('## 下一步') && after.includes('原有下一步') && !after.includes('焦点代码甲'), after);
   }
 
   {

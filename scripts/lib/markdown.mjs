@@ -28,7 +28,7 @@ export function doneState(line) {
   return DONE_CHECKBOX_RE.test(String(line).trim());
 }
 
-// 换防快照单点：focus/tidy 把旧焦点挪进「下一步」时在行首加的前缀 `（接自焦点 YYYY-MM-DD）`。
+// 换防快照单点：focus --keep-old 把旧焦点留在「下一步」时在行首加的前缀 `（接自焦点 YYYY-MM-DD）`。
 // 识别 / 取换防日期 / 剥前缀三件事只在此定义——接力棒写侧（loops）、机械瘦身（tidy）、
 // 批次水位解析（batch）与漂移检查（drift）一律引用；与 doneState 同处结构契约层，
 // 读侧（drift）不必反向依赖写侧。
