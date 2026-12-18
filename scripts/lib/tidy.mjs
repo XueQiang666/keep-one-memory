@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DAY_MS, eolOf, exists, faultPoint, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds, sectionTitle } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, isSnapshot, itemBlocks, sectionBounds, sectionTitle, snapshotDate, stripSnapshotPrefix } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -38,10 +38,9 @@ export const tidyDays = (proj) => cfgInt(proj, 'tidy.days');
 // 原文保留、可捞回，但不再进入开场注入的「下一步」计数。
 export const intentDueDays = (proj) => cfgInt(proj, 'tidy.intentDueDays');
 const DUE_MARK_RE = /[（(]\s*due\s*[:：]\s*(\d{4}-\d{2}-\d{2})\s*[）)]/;
-// 只认「接自焦点」前缀的日期：那是 tidy 自己写的换防快照，日期语义明确（= 换防日）。
-// 裸的行尾日期（「（2026-11-20）」）不收——它可能来自参考资料、来源、验收记录，
-// 当成意图日期会在 7 天后把活条目静默搬进「已过期的下一步」，且归因还是错的。
-const SNAPSHOT_DATE_RE = /（接自焦点\s*(\d{4}-\d{2}-\d{2})/;
+// 只认「接自焦点」前缀的日期（取日期走 markdown.snapshotDate 单点）：那是 tidy 自己写的换防快照，
+// 日期语义明确（= 换防日）。裸的行尾日期（「（2026-11-20）」）不收——它可能来自参考资料、来源、
+// 验收记录，当成意图日期会在 7 天后把活条目静默搬进「已过期的下一步」，且归因还是错的。
 const EXPIRED_MARK_RE = /\[已过期\s*\d{4}-\d{2}-\d{2}\]/;
 // 头部「最后更新」行的叙事上限（UG-08）：这一行是每会话注入的水位，不是日志。
 // 超过就整段转存当日 log，棒上只留日期 + 指针——只搬不删，原文可检索可回捞。
@@ -68,9 +67,9 @@ export function intentDueOf(line, days) {
   const t = String(line);
   const explicit = t.match(DUE_MARK_RE);
   if (explicit) return explicit[1];
-  const d = t.match(SNAPSHOT_DATE_RE);
+  const d = snapshotDate(t);
   if (!d) return null;
-  return todayStr(new Date(Date.parse(`${d[1]}T00:00:00`) + days * DAY_MS));
+  return todayStr(new Date(Date.parse(`${d}T00:00:00`) + days * DAY_MS));
 }
 // 活环关键词：命中即留桩。收窄到停等节奏的固定词汇，宁可漏（INDEX/焦点该兜住活环）不误桩
 export const TIDY_PENDING_RE = /待(用户|真机)?验收|待拍板|待用户令|待令|待放行|待过目|待复验|等[^。；]{0,8}(放行|拍板|令)/;
@@ -92,8 +91,7 @@ export const ARCHIVE_BANNER = `# 接力棒归档（open-loops-archive）
 
 // 活环摘要桩：>80 字在句读处收口截断，全文在归档
 export function tidyStub(text, date) {
-  const t = text.replace(/^(?:-|\d+\.)\s*(\[[ x~]\]\s*)?/, '')
-    .replace(/^（接自焦点\s*\d{4}-\d{2}-\d{2}[^）]*）\s*/, '').trim();
+  const t = stripSnapshotPrefix(text.replace(/^(?:-|\d+\.)\s*(\[[ x~]\]\s*)?/, '')).trim();
   let s = t;
   if (s.length > 80) {
     const cut = s.slice(0, 80);
@@ -101,6 +99,15 @@ export function tidyStub(text, date) {
     s = (stop > 40 ? cut.slice(0, stop + 1) : cut) + '…';
   }
   return `- [ ] 待跟进（${date} 快照转存）：${s}（全文 ${ARCHIVE_FILE}）`;
+}
+
+// 列表条目行（`- ` / `N. `）的换防快照日期：剥掉列表标记后行首是快照才取；
+// 非列表行、非快照或无日期返回 null（识别 / 取日期均走 markdown 单点）。
+function itemSnapshotDate(line) {
+  const marker = String(line).match(/^(?:-|\d+\.)\s*/);
+  if (!marker) return null;
+  const body = String(line).slice(marker[0].length);
+  return isSnapshot(body) ? snapshotDate(body) : null;
 }
 
 // 接力棒机械瘦身：只搬不删，只认三种无歧义形态——
@@ -149,10 +156,10 @@ export function tidyLoops(proj, opts = {}) {
       // 用户把文件改成有序号后，完成态勾行若认不出来就永远转存不掉（棒只涨不收）
       if (DONE_CHECKBOX_RE.test(t)) { rot = 'done'; doneCount++; }
       else {
-        const m = t.match(/^(?:-|\d+\.)\s*（接自焦点\s*(\d{4}-\d{2}-\d{2})/);
-        if (m && m[1] <= cutoff) {
+        const snapDate = itemSnapshotDate(t);
+        if (snapDate && snapDate <= cutoff) {
           rot = 'snapshot'; snapshotCount++;
-          if (TIDY_PENDING_RE.test(t)) { stub = tidyStub(t, m[1]); stubbed++; }
+          if (TIDY_PENDING_RE.test(t)) { stub = tidyStub(t, snapDate); stubbed++; }
         } else {
           // 桩降级：tidy 自己留的「待跟进」桩不匹配任何转存形态会永驻棒上——
           // 14 天未处理降级为纯索引行（正文只在归档，转存当日已在那里）。仍是未勾态：
@@ -680,8 +687,8 @@ export function cmdTidy(args) {
         .filter(b => {
           const first = b.text.split(/\r?\n/)[0].trim();
           if (DONE_CHECKBOX_RE.test(first)) return false;
-          const snapshot = first.match(/^(?:-|\d+\.)\s*（接自焦点\s*(\d{4}-\d{2}-\d{2})/);
-          return !(snapshot && snapshot[1] <= cutoff);
+          const snapDate = itemSnapshotDate(first);
+          return !(snapDate && snapDate <= cutoff);
         })
         .slice(0, 5).map(b => b.text.split(/\r?\n/)[0].trim())
       : [];

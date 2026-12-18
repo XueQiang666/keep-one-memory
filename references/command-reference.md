@@ -21,7 +21,7 @@
 
 - `fixture/memory/`：最小记忆层（decisions / glossary / open-loops / log/2026-11-01.md）。
 - `fixture/eval-queries.json`：冻结查询集（`set: quality-fixture-v1`，schema 2；任务 3 / canary 1 / neg 1）。**改题面必须重新记账**。
-- `history.jsonl`：每版本一行期望分数（`{version,date,set,taskP,taskT,canaryP,canaryT,negP,negT,note?}`）。
+- `history.jsonl`：每个已发布版本一行期望分数（`{version,date,set,taskP,taskT,canaryP,canaryT,negP,negT,note?}`）；发版升版本时记，未发布改动不追加。
 - `npm run quality:record`：开发者在临时沙箱用 fixture 跑一次 eval 并与末行对比——同分不追加（幂等），漂移则追加新行（带 `--note`）；CI 不跑它。
 
 组 81 在 `npm test` 内完成闸判定：沙箱装载 fixture → 跑 `reflect --eval --eval-file` → 断言分数等于 history 末行（任务类 / canary / neg / set 四项）——引擎或 fixture 改动导致漂移即 CI 红。另含两路变异测试证明闸真的会红：删 fixture glossary 一行、改题面 expect。

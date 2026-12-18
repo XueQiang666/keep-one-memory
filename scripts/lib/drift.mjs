@@ -11,21 +11,19 @@ import { readText, SKILL_DIR, todayStr } from './base.mjs';
 import { batchFileInFlight, parseCards } from './batch-state.mjs';
 import { cfgList } from './config.mjs';
 import { gitRun } from './git.mjs';
-import { doneState, fenceStates, sectionBounds } from './markdown.mjs';
+import { doneState, fenceStates, isSnapshot, sectionBounds } from './markdown.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 
 // 可单独关闭的检查项（drift.skip 的取值面）。新增检查项必须同时进这里与配置说明。
 export const DRIFT_CHECKS = ['version', 'misses', 'checked', 'logdone', 'batch', 'anchors'];
 
 // 版本串的扫描面：接力棒里会写「当前水位」的三个分区。换防快照在「下一步」里，
-// 靠 SNAPSHOT_PREFIX_RE 单独剔除（历史记录不是现值声明）。
+// 靠 isSnapshot 单独剔除（历史记录不是现值声明）。
 const VERSION_SECTIONS = [/^##\s*当前焦点/, /^##\s*下一步/, /^##\s*备注/];
 
 const LOOPS_FILE = 'open-loops.md';
 const VERSION_LINE_RE = /版本\s*v?(\d+\.\d+\.\d+)/;
 const PENDING_LINE_RE = /(\d+)\s*条待裁决/;
-// 换防快照：tidy/focus 把旧焦点挪进「下一步」时加的前缀，是历史不是现值
-const SNAPSHOT_PREFIX_RE = /^（接自焦点/;
 // 条目本体剥壳（与 loops.itemBody 同形，但本模块只用于「同文比对」，不参与归档判重）
 const CHECKBOX_PREFIX_RE = /^(?:-|\d+\.)\s*\[(?: |x|X|~)\]\s*/;
 // 同文比对的最小长度：太短的条目（如「修 bug」）在日志里出现纯属巧合，不判漂移
@@ -80,7 +78,7 @@ export function collectDrift(proj, opts = {}) {
         for (let i = sec.start; i < sec.end; i++) {
           if (fenced[i]) continue;
           const body = claimOf(lines[i]);
-          if (!body || SNAPSHOT_PREFIX_RE.test(body)) continue;
+          if (!body || isSnapshot(body)) continue;
           const m = body.match(VERSION_LINE_RE);
           if (!m || m[1] === want) continue;
           push('version', i, body, `${want}（package.json）`);
@@ -97,7 +95,7 @@ export function collectDrift(proj, opts = {}) {
       for (let i = sec.start; i < sec.end; i++) {
         if (fenced[i]) continue;
         const body = claimOf(lines[i]);
-        if (!body || SNAPSHOT_PREFIX_RE.test(body)) continue;
+        if (!body || isSnapshot(body)) continue;
         const m = body.match(PENDING_LINE_RE);
         if (!m) continue;
         if (pending === null) pending = findMissLedger(proj).autoPending;
@@ -116,7 +114,7 @@ export function collectDrift(proj, opts = {}) {
       for (let i = sec.start; i < sec.end; i++) {
         if (fenced[i]) continue;
         const t = lines[i].trim();
-        if (!t || SNAPSHOT_PREFIX_RE.test(t) || !doneState(t)) continue;
+        if (!t || isSnapshot(t) || !doneState(t)) continue;
         push('checked', i, claimOf(t), '应已移出「下一步」或删除（完成的事项勾掉后归档）');
       }
     }
@@ -131,7 +129,7 @@ export function collectDrift(proj, opts = {}) {
       for (let i = sec.start; i < sec.end; i++) {
         if (fenced[i]) continue;
         const t = lines[i].trim();
-        if (!t || SNAPSHOT_PREFIX_RE.test(t) || doneState(t)) continue;
+        if (!t || isSnapshot(t) || doneState(t)) continue;
         if (!/^(?:-|\d+\.)\s*\[\s*\]/.test(t)) continue;
         const body = claimOf(t);
         if (body.length < MIN_BODY_CHARS) continue;

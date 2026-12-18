@@ -9,6 +9,17 @@
 - 收尾要写（任务完成 / 会话将结束）：`kom log "<摘要>" --focus "<下一步>"`（或 `kom focus "<焦点>"`）更新 `.keep-memory/open-loops.md` 与当日 `.keep-memory/log/`；检索用 `kom search`，脚本路径见本机全局指令块。
 <!-- keep-one-memory:end -->
 
+## 版本与升级规则
+
+> 2026-12-19 起从 `SKILL.md` 迁到本文件：这是本仓库的开发与发版约定，不随技能发布。
+
+- 以 `SKILL.md` frontmatter 的 `metadata.version` 为唯一版本来源（= 最近一次已发布版本），格式 `MAJOR.MINOR.PATCH`；**未经用户明确许可，不许升版本**（包括 patch）。
+- 改动本技能的指令、脚本、参考或模板时**不升版本**：同批把每条改动写进仓库根 `CHANGELOG.md` 的 `## [未发布]` 段，按 Keep a Changelog 分 `### 新增` / `### 变更` / `### 修复` 三类，顺序固定 新增 → 变更 → 修复。日常读写记忆不进 CHANGELOG。
+- 发版（经用户许可）时才把 `[未发布]` 并入新的版本段 `## x.y.z — YYYY-MM-DD`（倒序在上），同步改 `package.json` 与 `SKILL.en.md` 的版本号，并追加质量闸记分。
+- 已发布版本段只读，不再回改；要更正写进 `[未发布]` 的新条目。
+- `SKILL.md` 每次加载都进模型上下文，只留版本号与指针；历史与交付细节只进 `CHANGELOG.md`。
+- 版本号、`CHANGELOG.md` 与技能变更放在同一次 Git 提交中；用户要求提交时才提交，不自行提交或推送。
+
 ## 代理技能
 
 ### 问题跟踪器

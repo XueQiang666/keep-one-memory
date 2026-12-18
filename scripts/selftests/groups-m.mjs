@@ -20,6 +20,27 @@ function G102() {
   assert('V1 CHANGELOG.md 存在且非空', changelog.length > 1024, `${changelog.length}B`);
   assertIncludes('V1 CHANGELOG 有版本倒序说明', changelog.slice(0, 400), '最新在上');
 
+  // V7（2026-12-19 版本流程）：日常改动不升版本，同批写进 `[未发布]`；分类固定 新增 → 变更 → 修复
+  const firstH2 = ((changelog.match(/^## .*$/m) || [''])[0]).trim();
+  assert('V7 CHANGELOG 顶部是 [未发布] 段', firstH2 === '## [未发布]', firstH2);
+  const unreleased = (() => {
+    const start = changelog.indexOf('## [未发布]');
+    if (start === -1) return '';
+    const rest = changelog.slice(start + '## [未发布]'.length);
+    const next = rest.search(/^## /m);
+    return next === -1 ? rest : rest.slice(0, next);
+  })();
+  const cats = [...unreleased.matchAll(/^### (.+)$/gm)].map(m => m[1].trim());
+  const CATS = ['新增', '变更', '修复'];
+  assert('V7 未发布段只用 新增 / 变更 / 修复 三类', cats.every(c => CATS.includes(c)), cats.join(' / ') || '无');
+  const catIdx = cats.map(c => CATS.indexOf(c));
+  assert('V7 未发布段分类顺序固定 新增 → 变更 → 修复',
+    catIdx.every((x, i) => i === 0 || catIdx[i - 1] < x), cats.join(' → ') || '无');
+  const agents = read(path.join(root, 'AGENTS.md')) || '';
+  assertIncludes('V7 版本升级规则写在 AGENTS.md（未发布段流程）', agents, '[未发布]');
+  assertIncludes('V7 AGENTS.md 写明无许可不许升版本', agents, '不许升版本');
+  assert('V7 SKILL.md 不再承载版本升级规则', !/^## 版本与升级规则\s*$/m.test(skill), '');
+
   const fm = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   const fmText = fm ? fm[1] : '';
   // Agent Skills 规范只允许 6 个顶层字段；version 等扩展只能放 metadata（否则 skills-ref validate 拒收）
@@ -46,9 +67,9 @@ function G102() {
     `skill=${skillVer} pkg=${pkg.version}`);
 
   const top = changelog.match(/^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/m);
-  assert('V3 CHANGELOG 首条版本与 SKILL.md 一致', !!top && top[1] === skillVer,
+  assert('V3 CHANGELOG 首个版本段与 SKILL.md 一致', !!top && top[1] === skillVer,
     `changelog=${top && top[1]} skill=${skillVer}`);
-  assert('V3 CHANGELOG 首条带合法日期', !!top && /^\d{4}-\d{2}-\d{2}$/.test(top[2]), String(top && top[2]));
+  assert('V3 CHANGELOG 首个版本段带合法日期', !!top && /^\d{4}-\d{2}-\d{2}$/.test(top[2]), String(top && top[2]));
 
   const heads = [...changelog.matchAll(/^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/gm)].map(m => m[1]);
   const anyVer = [...changelog.matchAll(/^## \d+\.\d+\.\d+.*$/gm)].map(m => m[0]);
@@ -66,7 +87,7 @@ function G102() {
   // 回流守卫：SKILL.md 一旦再出现日志标题或版本小节，立刻判红
   assert('V5 SKILL.md 不再有「## 更新日志」分区', !/^##\s*更新日志\s*$/m.test(skill), '日志回流了');
   assert('V5 SKILL.md 不含版本小节标题', !/^#{2,3}\s+\d+\.\d+\.\d+/m.test(skill), '版本条目回流了');
-  assertIncludes('V5 SKILL.md 规则指向 CHANGELOG.md', skill.slice(0, 2000), 'CHANGELOG.md');
+  assertIncludes('V5 SKILL.md 指向 CHANGELOG.md', skill.slice(0, 2000), 'CHANGELOG.md');
   // 预算：现约 17KB；给到 24KB 余量，超了说明又在往入口堆历史/细节
   assert('V5 SKILL.md 体积在预算内（<24KB）', Buffer.byteLength(skill) < 24 * 1024,
     `${(Buffer.byteLength(skill) / 1024).toFixed(1)}KB`);

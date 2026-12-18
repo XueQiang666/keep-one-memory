@@ -275,7 +275,7 @@ counts come from the export log and `dist/skill.manifest.json`. Full flow:
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
 - [SKILL.en.md](SKILL.en.md) — English skill entry (same version as SKILL.md, guarded by group 104)
-- [CHANGELOG.md](CHANGELOG.md) — per-version changes (version source of truth: `metadata.version` in SKILL.md frontmatter)
+- [CHANGELOG.md](CHANGELOG.md) — changelog: unreleased changes plus per-version history (version source of truth: `metadata.version` in SKILL.md frontmatter)
 - [references/command-reference.md](references/command-reference.md) — full command and option table
 - [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation
 - [references/capture-rules.md](references/capture-rules.md) — capture, layering and progress rules

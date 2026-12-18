@@ -71,7 +71,7 @@ git push -u origin main
 ## 后续发版
 
 1. 开发仓改完、全量自测绿（`npm test`）。
-2. 升版本：`package.json`、`SKILL.md`、`SKILL.en.md` 三处版本同步（后两者为 `metadata.version`），`CHANGELOG.md` 顶部追加一节，`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
+2. 发版升版本：把 `CHANGELOG.md` 顶部 `## [未发布]` 并入新的版本段 `## x.y.z — YYYY-MM-DD`（保持倒序在上），同步 `package.json`、`SKILL.md`、`SKILL.en.md` 三处版本号，`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
 3. `node scripts/kom.mjs build` 重建 `dist/skill`。
 4. 提交并推送开发仓。
 5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`。

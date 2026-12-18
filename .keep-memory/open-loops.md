@@ -5,15 +5,19 @@
 > 换焦点时把未完成的旧焦点挪到「下一步」。
 > 完成的事项勾掉（结论留在当日 log）；完成态勾行、过期「接自焦点」快照与过期现场条目
 > 由显式 `kom tidy` 转存 open-loops-archive.md（--days 默认 3；只搬不删，仅指本归档文件）。
-> 最后更新：2026-12-15
+> 最后更新：2026-12-19
 
 ## 当前焦点
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 观察 CI（main + tag v0.1.1）是否全绿；PI-Desktop 新开会话核对开场记忆注入（2026-12-15）
+- [ ] 版本流程已迁 AGENTS.md、ticket 01 在 [未发布]（版本 0.1.1，未提交，全量 4461/0）→ 下一步等用户放行 UG-02 或点名提交/发版（详见 AGENTS.md「版本与升级规则」/ CHANGELOG.md [未发布]）（2026-12-19）
 
 ## 下一步
+- （接自焦点 2026-12-19）UG-01 ✅(0.1.2，未提交，全量 4455/0；稳定副本待自举) → 下一步等用户放行 UG-02（换防三态），或先提交 0.1.2（详见 .scratch/kom-usage-review/issues/01-snapshot-detection-single-point.md）
+- （接自焦点 2026-12-19）等用户放行开工；下一步 /implement 从 01 开始（换防快照判定单点），一次一张（详见 .scratch/kom-usage-review/issues/）；另待定：稳定副本是否自举回 0.1.1
+- （接自焦点 2026-12-19）等用户放行 UG-02 开工；下一步 /to-tickets 把 kom-usage-review spec 拆卡（换防三态、写前对账排最前），并定是否把稳定副本自举回 0.1.1（详见 .scratch/kom-usage-review/spec.md）
+- （接自焦点 2026-12-19）观察 CI（main + tag v0.1.1）是否全绿；PI-Desktop 新开会话核对开场记忆注入
 - （接自焦点 2026-12-15）提交 0.1.1（PI 适配）；真机验证 PI-Desktop 注入：先启动一次生成 ~/.pi-desktop 再 kom wire，核对开场记忆读到；pi CLI 技能根未验证待真机
 - （接自焦点 2026-12-15）重启 DSH 验证注入只剩 .agents + 项目两源；HUAWEI 机器装 v0.0.129 并验证控制台接管 ZCode 旧目录
 - （接自焦点 2026-12-14）重启 DSH 验证注入只剩 .agents + 项目两源；可选清理接力棒漂移（open-loops:66）；HUAWEI 机器可验证控制台接管 ZCode 旧目录
@@ -63,7 +67,7 @@
 
 ## 备注 / 现场状态
 
-- 版本 0.0.129（本机，2026-12-14：控制台接管旧接入、DSH 指令去重与项目指针块瘦身）；发布仓 556f166 + tag v0.0.129 已推 GitHub（CI main #24 / tag #25 均 success），本机稳定副本已升 0.0.129 并摘除 ~/.dsh/AGENTS.md 重复块。历史：0.0.124 npx 引导安装与 .agents 单写；0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验）；0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
+- 版本 0.1.1（本机，2026-12-15：接入 PI Agent / PI-Desktop 共用 `~/.pi/agent/AGENTS.md` 全局入口，`~/.pi` 与 `~/.pi-desktop` 双检测目录都算已安装，技能只落 `~/.agents/skills` 通用根、无 hook，组 224）；发布仓 tag v0.1.1 = c6a263f 已推 GitHub，本机稳定副本（~/.agents/skills/keep-one-memory）自举到 0.1.1。同日 0.1.0：SKILL.md frontmatter 迁 `metadata.version`（skills-ref validate 通过）+ README 重构 + references/host-support.md。本机指针已定向稳定副本（以该副本为本体跑 `kom wire --rewrite` 写入 7 个入口，本行版本漂移已消）。历史：0.0.129 控制台接管旧接入、DSH 指令去重、项目指针块瘦身（发布仓 556f166 + tag v0.0.129）；0.0.124 npx 引导安装与 .agents 单写；0.0.112 修 CI 里 actions/setup-node 的 commit SHA 拼错（新增 scripts/check-actions.mjs + .github/actions-lock.json 离线校验）；0.0.111 为交付物白名单收窄 157→112、守卫组 195、export-release 导出独立发布仓
 - RT-3 实机现状：Qoder CN 回执运行正常；妙手双账号 App Extension 已启用但尚无会话回执，当前公开 API 无项目 cwd，实机仅能验证 chat.before 注入 recall/log 指令，chat.after 不自动 capture；其余有 SessionStart 的宿主仍显示“已配置、未验证”，DSH 保持只读不可写。
 - 实机证据：Qoder CN SessionStart 注入已确认；Qoder / CodeBuddy / WorkBuddy AI 的 SessionEnd 待真实退出应用核对；未收尾率自 0.0.76 起按会话判定，可作为判据（`unknown` / `ambiguous` 不计入分母）
 - 宿主 hook 现状（2026-12-13 只读对账，RC-11）：**本机自动注入未生效**。10 个 hook 宿主里 0 个含 kom 条目，`~/.keep-one-memory/run/boot.jsonl` 从未生成。上一条「hook status 14 个宿主配置已装」是**口径误读**：`kom hook status` 的 14 行是「10 个宿主 × SessionStart / SessionEnd」逐事件清单，不是 14 个已装宿主；今日实测这 14 行里 13 行为未装 / 未安装（Qoder / Trae / Kimi Code / 妙手连配置目录都没有）。下面「WorkBuddy…Kimi Code 装 SessionStart + SessionEnd、妙手装 App Extension」一段同样只对「曾几何时在别的机器 / 别的 HOME 上装过」成立，本机不适用——保留原文备查，以本次对账为准。真机证据：Qoder CN 的「注入已确认」也无 `boot.jsonl` 落账，只有人工跑 `kom recall` 的输出。下一步若装，验收只认 `boot.jsonl` 出现记录，不认配置文件的静态存在。

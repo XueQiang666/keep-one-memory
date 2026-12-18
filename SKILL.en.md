@@ -40,15 +40,6 @@ the skill itself lives in `CHANGELOG.md`.
 - Running several projects in parallel, promoting a project-level habit to the global layer, or sharing one memory across a team.
 - **Trigger check**: ask "where did we stop" in a fresh session; if the skill does not fire, first look for the keep-one-memory pointer block in an instruction file (`~/.claude/CLAUDE.md` etc.), then run `kom doctor`.
 
-## Version and upgrade rules
-
-- The `metadata.version` in `SKILL.md` frontmatter is the single source of truth; format `MAJOR.MINOR.PATCH`, starting at `0.0.1`.
-- Every change to this skill's instructions, scripts, references or templates bumps the patch by 1 and prepends the version and a real change summary to `CHANGELOG.md` at the repository root; one delivery bumps once. Day-to-day memory reads/writes do not bump the skill.
-- Automatic bumps may only change the patch. `MAJOR`/`MINOR` stay put, e.g. `0.0.1 → 0.0.2`; the patch never carries over.
-- **Never raise `MAJOR` or `MINOR` without the user's explicit approval for that specific upgrade** — explain the reason and target version, ask, then act.
-- `SKILL.md` is loaded into the model context on every use, so it keeps only the version, the rules and pointers. History and delivery details live only in `CHANGELOG.md`.
-- The version, the `CHANGELOG.md` entry and the skill change itself must land in the same Git commit. Commit only when the user asks; never commit or push just because the version changed.
-
 ## Load on demand (do not read everything at once)
 
 | When | Load |

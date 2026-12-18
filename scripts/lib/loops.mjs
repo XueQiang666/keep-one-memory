@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { eolOf, envError, exists, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -35,10 +35,9 @@ export function setFocusReady(proj) {
 // 条目本体（归档与判重同尺）：剥列表标记/勾选框/「（接自焦点 …）」快照前缀、尾部日期与显式到期标记。
 // 两边同尺后做整条相等比较——子串相等不等于同一条（CR-1）。
 function itemBody(text) {
-  let body = String(text).trim()
+  let body = stripSnapshotPrefix(String(text).trim()
     .replace(/^(?:-|\d+\.)\s*\[(?: |x|X|~)\]\s*/, '')
-    .replace(/^(?:-|\d+\.)\s+/, '')
-    .replace(/^(?:（接自焦点[^）]*）\s*)+/, '');
+    .replace(/^(?:-|\d+\.)\s+/, ''));
   // 尾部可能同时带日期与 due 标记，循环剥到底，保证判重同尺
   for (;;) {
     const next = body.replace(/\s*(?:（\d{4}-\d{2}-\d{2}）|\(due:\d{4}-\d{2}-\d{2}\))\s*$/, '');
@@ -140,7 +139,7 @@ export function setFocus(proj, text, opts = {}) {
         kept.push(old);
         return true;
       })
-      .map(old => old.raw ? old.text : `- （接自焦点 ${todayStr()}）${old}`);
+      .map(old => old.raw ? old.text : `- ${snapshotPrefix(todayStr())}${old}`);
     if (skipped.length) info(`旧焦点已在「下一步」，跳过重复归档：${skipped.join('；')}`);
     if (moved.length && nextHead !== -1) {
       lines.splice(nextHead + 1, 0, ...moved);

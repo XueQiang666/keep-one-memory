@@ -247,7 +247,7 @@ node scripts/export-release.mjs --out ../keep-one-memory-release --owner <你的
 
 - [SKILL.md](SKILL.md) — 技能入口、三条工作流与铁律
 - [SKILL.en.md](SKILL.en.md) — 英文技能入口（与 SKILL.md 同版本，组 104 守卫）
-- [CHANGELOG.md](CHANGELOG.md) — 逐版本变更（技能版本以 SKILL.md frontmatter 的 `metadata.version` 为准）
+- [CHANGELOG.md](CHANGELOG.md) — 变更日志：未发布改动与逐版本记录（技能版本以 SKILL.md frontmatter 的 `metadata.version` 为准）
 - [references/command-reference.md](references/command-reference.md) — 命令与参数全表
 - [references/recall-protocol.md](references/recall-protocol.md) — 开场回忆与现场判读
 - [references/capture-rules.md](references/capture-rules.md) — 记忆采集、分层与进度保温规则
