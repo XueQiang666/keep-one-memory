@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DAY_MS, eolOf, exists, faultPoint, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, ITEM_LINE_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, isSnapshot, itemBlocks, sectionBounds, sectionTitle, snapshotDate, stripSnapshotPrefix } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -17,6 +17,9 @@ import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 import { cfgInt } from './config.mjs';
 import { appendLog } from './loops.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
+import { ARCHIVE_BANNER, TIDY_PENDING_RE, blockMovesWhole, commitLoopsRotation, intentDueDays, intentDueOf, itemSnapshotDate, planLoopsRotation, tidyDays, tidyStub, tidyStubDays } from './loops-rotate.mjs';
+
+export { ARCHIVE_BANNER, TIDY_PENDING_RE, intentDueDays, intentDueOf, tidyDays, tidyStub, tidyStubDays };
 
 // ---------- tidy（接力棒机械瘦身）----------
 
@@ -30,18 +33,6 @@ export const loopsNextHardBytes = (proj) => cfgInt(proj, 'budget.loopsNextHardKB
 export const loopsSceneHardBytes = (proj) => cfgInt(proj, 'budget.loopsSceneHardKB') * 1024;
 // 至少留一条「下一步」：全搬走等于把接力棒清空，语义归并仍要收尾时做
 export const LOOPS_NEXT_KEEP_MIN = 1;
-// 过期阈值（tidy.days）：换防快照在写下那一刻就被当前焦点取代，默认 3 天覆盖停等节奏
-// 与周末间隙；活环（待验收/待拍板）转存时留单行桩，不会因过期而失去露面权。0 = 全量转存。
-export const tidyDays = (proj) => cfgInt(proj, 'tidy.days');
-// 意图到期（tidy.intentDueDays）：与快照轴不同——快照是「被新焦点取代」，意图是「超过期限
-// 仍未推进」。过期条目不进归档，移入 open-loops 内的「## 已过期的下一步」历史分区：
-// 原文保留、可捞回，但不再进入开场注入的「下一步」计数。
-export const intentDueDays = (proj) => cfgInt(proj, 'tidy.intentDueDays');
-const DUE_MARK_RE = /[（(]\s*due\s*[:：]\s*(\d{4}-\d{2}-\d{2})\s*[）)]/;
-// 只认「接自焦点」前缀的日期（取日期走 markdown.snapshotDate 单点）：那是 focus --keep-old 写入的换防快照，
-// 日期语义明确（= 换防日）。裸的行尾日期（「（2026-11-20）」）不收——它可能来自参考资料、来源、
-// 验收记录，当成意图日期会在 7 天后把活条目静默搬进「已过期的下一步」，且归因还是错的。
-const EXPIRED_MARK_RE = /\[已过期\s*\d{4}-\d{2}-\d{2}\]/;
 // 头部「最后更新」行的叙事上限（UG-08）：这一行是每会话注入的水位，不是日志。
 // 超过就整段转存当日 log，棒上只留日期 + 指针——只搬不删，原文可检索可回捞。
 export const HEADER_NARRATIVE_MAX = 200;
@@ -61,54 +52,11 @@ function convergeHeaderNarrative(out, proj, dry = false) {
   return true;
 }
 
-// 条目到期日：显式 (due:YYYY-MM-DD) 优先；其次「接自焦点」快照的换防日 + 缓冲天数；
-// 两样都没有返回 null——无明确意图日期的条目机械不可判，交给语义收敛，不猜。
-export function intentDueOf(line, days) {
-  const t = String(line);
-  const explicit = t.match(DUE_MARK_RE);
-  if (explicit) return explicit[1];
-  const d = snapshotDate(t);
-  if (!d) return null;
-  return todayStr(new Date(Date.parse(`${d}T00:00:00`) + days * DAY_MS));
-}
-// 活环关键词：命中即留桩。收窄到停等节奏的固定词汇，宁可漏（INDEX/焦点该兜住活环）不误桩
-export const TIDY_PENDING_RE = /待(用户|真机)?验收|待拍板|待用户令|待令|待放行|待过目|待复验|等[^。；]{0,8}(放行|拍板|令)/;
-// 桩降级阈值（tidy.stubDays，与 --days 无关的另一条时间轴）：留桩超期未处理降级为纯索引行——
-// 桩不匹配任何转存形态会永驻棒上，处理完勾掉的纪律给了窗口就该机械兜底
-export const tidyStubDays = (proj) => cfgInt(proj, 'tidy.stubDays');
 // 日志双阈值（按体积，不只看天数）：
 // ① 单日日志超 16KB → 「完成」分区最早条目转存 log/archive/（结论/未竟不动）；
 // ② 日报总量超 512KB 或单日超过 90 天才按月合并。字节触发只选 30 天以上的日报，
 //    最近一个月的日报永不合并——合并是目录卫生，不能吃掉开场要读的近期轨迹。
 export const LOG_DAILY_KEEP_MIN = 3;
-
-export const ARCHIVE_BANNER = `# 接力棒归档（open-loops-archive）
-
-> \`kom tidy\` 的机械转存：完成态勾行、过期「接自焦点」快照、过期现场条目。
-> 本文件不进开场加载（recall 不读），原文永不删；回捞 = 复制回 open-loops 对应分区并压成一行。
-> 机械判定可能误转仍有价值的条目——发现即捞回，这正是转存而非删除的原因。
-`;
-
-// 活环摘要桩：>80 字在句读处收口截断，全文在归档
-export function tidyStub(text, date) {
-  const t = stripSnapshotPrefix(text.replace(/^(?:-|\d+\.)\s*(\[[ x~]\]\s*)?/, '')).trim();
-  let s = t;
-  if (s.length > 80) {
-    const cut = s.slice(0, 80);
-    const stop = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('；'), cut.lastIndexOf('，'));
-    s = (stop > 40 ? cut.slice(0, stop + 1) : cut) + '…';
-  }
-  return `- [ ] 待跟进（${date} 快照转存）：${s}（全文 ${ARCHIVE_FILE}）`;
-}
-
-// 列表条目行（`- ` / `N. `）的换防快照日期：剥掉列表标记后行首是快照才取；
-// 非列表行、非快照或无日期返回 null（识别 / 取日期均走 markdown 单点）。
-function itemSnapshotDate(line) {
-  const marker = String(line).match(/^(?:-|\d+\.)\s*/);
-  if (!marker) return null;
-  const body = String(line).slice(marker[0].length);
-  return isSnapshot(body) ? snapshotDate(body) : null;
-}
 
 // 接力棒机械瘦身：只搬不删，只认三种无歧义形态——
 // ① 完成态勾行（- [x]）：模板自身契约「完成的事项勾掉或删除（结论留在当日 log）」；
@@ -124,90 +72,11 @@ export function tidyLoops(proj, opts = {}) {
   if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return null;
-  const cutoff = todayStr(new Date(Date.now() - days * DAY_MS)); // ISO 日期可直接字典序比较
-  const stubCutoff = todayStr(new Date(Date.now() - tidyStubDays(proj) * DAY_MS));
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const fenced = fenceStates(lines); // 围栏内的 ## / 勾行是代码原文：既不是分区边界，也不是可转存条目
-  const out = [];
-  const rotated = [];
-  const expiredLines = [];
-  let section = '';
-  let doneCount = 0, snapshotCount = 0, sceneCount = 0, stubbed = 0, degraded = 0;
-  let intentCount = 0, intentLive = 0;
-  const today = todayStr();
-  const dueDays = intentDueDays(proj);
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (fenced[i]) { out.push(line); continue; }
-    const title = sectionTitle(line);
-    if (title !== null) { section = title; out.push(line); continue; }
-    if (SUBSECTION_LINE_RE.test(line)) { section = ''; out.push(line); continue; }
-    if (!line.trim()) { out.push(line); continue; }
-    const ind = line.match(/^\s*/)[0].length;
-
-    let rot = '';
-    let stub = null;
-    let degrade = null;
-    if (ind === 0 && (section.startsWith('下一步') || section.startsWith('悬而未决'))) {
-      const t = line.trim();
-      // 完成态勾行与焦点快照的识别同样兼容有序（N. ）写法：模板用有序号，
-      // 用户把文件改成有序号后，完成态勾行若认不出来就永远转存不掉（棒只涨不收）
-      if (DONE_CHECKBOX_RE.test(t)) { rot = 'done'; doneCount++; }
-      else {
-        const snapDate = itemSnapshotDate(t);
-        if (snapDate && snapDate <= cutoff) {
-          rot = 'snapshot'; snapshotCount++;
-          if (TIDY_PENDING_RE.test(t)) { stub = tidyStub(t, snapDate); stubbed++; }
-        } else {
-          // 桩降级：tidy 自己留的「待跟进」桩不匹配任何转存形态会永驻棒上——
-          // 14 天未处理降级为纯索引行（正文只在归档，转存当日已在那里）。仍是未勾态：
-          // 处理完勾掉走完成态转存收尾；已降级行（含「·已降级」）不再匹配、不重复计数
-          const ms = t.match(/^(?:-|\d+\.)\s*\[ \] 待跟进（(\d{4}-\d{2}-\d{2}) 快照转存）：/);
-          if (ms && ms[1] <= stubCutoff) { degrade = ms[1]; degraded++; }
-          else if (section.startsWith('下一步')) {
-            // 意图到期（HM-01）：只判「不是快照、不是桩」的普通条目与显式 due 条目。
-            // 活环（待验收/待拍板）留在原位——过期不代表失效，移走会让停等失去露面权。
-            const due = intentDueOf(t, dueDays);
-            if (due && due < today) {
-              if (TIDY_PENDING_RE.test(t)) intentLive++;
-              else { rot = 'intent'; intentCount++; }
-            }
-          }
-        }
-      }
-    } else if (ind === 0 && section.startsWith('备注') && /^(?:-|\d+\.)\s/.test(line)) {
-      const d = (line.match(/\d{4}-\d{2}-\d{2}/) || [])[0];
-      if (d && d <= cutoff) { rot = 'scene'; sceneCount++; }
-    }
-    if (degrade) {
-      out.push(`- [ ] 待跟进（${degrade} 快照转存·已降级）：全文见 ${ARCHIVE_FILE}`);
-      continue;
-    }
-    if (!rot) { out.push(line); continue; }
-    // 缩进子行随父转存；若块尾仍落在围栏内，整块留棒，不能把开栏搬走、闭栏留下。
-    let j = i + 1;
-    const idx = [i];
-    while (j < lines.length && /^\s+\S/.test(lines[j])) { idx.push(j); j++; }
-    if (!blockMovesWhole({ idx }, fenced)) {
-      out.push(line);
-      continue;
-    }
-    if (rot === 'intent') {
-      // 过期意图：移入文件内的「## 已过期的下一步」历史分区（不写归档），
-      // 行尾留过期日期，原文一字不动；缩进子行随父一起搬。
-      const head = EXPIRED_MARK_RE.test(line) ? line : `${line.trimEnd()} [已过期 ${today}]`;
-      expiredLines.push(head);
-      for (let k = i + 1; k < j; k++) expiredLines.push(lines[k]);
-      i = j - 1;
-      continue;
-    }
-    rotated.push(line);
-    for (let k = i + 1; k < j; k++) rotated.push(lines[k]);
-    i = j - 1;
-    if (stub) out.push(stub);
-  }
+  const plan = planLoopsRotation(proj, lines, fenced, { days });
+  const { out, rotated, expiredLines, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive } = plan;
 
   // 头部叙事收敛独立于「有没有条目要搬」：它是每会话注入的成本问题，不该等别的东西过期。
   // 先收叙事再刷日期——先刷会把「超 200 字符」的正文留下，下一轮还要再判一次。
@@ -246,26 +115,8 @@ export function tidyLoops(proj, opts = {}) {
   if (lu !== -1) out[lu] = out[lu].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
 
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
-  const body = out.join(eol);
-  const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;
-  if (rotated.length) {
-    const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-    const archiveBody = rotated.join(eol);
-    const id = archiveTransferId(file, archivePath, archiveBody);
-    appendArchiveBlock({
-      sourcePath: file, archivePath, archiveBody, pendingPath, sourceAfter,
-      banner: ARCHIVE_BANNER.split('\n').join(eol),
-      header: `## ${todayStr()} ${nowTime()} tidy（转出 ${rotated.length} 条：完成态 ${doneCount} · 焦点快照 ${snapshotCount} · 现场 ${sceneCount}）`,
-    });
-  }
-  faultPoint('tidy-loops-source');
-  writeText(file, sourceAfter);
-  if (rotated.length) {
-    faultPoint('tidy-after-source');
-    const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
-    clearArchivePending(pendingPath, archiveTransferId(file, archivePath, rotated.join(eol)));
-  }
-  markWriter(proj, 'tidy', 'memory');
+  commitLoopsRotation(proj, file, out, rotated, { doneCount, snapshotCount, sceneCount },
+    { eol, pendingPath, writer: 'tidy', label: 'tidy' });
   return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
 }
 
@@ -339,14 +190,6 @@ const logDailyCapBytes = (proj) => cfgInt(proj, 'budget.logDailyCapKB') * 1024;
 const logTotalBytes = (proj) => cfgInt(proj, 'budget.logTotalKB') * 1024;
 const logMergeDays = (proj) => cfgInt(proj, 'budget.logMergeDays');
 const logMergeMinAgeDays = (proj) => cfgInt(proj, 'budget.logMergeMinAgeDays');
-
-// 转存块的围栏完整性（F1/F4）：块内可以包含围栏（代码示例常挂在条目下），但围栏必须
-// 整段落在块内——块尾之后仍是围栏行，说明块边界把围栏截断了，宁可整块不搬也不拆散原文。
-// 起始行本身在围栏内的情况由 itemBlocks(…, fenced) 直接跳过，不会进到这里。
-function blockMovesWhole(b, fenced) {
-  const last = b.idx[b.idx.length - 1];
-  return !(last + 1 < fenced.length && fenced[last + 1]);
-}
 
 // 单日日志超预算：只搬「完成」分区最早的条目（结论/未竟/现场不动）。
 // 日志按时间追加，最早条目在最上面；保留最近的（结论多在文末分区，近期流水才有现场价值）。

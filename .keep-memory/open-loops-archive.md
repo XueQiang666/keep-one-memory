@@ -251,3 +251,43 @@
 - （接自焦点 2026-12-11）UG-05 真机落盘待用户放行（node scripts/kom.mjs install --repair --yes --force-own-all）；下一步 UG-02（接力棒语义：默认换防 + 当日 log 换防区）
 - （接自焦点 2026-12-11）UG-01 已提交（0.0.120，832718b）；下一步 UG-02（接力棒语义）或 UG-05（真机 hook 仍指向 magpie 旧副本，需 repair 才生效）
 - （接自焦点 2026-12-11）0.0.119 发版收口完成（开发仓 + 发布仓 + tag + Release + CI 全绿）；下一步待用户新令
+
+## 2026-12-19 01:44 写入时转存（转出 36 条：完成态 0 · 焦点快照 36）
+
+<!-- kom-tidy:49a67141bf-34ae3e7d -->
+- （接自焦点 2026-12-15）提交 0.1.1（PI 适配）；真机验证 PI-Desktop 注入：先启动一次生成 ~/.pi-desktop 再 kom wire，核对开场记忆读到；pi CLI 技能根未验证待真机
+- （接自焦点 2026-12-15）重启 DSH 验证注入只剩 .agents + 项目两源；HUAWEI 机器装 v0.0.129 并验证控制台接管 ZCode 旧目录
+- （接自焦点 2026-12-14）重启 DSH 验证注入只剩 .agents + 项目两源；可选清理接力棒漂移（open-loops:66）；HUAWEI 机器可验证控制台接管 ZCode 旧目录
+- （接自焦点 2026-12-14）确认 0.0.129 CI 全绿（main+tag）；本机跑 npx #v0.0.129 刷新稳定副本并摘除 ~/.dsh/AGENTS.md 重复块；HUAWEI 机器可验证控制台接管 ZCode 旧目录
+- （接自焦点 2026-12-14）等用户决定 0.0.128 是否提交/发布；真机 HUAWEI 的 ZCode 旧目录可用控制台接管验证
+- （接自焦点 2026-12-14）确认 0.0.127 CI 全绿（main+tag）；HUAWEI 机器用 npx github:XueQiang666/keep-one-memory#v0.0.127 重装验证首装自动开控制台
+- （接自焦点 2026-12-14）等用户决定 0.0.127 是否提交/发布（发布仓打 v0.0.127 后新机器可用）；TTY 正路径未真机验证
+- （接自焦点 2026-12-14）观察 dsh 钩子稳定性；dsh 再升级时同步升桥接包版本（npm tag next/0.3.x）
+- （接自焦点 2026-12-14）阶段五已收口，等用户决定是否提交/推送；CI 矩阵与 Node18/20、POSIX 待推送后验证
+- （接自焦点 2026-12-13）阶段五（O-07 源码断言归拢 / O-08 CI 缩档 / O-09 空 catch 分类）；或先提交阶段一~三并升版发布，待用户定。
+- （接自焦点 2026-12-13）阶段三（O-02 交付物排除，依赖阶段二已完成）：DEV_ONLY_PREFIXES 加 scripts/lib/bench.mjs + bloat.mjs，入口对 --from/--bloat 缺模块给中文兜底，usage/SKILL.md/SKILL.en.md/command-reference 四处标「仅开发仓」且保留开关词（groups-c1:350-352）；开工前确认。
+- （接自焦点 2026-12-13）阶段二（O-01 入口按需加载）：先在 config/search/recall 顶部加 faultPoint 导入守卫并跑红，再改 kom.mjs 顶层与 case 动态 import、usage 必须动态化；开工前先确认是否继续。
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进阶段一（删 4 个死导出、合并 quantile/sizeText，方向 bloat→scale）；阶段三开工前先改四处文档口径。
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（删 4 死导出、合并 quantile/sizeText，依赖方向须 bloat→scale）无前置可先做。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（删 4 死导出、合并 quantile/sizeText）无前置可先做。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（删 4 死导出、合并 quantile/sizeText）无前置可先做；O-03 是否撤销待用户确认。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）按 docs/plan/2026-12-13-overdesign-remediation-roadmap.md 推进：阶段一（O-05 删 4 个死导出、O-06 合并 quantile/sizeText）无前置可先做；阶段四 O-03/O-04 需用户拍板（console/ui/team/sync 是否随包、调参账本与漏检账本是否降级）。→ 依据: docs/plan/2026-12-13-overdesign-remediation-roadmap.md
+- （接自焦点 2026-12-13）待用户新令
+- （接自焦点 2026-12-13）确认 0.0.126 CI 全绿
+- （接自焦点 2026-12-13）提交 13 条修复；视需要升版发布
+- （接自焦点 2026-12-13）确认 0.0.125 CI 全绿后回写发布结论
+- （接自焦点 2026-12-13）DSH 修复、质量闸行与测试改动待提交；之后升版发布下一版
+- （接自焦点 2026-12-13）DSH 修复、质量闸行与测试改动待提交；之后升版发布 0.0.125
+- （接自焦点 2026-12-13）DSH 修复与质量闸行待提交；之后升版发布 0.0.125
+- （接自焦点 2026-12-13）补 0.0.124 质量闸行并修 G97 期望；DSH 修复待升版发布
+- （接自焦点 2026-12-13）可选：为发布加摘要/签名或固定 commit SHA；修复 projects.md:14 lens 漂移
+- （接自焦点 2026-12-13）可选：为发布加 digest/签名或文档固定 commit SHA，以改善 Snyk 来源评级
+- （接自焦点 2026-12-13）SteamTools 恢复后用 GitHub 源重跑 npx skills add 以修正 lock source；可选修复 projects.md:14 lens 漂移
+- （接自焦点 2026-12-13）开发仓 0a4ad9b/7c87ecd 是否推 Gitee
+- （接自焦点 2026-12-13）如需同步开发仓：推送 Gitee（0a4ad9b/7c87ecd）；后续对两条安装通道做真机验收
+- （接自焦点 2026-12-13）确认 0.0.124 CI 全绿后回写发布结论；开发仓 0a4ad9b/7c87ecd 尚未推 Gitee
+- （接自焦点 2026-12-13）0.0.124 已升版并重建；下一步 export-release 导出发布仓 + 提交 + 打 tag v0.0.124 + 推 GitHub（CI 全绿后两条安装通道各真机验一次）
+- （接自焦点 2026-12-13）0.0.124：npx github 与 npx skills 两条安装通道已对齐（未升版/未导出发布仓）；下一步升版 + CHANGELOG + export-release + 推 GitHub，并真机各验一次两条通道
+- （接自焦点 2026-12-13）0.0.124：npx 安装器与 .agents 单写已落地（未升版/未导出发布仓）；下一步升版 + CHANGELOG + export-release + 推 GitHub，并真机验证一次 npx 安装
+- （接自焦点 2026-12-13）UG-02 接力棒语义（等用户放行再开工）；0.0.122 已发布，magpie 库副本待用户更新
+- （接自焦点 2026-12-12）UG-02 接力棒语义（默认换防 + 当日 log 换防区）→ .scratch/kom-usage-gaps/issues/02-next-steps-history-degradation.md；前置已清：安装点均 0.0.121

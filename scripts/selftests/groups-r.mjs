@@ -1,6 +1,6 @@
 // hook 通道（组 110）：SessionStart 安装器与 boot 入口。
 // 这一组的价值不在「命令能跑」，而在三条不变量：
-//   ① boot 与 recall 同源，两者都不改记忆内容；机械瘦身只由显式 tidy 执行；
+//   ① boot 与 recall 同源，两者都不改记忆内容（写入时转存只在 focus/log 写侧，其余瘦身只由显式 tidy 执行）；
 //   ② boot 必须留读侧指纹——空缺会让写前对账 fail-open；
 //   ③ 安装器幂等、可卸、路径一坏就红（本体迁移是这类 hook 最常见的死法）。
 import fs from 'node:fs';

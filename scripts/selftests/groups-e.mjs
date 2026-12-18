@@ -54,7 +54,7 @@ function G42() {
 
 // ---------- 组 43：审计修复：init 记忆层继承 / recall 只读 ----------
 // S1：已有 docs/memory 的项目再跑 init，必须沿用原位置，不能另造 .keep-memory 把旧层遮蔽。
-// S2：recall 不搬共享记忆、不登记写者；机械瘦身只由显式 tidy 执行。
+// S2：recall 不搬共享记忆、不登记写者；机械转存除 focus/log 写入时的快照/完成态两类外只由显式 tidy 执行。
 function G43() {
   group('审计修复：init 记忆层继承 / recall 只读');
 

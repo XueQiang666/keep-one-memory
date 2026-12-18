@@ -15,6 +15,7 @@ import { headShort } from './git.mjs';
 import { appendMetric, lastMetric } from './metrics.mjs';
 import { readPresented, usedFilesFromText } from './presented.mjs';
 import { lessonGap } from './wrapup.mjs';
+import { rotateLoopsOnWrite } from './loops-rotate.mjs';
 
 // ---------- 焦点（open-loops 当前焦点）----------
 
@@ -171,7 +172,16 @@ export function setFocus(proj, text, opts = {}) {
   // 行尾契约：尾行沿用原文件行尾（硬编码 \n 会把 CRLF 接力棒写成混合行尾，F-05）
   writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
   markWriter(proj, opts.quiet ? 'batch' : 'focus', 'memory');
+  // 写入时转存（UG-03）：在已持有的写锁内完成，先转存再回显焦点指纹，保证打印的 MEMVER 是最终态；
+  // 只搬过期换防快照与完成态勾行（活环留桩）；失败不回滚主写入，错误可见。
+  let rot = null;
+  let rotErr = null;
+  if (!opts.quiet) {
+    try { rot = rotateLoopsOnWrite(proj); } catch (e) { rotErr = e; }
+  }
   if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
+  if (rotErr) warn(`写入时转存失败：${rotErr?.message || rotErr}（主写入已落盘、未回滚；下次写入或 kom tidy 会重试）`);
+  else if (rot && rot.moved) ok(`写入时转存：转出 ${rot.moved} 条（完成态 ${rot.doneCount} · 焦点快照 ${rot.snapshotCount}${rot.stubbed ? `，其中 ${rot.stubbed} 条留「待跟进」桩` : ''}）→ ${rot.dest}`);
   if (sus && sus.strong) {
     warn(`并行告警：${sus.text}（${sus.mins} 分钟内）疑似并行会话在途——已按指令替换`);
     info('若非预期：先 kom status 对 MEMVER，git log -p -- .keep-memory 回放对方改动，再向用户确认');

@@ -82,7 +82,9 @@ metadata:
   补充摘要与提醒，焦点、当前日志有效尾部与围栏不截断。接力棒 >6KB 时**摘要注入**（焦点 + 下一步
   前 12 条 + 现场，全文按需读）；近 1 日志 >8KB 只读文末 80 行；姊妹 worktree 以 `SIBLING` 行给出
   分支 / 焦点 / MEMVER。阈值与完整规则见 [references/recall-protocol.md](references/recall-protocol.md)。
-- **瘦身只显式执行**：`kom tidy` 机械转存到归档（只搬不删，归档不进开场加载）；`recall` / `boot`
+- **瘦身分两档**：`kom focus` / `kom log --focus` 成功写入接力棒后，在同一次写锁内顺手转存超
+  `tidy.days` 的换防快照与完成态勾行（活环留桩，回显一行，零转存不输出）；其余轴（意图到期、硬预算、
+  决策轮转、日志裁剪/合并）仍只由显式 `kom tidy` 执行（只搬不删，归档不进开场加载）；`recall` / `boot`
   不瘦身、不改共享记忆。本机并发写由临时目录写锁串行化，抢不到锁的写命令直接拒写。
   分档阈值见 [references/command-reference.md](references/command-reference.md)「瘦身」。
 - 简报三句话：项目是什么 / 上次进展与下一步 / 已加载哪些偏好。
@@ -197,9 +199,9 @@ node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据
 node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"          # 撤销覆盖，回默认值
 node <skill目录>/scripts/kom.mjs improve        # 只读改进提案：证据→建议→验收→回滚，无证据不成文
 node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]   # 默认待审；pref --approve <编号> 仅交互终端
-node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 显式执行棒 + 决策 + 日志的机械瘦身
-node <skill目录>/scripts/kom.mjs focus "一句话" [--keep-old|--done] [--if-ver <指纹>]   # 只刷新当前焦点；旧焦点默认进当日 log「换防」，--keep-old 留下一步，--done 进完成
-node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--keep-old|--done] [--if-ver <指纹>]  # --note/--open 互斥；条目附 commit:<短 SHA>
+node <skill目录>/scripts/kom.mjs tidy [--days <N>] [--dry-run]  # 显式执行棒 + 决策 + 日志的机械瘦身（过期快照/完成态勾行已在 focus/log 写入时顺手转存）
+node <skill目录>/scripts/kom.mjs focus "一句话" [--keep-old|--done] [--if-ver <指纹>]   # 只刷新当前焦点；旧焦点默认进当日 log「换防」，--keep-old 留下一步，--done 进完成；写入后顺手转存过期快照/完成态勾行
+node <skill目录>/scripts/kom.mjs log "摘要" --focus "当前在做…" [--note|--open] [--keep-old|--done] [--if-ver <指纹>]  # --note/--open 互斥；条目附 commit:<短 SHA>；同上写入时转存
 node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …  # 批次执行（一次一卡）
 node <skill目录>/scripts/kom.mjs release <版本号> [--doc <权威文档>]  # 发布批次（4 张标准卡）
 node <skill目录>/scripts/kom.mjs drift [<文档>] [--anchors]    # 卡片勾选态 vs git 提交对账；--anchors 检查决策锚点

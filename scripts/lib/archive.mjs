@@ -65,7 +65,21 @@ export function appendArchiveBlock({ sourcePath, archivePath, archiveBody, banne
     const sameBefore = before.hash === prior.sourceBeforeHash
       && before.mtimeMs === prior.sourceBeforeMtimeMs
       && before.size === prior.sourceBeforeSize;
-    if (!sameBefore) marker = null;
+    if (!sameBefore) {
+      // 归档块仍在归档里（同一 id = 同一 archiveBody）：源文件在重试前又被改过（如写入时转存
+      // 失败后下一次 focus 已刷新接力棒），复用原标记只刷新 pending 元数据，不重复追加归档块
+      const prev = readForRewrite(archivePath);
+      if (archiveHasMarker(prev, marker)) {
+        pending[id] = { marker, sourcePath, archivePath,
+          sourceBeforeHash: before.hash,
+          sourceBeforeMtimeMs: before.mtimeMs,
+          sourceBeforeSize: before.size,
+          sourceAfterHash: afterHash };
+        writePending(pendingPath, pending);
+        return marker;
+      }
+      marker = null;
+    }
   } else if (marker) {
     marker = null;
   }
