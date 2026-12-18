@@ -27,6 +27,13 @@
 - **版本流程改为 Keep a Changelog 未发布段**：不再每次改动都升 patch；每条改动在同批写进 `[未发布]`，按 `新增` → `变更` → `修复` 固定顺序归类，发版时才并入版本段；已发布版本只读，未获用户许可不升版本。原 `0.1.2` 改动收回为未发布，版本号维持 `0.1.1`。
 - **版本升级规则从 `SKILL.md` 迁到仓库 `AGENTS.md`**：该规则只约束本仓库的开发与发版，不随技能发布；`SKILL.md` / `SKILL.en.md` 删除对应段，自测组 102 改校 `AGENTS.md`、组 104 不再要求英文入口保留该分区。
 
+### 修复
+
+- **开场摘要先排真待办（UG-04）**：接力棒走摘要注入时，「下一步」的非快照条目优先占用前 `budget.nextInjectItems` 个位置，换防快照排在其后（两组内部保持文件顺序），总数仍按全部条目统计——超上限时被挤掉的是历史而不是待办；不新增统计行，不改摘要阈值与注入预算口径。
+  - 快照判定复用 `scripts/lib/markdown.mjs` 新增的 `isSnapshotLine`（剥列表标记/勾选框后走 `isSnapshot` 单点，`- ` 与 `1. ` 写法都认）；无快照的接力棒输出与改前逐字节一致。
+  - 同步 `references/command-reference.md`、`references/recall-protocol.md`；新增组 227（`scripts/selftests/groups-az.mjs`）。
+  - 验证：`npm run check` 160/160；全量 `npm test` 4561/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）；本仓接力棒副本（7.2KB 摘要注入）前 7/7 条以「提交 P2 审计修复」「排期文档第六节未覆盖项」两条真待办开头。
+
 ## 0.1.1 — 2026-12-15
 
 ### 新增：接入 PI Agent / PI-Desktop（共用 `~/.pi/agent` 全局入口）

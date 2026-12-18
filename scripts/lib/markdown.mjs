@@ -39,9 +39,14 @@ const SNAPSHOT_START_RE = /^（接自焦点/;
 const SNAPSHOT_DATE_RE = /（接自焦点\s*(\d{4}-\d{2}-\d{2})/;
 const SNAPSHOT_STRIP_RE = /^(?:（接自焦点[^）]*）\s*)+/;
 
-// 行首（剥掉列表标记/勾选框后）是不是换防快照
+// 行首是不是换防快照（调用方先剥掉列表标记/勾选框，或用 isSnapshotLine 处理整行）
 export function isSnapshot(text) {
   return SNAPSHOT_START_RE.test(String(text));
+}
+
+// 整行判定：剥掉列表标记/勾选框（`- ` / `1. ` / `- [ ] `）后走 isSnapshot（摘要按行识别用）
+export function isSnapshotLine(line) {
+  return isSnapshot(String(line).trim().replace(/^(?:-|\d+\.)\s*(?:\[[ x~]\]\s*)?/, ''));
 }
 
 // 取换防日期（YYYY-MM-DD）；不是快照或无日期返回 null

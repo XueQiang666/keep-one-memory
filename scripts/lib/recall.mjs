@@ -11,7 +11,7 @@ import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
 import { PREF_STALE_DAYS, scanGlobalEntries } from './prefs.mjs';
@@ -146,8 +146,14 @@ export function batonDigest(proj) {
     : [];
   if (nextAll.length) {
     const digestNext = cfgInt(proj, 'budget.nextInjectItems');
+    // 真待办优先：非快照条目先占前 N 位，换防快照排在其后（各组内部保持文件顺序），
+    // 总数仍按 nextAll 统计——被挤掉的应是历史而不是待办；无快照时顺序与旧输出逐字节一致。
+    const nextOrdered = [
+      ...nextAll.filter(l => !isSnapshotLine(l)),
+      ...nextAll.filter(l => isSnapshotLine(l)),
+    ];
     out.push(`  下一步（前 ${Math.min(nextAll.length, digestNext)}/${nextAll.length} 条）：`);
-    for (const l of nextAll.slice(0, digestNext)) out.push(`    ${memoryData(clipLine(l, BATON_DIGEST_CLIP))}`);
+    for (const l of nextOrdered.slice(0, digestNext)) out.push(`    ${memoryData(clipLine(l, BATON_DIGEST_CLIP))}`);
     if (nextAll.length > digestNext) out.push(`    …其余 ${nextAll.length - digestNext} 条与全文见同路径`);
   } else {
     out.push('  下一步：（空）');
