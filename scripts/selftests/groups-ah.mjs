@@ -22,6 +22,7 @@ const DEV_PATHS = [
   'scripts/bench-gate.mjs',
   'scripts/bench-convert.mjs',
   'scripts/bench-continuity.mjs',
+  'scripts/semantic-bench.mjs',
   'scripts/check.mjs',
   'scripts/check-actions.mjs',
   'scripts/quality-record.mjs',
@@ -99,7 +100,7 @@ function G195() {
   assert('195 清单模块可加载', listed.status === 0, listed.stderr);
   const files = JSON.parse(listed.stdout);
   const leaked = files.filter(rel => rel.startsWith('scripts/selftests/') || rel.startsWith('scripts/selftest')
-    || ['scripts/bench-gate.mjs', 'scripts/bench-convert.mjs', 'scripts/check.mjs',
+    || ['scripts/bench-gate.mjs', 'scripts/bench-convert.mjs', 'scripts/bench-continuity.mjs', 'scripts/semantic-bench.mjs', 'scripts/check.mjs',
       'scripts/quality-record.mjs', 'scripts/wrapup-stats.mjs', 'scripts/export-release.mjs', 'scripts/release-prep.mjs',
       'scripts/lib/bench.mjs', 'scripts/lib/bloat.mjs'].includes(rel));
   assert('195 仓库交付物清单不含 dev 文件', leaked.length === 0, leaked.slice(0, 5).join('、'));

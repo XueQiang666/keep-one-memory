@@ -22,6 +22,9 @@
   - 验证：`npm run check` 175/175；新增组 248–250 共 60/0；全量 `npm test` 5148/0（222.1 s，6 worker）。
 - **首次走查文档（kom-optimization 卡 07）**：新增随安装包发布的 `references/quickstart.md`，覆盖安装 → `init --global` → 项目 `init` → `recall` → 记一条偏好（`pref` + 批准）→ `log --focus` 收尾 → `search` 验证，逐步给命令与预期输出要点；`SKILL.md` / `SKILL.en.md` 与 `README*` 按需文档区给出链接，`kom build` 收录（120 交付物）。
 - **召回质量外部可复现说明（kom-optimization 卡 09）**：`docs/quality/README.md` 新增「外部可复现验证（自有语料）」，给出克隆开发仓 → `scripts/bench-convert.mjs` 转语料 → `kom bench --from` 读 R@5 / MRR@5 / negFp 的完整步骤；写明 `bench` 不随安装包、paraphrase-28 是种子集、R@5 0/20 只表示语义缺口不单独构成向量立项依据；`README.md` / `README.en.md` 同步说明，不建公开 benchmark、不承诺持续维护、不改 bench 的 dev-only 策略。
+- **语义召回离线评测实验台（kom-optimization 卡 01）**：新增仅开发仓脚本 `scripts/semantic-bench.mjs`，复用 `bench` 的 JSONL 语料格式、隔离沙箱与评分口径（R@5 / MRR@5 / negFp），在同一语料上对照三类信号——`base`（现有词面引擎，与 `kom bench --from` 同口径）、`ngram`（确定性字符 bigram 覆盖候选，`--enhance none` 可关）、`embed`（`--embed-cmd` 外部命令协议：stdin 文本 → stdout JSON 向量 + 余弦阈值；不提供时零外部进程、零网络，不内置模型或密钥）。支持 `--control` 把正例 `q` 换成 `anchor`（paraphrase-28 基线 R@5 1.000 / MRR@5 0.975）、`--json` / `--verbose`；校验错误带行号，负例占比 <20% 直接失败，不写真实记忆层，不接运行时 `search`。
+  - `scripts/lib/bench.mjs` 抽出 `prepareBenchSandbox` 共用沙箱；`scripts/lib/deliverable.mjs` 的 `DEV_ONLY_PREFIXES` 与组 195 登记排除，新脚本不进 `dist/skill`；新增组 252（`scripts/selftests/groups-bn.mjs`）覆盖同口径、开关、控制跑、默认 search 不变、校验、embed 协议与非法输出。
+  - 验证：`npm run check` 177/177；定向组 99/100/128/195/252 共 139/0；全量 `npm test` 5255/0（243.0 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `aa08f9221870`）。
 
 ### 变更
 

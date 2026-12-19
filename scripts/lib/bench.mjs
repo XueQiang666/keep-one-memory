@@ -19,11 +19,13 @@ import { requireProject, scaffold } from './project.mjs';
 import { rankOf } from './reflect-read.mjs';
 import { searchStrict } from './search.mjs';
 
-const NEG_MIN_SHARE = 0.2;
-const TOP_K = 5;
+export const BENCH_NEG_MIN_SHARE = 0.2;
+export const BENCH_TOP_K = 5;
+export const NEG_MIN_SHARE = BENCH_NEG_MIN_SHARE;
+export const TOP_K = BENCH_TOP_K;
 
 // 语料校验：非法行一律报错带行号。静默跳过会让分母失真，分数就不可比了。
-function parseCorpus(file) {
+export function parseCorpus(file) {
   const raw = readText(file);
   if (!raw) throw envError(`bench 语料读不到或为空：${file}`);
   const cases = [];
@@ -71,6 +73,39 @@ function sortKeys(o) {
   return o;
 }
 
+// 隔离沙箱：与 init 同一套模板脚手架（quiet：--json 的 stdout 必须是纯 JSON），
+// 只写 os.tmpdir()/kom-bench-*、不碰真实记忆层；语义实验台复用同一布局与清理口径。
+export function prepareBenchSandbox(cases, withDir = '') {
+  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'kom-bench-'));
+  const home = path.join(box, 'home');
+  const projRoot = path.join(box, 'proj');
+  const memDir = path.join(projRoot, '.keep-memory');
+  scaffold(path.join(TEMPLATES, 'global'), home, { DATE: todayStr() }, [], { quiet: true });
+  scaffold(path.join(TEMPLATES, 'project'), memDir,
+    { PROJECT_NAME: path.basename(projRoot), DATE: todayStr() }, [], { quiet: true });
+  fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
+  if (withDir) {
+    for (const f of ['decisions.md', 'glossary.md']) {
+      const src = path.join(withDir, f);
+      if (exists(src)) writeText(path.join(memDir, f), readText(src));
+    }
+  }
+  // sessions → log/<date>.md：同日多条按输入顺序合并（Map 迭代顺序 = 首次出现顺序，确定）
+  const byDay = new Map();
+  for (const c of cases) {
+    for (const s of c.sessions) {
+      const day = String(s.date).trim();
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day).push(String(s.text).trim());
+    }
+  }
+  for (const [day, texts] of byDay) {
+    writeText(path.join(memDir, 'log', `${day}.md`), `# ${day}\n\n## 完成\n\n${texts.map(t => `- ${t}`).join('\n')}\n`);
+  }
+  const benchProj = { root: projRoot, memDir };
+  return { box, home, projRoot, memDir, benchProj, cleanup: () => keepOrCleanSandbox('BENCH', box) };
+}
+
 export function cmdBench(args) {
   // 开关适用性：--rounds 只属规模/膨胀压测，静默接受再忽略等于无声失效（与 args.mjs 的原则一致）
   if (String(args.options?.rounds || '').trim()) throw userError('--rounds 只用于 --scale/--bloat 压测：语料模式按题数跑，没有轮次概念');
@@ -95,36 +130,9 @@ export function cmdBench(args) {
       + '没有负例就测不出假阳性，R@5 可以靠堆正例刷上去');
   }
 
-  const box = fs.mkdtempSync(path.join(os.tmpdir(), 'kom-bench-'));
-  const home = path.join(box, 'home');
-  const projRoot = path.join(box, 'proj');
-  const memDir = path.join(projRoot, '.keep-memory');
+  const sb = prepareBenchSandbox(cases, withDir);
+  const { home, benchProj } = sb;
   try {
-    // 与 init 同一套脚手架（quiet：--json 的 stdout 必须是纯 JSON）
-    scaffold(path.join(TEMPLATES, 'global'), home, { DATE: todayStr() }, [], { quiet: true });
-    scaffold(path.join(TEMPLATES, 'project'), memDir,
-      { PROJECT_NAME: path.basename(projRoot), DATE: todayStr() }, [], { quiet: true });
-    fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
-    if (withDir) {
-      for (const f of ['decisions.md', 'glossary.md']) {
-        const src = path.join(withDir, f);
-        if (exists(src)) writeText(path.join(memDir, f), readText(src));
-      }
-    }
-    // sessions → log/<date>.md：同日多条按输入顺序合并（Map 迭代顺序 = 首次出现顺序，确定）
-    const byDay = new Map();
-    for (const c of cases) {
-      for (const s of c.sessions) {
-        const day = String(s.date).trim();
-        if (!byDay.has(day)) byDay.set(day, []);
-        byDay.get(day).push(String(s.text).trim());
-      }
-    }
-    for (const [day, texts] of byDay) {
-      writeText(path.join(memDir, 'log', `${day}.md`), `# ${day}\n\n## 完成\n\n${texts.map(t => `- ${t}`).join('\n')}\n`);
-    }
-
-    const benchProj = { root: projRoot, memDir };
     const rows = cases.map(c => {
       const kws = c.q.split(/\s+/).filter(Boolean);
       const { hits } = searchStrict({ proj: benchProj, kws, scope: c.scope || 'all', all: false, globalHome: home });
@@ -173,6 +181,6 @@ export function cmdBench(args) {
       });
     } catch { /* 落账失败不改变本次评测结果 */ }
   } finally {
-    keepOrCleanSandbox('BENCH', box);
+    sb.cleanup();
   }
 }
