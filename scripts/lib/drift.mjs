@@ -11,7 +11,7 @@ import { readText, SKILL_DIR, todayStr } from './base.mjs';
 import { batchFileInFlight, parseCards } from './batch-state.mjs';
 import { cfgList } from './config.mjs';
 import { gitRun } from './git.mjs';
-import { doneState, fenceStates, isSnapshot, sectionBounds } from './markdown.mjs';
+import { SECTION_CURRENT_FOCUS_RE, SECTION_DONE_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, doneState, fenceStates, isSnapshot, sectionBounds } from './markdown.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 
 // 可单独关闭的检查项（drift.skip 的取值面）。新增检查项必须同时进这里与配置说明。
@@ -19,7 +19,7 @@ export const DRIFT_CHECKS = ['version', 'misses', 'checked', 'logdone', 'batch',
 
 // 版本串的扫描面：接力棒里会写「当前水位」的三个分区。换防快照在「下一步」里，
 // 靠 isSnapshot 单独剔除（历史记录不是现值声明）。
-const VERSION_SECTIONS = [/^##\s*当前焦点/, /^##\s*下一步/, /^##\s*备注/];
+const VERSION_SECTIONS = [SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, SECTION_NOTES_RE];
 
 const LOOPS_FILE = 'open-loops.md';
 const VERSION_LINE_RE = /版本\s*v?(\d+\.\d+\.\d+)/;
@@ -44,7 +44,7 @@ function todayDoneLines(proj) {
   if (!md) return [];
   const lines = md.split(/\r?\n/);
   const fenced = fenceStates(lines);
-  const sec = sectionBounds(lines, /^##\s*完成/, fenced);
+  const sec = sectionBounds(lines, SECTION_DONE_RE, fenced);
   if (!sec) return [];
   const out = [];
   for (let i = sec.start; i < sec.end; i++) {
@@ -89,7 +89,7 @@ export function collectDrift(proj, opts = {}) {
 
   // ② 待裁决条数：接力棒写死的条数 vs 漏检账本实有（复用 findMissLedger，不另算口径）
   if (!skip.has('misses')) {
-    const sec = sectionBounds(lines, /^##\s*备注/, fenced);
+    const sec = sectionBounds(lines, SECTION_NOTES_RE, fenced);
     if (sec) {
       let pending = null;
       for (let i = sec.start; i < sec.end; i++) {
@@ -109,7 +109,7 @@ export function collectDrift(proj, opts = {}) {
   // ③ 勾选态：已完成（- [x]）的条目仍留在「下一步」未勾区——卡态落盘了、水位没回写。
   //    完成态判定复用 loops.doneState 单点（B77）：正文里出现 ✅ 不改变判定。
   if (!skip.has('checked')) {
-    const sec = sectionBounds(lines, /^##\s*下一步/, fenced);
+    const sec = sectionBounds(lines, SECTION_NEXT_RE, fenced);
     if (sec) {
       for (let i = sec.start; i < sec.end; i++) {
         if (fenced[i]) continue;
@@ -123,7 +123,7 @@ export function collectDrift(proj, opts = {}) {
   // ④ 日志已完成：当日日志「## 完成」段写了的条目，仍挂在「下一步」未勾区。
   //    只做同文包含比对（去列表标记后 ≥MIN_BODY_CHARS），不做语义相似——宁可漏报不可误报。
   if (!skip.has('logdone')) {
-    const sec = sectionBounds(lines, /^##\s*下一步/, fenced);
+    const sec = sectionBounds(lines, SECTION_NEXT_RE, fenced);
     const doneLines = todayDoneLines(proj);
     if (sec && doneLines.length) {
       for (let i = sec.start; i < sec.end; i++) {
@@ -142,7 +142,7 @@ export function collectDrift(proj, opts = {}) {
   // ⑤ 批次卡态：焦点写着「执行 <批次> · <卡>」，但该卡在批次文件里已完成/不在途，或该批次根本不在途。
   //    现有 batchHalfState 只认 .current 那一个文件；这里扫全部自称「进行中」的批次，覆盖换防后遗留的水位。
   if (!skip.has('batch')) {
-    const focusSec = sectionBounds(lines, /^##\s*当前焦点/, fenced);
+    const focusSec = sectionBounds(lines, SECTION_CURRENT_FOCUS_RE, fenced);
     let focusLine = -1;
     let focusText = '';
     if (focusSec) {

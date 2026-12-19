@@ -683,12 +683,12 @@ function G26() {
     const stale = kom(['doctor'], s);
     assert('doctor 发现过期拷贝退出码 1', stale.code === 1, stale.out);
     assertIncludes('doctor 点名过期拷贝', stale.out, '普通拷贝且已过期');
-    assertIncludes('doctor 给出 mklink 修复命令', stale.out, 'mklink /J');
+    assertIncludes('doctor 给出过期修复命令', stale.out, process.platform === 'win32' ? 'mklink /J' : 'ln -s');
 
     // junction → 即时生效
     const jn = path.join(s.tools, '.claude', 'skills', 'keep-one-memory');
     fs.mkdirSync(path.dirname(jn), { recursive: true });
-    try { fs.symlinkSync(KOM_DIR_FOR_TEST, jn, 'junction'); } catch {}
+    try { fs.symlinkSync(KOM_DIR_FOR_TEST, jn, process.platform === 'win32' ? 'junction' : 'dir'); } catch {}
     if (fs.existsSync(path.join(jn, 'SKILL.md'))) {
       assertIncludes('doctor 识别 junction 即时生效', kom(['doctor'], s).out, 'junction/本体');
     } else {

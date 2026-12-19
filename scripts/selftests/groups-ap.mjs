@@ -83,7 +83,7 @@ function G207() {
   write(path.join(outside, 'package.json'), '{"version":"0.0.1"}\n');
   const point = path.join(s.tools, '.claude', 'skills', 'keep-one-memory');
   fs.mkdirSync(path.dirname(point), { recursive: true });
-  try { fs.symlinkSync(outside, point, 'junction'); } catch { /* 无权限则不测这条 */ }
+  try { fs.symlinkSync(outside, point, process.platform === 'win32' ? 'junction' : 'dir'); } catch { /* 无权限则不测这条 */ }
 
   const d1 = kom(['doctor'], s);
   if (fs.existsSync(point)) {

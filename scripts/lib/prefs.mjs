@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline/promises';
 import { CWD, GLOBAL_HOME, eolOf, exists, info, ok, oneline, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { findProject } from './project.mjs';
+import { writeDismissTimestamp } from './state.mjs';
 import { STALE_DISMISS_DAYS, STALE_DISMISS_FILE } from './stale.mjs';
 
 // ---------- pref（全局层沉淀）----------
@@ -503,7 +504,7 @@ export async function cmdPref(text, args) {
     if (text || args.options.approve) throw userError('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
     if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
     lockForCommand(GLOBAL_HOME, 'pref --stale-ok');
-    writeText(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'pref --stale-ok' }));
+    writeDismissTimestamp(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), 'pref --stale-ok');
     ok(`全局偏好层停滞提醒已消音 ${STALE_DISMISS_DAYS} 天（写入新 pref 自然恢复提醒周期）`);
     return;
   }

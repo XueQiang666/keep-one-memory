@@ -295,7 +295,11 @@ function G240() {
     fs.mkdirSync(path.join(s.tools, '.qoder'), { recursive: true });
     kom(['hook', 'install', '--target=qoder'], s);
     const j = JSON.parse(read(qoderSettings(s)) || '{}');
-    j.hooks.SessionEnd[0].hooks[0].command = j.hooks.SessionEnd[0].hooks[0].command.replace(/keep-one-memory/g, 'old-repo');
+    const oldRepo = path.join(s.dir, 'old-repo');
+    const cmd0 = j.hooks.SessionEnd[0].hooks[0].command;
+    j.hooks.SessionEnd[0].hooks[0].command = cmd0.includes(KOM_DIR_FOR_TEST)
+      ? cmd0.split(KOM_DIR_FOR_TEST).join(oldRepo)
+      : cmd0.replace(/kom\.mjs/g, 'old-kom.mjs');
     write(qoderSettings(s), JSON.stringify(j));
     const r = hookStatus(s);
     assert('240 散场失效退出码非 0', r.code !== 0, `${r.code} ${r.out}${r.err}`);

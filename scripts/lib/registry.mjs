@@ -4,6 +4,7 @@
 import path from 'node:path';
 
 import { CWD, GLOBAL_HOME, KOM_HOME_EXPLICIT, eolOf, envError, info, isPlaceholderLine, ok, readForRewrite, readText, sanitizeGitRemote, stripComments, todayStr, userError, warn, writeText, writeTextQuiet } from './base.mjs';
+import { debugDegraded, reportCritical } from './diagnostics.mjs';
 import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
@@ -134,7 +135,11 @@ export function touchActivity(proj) {
   // 抢不到全局锁就跳过本轮（下一个写命令会再试），绝不在无锁下做读-改-写——
   // 否则同机多项目并发时，后写者会把先写者刚登记的行/活跃时间整表覆盖。
   const got = tryAcquireLock(GLOBAL_HOME, 'touch-activity');
-  if (!got.ok) return;
+  if (!got.ok) {
+    if (got.error) reportCritical('全局登记册活跃刷新', got.error, '锁创建失败，本轮跳过');
+    else debugDegraded('全局登记册活跃刷新', new Error('写锁被占，本轮跳过'));
+    return;
+  }
   try {
     const md = readText(registerPath);
     if (!md) return;
@@ -153,7 +158,8 @@ export function touchActivity(proj) {
           cells[6] = ` ${todayStr()} `;
           lines[i] = cells.join('|');
           // 全局登记册是机械元数据：写不进（云盘锁/权限）不该让已经成功的焦点/日志写入报失败
-          writeTextQuiet(registerPath, lines.join(eol));
+          writeTextQuiet(registerPath, lines.join(eol),
+            e => reportCritical('全局登记册活跃刷新', e, '不影响本次记忆写入'));
           return;
         }
       }

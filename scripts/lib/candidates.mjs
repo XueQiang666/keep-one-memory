@@ -5,7 +5,8 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GLOBAL_HOME, readForRewrite, todayStr, writeText } from './base.mjs';
+import { GLOBAL_HOME, todayStr } from './base.mjs';
+import { plainObject, readJsonStrict, writeJsonPretty } from './state.mjs';
 
 const DISMISS_FILE = 'dismissed.json';
 
@@ -19,25 +20,13 @@ export function globalDismissPath() {
 
 // 严格读取：I/O 失败抛出（禁止用空记录覆盖历史）；JSON 内容坏按空表处理。
 // 返回无原型对象（CR-017）：`__proto__` 等键只能成为自有属性，不触发原型 setter。
-function safeTable(v) {
-  const out = Object.create(null);
-  if (v && typeof v === 'object' && !Array.isArray(v)) {
-    for (const k of Object.keys(v)) out[k] = v[k];
-  }
-  return out;
-}
-
 export function readDismissedAt(p) {
-  const raw = readForRewrite(p);
-  if (!raw) return Object.create(null);
-  try {
-    const o = JSON.parse(raw);
-    return o && typeof o.terms === 'object' && o.terms ? safeTable(o.terms) : Object.create(null);
-  } catch { return Object.create(null); }
+  const o = readJsonStrict(p, null);
+  return o && typeof o.terms === 'object' && o.terms ? plainObject(o.terms) : Object.create(null);
 }
 
 export function writeDismissedAt(p, terms) {
-  writeText(p, `${JSON.stringify({ updated: todayStr(), terms }, null, 2)}\n`);
+  writeJsonPretty(p, { updated: todayStr(), terms });
 }
 
 // 稳定候选键：scope + 内容哈希（行号会随编辑漂移，不能进键）

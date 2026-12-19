@@ -50,7 +50,7 @@ function G186() {
   fs.mkdirSync(outside, { recursive: true });
   write(path.join(outside, 'README.md'), 'outside\n');
   fs.mkdirSync(path.join(s.tools, '.claude', 'skills'), { recursive: true });
-  fs.symlinkSync(outside, path.join(s.tools, '.claude', 'skills', 'keep-one-memory'), 'junction');
+  fs.symlinkSync(outside, path.join(s.tools, '.claude', 'skills', 'keep-one-memory'), process.platform === 'win32' ? 'junction' : 'dir');
 
   const doctor = kom(['doctor'], s);
   assert('G186 doctor 退出码为 0/1', doctor.code === 0 || doctor.code === 1, doctor.err);

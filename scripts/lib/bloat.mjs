@@ -23,7 +23,7 @@ import { performance } from 'node:perf_hooks';
 
 import { DAY_MS, keepOrCleanSandbox, nowStamp, TEMPLATES, todayStr, userError, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
-import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
+import { readJsonlLines, trimJsonlLineGroups, writeJsonlLines } from './jsonl.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { BM25_MAX_DOCS, DEGRADE_MIN_GROUPS, searchMemory, searchStrict } from './search.mjs';
 import { quantile, sizeText } from './scale.mjs';
@@ -169,16 +169,7 @@ export function appendBloatRecords(proj, run, ts, rows) {
     const p = bloatPath(proj);
     const prev = readJsonlLines(p);
     const all = [...prev, ...rows.map(r => JSON.stringify({ cmd: 'bench-bloat', ts, run, ...r }))];
-    const order = [];
-    const byRun = new Map();
-    for (const line of all) {
-      let o;
-      try { o = JSON.parse(line); } catch { continue; }
-      const id = o.run || `no-run@${o.ts || ''}`;
-      if (!byRun.has(id)) { byRun.set(id, []); order.push(id); }
-      byRun.get(id).push(line);
-    }
-    const kept = order.slice(-BLOAT_LEDGER_RUNS).flatMap(id => byRun.get(id));
+    const kept = trimJsonlLineGroups(all, o => o.run || `no-run@${o.ts || ''}`, BLOAT_LEDGER_RUNS);
     writeJsonlLines(p, kept);
   });
 }

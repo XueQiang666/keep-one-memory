@@ -12,9 +12,10 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { redactLines } from '../lib/harvest.mjs';
 import { BATCH_SWITCHES, BOOL_FLAGS, CMD_SWITCHES, VALUE_OPTIONS } from '../lib/args.mjs';
+import { COMMAND_SPECS, specSwitches } from '../lib/cli-spec.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
-  sandbox, kom, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
+  sandbox, kom, MEM, read, write, claudeMd, declarationSandbox,
   editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
 } from '../selftest-harness.mjs';
 
@@ -330,12 +331,9 @@ function G28() {
     // D10 配套：文档锚定——SKILL.md 脚本节开关 ⊆ parseArgs 白名单 ⊆ 使用手册，防止再度分家。
     // 使用手册在技能目录之外（workbench 开发布局）：zip / 独立安装拿不到时降级跳过手册锚定，
     // 只保留技能自包含的 SKILL.md ↔ 白名单互锚——技能目录必须自洽，selftest 不依赖外部文件才能跑
-    const komSrc = scriptSource();
     const skill = read(path.join(KOM_DIR_FOR_TEST, 'SKILL.md'));
-    assert('文档锚定：脚本 / SKILL.md 可读', !!komSrc && !!skill);
-    const vo = komSrc.match(/const VALUE_OPTIONS = \[([^\]]+)\]/)?.[1]?.match(/'([^']+)'/g)?.map(x => x.slice(1, -1)) ?? [];
-    const bf = komSrc.match(/const BOOL_FLAGS = \[([^\]]+)\]/)?.[1]?.match(/'([^']+)'/g)?.map(x => x.slice(1, -1)) ?? [];
-    const whitelist = [...vo, ...bf];
+    assert('文档锚定：脚本 / SKILL.md 可读', !!skill);
+    const whitelist = [...VALUE_OPTIONS, ...BOOL_FLAGS];
     assert('文档锚定：parseArgs 白名单非空', whitelist.length >= 21, whitelist.join(' '));
     const scriptBlock = skill.match(/## 脚本[\s\S]*?```bash([\s\S]*?)```/)?.[1] ?? '';
     const skillSwitches = [...scriptBlock.matchAll(/--([a-z-]+)/g)].map(m => m[1]);
@@ -372,6 +370,33 @@ function G28() {
       CMD_SWITCHES.recall.options.length === 0 && BATCH_SWITCHES.list.options.length === 0
       && cmdKeys.every(k => CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length > 0 || ['recall', 'status', 'memver', 'drift', 'doctor', 'improve', 'editors'].includes(k)),
       cmdKeys.map(k => `${k}:${CMD_SWITCHES[k].options.length + CMD_SWITCHES[k].flags.length}`).join(' '));
+
+    // A3 试点：focus / log 的开关、带值性与帮助文案由 cli-spec.mjs 单点派生
+    const helpOut = kom(['--help'], sandbox({})).out;
+    const komTop = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || '';
+    for (const [cmd, spec] of Object.entries(COMMAND_SPECS)) {
+      const sw = specSwitches(spec);
+      assert(`A3 ${cmd} 适用性表由声明派生`,
+        JSON.stringify(CMD_SWITCHES[cmd]?.options) === JSON.stringify(sw.options)
+        && JSON.stringify(CMD_SWITCHES[cmd]?.flags) === JSON.stringify(sw.flags),
+        JSON.stringify(CMD_SWITCHES[cmd]));
+      for (const [name, meta] of Object.entries(spec.options || {})) {
+        assert(`A3 ${cmd} --${name} 是带值开关并入白名单`,
+          !!meta.value && VALUE_OPTIONS.includes(name) && !BOOL_FLAGS.includes(name), JSON.stringify(meta));
+        assert(`A3 ${cmd} --${name} 有帮助文案`, typeof meta.help === 'string' && meta.help.trim().length > 0, '');
+        assert(`A3 ${cmd} --${name} 由声明进帮助`, helpOut.includes(`--${name}`), '');
+        assert(`A3 ${cmd} --${name} 命令参考可查`, (reference || '').includes(`--${name}`), '');
+      }
+      for (const [name, meta] of Object.entries(spec.flags || {})) {
+        assert(`A3 ${cmd} --${name} 是布尔开关并入白名单`,
+          BOOL_FLAGS.includes(name) && !VALUE_OPTIONS.includes(name), JSON.stringify(meta));
+        assert(`A3 ${cmd} --${name} 有帮助文案`, typeof meta.help === 'string' && meta.help.trim().length > 0, '');
+        assert(`A3 ${cmd} --${name} 由声明进帮助`, helpOut.includes(`--${name}`), '');
+        assert(`A3 ${cmd} --${name} 命令参考可查`, (reference || '').includes(`--${name}`), '');
+      }
+      assert(`A3 ${cmd} 帮助段由声明生成`, helpOut.includes(spec.usage[0]), spec.usage[0]);
+      assert(`A3 kom 顶部文档收录 ${cmd}`, new RegExp(`kom\\.mjs ${cmd}\\b`).test(komTop), '');
+    }
   }
 
   // ---------- 审计反馈修复批（2026-09-13）：止血——单行化 / 日志自愈 / days 严格 / 按命令开关 / 指纹回显 / close 状态行 ----------

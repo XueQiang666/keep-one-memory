@@ -209,7 +209,7 @@ function G163() {
   kom(['init'], s);
   fs.mkdirSync(path.join(s.tools, '.codearts', 'skills'), { recursive: true });
   const target = path.join(s.tools, '.codearts', 'skills', 'keep-one-memory');
-  fs.symlinkSync(KOM_DIR_FOR_TEST, target, 'junction');
+  fs.symlinkSync(KOM_DIR_FOR_TEST, target, process.platform === 'win32' ? 'junction' : 'dir');
 
   const doctor = kom(['doctor'], s);
   assertIncludes('码道 doctor 报 junction 不被宿主识别', doctor.out, '该宿主只扫描真实目录');

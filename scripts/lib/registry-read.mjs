@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { GLOBAL_HOME, isPlaceholderLine, readText, remoteHasCredentials, sanitizeGitRemote, stripComments } from './base.mjs';
 import { markerBlock } from './markdown.mjs';
+import { lowerPath } from './platform.mjs';
 
 // 登记、退册与生命周期读取共用同一行判定；分隔行、表头与 HTML 注释不算数据。
 export const isRow = (line) => /^\s*\|/.test(line) && !/^\|[\s:|-]+\|\s*$/.test(line) && !line.includes('<!--');
@@ -92,7 +93,7 @@ export function projectRegistered(root, md) {
     let r = String(p || '');
     try { r = fs.realpathSync(r); } catch { r = path.resolve(r); }
     r = r.replace(/\\/g, '/');
-    return process.platform === 'win32' ? r.toLowerCase() : r;
+    return lowerPath(r);
   };
   const target = norm(root);
   const source = md ?? readText(path.join(GLOBAL_HOME, 'projects.md'));

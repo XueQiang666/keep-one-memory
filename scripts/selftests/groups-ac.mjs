@@ -72,9 +72,15 @@ function G171() {
   assert('qoder 生成精确入口命令', qBoot.length === 1 && qBoot[0].includes('boot --entry=qoder --format=json'), qBoot.join(' | '));
   assert('trae 生成精确入口命令', tBoot.length === 1 && tBoot[0].includes('boot --entry=trae --format=json'), tBoot.join(' | '));
   assert('kimi TOML 生成精确入口命令', read(k).includes('boot --entry=kimi-code --format=json'), read(k));
-  assert('dsh PowerShell 生成只读入口命令',
-    dBoot.length === 1 && dBoot[0].includes("KOM_READ_ONLY='1'; &")
-      && dBoot[0].includes('boot --entry=dsh --format=json'), dBoot.join(' | '));
+  if (process.platform === 'win32') {
+    assert('dsh PowerShell 生成只读入口命令',
+      dBoot.length === 1 && dBoot[0].includes("KOM_READ_ONLY='1'; &")
+        && dBoot[0].includes('boot --entry=dsh --format=json'), dBoot.join(' | '));
+  } else {
+    assert('dsh POSIX 生成只读入口命令',
+      dBoot.length === 1 && dBoot[0].includes('KOM_READ_ONLY=1')
+        && dBoot[0].includes('boot --entry=dsh --format=json'), dBoot.join(' | '));
+  }
   assert('用户 JSON 命令安装后保留', read(q).includes('echo mine') && read(t).includes('echo mine'));
   assert('用户 TOML 命令安装后保留', read(k).includes('echo mine'));
   assert('qoder 安装同时写散场 capture 命令',

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { daysBetween, nowStamp, readText, todayStr, userError, writeText } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
-import { parseJsonl, readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
+import { jsonlByteSize, parseJsonl, readJsonl, readJsonlLines, trimJsonlLinesByBytes, writeJsonlLines } from './jsonl.mjs';
 
 export const PRESENTED_FILE = 'local/reflect/presented.jsonl';
 // 双阈值（budget.presentedKeepDays / budget.presentedKB，项目参数）：
@@ -47,23 +47,16 @@ export function lastPresentedMs(proj, cmd) {
   return 0;
 }
 
-// 裁剪：先按天数丢旧行；仍超字节上限时按平均行宽估算保留条数，再从最旧丢起
-// （append-only 的截头是安全的：丢的是最早的历史，最新一行永远保留）
+// 裁剪：先按天数丢旧行；仍超字节上限时从最旧丢起（append-only 的截头是安全的：最新一行永远保留）
 function pruneText(raw, keepDays, maxBytes) {
   const today = todayStr();
   const kept = parseRows(raw).filter(r => daysBetween(String(r.ts).slice(0, 10), today) <= keepDays);
-  const sizes = kept.map(row => Buffer.byteLength(JSON.stringify(row), 'utf8') + 1);
-  let total = sizes.reduce((sum, size) => sum + size, 0);
-  if (total <= maxBytes) return { text: kept.length ? `${kept.map(r => JSON.stringify(r)).join('\n')}\n` : '', droppedBefore: '' };
-  let drop = 0;
-  while (total > maxBytes && drop < kept.length - 1) {
-    total -= sizes[drop];
-    drop++;
-  }
-  if (total > maxBytes) throw userError(`展示账单行超过 ${maxBytes}B 上限，拒绝写入超长记录`);
-  const remaining = kept.slice(drop);
+  const lines = kept.map(row => JSON.stringify(row));
+  const trimmed = trimJsonlLinesByBytes(lines, maxBytes);
+  if (jsonlByteSize(trimmed) > maxBytes) throw userError(`展示账单行超过 ${maxBytes}B 上限，拒绝写入超长记录`);
+  const drop = lines.length - trimmed.length;
   return {
-    text: remaining.length ? `${remaining.map(r => JSON.stringify(r)).join('\n')}\n` : '',
+    text: trimmed.length ? `${trimmed.join('\n')}\n` : '',
     droppedBefore: drop ? String(kept[0]?.ts || '') : '',
   };
 }

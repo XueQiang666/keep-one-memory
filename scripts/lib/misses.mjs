@@ -12,7 +12,7 @@ import { daysBetween, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { normalize } from './normalize.mjs';
-import { readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
+import { jsonlByteSize, readJsonl, readJsonlLines, trimJsonlLinesByBytes, writeJsonlLines } from './jsonl.mjs';
 
 export const MISSES_FILE = 'local/reflect/misses.jsonl';
 
@@ -44,14 +44,13 @@ export function recordMiss(proj, q) {
     }
     lines.push(JSON.stringify({ date, q: query, src: 'search-zero' }));
     const maxBytes = cfgInt(proj, 'budget.missesKB') * 1024;
-    if (Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8') > maxBytes) {
+    if (jsonlByteSize(lines) > maxBytes) {
       const keepDays = cfgInt(proj, 'budget.missesKeepDays');
       const today = todayStr();
       const kept = lines.filter(l => {
         try { const o = JSON.parse(l); return o && o.date && daysBetween(o.date, today) <= keepDays; } catch { return false; }
       });
-      while (kept.length > 1 && Buffer.byteLength(`${kept.join('\n')}\n`, 'utf8') > maxBytes) kept.shift();
-      writeJsonlLines(p, kept);
+      writeJsonlLines(p, trimJsonlLinesByBytes(kept, maxBytes));
     } else {
       writeJsonlLines(p, lines);
     }

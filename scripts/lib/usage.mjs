@@ -1,5 +1,8 @@
 import { loadDefaults } from './config.mjs';
 import { SEARCH_MAX_SHOWN, SEARCH_PER_FILE_SHOWN, SEARCH_SNIPPET_LIMIT, SEARCH_STDOUT_LIMIT } from './search.mjs';
+import { COMMAND_SPECS } from './cli-spec.mjs';
+
+const specUsage = (cmd) => COMMAND_SPECS[cmd].usage.join('\n');
 
 function usageNumbers() {
   let params = {};
@@ -148,17 +151,8 @@ export function usage() {
   kom tidy --global [--dry-run]
                              全局层瘦身（不依赖项目层）：[已废弃] 超 8 条轮转到 <文件>-archive.md
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
-  kom focus "一句话" [--keep-old|--done] [--if-ver <指纹>]
-                             只刷新 open-loops 当前焦点；旧焦点默认以「被新焦点取代」进当日 log「换防」；
-                             --keep-old 以换防快照留在「下一步」，--done（或旧焦点已完成态）进 log「完成」；
-                             写入成功后顺手转存超 tidy.days 的换防快照与完成态勾行（活环留桩，零转存不输出）
-  kom log "摘要"             追加今日轨迹（默认进"完成"）；正文写 hit: <文件>[:<指纹>] 记一次记忆命中（旧行号写法仍认）
-           [--note]          进"结论 / 踩坑"（知识类，不催焦点；与 --open 互斥）
-           [--open]          进"未竟"（并提醒更新 open-loops）
-           [--focus "…"]     顺带刷新 open-loops 当前焦点（旧焦点去向前上，同样支持 --keep-old|--done，带 --focus 才可用）；
-                             写入接力棒后同样顺手转存过期快照与完成态勾行
-           [--if-ver <指纹>] 写前校验 MEMVER，不符则拒写（防并行覆盖）；
-                             缺省用读侧落盘的 last-read 指纹（recall/memver 刷新，写后自续）
+${specUsage('focus')}
+${specUsage('log')}
   kom batch new <名>         轻量执行批次（--doc <权威文档>）；一次一卡、完成推水位
                              同名批次文件已存在且已关闭时，--force 覆盖重建；写类子命令均可带 --if-ver <指纹>
    kom batch add <卡号> <描述>

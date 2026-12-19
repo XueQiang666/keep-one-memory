@@ -6,10 +6,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { envError, pidAlive, readText } from './base.mjs';
+import { lowerPath, processStartMs } from './platform.mjs';
 
 // 保留超时阈值供诊断／回归使用；活进程不因年龄失去所有权（PID 复用时保守拒写）。
 export const LOCK_STALE_MS = 120 * 1000;
@@ -22,8 +22,7 @@ let hooked = false;
 
 // 锁文件路径：记忆层/全局层绝对路径 → 稳定短哈希（Windows 大小写不敏感）
 export function lockFileFor(keyPath) {
-  let abs = path.resolve(keyPath);
-  if (process.platform === 'win32') abs = abs.toLowerCase();
+  const abs = lowerPath(path.resolve(keyPath));
   const id = createHash('md5').update(abs).digest('hex').slice(0, 12);
   return path.join(LOCK_DIR, `kom-${id}.lock`);
 }
@@ -38,32 +37,6 @@ function ensureLockDir() {
       throw err;
     }
   }
-}
-
-function processStartMs(pid) {
-  if (pid === process.pid) return Date.now() - process.uptime() * 1000;
-  let result = null;
-  try {
-    if (process.platform === 'linux') {
-      const raw = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-      const fields = raw.slice(raw.lastIndexOf(')') + 2).trim().split(/\s+/);
-      const ticks = Number(fields[19]);
-      const hz = Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim()) || 100;
-      const boot = Number(fs.readFileSync('/proc/stat', 'utf8').match(/^btime (\d+)/m)?.[1]);
-      if (Number.isFinite(ticks) && Number.isFinite(boot)) result = boot * 1000 + ticks * 1000 / hz;
-    } else if (process.platform === 'win32') {
-      const raw = execFileSync('powershell.exe', ['-NoProfile', '-Command',
-        `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToFileTimeUtc()`],
-      { encoding: 'utf8', timeout: 3000 }).trim();
-      const fileTime = Number(raw);
-      if (Number.isFinite(fileTime)) result = fileTime / 10000 - 11644473600000;
-    } else {
-      const raw = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000 }).trim();
-      const ms = new Date(raw).getTime();
-      if (Number.isFinite(ms)) result = ms;
-    }
-  } catch { /* 取不到进程启动时间时保守不接管活 PID */ }
-  return result;
 }
 
 function holderOf(file) {

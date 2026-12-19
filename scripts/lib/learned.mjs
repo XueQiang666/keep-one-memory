@@ -11,10 +11,12 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GLOBAL_HOME, exists, readText, todayStr, writeText } from './base.mjs';
+import { GLOBAL_HOME, exists, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { tryAcquireLock } from './lock.mjs';
+import { lowerPath } from './platform.mjs';
+import { plainObject, readJsonSafe, writeJsonPretty } from './state.mjs';
 
 export const DISMISS_EXPORT_REL = 'local/reflect/dismiss-export.json';
 export const LEARNED_REL = 'local/reflect/learned-stopwords.json';
@@ -43,35 +45,22 @@ export function globalMemoryReady() {
 // Windows 上同一目录可能因盘符大小写拼法不同（D:\ vs d:\）算出两个键——那会把一个项目
 // 数成两个项目、凭空凑够「≥2 项目判噪」的门槛，所以先归一化（解析 + win32 小写）。
 function projectKey(root) {
-  let p = path.resolve(String(root));
-  if (process.platform === 'win32') p = p.toLowerCase();
+  const p = lowerPath(path.resolve(String(root)));
   return createHash('md5').update(p, 'utf8').digest('hex').slice(0, 10);
 }
 
 // 读 JSON 对象；缺失 / 坏内容按空表处理（摘要与学习表都是可再生缓存，读坏不该阻塞反思）。
 // 返回无原型对象（CR-017）：表键可能是 `__proto__`，不能借赋值触发原型 setter。
 function readObj(p) {
-  const raw = readText(p);
-  if (!raw) return Object.create(null);
-  try {
-    const o = JSON.parse(raw);
-    return o && typeof o === 'object' && !Array.isArray(o) ? objOf(o) : Object.create(null);
-  } catch { return Object.create(null); }
-}
-
-function objOf(v) {
-  const out = Object.create(null);
-  if (v && typeof v === 'object' && !Array.isArray(v)) {
-    for (const k of Object.keys(v)) out[k] = v[k];
-  }
-  return out;
+  const o = readJsonSafe(p, null);
+  return o && typeof o === 'object' && !Array.isArray(o) ? plainObject(o) : Object.create(null);
 }
 
 // ---------- ① 项目侧导出 ----------
 
 export function readDismissExport() {
   const o = readObj(dismissExportPath());
-  return { schema: o.schema || LEARNED_SCHEMA, updated: o.updated || '', projects: objOf(o.projects) };
+  return { schema: o.schema || LEARNED_SCHEMA, updated: o.updated || '', projects: plainObject(o.projects) };
 }
 
 // 把本项目的判噪词表写进全局摘要（幂等：内容没变不写盘）。
@@ -101,7 +90,7 @@ export function syncDismissExport(proj) {
     const projects = { ...doc.projects };
     if (Object.keys(terms).length) projects[key] = { name, exported: todayStr(), terms };
     else delete projects[key]; // 全部撤销 → 摘要里也不再保留空壳
-    writeText(dismissExportPath(), `${JSON.stringify({ schema: LEARNED_SCHEMA, updated: todayStr(), projects }, null, 2)}\n`);
+    writeJsonPretty(dismissExportPath(), { schema: LEARNED_SCHEMA, updated: todayStr(), projects });
     return { ok: true, changed: true, terms: Object.keys(terms).length };
   } finally {
     got.handle.release();
@@ -117,7 +106,7 @@ export function aggregateDismissedTerms() {
   let projects = 0;
   let entries = 0;
   for (const [pkey, slice] of Object.entries(doc.projects)) {
-    const terms = objOf((slice && slice.terms) || {});
+    const terms = plainObject((slice && slice.terms) || {});
     const keys = Object.keys(terms);
     if (!keys.length) continue;
     projects++;
@@ -140,7 +129,7 @@ export function aggregateDismissedTerms() {
 
 export function readLearned() {
   const o = readObj(learnedPath());
-  return { schema: o.schema || LEARNED_SCHEMA, updated: o.updated || '', terms: objOf(o.terms) };
+  return { schema: o.schema || LEARNED_SCHEMA, updated: o.updated || '', terms: plainObject(o.terms) };
 }
 
 // 小写集合：判噪与 glossary 的比对一直是不区分大小写的，学习表沿用同一口径
@@ -150,7 +139,7 @@ export function learnedSet() {
 
 // 写学习表（调用方负责持全局锁）
 export function writeLearnedTable(terms) {
-  writeText(learnedPath(), `${JSON.stringify({ schema: LEARNED_SCHEMA, updated: todayStr(), terms }, null, 2)}\n`);
+  writeJsonPretty(learnedPath(), { schema: LEARNED_SCHEMA, updated: todayStr(), terms });
 }
 
 // 跨项目判噪候选：≥2 项目判噪且尚未学习。只报告，不自动落表。
@@ -171,7 +160,7 @@ export function otherProjectDismissals(proj) {
   for (const [pkey, slice] of Object.entries(doc.projects)) {
     if (pkey === own) continue;
     const name = (slice && slice.name) || pkey;
-    for (const [t, meta] of Object.entries(objOf((slice && slice.terms) || {}))) {
+    for (const [t, meta] of Object.entries(plainObject((slice && slice.terms) || {}))) {
       const k = String(t).trim().toLowerCase();
       if (!k) continue;
       if (!map.has(k)) map.set(k, []);

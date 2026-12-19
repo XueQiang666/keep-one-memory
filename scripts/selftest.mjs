@@ -78,16 +78,18 @@ const SERIAL = argvSelf.includes('--serial');
 const wOpt = argvSelf.find(a => a.startsWith('--workers='));
 const WORKERS = Math.max(1, Math.min(8, Number(wOpt && wOpt.slice(10)) || Math.min(os.cpus().length, 6)));
 
-function printSummary(extra) {
+function printSummary(extra, skippedReasons = []) {
   try {
     console.log('----------------------------------------------------');
     for (const f of stats.failures) console.log(`  ✗ ${f}`);
     for (const f of stats.flaky) {
       console.log(`  ↻ flaky：组 ${f.group}（首跑失败、重试通过${f.worker != null ? `，worker ${f.worker}` : ''}；现场 ${f.sandbox}）`);
     }
+    for (const r of skippedReasons) console.log(`  - 跳过 ${r}`);
     const secs = elapsedSecs().toFixed(1);
     const flakyText = stats.flaky.length ? ` · flaky ${stats.flaky.length} 组` : '';
-    console.log(`自测完成：通过 ${stats.pass}，失败 ${stats.fail}（kom 子进程 ${stats.komCalls} 次 · 耗时 ${secs}s${flakyText}${extra || ''} · 沙箱：${ROOT}）`);
+    const skipText = stats.skipped ? ` · 跳过 ${stats.skipped}` : '';
+    console.log(`自测完成：通过 ${stats.pass}，失败 ${stats.fail}${skipText}（kom 子进程 ${stats.komCalls} 次 · 耗时 ${secs}s${flakyText}${extra || ''} · 沙箱：${ROOT}）`);
   } finally {
     // flaky 现场必须保留（否则「首跑失败」的证据随沙箱消失）；KOM_SELFTEST_KEEP=1 保留全部
     const keep = process.env.KOM_SELFTEST_KEEP === '1' || stats.flaky.length > 0;
@@ -106,7 +108,7 @@ function printSummary(extra) {
 
 if (SERIAL) {
   runGroups(GROUP_FNS.map((_, i) => i));
-  printSummary('');
+  printSummary('', stats.skipReasons);
 } else {
   const childPath = fileURLToPath(import.meta.url);
   // 分片必须按组号 n 分配（不是数组下标）：子进程按 n 认领。用下标会让
@@ -142,6 +144,7 @@ if (SERIAL) {
     // spawn 本身失败时不会触发 exit：必须监听 error 并结算，否则 Promise.all 永久挂起
     ch.on('error', (e) => finish(`spawn 失败：${e.code || e.message}`));
   })));
+  const skippedReasons = [];
   for (const r of results) {
     if (!r.r) {
       stats.fail++;
@@ -150,6 +153,8 @@ if (SERIAL) {
     }
     stats.pass += r.r.pass;
     stats.fail += r.r.fail;
+    stats.skipped += r.r.skipped || 0;
+    for (const reason of r.r.skipReasons || []) skippedReasons.push(`[w${r.w}] ${reason}`);
     stats.komCalls += r.r.komCalls || 0;
     for (const f of r.r.failures) stats.failures.push(`[w${r.w}] ${f}`);
     if (Array.isArray(r.r.flaky)) stats.flaky.push(...r.r.flaky.map(f => ({ ...f, worker: r.w })));
@@ -171,5 +176,5 @@ if (SERIAL) {
     stats.fail++;
     stats.failures.push(`并行分片漏跑组 ${missing.join(',')}（注册 ${GROUPS.length} 组，实际执行 ${ran.size} 组）——检查 selftest.mjs 的分片与认领口径是否一致`);
   }
-  printSummary(` · ${WORKERS} worker 并行`);
+  printSummary(` · ${WORKERS} worker 并行`, skippedReasons);
 }

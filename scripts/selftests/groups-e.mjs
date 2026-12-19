@@ -9,6 +9,8 @@ import { searchUnits, itemBlocks, sectionBounds } from '../lib/markdown.mjs';
 import { lockFileFor } from '../lib/lock.mjs';
 import { readTextOrThrow, writeText } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
+import { hasLinkedWorktrees } from '../lib/git.mjs';
+import { repoId } from '../lib/memory.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -29,6 +31,11 @@ function G42() {
     const g = (args, cwd = s.proj) => spawnSync('git', args, { cwd, encoding: 'utf8' });
     const add = g(['worktree', 'add', '-b', 'feat', wt]);
     assert('夹具：git worktree add 成功', add.status === 0, add.stderr);
+    assert('42 有 linked worktree 时仍走 git 列表', hasLinkedWorktrees(s.proj) === true, '');
+    assert('42 linked worktree 侧回退 git 判定', hasLinkedWorktrees(wt) === true, '');
+    assert('42 主仓库与 linked worktree repoId 一致', repoId(s.proj) === repoId(wt), `${repoId(s.proj)} vs ${repoId(wt)}`);
+    const plain = sandbox({ git: true });
+    assert('42 无 linked worktree 的普通仓库免 git 列表探测', hasLinkedWorktrees(plain.proj) === false, '');
     const iw = kom(['init'], s, { cwd: wt });
     assert('worktree 内 init 建出独立记忆层',
       iw.code === 0 && fs.existsSync(path.join(wt, '.keep-memory', 'INDEX.md'))

@@ -3,13 +3,23 @@
 
 
 import { safeCommandToken, userError } from './base.mjs';
+import { COMMAND_SPECS, specSwitches } from './cli-spec.mjs';
 
 export { safeCommandToken };
 
 // ---------- 参数解析与入口 ----------
 
-export const VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
-export const BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done'];
+const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
+const LEGACY_BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done'];
+const SPEC_SWITCHES = Object.fromEntries(Object.entries(COMMAND_SPECS).map(([cmd, spec]) => [cmd, specSwitches(spec)]));
+export const VALUE_OPTIONS = [...new Set([
+  ...LEGACY_VALUE_OPTIONS,
+  ...Object.values(SPEC_SWITCHES).flatMap(r => r.options),
+])];
+export const BOOL_FLAGS = [...new Set([
+  ...LEGACY_BOOL_FLAGS,
+  ...Object.values(SPEC_SWITCHES).flatMap(r => r.flags),
+])];
 
 // 可重复的值开关：--force-own <路径> 可以给多次（逐条确认「指向其他目录」的安装点）。
 // 其余值开关重复出现仍报错——多义重复值会静默改变行为。
@@ -29,7 +39,7 @@ export function shouldAutoConsole({ firstInstall, dry = false, readOnly = false,
 
 // 开关适用性按命令校验：parseArgs 只拒未知开关，而功能类开关指错了命令
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
-export const CMD_SWITCHES = {
+const LEGACY_CMD_SWITCHES = {
   init:    { options: ['dir'], flags: ['global', 'no-hook'] },
   install: { options: ['target', 'force-own'], flags: ['link', 'hook', 'dry-run', 'force', 'repair', 'yes', 'no-wire', 'force-own-all'] },
   setup:   { options: [], flags: ['dry-run', 'force', 'no-hook'] },
@@ -46,8 +56,6 @@ export const CMD_SWITCHES = {
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
   pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
-  focus:   { options: ['if-ver'], flags: ['keep-old', 'done'] },
-  log:     { options: ['focus', 'if-ver'], flags: ['note', 'open', 'keep-old', 'done'] },
   release: { options: ['doc', 'if-ver'], flags: [] },
   drift:   { options: [], flags: ['anchors'] },
   harvest: { options: ['days'], flags: [] },
@@ -62,6 +70,7 @@ export const CMD_SWITCHES = {
   ui:      { options: ['out'], flags: ['open'] },
   console: { options: ['port'], flags: ['no-open', 'force'] },
 };
+export const CMD_SWITCHES = { ...LEGACY_CMD_SWITCHES, ...SPEC_SWITCHES };
 // batch 按子命令细分：new 才有 --doc/--force，done 才有 --ver/--residue，residue 才有 --clear，list 只读无开关
 export const BATCH_SWITCHES = {
   new:     { options: ['doc', 'if-ver'], flags: ['force'] },

@@ -29,7 +29,8 @@ function G190() {
   assert('190 残留分区单点已导出', batch.includes('export function residueSection'), batch.slice(0, 200));
   assert('190 残留分区走 sectionBounds', /residueSection\(b\)\s*\{\s*return sectionBounds\(b\.lines, RESIDUE_HEAD_RE\)/.test(batch), '未复用 sectionBounds');
   assert('190 不再手抄分区边界正则', !batch.includes('SECTION_BOUNDARY_RE'), 'batch.mjs 仍在直接使用 SECTION_BOUNDARY_RE');
-  assert('190 残留标题精确匹配', /RESIDUE_HEAD_RE = \/\^##\\s\*闭环残留\\s\*\$\/;/.test(batch), '标题正则不是精确匹配');
+  assert('190 残留标题精确匹配', /export const SECTION_RESIDUE_RE = \/\^##\\s\*闭环残留\\s\*\$\/m?;/.test(libText('markdown.mjs')), '标题正则不是精确匹配');
+  assert('190 batch 复用单点标题常量', /const RESIDUE_HEAD_RE = SECTION_RESIDUE_RE;/.test(batch), '未复用 SECTION_RESIDUE_RE');
 
   // 模块级：无分区 → null；有分区 → 区间只覆盖到下一个 ## 为止。
   const s = sandbox({ git: true });
@@ -94,7 +95,7 @@ function G191() {
   const s = sandbox({ git: true });
   kom(['init', '--global'], s);
   fs.mkdirSync(path.join(s.tools, '.claude', 'skills'), { recursive: true });
-  fs.symlinkSync(KOM_DIR_FOR_TEST, path.join(s.tools, '.claude', 'skills', 'keep-one-memory'), 'junction');
+  fs.symlinkSync(KOM_DIR_FOR_TEST, path.join(s.tools, '.claude', 'skills', 'keep-one-memory'), process.platform === 'win32' ? 'junction' : 'dir');
   const out = kom(['doctor'], s);
   assert('191 doctor 退出码 0/1', out.code === 0 || out.code === 1, out.err);
   assert('191 渲染已链接', /Claude Code：junction\/本体 → 仓库内容即时生效/.test(out.out), out.out.slice(0, 600));
@@ -184,7 +185,7 @@ function G194() {
   const real = path.join(s.dir, 'real');
   fs.mkdirSync(real, { recursive: true });
   const dangling = path.join(s.dir, 'dangling');
-  fs.symlinkSync(path.join(s.dir, 'gone'), dangling, 'junction');
+  fs.symlinkSync(path.join(s.dir, 'gone'), dangling, process.platform === 'win32' ? 'junction' : 'dir');
   const mod = spawnModule(s, `const { realOrResolve, realOrNull } = await import(${JSON.stringify(libUrl('io.mjs'))});`
     + `const r = { missingNull: realOrNull(${JSON.stringify(missing)}), missingResolve: realOrResolve(${JSON.stringify(missing)}),`
     + ` realNull: realOrNull(${JSON.stringify(real)}), danglingNull: realOrNull(${JSON.stringify(dangling)}),`

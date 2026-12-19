@@ -387,9 +387,9 @@ function ledgerLockProblems(sources) {
   for (const [file, src] of Object.entries(sources)) {
     if (!/['"`]local\/[^'"`]+\.jsonl['"`]/.test(src)) continue;
     for (const fn of declaredFunctions(src)) {
-      const writes = /\b(?:writeText|writeJsonlLines|appendJsonl|updateJsonl)\s*\(/.test(fn.body);
-      const reads = /\b(?:readForRewrite|readJsonlLines|updateJsonl)\s*\(/.test(fn.body);
-      if (!writes || (!reads && !/\bappendJsonl\s*\(/.test(fn.body))) continue;
+      const writes = /\b(?:writeText|writeJsonlLines|appendJsonl|appendJsonlUnique|updateJsonl)\s*\(/.test(fn.body);
+      const reads = /\b(?:readForRewrite|readJsonlLines|appendJsonlUnique|updateJsonl)\s*\(/.test(fn.body);
+      if (!writes || (!reads && !/\b(?:appendJsonl|appendJsonlUnique)\s*\(/.test(fn.body))) continue;
       candidates.push(`${file}:${fn.name}`);
       if (!/\b(?:withBestEffortLock|holdsLock|observeLedgerWrite)\s*\(/.test(fn.body)) {
         problems.push(`${file}:${fn.name} 追加 local 账本未进锁`);
@@ -893,7 +893,7 @@ function G162() {
   const j = base();
   fs.mkdirSync(path.join(j.tools, '.codearts', 'skills'), { recursive: true });
   const jTarget = path.join(j.tools, '.codearts', 'skills', 'keep-one-memory');
-  fs.symlinkSync(KOM_DIR_FOR_TEST, jTarget, 'junction');
+  fs.symlinkSync(KOM_DIR_FOR_TEST, jTarget, process.platform === 'win32' ? 'junction' : 'dir');
   const jState = consoleState(j);
   const jHost = jState.state?.hosts.find(h => h.name === '华为码道');
   assert('华为码道识别 junction 不生效', jHost?.skill?.label === '链接不生效' && jHost?.attention === true, JSON.stringify(jHost?.skill));

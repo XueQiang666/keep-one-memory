@@ -62,7 +62,11 @@ function G235() {
 
     const p = path.join(s.tools, '.qoder', 'settings.json');
     const j = JSON.parse(read(p) || '{}');
-    j.hooks.SessionStart[0].hooks[0].command = j.hooks.SessionStart[0].hooks[0].command.replace(/keep-one-memory/g, 'old-repo');
+    const oldRepo = path.join(s.dir, 'old-repo');
+    const fix = (cmd) => cmd.includes(KOM_DIR_FOR_TEST)
+      ? cmd.split(KOM_DIR_FOR_TEST).join(oldRepo)
+      : cmd.replace(/kom\.mjs/g, 'old-kom.mjs');
+    j.hooks.SessionStart[0].hooks[0].command = fix(j.hooks.SessionStart[0].hooks[0].command);
     write(p, JSON.stringify(j));
     const bad = kom(['hook', 'status', '--target=qoder'], s);
     const lastBad = bad.out.trim().split(/\r?\n/).pop() || '';

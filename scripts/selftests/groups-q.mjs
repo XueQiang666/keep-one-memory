@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, assert, group, kom, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, assert, group, kom, sandbox, skipIf, write } from '../selftest-harness.mjs';
 
 function G109() {
   group('部署形态检查覆盖未注册目录（A2）');
@@ -18,10 +18,12 @@ function G109() {
     kom(['init', '--global'], s);
     const inst = path.join(s.tools, '.unknown-skill', 'skills', 'keep-one-memory');
     fs.mkdirSync(path.dirname(inst), { recursive: true });
-    fs.symlinkSync(path.join(s.tools, 'no-such-target'), inst, 'junction');
+    fs.symlinkSync(path.join(s.tools, 'no-such-target'), inst, process.platform === 'win32' ? 'junction' : 'dir');
     let accessOk = true;
     try { fs.accessSync(inst); } catch { accessOk = false; }
-    assert('A2 前置：悬空链接对 access 仍「存在」', accessOk, inst);
+    if (!skipIf(process.platform !== 'win32', 'A2 悬空链接对 access 仍「存在」', 'Windows 专有语义：POSIX accessSync 对悬空符号链接返回 ENOENT')) {
+      assert('A2 前置：悬空链接对 access 仍「存在」', accessOk, inst);
+    }
     const r = kom(['doctor'], s);
     assert('A2 未注册目录的悬空副本报红', r.code !== 0 && /无法解析|悬空/.test(r.out), r.out + r.err);
   }
@@ -43,7 +45,7 @@ function G109() {
     kom(['init', '--global'], s);
     const inst = path.join(s.tools, '.workbuddy', 'skills', 'keep-one-memory');
     fs.mkdirSync(path.dirname(inst), { recursive: true });
-    fs.symlinkSync(path.join(s.tools, 'no-such-target'), inst, 'junction');
+    fs.symlinkSync(path.join(s.tools, 'no-such-target'), inst, process.platform === 'win32' ? 'junction' : 'dir');
     const r = kom(['doctor'], s);
     assert('A4 注册目录悬空诊断为链接问题', r.code !== 0 && /无法解析|悬空/.test(r.out), r.out + r.err);
   }
@@ -55,7 +57,7 @@ function G109() {
     kom(['init', '--global'], s);
     const inst = path.join(s.tools, '.unknown-ok', 'skills', 'keep-one-memory');
     fs.mkdirSync(path.dirname(inst), { recursive: true });
-    fs.symlinkSync(KOM_DIR_FOR_TEST, inst, 'junction');
+    fs.symlinkSync(KOM_DIR_FOR_TEST, inst, process.platform === 'win32' ? 'junction' : 'dir');
     const r = kom(['doctor'], s);
     assert('A5 未注册但指向本体的目录判绿',
       r.out.includes('.unknown-ok（未注册）：junction/本体'), r.out + r.err);

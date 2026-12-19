@@ -20,7 +20,7 @@ export function safeSelftestRoot(root) {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
     && path.basename(real(root)).startsWith('kom-selftest-');
 }
-export const stats = { pass: 0, fail: 0, failures: [], komCalls: 0, flaky: [] };
+export const stats = { pass: 0, fail: 0, skipped: 0, skipReasons: [], failures: [], komCalls: 0, flaky: [] };
 // 标准安装包隔离：仓库里可能有一份开发者自己构建的 dist/skill，漏进测试会让 kom build/doctor
 // 的输出随「本机有没有构建」而变（同一条断言在别人机器上就红）。默认指向沙箱内不存在路径，
 // 需要真包的用例（G164）用 KOM_DIST_DIR 显式覆盖。放在模块级，raw spawnSync 展开 process.env 也能继承。
@@ -42,11 +42,13 @@ console.log = (...a) => {
 export function tailText(n = 60) { return tail.slice(-n).join('\n'); }
 // 组级快照/回滚：失败组重试一次时，首跑的计数与失败明细作废（重试通过按 flaky 记）
 export function snapshot() {
-  return { pass: stats.pass, fail: stats.fail, komCalls: stats.komCalls, failures: stats.failures.length };
+  return { pass: stats.pass, fail: stats.fail, skipped: stats.skipped, skipReasons: stats.skipReasons.length, komCalls: stats.komCalls, failures: stats.failures.length };
 }
 export function restore(snap) {
   stats.pass = snap.pass;
   stats.fail = snap.fail;
+  stats.skipped = snap.skipped;
+  stats.skipReasons.length = snap.skipReasons;
   stats.komCalls = snap.komCalls;
   stats.failures.length = snap.failures;
 }
@@ -91,6 +93,19 @@ export function assert(name, cond, detail = '') {
 export function assertIncludes(name, haystack, needle) {
   assert(name, typeof haystack === 'string' && haystack.includes(needle),
     `期望包含「${needle}」，实际：${JSON.stringify(String(haystack).slice(0, 200))}`);
+}
+
+// OS 专属断言显式跳过（A6）：记录原因，不把平台差异伪装成通过。
+export function skip(name, reason) {
+  stats.skipped++;
+  const tag = `${stats.groupN ? `G${stats.groupN} ` : ''}${name}：${reason}`;
+  stats.skipReasons.push(tag);
+  console.log(`  - 跳过 ${tag}`);
+}
+export function skipIf(condition, name, reason) {
+  if (!condition) return false;
+  skip(name, reason);
+  return true;
 }
 
 export function read(p) {

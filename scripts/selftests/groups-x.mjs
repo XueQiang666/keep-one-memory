@@ -276,7 +276,7 @@ function G132() {
   // R7-06：分级表的模块头注释 grep 删除——纯文档契约无运行时语义，注释漂移不该判红；
   // 分级行为由本节与其后的 env / invariant 行为组断言。
   assert('F2-a fail 保留（仅供入口与用户输入类）',
-    /^export function fail\(/m.test(libSrc('base.mjs')) && /fail\(/.test(read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || ''), '');
+    /^export function fail\(/m.test(libSrc('output.mjs')) && /fail\(/.test(read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'kom.mjs')) || ''), '');
 
   // ---------- user：用户输入类，不降级 ----------
   {

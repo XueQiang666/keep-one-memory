@@ -93,10 +93,14 @@ export function writeText(p, content) {
   WRITE_EPOCH++;
 }
 // 尽力而为的原子写（写者登记 / last-read / run 登记等机械状态）：失败不抛、不阻塞主流程。
-// 返回值有意为 void——调用点不检查成败是设计取舍（机械状态丢了最多多一次重算），
-// 需要成败判断的写路径用 writeText（抛错由入口统一收口）。
-export function writeTextQuiet(p, content) {
-  try { writeAtomic(p, content); } catch { /* 机械状态写失败只降级 */ }
+// 返回 true=已写 / false=降级；可选 onError 让调用方按 A5 分级留痕（默认调用点仍可忽略返回值）。
+// 需要成败与失败原因直接抛出的写路径用 writeText。
+export function writeTextQuiet(p, content, onError = null) {
+  try { writeAtomic(p, content); return true; }
+  catch (e) {
+    try { onError?.(e); } catch { /* 留痕失败不掩盖机械状态降级 */ }
+    return false;
+  }
 }
 export function exists(p) {
   try { fs.accessSync(p); return true; } catch { return false; }

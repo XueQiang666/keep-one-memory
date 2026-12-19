@@ -78,6 +78,7 @@ function G195() {
   const mod = runModule(s, `const m = await import(${JSON.stringify(DELIVERABLE_URL)});`
     + `const dev = ${JSON.stringify(DEV_PATHS)}; const run = ${JSON.stringify(RUNTIME_PATHS)}; const repo = ${JSON.stringify(REPO_PATHS)};`
     + `console.log(JSON.stringify({ dev: dev.map(r => [r, m.isDeliverable(r), m.isDevOnlyDeliverable(r)]),`
+    + ` prefixes: m.DEV_ONLY_PREFIXES,`
     + ` run: run.map(r => [r, m.isDeliverable(r)]), repo: repo.map(r => [r, m.isDeliverable(r)]) }));`);
   assert('195 白名单模块可加载', mod.status === 0, mod.stderr);
   const parsed = JSON.parse(mod.stdout);
@@ -133,8 +134,17 @@ function G195() {
     const included = (rel) => pos.some(re => re.test(rel)) && !neg.some(re => re.test(rel));
     for (const rel of DEV_PATHS) assert(`195 npm 打包排除 dev：${rel}`, !included(rel), rel);
     assert('195 npm 打包自动排除新增 selftests 文件', !included('scripts/selftests/fixtures/new-case.mjs'), '');
+    // 守卫与交付物白名单同一份前缀：每个 DEV_ONLY_PREFIXES 对应的未登记新文件也必须被排除
+    for (const p of parsed.prefixes || []) {
+      const probe = p.endsWith('/') ? `${p}new-prefix-probe.mjs`
+        : p.endsWith('.mjs') ? p : `${p}-new-probe.mjs`;
+      assert(`195 npm 打包排除 dev 前缀 ${p}`, !included(probe), probe);
+    }
     const notPacked = files.filter(rel => !included(rel));
     assert('195 npm 打包白名单覆盖全部运行时交付物', notPacked.length === 0, notPacked.slice(0, 5).join('、'));
+    const ex = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'export-release.mjs')) || '';
+    assert('195 export-release 复用交付白名单判定',
+      ex.includes('isDevOnlyDeliverable') && !ex.includes("'scripts/selftests/'"), 'export-release 未复用单点前缀');
   }
 }
 

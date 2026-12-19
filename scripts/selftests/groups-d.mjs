@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
@@ -765,15 +766,16 @@ function G40() {
   // ---------- 契约 3：templates/ 与 references/ 里的分区/标题必须与代码一致 ----------
   {
     const tplLog = read(path.join(KOM_DIR_FOR_TEST, 'templates', 'project', 'log', '_template.md')) || '';
-    const src = scriptSource();
-    const m = src.match(/const LOG_HEADINGS = \[([^\]]+)\]/);
-    assert('脚本声明了 LOG_HEADINGS', !!m, '未找到 LOG_HEADINGS');
-    if (m) {
-      const heads = [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
-      assert('LOG_HEADINGS 含四个分区', heads.length === 4, JSON.stringify(heads));
-      for (const h of heads) {
-        assert(`日志模板含分区 ${h}`, tplLog.includes(h), tplLog);
-      }
+    const markdownUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'markdown.mjs')).href;
+    const headsRun = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `const { LOG_SECTION_RULES, LOG_HEADING_ORDER } = await import(${JSON.stringify(markdownUrl)});`
+      + `console.log(JSON.stringify(LOG_HEADING_ORDER.map(k => LOG_SECTION_RULES[k].heading)));`],
+    { encoding: 'utf8' });
+    assert('分区标题契约模块可加载', headsRun.status === 0, headsRun.stderr);
+    const heads = headsRun.status === 0 ? JSON.parse(headsRun.stdout) : [];
+    assert('日志分区标题含四个分区', heads.length === 4, JSON.stringify(heads));
+    for (const h of heads) {
+      assert(`日志模板含分区 ${h}`, tplLog.includes(h), tplLog);
     }
     // 项目模板的五个文件必须齐备（PROJECT_FILES 声明的）
     for (const f of ['INDEX.md', 'glossary.md', 'decisions.md', 'conventions.md', 'open-loops.md']) {

@@ -950,7 +950,7 @@ function G70() {
   const root = KOM_DIR_FOR_TEST;
   const doc = p => read(path.join(root, p)) || '';
   const cmds = Object.keys(CMD_SWITCHES);
-  const usage = doc('scripts/lib/usage.mjs');
+  const usage = `${doc('scripts/lib/usage.mjs')}\n${doc('scripts/lib/cli-spec.mjs')}`;
   const used = new Set([...usage.matchAll(/\bkom\s+([a-z][a-z0-9-]*)/g)].map(m => m[1]).filter(x => x !== 'batch'));
   const missingInUsage = cmds.filter(c => !used.has(c));
   const extraInUsage = [...used].filter(c => !cmds.includes(c));

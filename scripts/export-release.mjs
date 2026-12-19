@@ -23,7 +23,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { SKILL_DIR, fail, info, ok, readText, warn, writeText } from './lib/base.mjs';
-import { listDeliverables } from './lib/deliverable.mjs';
+import { isDevOnlyDeliverable, listDeliverables } from './lib/deliverable.mjs';
 
 const MARKER = '.kom-release.json';
 
@@ -215,16 +215,14 @@ function main() {
   writeText(path.join(out, '.gitignore'), RELEASE_GITIGNORE);
 
   // ④ 落地前自查：发布目录里不该出现任何开发设施路径。
-  // 这份名单与白名单同源（dev 前缀），所以「漏删」在结构上不可能，这里是兜底断言。
-  const banned = ['docs/', '.scratch/', '.keep-memory/', 'research/', 'scripts/selftests/', 'scripts/selftest',
-    'scripts/bench-gate.mjs', 'scripts/bench-convert.mjs', 'scripts/check.mjs', 'scripts/quality-record.mjs',
-    'scripts/wrapup-stats.mjs', 'scripts/export-release.mjs', 'scripts/release-prep.mjs', '.mailmap', '.github/ISSUE_TEMPLATE'];
+  // dev 设施判定直接复用交付物白名单的同一份前缀（单点来源），这里只列仓库侧路径。
+  const banned = ['docs/', '.scratch/', '.keep-memory/', 'research/', '.mailmap', '.github/ISSUE_TEMPLATE'];
   const leaked = [];
   const walk = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
-      else if (banned.some(b => r === b || r.startsWith(b))) leaked.push(r);
+      else if (isDevOnlyDeliverable(r) || banned.some(b => r === b || r.startsWith(b))) leaked.push(r);
     }
   };
   walk(out, '');

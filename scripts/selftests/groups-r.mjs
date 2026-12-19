@@ -244,7 +244,7 @@ function G110() {
     const ghost = path.join(s.dir, 'ghost-dir');
     fs.mkdirSync(ghost, { recursive: true });
     const link = path.join(s.dir, 'ghost-link');
-    fs.symlinkSync(ghost, link, 'junction');
+    fs.symlinkSync(ghost, link, process.platform === 'win32' ? 'junction' : 'dir');
     fs.rmSync(ghost, { recursive: true, force: true }); // 只删目标，链接留下 = 悬空
     // 命令里必须含 kom.mjs，才会被识别成「自家条目」；父目录悬空时 lstat 也失败
     j.hooks.SessionStart[0].hooks[0].command = `"${process.execPath}" "${link}/kom.mjs" boot --format=plain`;
