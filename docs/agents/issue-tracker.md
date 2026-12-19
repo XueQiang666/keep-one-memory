@@ -2,7 +2,7 @@
 
 本仓库的新 issue、spec 和实现 tickets 以 `.scratch/` 中的 Markdown 文件形式存放。
 
-`.scratch/archive/` 统一存放历史排期与缺陷台账（2026-11-27 由原 issue 目录迁入），仅供追溯；新工作不再写入该目录。
+`.scratch/archive/` 统一存放历史排期、缺陷台账与已收口的 effort 目录（2026-11-27 由原 issue 目录迁入），仅供追溯；新工作不再写入该目录。
 
 ## 约定
 
@@ -12,6 +12,13 @@
 - Triage 状态记录为每个 issue 文件顶部附近的 `Status:` 行，角色字符串见 `triage-labels.md`
 - 评论和对话历史追加到文件底部的 `## Comments` 标题下
 - `.scratch/archive/` 为只读历史归档，不新增 ticket；需要追溯时直接读取原文件
+
+## 归档
+
+- **触发条件**：一个 `.scratch/<feature-slug>/` 内的全部卡均为 `Status: resolved`（或 spec 明确宣布收口）且所属 spec 已收口（无未决事项与阻塞后续工作）；仍开着的目录（含未 resolved 卡、spec 未收口或诊断/排期进行中）不动。
+- **谁来移**：维护者或代理在确认收口后执行；移动前必须列出目录清单并向用户取得确认（移动目录是不可逆动作，走确认门）。
+- **移到哪**：整个 `.scratch/<feature-slug>/` 原样移入 `.scratch/archive/<feature-slug>/`，保留 `spec.md` 与 `issues/` 结构；同仓库内移动，目录内文件逐字节不变，原位置不保留副本。
+- **归档后**：目录只读，不再新增或修改 ticket；INDEX、接力棒以及仍活跃的 spec / 卡里指向该目录的引用改指 `.scratch/archive/<feature-slug>/...`，避免死链。
 
 ## 当技能说“发布到 issue tracker”
 

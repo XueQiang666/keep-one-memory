@@ -36,5 +36,5 @@ Blocked by: 无
 
 ## Comments
 
-- 2026-12-19：由 `/to-tickets` 从 `../spec.md` 拆出。一手记录见 `.scratch/recall-capture-remediation/issues/11-hook-deployment-accounting.md` 的 Comments（12-13）。
+- 2026-12-19：由 `/to-tickets` 从 `../spec.md` 拆出。一手记录见 `.scratch/archive/recall-capture-remediation/issues/11-hook-deployment-accounting.md` 的 Comments（12-13）。
 - 2026-12-19：实现完成；两轴评审通过（设定项：README 口径、共享文案 helper、单目标、只持久化目标分片、边界测试已补）。

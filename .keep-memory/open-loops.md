@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] UG-14 跟踪器归档规则与归档：补 docs/agents/issue-tracker.md 规则、对齐过度设计排期状态列；归档三目录前先列清单等用户确认（详见 .scratch/kom-usage-review/issues/14-tracker-archive-rule.md）（2026-12-19）
+- [ ] UG-15 存量清账：整理 INDEX 排期导航与模块地图、压接力棒备注 hook 现状并回写稳定副本版本、逐条列出悬而未决处置等用户确认；详见 .scratch/kom-usage-review/issues/15-dogfood-memory-cleanup.md（2026-12-19）
 
 ## 下一步
 - （接自焦点 2026-12-19）UG-01 ✅(0.1.2，未提交，全量 4455/0；稳定副本待自举) → 下一步等用户放行 UG-02（换防三态），或先提交 0.1.2（详见 .scratch/kom-usage-review/issues/01-snapshot-detection-single-point.md）

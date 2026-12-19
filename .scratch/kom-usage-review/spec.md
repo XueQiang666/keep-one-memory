@@ -3,7 +3,7 @@
 Status: ready-for-agent
 
 - 本轮范围：**只出分析与方案，不改代码**；实施时由 `/to-tickets` 拆卡。
-- 关联：`.scratch/kom-usage-gaps/`（UG-02 / 03 / 04 / 06 / 07 仍 `ready-for-agent`）、`.scratch/recall-capture-remediation/`（RC-01～12 已 resolved）、`docs/plan/2026-12-13-overdesign-remediation-roadmap.md`（已收口）。
+- 关联：`.scratch/kom-usage-gaps/`（UG-02 / 03 / 04 / 06 / 07 仍 `ready-for-agent`）、`.scratch/archive/recall-capture-remediation/`（RC-01～12 已 resolved）、`docs/plan/2026-12-13-overdesign-remediation-roadmap.md`（已收口）。
 - 口径：沿用 UG 排期的「使用侧审计」——每条缺陷带可复现证据，不写没有证据的问题；只修已暴露、影响日常使用的问题。
 
 ## 问题陈述
@@ -225,7 +225,7 @@ kom 在本机 7 个项目的真实使用里，核心承诺「新会话读接力�
 
 **状态输出实测**：31 行，退出码 0。其中约 15 行是工具自身仪表，且多数读数为空：复用信号「提及 0/46 条 log · 显式 0/0 · 引擎 0 次」、会话收尾「未收尾率 —，分母 0 场」、规模实测「无记录」。
 
-**写前对账**：缺省对账入口在 `scripts/lib/memory.mjs:479-495`，把读后任何指纹变化当并行写入；收尾清单要求直接编辑（`SKILL.md:121-132`）。一手记录：`.scratch/recall-capture-remediation/issues/11-hook-deployment-accounting.md:94`（12-13「用编辑工具直接改了共享记忆层，kom 的 lastver 还是旧的…先 recall 重读再写」）。
+**写前对账**：缺省对账入口在 `scripts/lib/memory.mjs:479-495`，把读后任何指纹变化当并行写入；收尾清单要求直接编辑（`SKILL.md:121-132`）。一手记录：`.scratch/archive/recall-capture-remediation/issues/11-hook-deployment-accounting.md:94`（12-13「用编辑工具直接改了共享记忆层，kom 的 lastver 还是旧的…先 recall 重读再写」）。
 
 **读路径体积**：`SKILL.md` 21.6KB（`:46` 自述只留版本号与指针）、`references/command-reference.md` 81.7KB（单个表格单元格超 1KB）、`.keep-memory/decisions.md` 54.7KB（12-11 为 51.8KB）。
 
