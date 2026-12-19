@@ -54,7 +54,7 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 
 ### 2. Capture (CAPTURE)
 
-- Preferences / knowledge: note them, flush at natural pauses; the global layer uses `kom pref` (pending queue by default; the user approves interactively with `kom pref --approve <id>`; see capture-rules).
+- Preferences / knowledge: note them, flush at natural pauses; global layer uses `kom pref` (pending queue; approve interactively, or with user quote `kom pref --approve <id> --confirm "<quote>"`; capture-rules).
 - Progress: **write before moving on**; use `kom focus "…"` or `kom log "…" --focus "…"`; focus carries a watermark: last done unit → next step → evidence pointer.
 - Wrap-up fallback: hooks run `kom capture`; without hooks run it manually.
 

@@ -181,7 +181,7 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `improve` | Read-only improvement proposals: evidence → suggestion → acceptance → rollback, each tied to an evidence key |
 | `config [list\|<param>]` / `config set\|unset <param> <value> --basis "<why>"` / `config log` | Current values and sources (default / project override / cross-project lock); overrides are logged and reversible |
 | `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
-| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactive terminal only) |
+| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactively, or `--approve <id> --confirm "<quote>"` after user confirmation) |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus, start idempotently repairs it (crash-window recovery) |
 | `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
 | `drift [<doc>]` | Reconcile card checkboxes against git commits |

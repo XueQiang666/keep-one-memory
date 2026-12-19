@@ -54,7 +54,7 @@ metadata:
 
 ### 2. 工作中沉淀（CAPTURE）
 
-- 偏好 / 知识：识别后挂账、停顿点批量落盘；全局层走 `kom pref`（默认待审队列，交互终端 `kom pref --approve <编号>` 才写入；见 capture-rules）。
+- 偏好 / 知识：识别后挂账、停顿点批量落盘；全局层走 `kom pref`（默认待审队列：交互终端 `--approve <编号>`，或向用户复述取得确认原话后 `--approve <编号> --confirm "<原话>"` 代批；见 capture-rules）。
 - 进度：**写前不写后**，用 `kom focus "…"` 或 `kom log "…" --focus "…"`；焦点带水位：最后完成单元 → 下一步 → 依据指针。
 - 收尾兜底：装钩子的宿主自动 `kom capture`；没装的收尾手动跑。
 

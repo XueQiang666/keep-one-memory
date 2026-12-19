@@ -218,7 +218,9 @@ function G151() {
   assert('R5-03 非交互终端不得批准', nonTty.code !== 0 && /交互终端/.test(nonTty.err), nonTty.out + nonTty.err);
   assert('R5-03 非交互拒绝后偏好仍不变', read(profile) === before);
   const confirm = kom(['pref', 'X', '--confirm'], s);
-  assert('R5-03 agent 自传 --confirm 不能绕过', confirm.code !== 0 && /未知开关/.test(confirm.err), confirm.out + confirm.err);
+  assert('R5-03 --confirm 缺原话被拒', confirm.code !== 0 && /--confirm.*需要一个值/.test(confirm.err), confirm.out + confirm.err);
+  const confirmNoApprove = kom(['pref', 'X', '--confirm', '同意'], s);
+  assert('R5-03 --confirm 不配合 --approve 被拒', confirmNoApprove.code !== 0 && /仅配合 --approve/.test(confirmNoApprove.err), confirmNoApprove.out + confirmNoApprove.err);
   const badSec = kom(['pref', 'X', '--sec', '沟通与协作\n## 注入节'], s);
   assert('R5-03 --sec 换行注入被拒', badSec.code !== 0 && /不能包含换行/.test(badSec.err), badSec.out + badSec.err);
 
@@ -228,6 +230,7 @@ function G151() {
   assert('R5-03 批准后移出待审队列', !(read(path.join(s.home, 'local', 'pref-pending.jsonl')) || '').includes(id));
   const receipts = read(path.join(s.home, 'pref-approvals.jsonl')) || '';
   assert('R5-03 审批回执含主机与哈希', /"host":/.test(receipts) && /"hash":"[a-f0-9]{64}"/.test(receipts), receipts);
+  assert('R5-03 交互批准回执方式为 terminal', /"method":"terminal"/.test(receipts), receipts);
 
   write(profile, `${read(profile)}\n- 2026-11-25 · 未批准偏好 [必达]\n`);
   write(path.join(s.tools, '.claude', 'CLAUDE.md'), '# CLAUDE.md\n');

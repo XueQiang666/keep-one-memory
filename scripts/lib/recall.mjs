@@ -14,7 +14,7 @@ import { logMonthEnd, recentLogs } from './logs.mjs';
 import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
-import { PREF_STALE_DAYS, scanGlobalEntries } from './prefs.mjs';
+import { PREF_STALE_DAYS, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
@@ -312,6 +312,8 @@ function renderRecall(opts) {
       console.log(`# 全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：近期若有跨项目复现的偏好/环境知识，kom pref "<结论>" 进入待审队列；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
     }
   }
+  const prefPending = exists(GLOBAL_HOME) ? pendingPrefMessage() : null;
+  if (prefPending) console.log(`! ${prefPending}`);
   if (proj) {
     // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + 接力棒 + 近 1 日志）。
     // INDEX 是导航目录（项目定位 + 记忆文件清单），开场只需知道有哪些文件可查，不必通读 5KB；
@@ -645,12 +647,15 @@ function statusSummary(capturedText, proj) {
     out.push(`  ${recent ? strip(recent) : '最近日志：无'}`);
   }
 
+  const prefPending = lines.find(l => l.startsWith('! 待审全局偏好'));
+  if (prefPending) out.push(`! ${strip(prefPending)}`);
+
   for (const l of lines) {
     if (!l.startsWith('✓ ') || l.startsWith('✓ 全局记忆就位') || l.startsWith('✓ 项目文件齐全')) continue;
     out.push(`  ${strip(l)}`);
   }
 
-  const skip = new Set([globalInitWarn, projMissing].filter(Boolean));
+  const skip = new Set([globalInitWarn, projMissing, prefPending].filter(Boolean));
   const warns = lines
     .filter(l => l.startsWith('! ') && !skip.has(l))
     .map((l, i) => ({ msg: strip(l), i, rank: statusWarnRank(strip(l)) }))
@@ -698,6 +703,8 @@ function statusGlobal(ctx) {
         warn(`全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：跨项目复现的偏好/环境知识用 kom pref 进入待审队列；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
       }
     }
+    const prefPending = pendingPrefMessage();
+    if (prefPending) warn(prefPending);
     const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
     info(`已登记项目：${projects} 个`);
     // 全局条目时效（G1）：只增不减的全局层靠标记 + 机械统计防「记忆腐烂」

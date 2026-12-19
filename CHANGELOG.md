@@ -8,6 +8,12 @@
 
 ### 新增
 
+- **全局偏好对话内确认通道（UG-09）**：`kom pref --approve <编号> --confirm "<用户确认原话>"` 可在非交互终端代为批准待审偏好——代理向用户复述待审条目并取得明确确认后带原话代批；确认原话为空或短于 2 个字拒收，`--confirm` 未配合 `--approve` 拒收；不带 `--confirm` 的非交互调用仍按原提示拒绝，交互终端输入口令批准路径行为不变。
+  - 批准回执新增 `method`（`terminal` / `chat-confirm`）与 `confirmQuote`（确认原话），连同既有 `approvedAt` / `sourceProject` / `host` / `hash` 一并留痕；新增只读 `kom pref --approvals` 列出已批准记录及确认原话（旧回执显示「（无）」）。
+  - `recall` / `boot` 与 `kom status` 缺省摘要显示待审队列条数、编号与首行（超过 5 条折叠，空队列不输出）；状态摘要仍保持 ≤10 行。
+  - 全局指针块（`scripts/lib/wire.mjs`）补流程句：识别到跨项目偏好 → `kom pref` 入待审队列 → 向用户复述条目并请求确认 → 确认后带原话代批；重跑 `kom wire` 幂等。同步 `SKILL.md` / `SKILL.en.md`（各 ≤8KB）、`references/capture-rules.md`、`references/command-reference.md`、`README*`、`kom --help`。
+  - 新增组 232（`scripts/selftests/groups-be.mjs`）；更新组 151 旧断言以反映新通道与交互回执方式。
+  - 验证：`npm run check` 165/165；定向组 229 / 230 / 232 共 77/0、组 151 / 180 / 232 共 61/0；全量 `npm test` 4666/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **写入时转存过期快照与完成态勾行（UG-03）**：`kom focus`、`kom log --focus` 成功写入接力棒后，在同一次已持有的写锁内把超过 `tidy.days` 的换防快照与完成态勾行转进 `open-loops-archive.md`（只搬不删）；含待验收 / 待拍板的活环留单行「待跟进」桩；回显一行转存结果（转出条数、分类、去向），零转存时不输出。
   - 复用接力棒机械转存引擎（新增 `scripts/lib/loops-rotate.mjs`，显式 `kom tidy` 与写入时共用同一扫描/归档逻辑）；写入时只走快照轴与完成态轴，意图到期、现场条目、桩降级、头部叙事、硬预算、决策轮转、日志裁剪与合并仍只由显式 `kom tidy` 执行；`recall` / `boot` 保持只读不写任何文件。
   - 不重复取锁、不做并行对撞阻断；转存失败只告警（主写入已落盘不回滚），下次写入或 `kom tidy` 按归档待定标记重试不重复（即使源文件在重试前已再次刷新）；回显的 MEMVER 是转存后的最终态。

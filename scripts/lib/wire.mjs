@@ -212,6 +212,7 @@ export function pointerBlockLines(entry, cliDir = SKILL_DIR) {
     `- 查具体条目（历史决策 / 术语 / 日志细节）先跑 \`node ${quotedCli} search <关键词…>\`：条目级检索、带 id，比盲读文件快；不确定记忆里有没有时也用。`,
     // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
     `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`，知识类用 \`--note\`。`,
+    `- 跨项目偏好：识别到后先 \`node ${quotedCli} pref "<结论>"\` 入待审队列，向用户复述条目并请求确认，取得原话后代批：\`node ${quotedCli} pref --approve <编号> --confirm "<用户确认原话>"\`。`,
   ];
 }
 

@@ -112,11 +112,14 @@ export function usage() {
                              不改写任何记忆；KOM_READ_ONLY=1 拒收（与 --eval 同类）
   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定：默认进入 local 待审队列，
-                             返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 后才写入
+                             返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 并输入口令，
+                             或向用户复述条目并取得明确确认后带确认原话（非交互可用）：
+                             kom pref --approve <编号> --confirm "<用户确认原话>"
                              --style 落 coding-style、--tool 落 toolchain、缺省 profile；
                              --sec 可选，省略时落「其他偏好」节并回显现有节名；同文条目拒绝重复
                              全局层 14 天未进新条目时 recall/status 提醒（批准写入自灭；
                              --stale-ok 不落条目，消音 30 天）
+  kom pref --approvals      列出已批准记录（方式 / 确认原话 / 时间 / 来源项目）；只读
   kom tidy [--days <N>] [--dry-run]
                              接力棒机械瘦身：完成态勾行 / 过期「接自焦点」快照 / 过期现场条目
                              机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，

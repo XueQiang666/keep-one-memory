@@ -140,6 +140,23 @@ function clearStaleDismiss() {
   try { fs.rmSync(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), { force: true }); } catch { /* ignore */ }
 }
 
+export function pendingPrefQueue() {
+  return readRecords(PREF_QUEUE_FILE()).filter(r => r && typeof r.id === 'string' && typeof r.claim === 'string');
+}
+
+// 开场与状态摘要共用：条数、编号、首行（太长截断）；非空才输出
+export function pendingPrefMessage() {
+  const rows = pendingPrefQueue();
+  if (!rows.length) return null;
+  const first = (text) => {
+    const line = String(text).split(/[\r\n]/)[0].trim();
+    return line.length > 80 ? `${line.slice(0, 80)}…` : line;
+  };
+  const shown = rows.slice(0, 5).map(r => `${r.id}「${first(r.claim)}」`).join('；');
+  const more = rows.length > 5 ? `；…其余 ${rows.length - 5} 条` : '';
+  return `待审全局偏好 ${rows.length} 条：${shown}${more} → 向用户复述并取得确认后：kom pref --approve <编号> --confirm "<用户确认原话>"`;
+}
+
 function queuePref(text, args) {
   if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
   const file = prefTarget(args);
@@ -172,23 +189,39 @@ function queuePref(text, args) {
   ok(`偏好已进入待审队列：${id}`);
   info(`来源项目：${record.sourceProject}`);
   info(`条目：${claim}`);
-  info(`批准：kom pref --approve ${id}（仅交互终端可用）`);
+  info(`批准：交互终端 kom pref --approve ${id}；或向用户复述并取得确认原话后 kom pref --approve ${id} --confirm "<用户确认原话>"`);
 }
 
-async function approvePref(id) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+async function approvePref(id, rawConfirm = null) {
+  const hasConfirm = rawConfirm !== null;
+  let quote = '';
+  if (hasConfirm) {
+    quote = String(rawConfirm).trim();
+    if (quote.length < 2) {
+      throw userError('确认原话过短：至少保留用户明确的同意原话（2 个字以上），例如 --confirm "同意，按这个记"');
+    }
+  } else if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw userError('偏好批准必须在交互终端执行；agent 或非交互环境不得代批');
   }
   if (!/^[a-f0-9]{12}$/.test(id)) throw userError('待审编号必须是 12 位小写十六进制');
   const queueFile = PREF_QUEUE_FILE();
   const pending = readRecords(queueFile).find(r => r.id === id);
   if (!pending) throw userError(`待审队列不存在编号 ${id}`);
-  process.stdout.write(`\n待批准全局偏好\n  来源项目：${pending.sourceProject}\n  目标文件：${pending.file}\n  分类：${pending.sec}\n  原文：${pending.claim}${pending.src ? `\n  出处：${pending.src}` : ''}\n`);
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  let answer = '';
-  try { answer = (await rl.question(`输入 approve ${id} 确认：`)).trim(); }
-  finally { rl.close(); }
-  if (answer !== `approve ${id}`) throw userError('批准口令不匹配，未写入全局偏好');
+  if (!hasConfirm) {
+    process.stdout.write(`
+待批准全局偏好
+  来源项目：${pending.sourceProject}
+  目标文件：${pending.file}
+  分类：${pending.sec}
+  原文：${pending.claim}${pending.src ? `
+  出处：${pending.src}` : ''}
+`);
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    let answer = '';
+    try { answer = (await rl.question(`输入 approve ${id} 确认：`)).trim(); }
+    finally { rl.close(); }
+    if (answer !== `approve ${id}`) throw userError('批准口令不匹配，未写入全局偏好');
+  }
 
   lockForCommand(GLOBAL_HOME, 'pref approve');
   ensurePrefApprovalsMigrated();
@@ -197,14 +230,42 @@ async function approvePref(id) {
   if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) throw userError('待审条目在确认期间已变化，请重新查看');
   const entry = current.entry;
   appendPrefEntry(current.file, entry, current.sec);
-  writeRecords(PREF_APPROVALS_FILE(), [...readApprovalRecords(PREF_APPROVALS_FILE()), {
+  const receipt = {
     id, file: current.file, hash: prefHash(entry), host: hostId(),
     approvedAt: new Date().toISOString(), sourceProject: current.sourceProject,
-  }]);
+    method: hasConfirm ? 'chat-confirm' : 'terminal',
+  };
+  if (hasConfirm) receipt.confirmQuote = quote;
+  writeRecords(PREF_APPROVALS_FILE(), [...readApprovalRecords(PREF_APPROVALS_FILE()), receipt]);
   writeRecords(queueFile, rows.filter(r => r.id !== id));
   clearStaleDismiss();
   ok(`已批准并记入 ${current.file} → ${current.sec}`);
   info(`条目：${entry}`);
+  if (hasConfirm) info(`批准方式：对话确认 · 确认原话：${quote}`);
+}
+
+function listApprovals() {
+  const files = [PREF_APPROVALS_FILE(), PREF_APPROVALS_LEGACY()].filter(f => exists(f));
+  const seen = new Set();
+  const rows = [];
+  for (const f of files) {
+    for (const r of readApprovalRecords(f)) {
+      const key = `${r.id || ''}|${r.file}|${r.hash}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(r);
+    }
+  }
+  if (!rows.length) {
+    info('暂无已批准全局偏好记录');
+    return;
+  }
+  ok(`已批准全局偏好 ${rows.length} 条`);
+  for (const r of rows) {
+    const method = r.method === 'chat-confirm' ? '对话确认' : r.method === 'terminal' ? '终端口令' : '未记录方式';
+    const quote = typeof r.confirmQuote === 'string' && r.confirmQuote.trim() ? r.confirmQuote.trim() : '（无）';
+    info(`${r.approvedAt || '时间未知'} · ${method} · ${r.file} · 来源项目 ${r.sourceProject || '-'} · 编号 ${r.id || '-'} · 确认原话：${quote}`);
+  }
 }
 
 export function ensurePrefBaseline() {
@@ -276,14 +337,25 @@ export async function cmdPref(text, args) {
     ok(`全局偏好层停滞提醒已消音 ${STALE_DISMISS_DAYS} 天（写入新 pref 自然恢复提醒周期）`);
     return;
   }
+  if (args.flags.approvals) {
+    if (text || args.options.approve || args.options.confirm !== undefined || args.flags['stale-ok']) {
+      throw userError('--approvals 单独使用：只列已批准记录，不带偏好正文或其他动作');
+    }
+    listApprovals();
+    return;
+  }
+  if (args.options.confirm !== undefined && !args.options.approve) {
+    throw userError('--confirm 仅配合 --approve <编号> 使用：确认原话是已批准记录的审计依据');
+  }
   if (args.options.approve) {
     if (text) throw userError('--approve 不能同时带偏好正文');
-    await approvePref(String(args.options.approve));
+    await approvePref(String(args.options.approve), args.options.confirm ?? null);
     return;
   }
   if (!text) throw userError('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
     + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）\n'
-    + '  批准：kom pref --approve <编号>（仅交互终端）');
+    + '  批准：kom pref --approve <编号>（交互终端）；或带用户确认原话：kom pref --approve <编号> --confirm "<原话>"\n'
+    + '  查看已批准记录：kom pref --approvals');
   queuePref(text, args);
 }
 
