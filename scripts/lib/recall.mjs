@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
 import { readOnlyMode, safeCommandToken } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
@@ -34,6 +34,7 @@ import { coldFiles } from './hits.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
+import { projectRegistered } from './registry-read.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 import { faultPoint } from './io.mjs';
 
@@ -239,6 +240,17 @@ export function recallInjectionSnapshot(proj) {
   return captureStdout(() => cmdRecall({ cwd: proj.root, renderOnly: true })).value;
 }
 
+function unregisteredProjectNotice(proj) {
+  if (!proj || !exists(GLOBAL_HOME) || projectRegistered(proj.root)) return null;
+  return `当前项目记忆层未登记到全局 projects.md：${proj.root} → 跑 kom init 补登记（或 kom log 写记忆后自动补登记）`;
+}
+
+function recallExecutableLine() {
+  let entry = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
+  try { entry = fs.realpathSync(entry); } catch { /* 保持解析路径 */ }
+  return `# kom 命令：node "${entry.replace(/\\/g, '/')}"（下文 kom 均指此命令，可直接照抄）`;
+}
+
 function renderRecall(opts) {
   const cwd = opts.cwd || process.cwd();
   const proj = findProject(cwd);
@@ -254,6 +266,7 @@ function renderRecall(opts) {
   console.log(opts.boot
     ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
     : '# kom recall — 开场清单（GLOBAL / PROJECT / LOG 按序读，缺失即跳过；NAV 是导航目录，按需再读）');
+  console.log(recallExecutableLine());
   console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
   // 并行疑似只判一次，文末提示使用同一份渲染前快照。
   const par = opts.parallel || null;
@@ -270,6 +283,9 @@ function renderRecall(opts) {
   } else {
     console.log('# project: 未找到项目记忆（向上未发现 .keep-memory/INDEX.md）');
   }
+
+  const unregNotice = unregisteredProjectNotice(proj);
+  if (unregNotice) console.log(`! ${unregNotice}`);
 
   // 展示账（M2）：只记「真的进了输出」的文件；全局两件恒定注入，只计字节不单列条目
   const shown = [];
@@ -647,6 +663,8 @@ function statusSummary(capturedText, proj) {
     out.push(`  ${recent ? strip(recent) : '最近日志：无'}`);
   }
 
+  const unregLine = lines.find(l => l.startsWith('! 当前项目记忆层未登记'));
+  if (unregLine) out.push(`! ${strip(unregLine)}`);
   const prefPending = lines.find(l => l.startsWith('! 待审全局偏好'));
   if (prefPending) out.push(`! ${strip(prefPending)}`);
 
@@ -655,7 +673,7 @@ function statusSummary(capturedText, proj) {
     out.push(`  ${strip(l)}`);
   }
 
-  const skip = new Set([globalInitWarn, projMissing, prefPending].filter(Boolean));
+  const skip = new Set([globalInitWarn, projMissing, prefPending, unregLine].filter(Boolean));
   const warns = lines
     .filter(l => l.startsWith('! ') && !skip.has(l))
     .map((l, i) => ({ msg: strip(l), i, rank: statusWarnRank(strip(l)) }))
@@ -776,6 +794,8 @@ function statusProject(ctx) {
   const missing = PROJECT_FILES.filter(f => !exists(path.join(proj.memDir, f)));
   if (missing.length) warn(`文件缺失：${missing.join(', ')}`);
   else ok('项目文件齐全');
+  const unregNotice = unregisteredProjectNotice(proj);
+  if (unregNotice) warn(unregNotice);
   // 未裁决冲突块（RC-06）：`<<<<<<<` 还在说明 fork 没合完。检索会跳过冲突段（那两侧
   // 都不是「记忆」，是两个人的说法），但跳过必须能在这里被看见，否则用户只会觉得「记忆少了」
   const conflicted = [...PROJECT_FILES, OWNERS_FILE].filter(f => {

@@ -8,6 +8,11 @@
 
 ### 新增
 
+- **提示面三小项（UG-12）**：`recall` 与 `boot` 开场头部声明完整可执行命令 `# kom 命令：node "<当前入口真实路径>"`（真实路径经 `realpath` 归一化，其余提示行仍用 `kom` 简写），照抄即可运行；新增行计入注入预算计量，压缩规则不变。
+  - `kom hook status` 末尾固定输出汇总行：发现的宿主数、开场已装 / 未装 / 失效、散场已装 / 未装；数字与逐事件行同源，退出码契约不变（任一失效仍退出 1）。
+  - 当前项目有记忆层但未登记到全局 `projects.md` 时，`recall` 与 `status` 摘要各点名一行并给 `kom init` 补登记出口；已登记项目不输出。
+  - `scripts/lib/registry-read.mjs` 新增 `projectRegistered()`；同步依赖白名单（recall → registry-read）、`references/command-reference.md`；新增组 235（`scripts/selftests/groups-bh.mjs`）覆盖命令声明、三种钩子状态汇总与未登记/已登记正反例。
+  - 验证：`npm run check` 168/168；定向组 117 / 122 / 235 共 31/0；全量 `npm test` 4723/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **体检重复发现与 ZCode 去重（UG-11）**：ZCode 登记为原生读通用技能根（`skillsViaAgents`），`install --link` 不再往 `~/.zcode/skills` 建链接，技能只落 `~/.agents/skills`；非原生宿主行为不变。
   - `scripts/lib/deploy-inspect.mjs` 新增 `redundantHostSkillLinks()` 单点：原生读通用根宿主的宿主根链接与通用根解析到同一本体即判冗余；`doctor` 报「冗余技能链接」并给修复命令 `kom install --repair --yes`。
   - `install --repair` / `doctor --fix` 计划加入 `prune` 动作：预演只报告「将移除冗余链接」，`--yes` 后仅拆链接、通用根本体不动，走既有确认门不自动删。

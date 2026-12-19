@@ -589,19 +589,20 @@ function statusOne(t) {
     const state = inspectMiaoshouHook(true);
     if (state.tone === 'ok') ok(`${t.name}：App Extension 已装（${state.detail}）`);
     else warn(`${t.name}：${state.label}（${state.detail}）→ kom hook install --target=miaoshou`);
-    return { bad: state.tone === 'bad' };
+    const cls = (st) => st?.state === 'ok' ? 'ok' : (st?.state === 'stale' ? 'bad' : (st?.state === 'na' ? 'na' : 'none'));
+    return { bad: state.tone === 'bad', start: cls(state.start), end: cls(state.end) };
   }
   if (t.dsh) {
     const problem = hookInstallProblem(t);
     if (problem) {
       warn(`— ${t.name}：${problem}`);
-      return { bad: true };
+      return { bad: true, start: 'bad', end: 'na' };
     }
   }
   const p = settingsPath(t);
   if (!exists(p)) {
     info(`— ${t.name}：未安装（无 ${p}）`);
-    return { bad: false };
+    return { bad: false, start: 'none', end: t.sessionEnd === false ? 'na' : 'none' };
   }
   const loaded = loadSettings(t);
   const startEntry = t.toml
@@ -611,20 +612,25 @@ function statusOne(t) {
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
     : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionEnd) ? jsonHookMap(loaded.json, t).SessionEnd : []).find(isCaptureEntry);
   let bad = false;
+  let startCls = 'none';
   if (!startEntry) {
     info(`— ${t.name}：SessionStart 未装 → kom hook install --target=${t.id}`);
   } else {
     const r = inspectEntry(startEntry);
     if (r.state === 'unparsed') {
       info(`— ${t.name}：SessionStart 已装但命令里解析不出脚本路径（多为手工改写）→ 重跑 kom hook install --target=${t.id}`);
+      startCls = 'bad';
     } else if (r.state === 'stale') {
       const why = r.volatile ? '指向 npx 缓存（会被清理）' : '路径已失效';
       console.log(`✗ ${t.name}：SessionStart 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
       bad = true;
+      startCls = 'bad';
     } else {
       ok(`${t.name}：SessionStart 已装（startup，--format=${t.format}）`);
+      startCls = 'ok';
     }
   }
+  let endCls = t.sessionEnd === false ? 'na' : 'none';
   if (t.sessionEnd === false) {
     info(`— ${t.name}：SessionEnd 不适用（无此事件，散场取证不可用）`);
   } else if (!endEntry) {
@@ -633,15 +639,18 @@ function statusOne(t) {
     const r = inspectEntry(endEntry, CAPTURE_CMD_RE);
     if (r.state === 'unparsed') {
       info(`— ${t.name}：SessionEnd 已装但命令里解析不出脚本路径 → 重跑 kom hook install --target=${t.id}`);
+      endCls = 'bad';
     } else if (r.state === 'stale') {
       const why = r.volatile ? '指向 npx 缓存（会被清理）' : '路径已失效';
       console.log(`✗ ${t.name}：SessionEnd 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
       bad = true;
+      endCls = 'bad';
     } else {
       ok(`${t.name}：SessionEnd 已装（capture --hook）`);
+      endCls = 'ok';
     }
   }
-  return { bad };
+  return { bad, start: startCls, end: endCls };
 }
 
 // install/uninstall 只处理「配置目录已存在」的目标：没装这个编辑器就不该凭空造一个配置根
@@ -693,11 +702,18 @@ export function cmdHook(args = {}) {
   }
   if (sub === 'status' || sub === '') {
     let bad = 0;
+    let discovered = 0;
+    let startOk = 0, startNone = 0, startBad = 0, endOk = 0, endNone = 0;
     const installed = new Set(presentTargets().map(x => x.id));
     for (const t of targets) {
       if (!installed.has(t.id)) { info(`— ${t.name}：未安装（无配置目录）`); continue; }
-      if (statusOne(t).bad) bad++;
+      discovered++;
+      const res = statusOne(t);
+      if (res.bad) bad++;
+      if (res.start === 'ok') startOk++; else if (res.start === 'bad') startBad++; else if (res.start !== 'na') startNone++;
+      if (res.end === 'ok') endOk++; else if (res.end !== 'na') endNone++;
     }
+    console.log(`钩子状态汇总：发现 ${discovered} 个宿主 · 开场已装 ${startOk} / 未装 ${startNone} / 失效 ${startBad} · 散场已装 ${endOk} / 未装 ${endNone}`);
     if (bad) process.exitCode = 1;
     return;
   }

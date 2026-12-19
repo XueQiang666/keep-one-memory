@@ -85,6 +85,20 @@ export function inspectRegistry(md) {
   };
 }
 
+// 当前项目是否已在全局 projects.md 登记（按路径真实值比对，兼容 junction / 大小写差异）。
+export function projectRegistered(root, md) {
+  if (!root) return false;
+  const norm = (p) => {
+    let r = String(p || '');
+    try { r = fs.realpathSync(r); } catch { r = path.resolve(r); }
+    r = r.replace(/\\/g, '/');
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  const target = norm(root);
+  const source = md ?? readText(path.join(GLOBAL_HOME, 'projects.md'));
+  return parseRegistry(source).rows.some(r => norm(r.root) === target);
+}
+
 export function projectPitch(memDir) {
   const idx = stripComments(readText(path.join(memDir, 'INDEX.md')) || '');
   const sec = idx.match(/##\s*一句话定位([\s\S]*?)(?=\n##\s|$)/);
