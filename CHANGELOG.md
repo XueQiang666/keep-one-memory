@@ -25,6 +25,10 @@
 - **语义召回离线评测实验台（kom-optimization 卡 01）**：新增仅开发仓脚本 `scripts/semantic-bench.mjs`，复用 `bench` 的 JSONL 语料格式、隔离沙箱与评分口径（R@5 / MRR@5 / negFp），在同一语料上对照三类信号——`base`（现有词面引擎，与 `kom bench --from` 同口径）、`ngram`（确定性字符 bigram 覆盖候选，`--enhance none` 可关）、`embed`（`--embed-cmd` 外部命令协议：stdin 文本 → stdout JSON 向量 + 余弦阈值；不提供时零外部进程、零网络，不内置模型或密钥）。支持 `--control` 把正例 `q` 换成 `anchor`（paraphrase-28 基线 R@5 1.000 / MRR@5 0.975）、`--json` / `--verbose`；校验错误带行号，负例占比 <20% 直接失败，不写真实记忆层，不接运行时 `search`。
   - `scripts/lib/bench.mjs` 抽出 `prepareBenchSandbox` 共用沙箱；`scripts/lib/deliverable.mjs` 的 `DEV_ONLY_PREFIXES` 与组 195 登记排除，新脚本不进 `dist/skill`；新增组 252（`scripts/selftests/groups-bn.mjs`）覆盖同口径、开关、控制跑、默认 search 不变、校验、embed 协议与非法输出。
   - 验证：`npm run check` 177/177；定向组 99/100/128/195/252 共 139/0；全量 `npm test` 5255/0（243.0 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `aa08f9221870`）。
+- **语义召回基线对照与判据结论（kom-optimization 卡 02）**：新增 `docs/quality/semantic-recall-baseline-2026-12-19.md`，用卡 01 实验台对 paraphrase-28 与真实漏检账本出对照报告。主读数（20 正 / 8 负）：`base` R@5 0/20 = 0.0% · MRR@5 0.000 · negFp 0.0%；`ngram` R@5 5/20 = 25.0% · MRR@5 0.250 · negFp 12.5%（命中 m-01..m-05、误伤 n-04，纯换说法题仍全零命中）；`embed` 未运行（未提供 `--embed-cmd` 外部嵌入命令，脚本不内置模型/密钥、默认零外部进程/零网络，协议由组 252 fixture 验证）；控制跑 `base` R@5 1.000 / MRR@5 0.975 / negFp 0.0% 与既有基线一致。
+  - 真实漏检账本：检查本机登记 7 个项目的 `.keep-memory/local/reflect/misses.jsonl`，当前均不存在（0 条自动样本；历史归档仅 1 条待裁决）。三条重开条件逐条判定——语义型漏检 ≥20 例不满足（0 条）、paraphrase R@5 <70% 满足（0/20，种子集口径内）、glossary 扩展补救率 <30% 不满足（无真实漏检样本，无数据）；**结论：维持向量冻结，运行时 `search` 零变化**，派生缓存边界（只落 `.keep-memory/local/`、不入库、默认关闭、Markdown 唯一事实源）仅重申、本轮不实现，既有重开条件文本未改。
+  - `docs/quality/README.md` 补报告链接与摘要；`.keep-memory/decisions.md` 新增 2026-12-19 结论条；新增组 253（`scripts/selftests/groups-bn.mjs`）守卫报告关键内容、结论与链接。
+  - 验证：`npm run check` 177/177；定向组 252/253 共 49/0；全量 `npm test` 5285/0（236.4 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `aa08f9221870`）。
 
 ### 变更
 

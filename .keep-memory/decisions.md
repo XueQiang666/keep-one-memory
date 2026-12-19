@@ -3,6 +3,18 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-19 · 语义召回离线对照结论：三条重开条件未同时满足，维持向量冻结与检索零变化
+
+- 背景：`kom-optimization` 卡 01 已交付开发仓实验台 `scripts/semantic-bench.mjs`（base / 确定性 ngram / 可插拔 `--embed-cmd`，复用 `bench` 语料格式、隔离沙箱与 R@5 / MRR@5 / negFp 口径）。按卡 02 要求，用实验台对 paraphrase-28 与真实漏检账本跑对照，并逐条核对 2026-11-18 设计档 §二的三条向量重开条件（语义型漏检 ≥ 20 例、paraphrase R@5 < 70%、glossary 扩展补救率 < 30%）。
+- 选项：A 维持向量冻结、运行时检索零变化 / B 因 paraphrase-28 单点读数解冻并立项 / C 先接入确定性 ngram 到运行时。
+- 决定：A。三条重开条件未同时满足，向量维持冻结，`kom search` 排序/算法零变化；B、C 均否（ngram 仅留作实验台对照）。
+- 原因：paraphrase-28 主读数 base R@5 0/20 = 0%（仅满足 R@5 < 70% 一条，控制跑 base R@5 1.000 / MRR@5 0.975 证明接线无误）；真实漏检账本 7 个已登记项目当前均无 `misses.jsonl`（0 条，历史归档仅 1 条待裁决，未达 ≥ 20 例），故语义型漏检 ≥ 20 不满足；glossary 扩展补救率因无真实漏检样本无数据、无法判定满足 <30%。确定性 ngram 在 paraphrase-28 上 5/20（25%）且 negFp 12.5%，纯换说法题仍全零命中，不能替代语义层；embed 信号因未提供外部嵌入命令（不内置模型/密钥、默认零外部进程/零网络）未运行，不以假向量充当语义证据。种子集与无样本下解冻等于用一个不可解释、索引易失鲜的组件替换可解释的词面引擎。
+- 影响：实验报告落 `docs/quality/semantic-recall-baseline-2026-12-19.md`；`docs/quality/README.md` 补指向与摘要；不修改既有重开条件文本、不写运行时代码、不写真实记忆层、不升版本。若未来三条同时满足并解冻，派生缓存边界维持 2026-12-19 拍板：只落 `.keep-memory/local/`、不入库、默认关闭、Markdown 仍是唯一事实源；本轮不写实现。
+- 验证：`semantic-bench` 主读数 base 0/20、ngram 5/20/negFp 12.5%、embed 未运行；控制跑 base 1.000/0.975；7 个项目 `misses.jsonl` 检查 0 条；`npm run check` 177/177、定向组 252/253 共 49/0、全量 `npm test` 5285/0（236.4 s）、`kom build --check` 通过（120 交付物 · v0.1.2 · aa08f9221870）。
+- 锚点：docs/quality/semantic-recall-baseline-2026-12-19.md, docs/quality/README.md, scripts/semantic-bench.mjs, docs/plan/2026-11-18-recall-quality-design.md
+- 出处：2026-12-19 `kom-optimization` 卡 01/02 实现后对照（`semantic-bench --from paraphrase-28`、7 项目漏检账本检查）；不改 default search。
+  别名：语义召回对照、paraphrase-28 对照、三条重开条件、向量冻结维持、ngram 实验、embed 未运行、检索零变化
+
 ### 2026-12-19 · 缺口优化范围拍板：自用优先，A 召回实验 / B 自动整理 / F 上手与度量，其余冻结或观察
 
 - 背景：将 kom 与市面记忆项目（Mem0 / Zep-Graphiti / Letta / basic-memory / 编辑器原生记忆）对比后，识别出 6 个能力缺口（语义召回弱、无自动整理闭环、宿主触发脆弱、多机/团队同步弱、规模与上下文膨胀、随仓库记忆注入防护）与 3 个生态痛点（分发/集成面窄、概念多上手重、质量度量自闭环）。经两轮决策树访谈（Q1–Q9）逐项拍板优化方向与边界，spec 与 9 张工单落 `.scratch/kom-optimization/`。

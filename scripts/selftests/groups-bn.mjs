@@ -156,4 +156,35 @@ function G252() {
   }
 }
 
-export const groups = [{ n: 252, fn: G252 }];
+export const groups = [{ n: 252, fn: G252 }, { n: 253, fn: G253 }];
+
+function G253() {
+  group('语义召回基线对照报告与判据结论');
+
+  const reportPath = path.join(KOM_DIR_FOR_TEST, 'docs', 'quality', 'semantic-recall-baseline-2026-12-19.md');
+  const report = read(reportPath);
+  assert('253 报告存在', !!report && report.length > 1000, String(report && report.length));
+  const must = [
+    'R@5', 'MRR@5', 'negFp',
+    '0 / 20 = 0.0%', '5 / 20 = 25.0%', '12.5%', '0.975',
+    'base', 'ngram', 'embed',
+    '未运行', '真实漏检账本', '语义型漏检', '≥ 20', 'glossary 扩展补救率', '三条必须同时满足才立项', '仅满足第 2 条',
+    '维持向量冻结', '种子集', '派生缓存', '.keep-memory/local/', '默认关闭', 'Markdown 仍是唯一事实源',
+  ];
+  for (const s of must) assertIncludes(`253 报告含：${s}`, report || '', s);
+
+  const decisions = read(path.join(KOM_DIR_FOR_TEST, '.keep-memory', 'decisions.md')) || '';
+  assertIncludes('253 decisions 记录对照结论', decisions, '语义召回离线对照结论');
+  assertIncludes('253 decisions 结论维持冻结', decisions, '维持向量冻结');
+  assertIncludes('253 decisions 列三条判据', decisions, 'glossary 扩展补救率');
+  const design = read(path.join(KOM_DIR_FOR_TEST, 'docs', 'plan', '2026-11-18-recall-quality-design.md')) || '';
+  assert('253 既有重开条件文本未改动',
+    design.includes('语义型漏检（字面零重叠）≥ 20 例') && design.includes('paraphrase 题集 R@5 < 70%') && design.includes('glossary 扩展补救率 < 30%。')
+    && decisions.includes('向量 = 漏检账本攒出成批案例且 glossary 扩展救不动'),
+    '原有条件文本丢失');
+
+  const qualityReadme = read(path.join(KOM_DIR_FOR_TEST, 'docs', 'quality', 'README.md')) || '';
+  assertIncludes('253 质量 README 链接报告', qualityReadme, 'semantic-recall-baseline-2026-12-19.md');
+  assertIncludes('253 质量 README 摘要冻结结论', qualityReadme, '维持向量冻结');
+}
+
