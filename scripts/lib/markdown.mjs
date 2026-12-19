@@ -106,13 +106,21 @@ export function itemBlocks(lines, start, end, fenced = null) {
   return out;
 }
 
+// 条目携带的缩进子行是否整块都在围栏外；围栏跨块边界时整块留棒，不拆散代码原文。
+export function blockMovesWhole(b, fenced) {
+  const last = b.idx[b.idx.length - 1];
+  return !(last + 1 < fenced.length && fenced[last + 1]);
+}
+
 // 某分区内第一条未勾选项的正文（不含 checkbox 前缀）；无则 null。
 // 条目形态兼容有序（N. [ ]）与无序（- [ ]），方括号内允许空白——与 status 的未竟计数共用
 // OPEN_CHECKBOX_RE，避免「数出来的」与「管的」各认一种写法。
 export function firstOpenItem(lines, sectionRe) {
-  const sec = sectionBounds(lines, sectionRe);
+  const fenced = fenceStates(lines);
+  const sec = sectionBounds(lines, sectionRe, fenced);
   if (!sec) return null;
   for (let i = sec.start; i < sec.end; i++) {
+    if (fenced[i]) continue;
     const t = lines[i].trim();
     if (OPEN_CHECKBOX_RE.test(t)) return t.replace(OPEN_CHECKBOX_RE, '').trim();
   }

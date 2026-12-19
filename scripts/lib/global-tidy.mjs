@@ -77,7 +77,6 @@ export function tidyGlobal(opts = {}) {
       const ap = path.join(GLOBAL_HOME, archiveName);
       if (!dryRun) {
         const archiveBody = movedLines.join(eol);
-        const ap = path.join(GLOBAL_HOME, archiveName);
         const id = archiveTransferId(p, ap, archiveBody);
         const banner = [`# ${f} 归档`, '', `> 从 ${f} 轮转的 [已废弃] 条目（只搬不删；轮转日期 ${todayStr()}）。`, ''].join(eol);
         const keep = lines.filter((_, i) => !deprecatedIdx.includes(i));

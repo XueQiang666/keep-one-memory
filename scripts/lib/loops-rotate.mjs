@@ -5,7 +5,7 @@
 import path from 'node:path';
 
 import { DAY_MS, eolOf, faultPoint, nowTime, readText, todayStr, writeText } from './base.mjs';
-import { DONE_CHECKBOX_RE, SUBSECTION_LINE_RE, fenceStates, isSnapshot, sectionTitle, snapshotDate, stripSnapshotPrefix } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, SUBSECTION_LINE_RE, blockMovesWhole, fenceStates, isSnapshot, sectionTitle, snapshotDate, stripSnapshotPrefix } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { ARCHIVE_FILE } from './paths.mjs';
 import { cfgInt } from './config.mjs';
@@ -71,11 +71,6 @@ export function itemSnapshotDate(line) {
 // 转存块的围栏完整性（F1/F4）：块内可以包含围栏（代码示例常挂在条目下），但围栏必须
 // 整段落在块内——块尾之后仍是围栏行，说明块边界把围栏截断了，宁可整块不搬也不拆散原文。
 // 起始行本身在围栏内的情况由 itemBlocks(…, fenced) 直接跳过，不会进到这里。
-export function blockMovesWhole(b, fenced) {
-  const last = b.idx[b.idx.length - 1];
-  return !(last + 1 < fenced.length && fenced[last + 1]);
-}
-
 // 扫描接力棒行，产出转存计划（不写盘）。
 // opts.writeTime=true：只走快照轴（过期换防快照 + 待跟进桩）与完成态轴；
 // 意图到期、现场条目、桩降级一律不碰（仍归显式 tidy）。

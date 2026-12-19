@@ -518,6 +518,8 @@ function cmdDoctorHooks() {
   console.log(`  开场账本：${bootLogPath()}${exists(bootLogPath()) ? '' : '（尚无记录，重开一个会话再看）'}`);
   if (!proj) console.log('  当前不在项目内：回执列不可用；在项目根重跑可看完整矩阵');
   if (!present.size) { info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh）'); return; }
+  const noEnd = HOOK_TARGETS.filter(t => present.has(t.id) && t.sessionEnd === false);
+  if (noEnd.length) info(`无 SessionEnd 宿主：${noEnd.map(t => t.name).join('、')} —— 散场取证不可用 → 收尾手动 kom capture`);
   let attention = 0;
   for (const target of HOOK_TARGETS) {
     if (!present.has(target.id)) continue;

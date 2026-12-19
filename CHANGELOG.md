@@ -6,12 +6,53 @@
 
 ## [未发布]
 
+（暂无）
+
+## 0.1.3 — 2026-12-19
+
 ### 新增
 
 - **发版机器流程（release-prep + 自动 GitHub Release）**：把发版时最容易漏的两步从「靠自觉」改成机器执行。
   - `scripts/release-prep.mjs <version>`（`--dry-run` 预演 / `--note` / `--skip-quality`）：一次完成三处版本号（`package.json` / `SKILL.md` / `SKILL.en.md`）、`CHANGELOG` 的 `[未发布]` 并入新版本段并留新的空 `[未发布]`、`README.md` / `README.en.md` 里钉死的安装 tag 同步到 `vX.Y.Z`、质量闸记分（`quality-record --force`）；校验不通过（低版本、空 `[未发布]`、三处版本不一致）不写盘。开发仓下不进安装包（`DEV_ONLY_PREFIXES` 与组 195 同步）。
   - 导出时 `export-release.mjs` 的 README 变换再兜一层 tag 同步；新增发布仓工作流 `docs/release/release.yml`（导出到 `.github/workflows/release.yml`）：push `v*` tag 时读 `CHANGELOG.md` 对应版本段作 notes，创建或更新 GitHub Release 并设为 Latest，不再需要手动补 Releases 页。
   - 新增组 246 覆盖 release-prep 预演 / 实跑 / 拒收、`release.yml` 关键指令与导出接线；发版流程文档 `docs/release/README.md` 同步（128 文件）。
+- **开场治理提示与待反思可见（kom-optimization 卡 03）**：`recall` / `boot` 在任一超线项（接力棒超预算 / 决策库超预警 / 单日或总量日志超限 / 待反思）存在时默认输出一行 `# 治理：<优先级前 2 项> → kom tidy --dry-run`（总增量 ≤120B），未超线零输出；`reflectReminder` 命中时以 `# 待反思：…`（带 `kom reflect` 指路）进入默认可见层，只提示不自动执行或应用；读路径保持只读。
+  - 新增组 248（`scripts/selftests/groups-bm.mjs`）覆盖治理行优先级/字节上限/未超线零输出/日志总量轴/待反思默认可见/共享记忆逐字节不变；同步 `references/command-reference.md`、`references/recall-protocol.md`、`README*`，更新组 236 折叠清单断言。
+- **单条日志超长写入警告（kom-optimization 卡 04）**：新增项目配置 `budget.logEntryWarnKB`（默认 2KB）；`kom log`（含 `--note` / `--open` 与 `--focus` 路径）写入时单条正文 UTF-8 字节超阈值输出一条拆分警告（过程留 log、结论/取舍进 decisions），不拒写、退出码仍为 0；阈值由 `config.defaults.json` 单点提供、项目可覆盖。
+  - 新增组 249（`scripts/selftests/groups-bm.mjs`）覆盖配置项可见/默认值/四入口超限只警告不拒写/未超阈值与调高阈值不误报；同步 `references/command-reference.md`、组 78 参数数量断言。
+- **无 SessionEnd 宿主收尾兜底可见性（kom-optimization 卡 06）**：`kom doctor --hooks` 检测到配置了 `sessionEnd: false` 的宿主（Trae / Trae CN / DSH 等）时点名并提示「散场取证不可用 → 收尾手动 `kom capture`」，无此类宿主时零输出；`kom hook status` 既有逐宿主提示与汇总行不变。
+  - 核实 `pendingNote` / `unclosedNote` 只读 `local/pending/` 已有证据（未装钩子或无 SessionEnd 不会凭空产生 pending 证据），结论写入 `references/host-support.md`「无 SessionEnd 宿主与收尾兜底」；同步 `README*` 宿主表与 `references/command-reference.md`。
+  - 新增组 250（`scripts/selftests/groups-bm.mjs`）覆盖有/无无 SessionEnd 宿主、手动 capture 指路、`hook status` 零回归与文档结论。
+  - 验证：`npm run check` 175/175；新增组 248–250 共 60/0；全量 `npm test` 5148/0（222.1 s，6 worker）。
+- **首次走查文档（kom-optimization 卡 07）**：新增随安装包发布的 `references/quickstart.md`，覆盖安装 → `init --global` → 项目 `init` → `recall` → 记一条偏好（`pref` + 批准）→ `log --focus` 收尾 → `search` 验证，逐步给命令与预期输出要点；`SKILL.md` / `SKILL.en.md` 与 `README*` 按需文档区给出链接，`kom build` 收录（120 交付物）。
+- **召回质量外部可复现说明（kom-optimization 卡 09）**：`docs/quality/README.md` 新增「外部可复现验证（自有语料）」，给出克隆开发仓 → `scripts/bench-convert.mjs` 转语料 → `kom bench --from` 读 R@5 / MRR@5 / negFp 的完整步骤；写明 `bench` 不随安装包、paraphrase-28 是种子集、R@5 0/20 只表示语义缺口不单独构成向量立项依据；`README.md` / `README.en.md` 同步说明，不建公开 benchmark、不承诺持续维护、不改 bench 的 dev-only 策略。
+- **语义召回离线评测实验台（kom-optimization 卡 01）**：新增仅开发仓脚本 `scripts/semantic-bench.mjs`，复用 `bench` 的 JSONL 语料格式、隔离沙箱与评分口径（R@5 / MRR@5 / negFp），在同一语料上对照三类信号——`base`（现有词面引擎，与 `kom bench --from` 同口径）、`ngram`（确定性字符 bigram 覆盖候选，`--enhance none` 可关）、`embed`（`--embed-cmd` 外部命令协议：stdin 文本 → stdout JSON 向量 + 余弦阈值；不提供时零外部进程、零网络，不内置模型或密钥）。支持 `--control` 把正例 `q` 换成 `anchor`（paraphrase-28 基线 R@5 1.000 / MRR@5 0.975）、`--json` / `--verbose`；校验错误带行号，负例占比 <20% 直接失败，不写真实记忆层，不接运行时 `search`。
+  - `scripts/lib/bench.mjs` 抽出 `prepareBenchSandbox` 共用沙箱；`scripts/lib/deliverable.mjs` 的 `DEV_ONLY_PREFIXES` 与组 195 登记排除，新脚本不进 `dist/skill`；新增组 252（`scripts/selftests/groups-bn.mjs`）覆盖同口径、开关、控制跑、默认 search 不变、校验、embed 协议与非法输出。
+  - 验证：`npm run check` 177/177；定向组 99/100/128/195/252 共 139/0；全量 `npm test` 5255/0（243.0 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `aa08f9221870`）。
+- **语义召回基线对照与判据结论（kom-optimization 卡 02）**：新增 `docs/quality/semantic-recall-baseline-2026-12-19.md`，用卡 01 实验台对 paraphrase-28 与真实漏检账本出对照报告。主读数（20 正 / 8 负）：`base` R@5 0/20 = 0.0% · MRR@5 0.000 · negFp 0.0%；`ngram` R@5 5/20 = 25.0% · MRR@5 0.250 · negFp 12.5%（命中 m-01..m-05、误伤 n-04，纯换说法题仍全零命中）；`embed` 未运行（未提供 `--embed-cmd` 外部嵌入命令，脚本不内置模型/密钥、默认零外部进程/零网络，协议由组 252 fixture 验证）；控制跑 `base` R@5 1.000 / MRR@5 0.975 / negFp 0.0% 与既有基线一致。
+  - 真实漏检账本：检查本机登记 7 个项目的 `.keep-memory/local/reflect/misses.jsonl`，当前均不存在（0 条自动样本；历史归档仅 1 条待裁决）。三条重开条件逐条判定——语义型漏检 ≥20 例不满足（0 条）、paraphrase R@5 <70% 满足（0/20，种子集口径内）、glossary 扩展补救率 <30% 不满足（无真实漏检样本，无数据）；**结论：维持向量冻结，运行时 `search` 零变化**，派生缓存边界（只落 `.keep-memory/local/`、不入库、默认关闭、Markdown 唯一事实源）仅重申、本轮不实现，既有重开条件文本未改。
+  - `docs/quality/README.md` 补报告链接与摘要；`.keep-memory/decisions.md` 新增 2026-12-19 结论条；新增组 253（`scripts/selftests/groups-bn.mjs`）守卫报告关键内容、结论与链接。
+  - 验证：`npm run check` 177/177；定向组 252/253 共 49/0；全量 `npm test` 5285/0（236.4 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `aa08f9221870`）。
+
+### 变更
+
+- **收尾写入触发全量机械瘦身（kom-optimization 卡 05）**：`kom log`（含 `--note` / `--open`；带 `--focus` 时由焦点写入路径统一执行一次）/ `kom focus` 写入成功后，在已持有的写锁与写前对账内自动执行全部机械、只搬不删的瘦身轴——过期快照与完成态勾行、意图到期、现场条目、桩降级、头部叙事、`[已废弃]` 决策轮转、日志单日裁剪与按月合并、接力棒硬预算；零变化不输出，有变化回显一行汇总（条数 + 去向，快照/完成态部分沿既有措辞），连续第二次写入幂等；`--keep-old` 刚留下的快照不随同一次写入转存；失败不回滚主写入、错误可见。`recall` / `boot` 保持只读，`SessionEnd` 仍只做 `capture` 取证；显式 `kom tidy` 既有契约不变（缺省落盘、`--dry-run` 只预演）。此项取代 kom-usage-review spec「写入时只做快照/完成态两类，其余轴只在显式 `kom tidy` 触发」的旧口径。
+  - 抽离 `scripts/lib/log-append.mjs`（`appendLog` / `LOG_HEADINGS` / `LOG_SKELETON` 从 loops 迁出，loops 仍 re-export）避免 loops ↔ tidy 循环依赖；`scripts/lib/tidy.mjs` 新增 `tidyOnWrite` / `summarizeWriteTidy`，`tidyLoops` 增加 `protect` / `label` / `writer` 选项；普通 `log` 若机械瘦身实际改过接力棒，写后分片一并续写（未改不续写，不喂平对账分片）；普通 `log` 发现接力棒分片读后被外部改过时跳过全部棒轴（决策 / 日志轴照跑），不吞外部改动；`focus` / `log --focus` 回显的 MEMVER 为瘦身后最终态；收尾判据在瘦身前判定，不被头部叙事转存补出的条目掩盖。
+  - 同步 `SKILL.md` / `SKILL.en.md`（仍 ≤8KB）、`references/command-reference.md`、`references/recall-protocol.md`、`references/memory-hygiene.md`；新增组 247（`scripts/selftests/groups-bl.mjs`）并更新 `scripts/selftest-groups.mjs`。
+  - 验证：`npm run check` 174/174；新增组 247 79/0；全量 `npm test` 5087/0（214.3 s，6 worker）；`kom build` + `build --check` 通过（119 交付物 · v0.1.2 · 72d3b721cda0）。
+- **上手入口重排与渐进披露（kom-optimization 卡 08）**：`SKILL.md` / `SKILL.en.md` 主体收敛为首次加载自检 / 何时使用 / 按需加载表 / 三个时刻 / 输出标准 / 铁律 / 五个高频命令（仍 ≤8KB）；批次模式、双通道与分层、参数、harvest 压成「进阶（按需）」一行指针，正文留在对应 `references/` 文档；`README.md` / `README.en.md` 首屏重排为「为什么用它 → 最小默认路径（安装 + 三步启用）→ 首次走查 → 按需文档」，目录后移，完整命令速查与文档清单保留并补 quickstart；中英章节结构对齐。
+  - 更新组 104 主分区断言、组 251 覆盖入口/README 顺序与 quickstart 链接；验证 `npm run check` 175/175、组 251 86/0、全量 `npm test` 5234/0（253.1 s，6 worker）、`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · 58dca3c9b1d9）。
+
+### 修复
+
+- **复审缺陷修复（B1–B6，详见 `.scratch/review-defect-remediation/spec.md`）**：
+  - B1 结论条目计数走结构单点：`wrapup.countLessonItems` 改用 `markdown.mjs` 的 `fenceStates` / `sectionTitle` / `ITEM_LINE_RE`，修掉 `~~~` 围栏含 ```` ``` ```` 行时的翻转错误与围栏内伪条目误计，并计入有序写法（`1. `）；`lessonGap` / `lessonStats` 随之纠正。
+  - B2 `kom forget --dir` 与 `--path` 支持同用：名称按 `--dir`、路径筛选取 `--path`（此前入口直接拒绝且注释与实现不一致）；未命中文案区分单用与同用；同步命令文档。
+  - B3 `capture` 当前焦点改走 `markdown.firstOpenItem`（支持有序写法）；`firstOpenItem` 与 `capture.sectionLines` 接入 `fenceStates`，围栏内伪标题不再切入分区。
+  - B4 `status` 摘要与渲染共用状态文案常量（含 `prefs.mjs` 的待审偏好/代批标记前缀），并对摘要做 10 行硬上限（含「完整仪表」尾行），改一条文案不再静默失配、超长时不再溢出。
+  - B5 删除 `global-tidy.mjs` 重复声明 `const ap`（外层死变量）。
+  - B6 `package.json` 的 `files` 改为显式白名单 + 负向模式排除全部 `DEV_ONLY_PREFIXES` 设施（`npm pack --dry-run` 由 219 文件 / 93 个 dev-only 收敛为 125 文件 / 0）；自测组 195 增加白名单守卫（排除 dev 设施、覆盖全部运行时交付物）。
+  - 自测：组 210 补 B1 用例、组 213 补 B2 同用用例、组 96 补 B3 有序焦点用例、组 231 补 B4 硬上限用例、组 195 补 B6 白名单守卫；验证：`npm run check` 177/177、定向组 96/117/122/195/210/213/231 全绿、全量 `npm test` 5332/0（168.5 s，6 worker）、`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · 1962715920c2）。
 
 ## 0.1.2 — 2026-12-19
 
@@ -88,6 +129,12 @@
 
 ### 修复
 
+- **本轮复审修正（kom-optimization 卡 01–09）**：
+  - 发版 tag 同步补齐 `references/quickstart.md`：`scripts/release-prep.mjs` 的钉死 tag 同步清单从 README×2 扩为 README×2 + quickstart，`scripts/export-release.mjs` 导出时对 quickstart 也兜底同步当前版本；组 102 V8 守卫与组 246 夹具/断言同步覆盖 quickstart，避免下次发版后首次走查仍教人装旧版。
+  - 召回实验台去重：`scripts/lib/bench.mjs` 导出 `sortKeys` / `queryOfCase` / `searchCases` / `scoreRows`，`scripts/semantic-bench.mjs` 删除同形副本并复用同一套词面基线与评分口径；删除 `NEG_MIN_SHARE` / `TOP_K` 旧别名，常量统一为 `BENCH_NEG_MIN_SHARE` / `BENCH_TOP_K`。
+  - 开场治理提示与实际 tidy 能力对齐：`scripts/lib/logs.mjs` 抽出 `planDailyTrim`（与 `tidy` 的 `trimDailyLog` 共用同一份单日裁剪计划），`recall.mjs` 的日志超限判定改为「单日存在可搬条目或存在可合并日报」，不再对仅结论分区超限、近期日志超总量误报 `日志超限 → kom tidy --dry-run`；`blockMovesWhole` 收敛到 `markdown.mjs`。
+  - 待反思与治理行拆分：`待反思` 不再混入 `# 治理：` 的 tidy 指路；默认输出短提示 `# 待反思：有信号或到期 · kom reflect`，与治理行合计增量 ≤120B，完整提醒仅在 `--verbose` 展开；组 248 补并存字节上限与误报反例，组 236 同步；`references/command-reference.md`、`references/recall-protocol.md`、spec 卡 03/05 口径同步。
+  - 验证：`npm run check` 177/177；定向组 102/117/222/246/248/252/253 共 171/0、236/243/247/248 共 168/0、组 144 12/0；全量 `npm test` 5299/0（228.5 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `83e3eb29d31f`）。
 - **README 安装示例 tag 同步当前版本**：`README.md` / `README.en.md` 的 `npx -y github:...#v0.1.0` 与 `npx skills add ...@v0.1.0` 共 8 处改为 `v0.1.2`（此前 0.1.1 发布时漏改，首页一直教人装旧版）；组 102 新增 V8 守卫：README 钉死的 tag 与 `SKILL.md` 版本不一致即红。
 - **单日日志超限先收「换防」（卡 25）**：`kom tidy` 单日日志超过 `budget.logDailyCapKB` 时先搬「换防」分区最早条目，收到只剩 3 条（`LOG_DAILY_KEEP_MIN` 保底）后仍超限再按原口径搬「完成」；回显与归档块头两区并报、各记各的条数，归档头注明来源分区；两区都只剩保底条数时不搬不报、文件原样。只认「完成」时一天换 150 次焦点的日志收不动（完成分区搬空仍超限，换防区一条没少）。
   - `scripts/lib/tidy.mjs` 的 `trimDailyLog` 改走 `LOG_TRIM_SECTIONS`（换防 → 完成）；`references/command-reference.md`、`scripts/lib/usage.mjs`、`config.defaults.json` 的 `budget.logDailyCapKB.why` 同步。

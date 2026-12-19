@@ -6,8 +6,8 @@ import path from 'node:path';
 
 import { DAY_MS, eolOf, exists, faultPoint, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { LOG_DAILY_KEEP_MIN, LOG_TRIM_SECTIONS, planDailyTrim, recentLogs } from './logs.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, blockMovesWhole, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -15,9 +15,9 @@ import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.m
 import { findProject, requireProject } from './project.mjs';
 import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 import { cfgInt } from './config.mjs';
-import { appendLog } from './loops.mjs';
+import { appendLog } from './log-append.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
-import { ARCHIVE_BANNER, TIDY_PENDING_RE, blockMovesWhole, commitLoopsRotation, intentDueDays, intentDueOf, itemSnapshotDate, planLoopsRotation, tidyDays, tidyStub, tidyStubDays } from './loops-rotate.mjs';
+import { ARCHIVE_BANNER, TIDY_PENDING_RE, commitLoopsRotation, intentDueDays, intentDueOf, itemSnapshotDate, planLoopsRotation, rotateLoopsOnWrite, tidyDays, tidyStub, tidyStubDays } from './loops-rotate.mjs';
 
 export { ARCHIVE_BANNER, TIDY_PENDING_RE, intentDueDays, intentDueOf, tidyDays, tidyStub, tidyStubDays };
 
@@ -56,7 +56,7 @@ function convergeHeaderNarrative(out, proj, dry = false) {
 // ① 单日日志超 16KB → 先「换防」、再「完成」分区最早条目转存 log/archive/（结论/未竟不动）；
 // ② 日报总量超 512KB 或单日超过 90 天才按月合并。字节触发只选 30 天以上的日报，
 //    最近一个月的日报永不合并——合并是目录卫生，不能吃掉开场要读的近期轨迹。
-export const LOG_DAILY_KEEP_MIN = 3;
+export { LOG_DAILY_KEEP_MIN };
 
 // 接力棒机械瘦身：只搬不删，只认三种无歧义形态——
 // ① 完成态勾行（- [x]）：模板自身契约「完成的事项勾掉或删除（结论留在当日 log）」；
@@ -75,7 +75,7 @@ export function tidyLoops(proj, opts = {}) {
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const fenced = fenceStates(lines); // 围栏内的 ## / 勾行是代码原文：既不是分区边界，也不是可转存条目
-  const plan = planLoopsRotation(proj, lines, fenced, { days });
+  const plan = planLoopsRotation(proj, lines, fenced, { days, protect: opts.protect });
   const { out, rotated, expiredLines, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, entryCount } = plan;
 
   // 头部叙事收敛独立于「有没有条目要搬」：它是每会话注入的成本问题，不该等别的东西过期。
@@ -116,7 +116,7 @@ export function tidyLoops(proj, opts = {}) {
 
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
   commitLoopsRotation(proj, file, out, rotated, { doneCount, snapshotCount, sceneCount },
-    { eol, pendingPath, writer: 'tidy', label: 'tidy' });
+    { eol, pendingPath, writer: opts.writer || 'tidy', label: opts.label || 'tidy' });
   // moved 按条计（与回显括号里的完成态 / 快照 / 现场同尺），缩进子行不单独计数
   return { moved: entryCount, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
 }
@@ -192,50 +192,16 @@ const logTotalBytes = (proj) => cfgInt(proj, 'budget.logTotalKB') * 1024;
 const logMergeDays = (proj) => cfgInt(proj, 'budget.logMergeDays');
 const logMergeMinAgeDays = (proj) => cfgInt(proj, 'budget.logMergeMinAgeDays');
 
-// 单日日志超预算：先搬「换防」、再搬「完成」分区最早的条目（结论/未竟不动）。
-// 「换防」是换焦点时机械写下的被取代旧焦点，没人写过摘要、价值最低——先收它；收到保底条数后
-// 文件仍超限，再按原口径收「完成」。只认「完成」时，一天换 150 次焦点（换防 22.8KB）的日志
-// 收不动：完成分区搬空了文件还是超限，换防区却一条没少。
-// 日志按时间追加，最早条目在最上面；保留最近的（结论多在文末分区，近期流水才有现场价值）。
-// 一直搬到文件 ≤ logDailyCapBytes(proj) 或两个分区都只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
-// 连续几次 tidy 不会把分区搬空。返回 null = 未超限/无条目可搬；
-// moved 是合计条数，handover / done 是两分区各自的条数。
-const LOG_TRIM_SECTIONS = [
-  { re: /^##\s*换防/, key: 'handover', label: '换防' },
-  { re: /^##\s*完成/, key: 'done', label: '完成' },
-];
+// 单日日志超预算的转存计划由 logs.mjs 的 planDailyTrim 单点提供（recall 治理提示共用同一口径）。
 function trimDailyLog(dir, name, opts, capBytes) {
   const file = path.join(dir, name);
   const pendingPath = path.join(path.dirname(dir), 'local', 'tidy-pending.json');
   if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return null;
-  if (Buffer.byteLength(md, 'utf8') <= capBytes) return null;
-  let lines = md.split(/\r?\n/);
-  const eol = eolOf(md);
-  const moved = [];
-  const counts = { handover: 0, done: 0 };
-  for (let guard = 0; guard < 200; guard++) {
-    if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;
-    const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移
-    let pick = null;
-    for (const { re, key } of LOG_TRIM_SECTIONS) {
-      const sec = sectionBounds(lines, re, fenced);
-      if (!sec) continue;
-      const blocks = itemBlocks(lines, sec.start, sec.end, fenced).filter(b => blockMovesWhole(b, fenced));
-      if (blocks.length <= LOG_DAILY_KEEP_MIN) continue;
-      pick = { key, first: blocks[0] };
-      break;
-    }
-    if (!pick) break;
-    moved.push(pick.first.text);
-    counts[pick.key]++;
-    const drop = new Set(pick.first.idx);
-    const after = pick.first.idx[pick.first.idx.length - 1] + 1; // 顺带吃掉条目后的空行，免得留下空洞
-    if (after < lines.length && !lines[after].trim()) drop.add(after);
-    lines = lines.filter((_, i) => !drop.has(i));
-  }
-  if (!moved.length) return null;
+  const plan = planDailyTrim(md, capBytes);
+  if (!plan) return null;
+  const { lines, eol, moved, counts } = plan;
   const date = name.slice(0, 10);
   const summary = { moved: moved.length, ...counts };
   if (opts.dryRun) return { date, ...summary };
@@ -485,6 +451,80 @@ export function trimLoopsBudget(proj, opts = {}) {
   clearArchivePending(pendingPath, id);
   markWriter(proj, 'tidy-budget', 'memory');
   return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
+}
+
+// 收尾写入触发的全量机械瘦身（kom-optimization 卡 05）：kom log / kom focus 成功写入后，
+// 在已持有的写锁内执行；不取锁、不做写前对账、不做 dry-run。每轴独立捕获错误，
+// 失败不回滚主写入。只搬不删，不碰活决策 / 当前焦点正文 / 语义归并。
+export function tidyOnWrite(proj, opts = {}) {
+  const res = {
+    loopsRotate: null, loopsExtra: null, decisions: null, logs: null, budget: null,
+    errors: [], touchedLoops: false,
+  };
+  const loopsPath = path.join(proj.memDir, 'open-loops.md');
+  const beforeLoops = readText(loopsPath);
+  const capture = (fn, axis) => {
+    try { return fn(); } catch (e) { res.errors.push({ axis, error: e }); return null; }
+  };
+  // ① 先做既有写入时两轴（过期快照、完成态勾行），归档标签与既有回显/归档测试口径不变；
+  //    失败就跳过其余接力棒轴（同一归档路径多半同样失败），其余轴仍尽力而为。
+  //    opts.skipLoops：普通 log 发现接力棒分片读后被外部改过时跳过全部棒轴，不吞外部改动。
+  let rotateOk = false;
+  if (!opts.skipLoops) {
+    rotateOk = true;
+    try {
+      res.loopsRotate = rotateLoopsOnWrite(proj, { protect: opts.protect, writer: opts.writer || 'focus' });
+    } catch (e) {
+      rotateOk = false;
+      res.errors.push({ axis: 'loops', error: e });
+    }
+  }
+  // ② 其余接力棒机械轴：意图到期、现场条目、桩降级、头部叙事（快照/完成态已转走；protect 保住刚留的快照）
+  if (rotateOk) {
+    res.loopsExtra = capture(() => tidyLoops(proj, {
+      days: tidyDays(proj), dryRun: false, protect: opts.protect,
+      label: '写入时转存', writer: opts.writer || 'focus',
+    }), 'loops');
+  }
+  // ③ 决策废弃节轮转 → decisions-archive.md
+  res.decisions = capture(() => tidyDecisions(proj, {}), 'decisions');
+  // ④ 日志单日裁剪 / 月度合并
+  res.logs = capture(() => tidyLogs(proj, {}), 'logs');
+  // ⑤ 接力棒硬预算（放最后：前面的搬运可能已经降低体积；棒轴失败或跳过时一并跳过）
+  if (rotateOk) res.budget = capture(() => trimLoopsBudget(proj, { dryRun: false }), 'budget');
+  res.touchedLoops = readText(loopsPath) !== beforeLoops;
+  return res;
+}
+
+// 写入时瘦身回显：一次写入只输出一行（零变化返回 null）；快照/完成态部分保持既有措辞。
+export function summarizeWriteTidy(res) {
+  if (!res) return null;
+  const parts = [];
+  const r = res.loopsRotate;
+  if (r && r.moved) {
+    parts.push(`转出 ${r.moved} 条（完成态 ${r.doneCount} · 焦点快照 ${r.snapshotCount}${r.stubbed ? `，其中 ${r.stubbed} 条留「待跟进」桩` : ''}）→ ${r.dest}`);
+  }
+  const le = res.loopsExtra;
+  if (le) {
+    if (le.moved) parts.push(`接力棒另转出 ${le.moved} 条（完成态 ${le.doneCount} · 焦点快照 ${le.snapshotCount} · 现场 ${le.sceneCount}）→ ${ARCHIVE_FILE}`);
+    if (le.intentCount) parts.push(`过期意图 ${le.intentCount} 条 → 「## 已过期的下一步」`);
+    if (le.degraded) parts.push(`桩降级 ${le.degraded} 条 → ${ARCHIVE_FILE}`);
+    if (le.headerMoved) parts.push(`头部叙事 → log/${todayStr()}.md`);
+  }
+  const d = res.decisions;
+  if (d && d.moved) parts.push(`决策轮转 ${d.moved} 条 → ${DECISIONS_ARCHIVE_FILE}`);
+  const lg = res.logs;
+  if (lg) {
+    const trimmed = Array.isArray(lg.trimmed) ? lg.trimmed : [];
+    if (trimmed.length) {
+      const total = trimmed.reduce((n, x) => n + (Number(x.moved) || 0), 0);
+      parts.push(`日志单日超限 ${total} 条 → log/${LOG_ARCHIVE_DIR}/`);
+    }
+    if (lg.merged) parts.push(`日志月度合并 ${lg.merged} 篇 → log/YYYY-MM.md`);
+  }
+  const tb = res.budget;
+  if (tb && tb.moved) parts.push(`棒硬预算转出 ${tb.moved} 条（下一步 ${tb.nextMoved} · 备注 ${tb.sceneMoved}）→ ${ARCHIVE_FILE}`);
+  return parts.length ? `写入时转存：${parts.join('；')}` : null;
 }
 
 export function cmdTidy(args) {

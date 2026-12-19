@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { DAY_MS, daysBetween, exists, readText, todayStr, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
+import { ITEM_LINE_RE, fenceStates, sectionTitle } from './markdown.mjs';
 import { WRITER_FILE } from './memory.mjs';
 
 export const WRAPUP_DISMISS_FILE = 'local/reflect/wrapup-dismiss.json';
@@ -73,19 +74,20 @@ export function wrapupNote(proj) {
   return null;
 }
 
-// 「结论 / 踩坑」条目计数（RC-03）：分区内以列表标记开头的非空行才算。
-// 代码围栏里的 `- xxx` 不是结论；分区标题用 `^##\s*结论` 前缀匹配（`## 结论 / 踩坑` 与
-// `## 结论` 都算），遇到下一个 `## ` 即离开该分区。
+// 「结论 / 踩坑」条目计数（RC-03）：分区内以列表标记开头的非空行才算，
+// 围栏与分区边界判定走 markdown.mjs 单点（与 search / tidy / recall 同一套围栏规则）；
+// 有序（`1. `）与无序（`- `）都算；分区标题取 sectionTitle，遇到下一个 `## ` 即离开该分区。
 export function countLessonItems(md) {
-  let fence = false;
+  const lines = String(md || '').split(/\r?\n/);
+  const fenced = fenceStates(lines);
   let inSec = false;
   let n = 0;
-  for (const line of String(md || '').split(/\r?\n/)) {
-    const t = line.trim();
-    if (/^(?:```|~~~)/.test(t)) { fence = !fence; continue; }
-    if (fence) continue;
-    if (/^##\s/.test(t)) { inSec = /^##\s*结论/.test(t); continue; }
-    if (inSec && /^-\s+\S/.test(t)) n++;
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced[i]) continue;
+    const t = lines[i].trim();
+    const title = sectionTitle(t);
+    if (title !== null) { inSec = title.startsWith('结论'); continue; }
+    if (inSec && ITEM_LINE_RE.test(t)) n++;
   }
   return n;
 }

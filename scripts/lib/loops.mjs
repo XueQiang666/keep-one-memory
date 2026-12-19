@@ -3,19 +3,23 @@
 
 import path from 'node:path';
 
-import { eolOf, envError, exists, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
+import { eolOf, envError, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
-import { LOOPS_SLICE, assertVersionForWrite, freshVerNote, logSliceTarget, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
+import { LOOPS_SLICE, assertVersionForWrite, freshVerNote, logSliceTarget, markWriter, memVersion, noteVer, parallelSessionSuspected, readLastVerInfo } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 import { recordHits } from './hits.mjs';
 import { cleanupFlushedPending } from './capture.mjs';
-import { headShort } from './git.mjs';
 import { appendMetric, lastMetric } from './metrics.mjs';
 import { readPresented, usedFilesFromText } from './presented.mjs';
 import { lessonGap } from './wrapup.mjs';
-import { rotateLoopsOnWrite, tidyDays } from './loops-rotate.mjs';
+import { tidyDays } from './loops-rotate.mjs';
+import { appendLog, LOG_HEADINGS, LOG_SKELETON } from './log-append.mjs';
+import { summarizeWriteTidy, tidyOnWrite } from './tidy.mjs';
+import { cfgInt } from './config.mjs';
+
+export { appendLog, LOG_HEADINGS, LOG_SKELETON };
 
 // ---------- 焦点（open-loops 当前焦点）----------
 
@@ -64,6 +68,36 @@ function indentSubLines(rest, want = 2) {
 function brief(text) {
   const [first, ...rest] = String(text).split(/\r?\n/).filter(l => l.trim());
   return rest.length ? `${first}（另 ${rest.length} 行随附）` : first;
+}
+
+function runWriteTidy(proj, opts) {
+  try { return tidyOnWrite(proj, opts); }
+  catch (e) { return { errors: [{ axis: 'write-tidy', error: e }], touchedLoops: false }; }
+}
+
+function reportWriteTidy(res) {
+  if (!res) return;
+  if (res.errors?.length) {
+    const seen = new Set();
+    for (const er of res.errors) {
+      const msg = String(er.error?.message || er.error || '');
+      if (seen.has(msg)) continue;
+      seen.add(msg);
+      warn(`写入时转存失败：${msg}（主写入已落盘、未回滚；下次写入或 kom tidy 会重试）`);
+    }
+  }
+  const line = summarizeWriteTidy(res);
+  if (line) ok(line);
+}
+
+// 普通 log 的写前对账只比当日日志分片：若接力棒分片在读取后被外部改过（他机同步 / 直改），
+// 本次写入不能顺手瘦身接力棒——否则外部改动会被静默吞进归档，且续写分片会让后续 log --focus 被喂平。
+function batonSliceChangedSinceRead(proj) {
+  const info = readLastVerInfo(proj);
+  if (!info?.slices || typeof info.slices[LOOPS_SLICE] !== 'string') return false;
+  const cur = memVersion(proj, { fresh: true });
+  const now = typeof cur.slices?.[LOOPS_SLICE] === 'string' ? cur.slices[LOOPS_SLICE] : 'absent';
+  return now !== info.slices[LOOPS_SLICE];
 }
 
 // 完成态判定单点（B77）在 markdown.mjs（结构契约层）定义，此处 re-export 保持旧调用点不变：
@@ -227,17 +261,16 @@ export function setFocus(proj, text, opts = {}) {
   // 行尾契约：尾行沿用原文件行尾（硬编码 \n 会把 CRLF 接力棒写成混合行尾，F-05）
   writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
   markWriter(proj, opts.quiet ? 'batch' : 'focus', 'memory');
-  // 写入时转存（UG-03）：在已持有的写锁内完成，先转存再回显焦点指纹，保证打印的 MEMVER 是最终态；
-  // 只搬过期换防快照与完成态勾行（活环留桩）；失败不回滚主写入，错误可见。
-  let rot = null;
-  let rotErr = null;
+  // 写入时全量机械瘦身（卡 05）：在已持有的写锁内完成，先瘦身后回显焦点指纹，保证打印的 MEMVER 是最终态；
+  // 覆盖快照/完成态、意图到期、现场条目、桩降级、头部叙事、决策轮转、日志裁剪合并与棒硬预算；
+  // 只搬不删，失败不回滚主写入，错误可见。
+  let tidyRes = null;
   if (!opts.quiet) {
-    try { rot = rotateLoopsOnWrite(proj, { protect: justKept }); } catch (e) { rotErr = e; }
+    tidyRes = runWriteTidy(proj, { protect: justKept, writer: 'focus' });
+    ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
   }
-  if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
   if (guidesMigrated) info(`接力棒引导行已更新为现行默认（${guidesMigrated} 行）：换焦点时旧焦点进当日 log「换防」，没做完加 --keep-old`);
-  if (rotErr) warn(`写入时转存失败：${rotErr?.message || rotErr}（主写入已落盘、未回滚；下次写入或 kom tidy 会重试）`);
-  else if (rot && rot.moved) ok(`写入时转存：转出 ${rot.moved} 条（完成态 ${rot.doneCount} · 焦点快照 ${rot.snapshotCount}${rot.stubbed ? `，其中 ${rot.stubbed} 条留「待跟进」桩` : ''}）→ ${rot.dest}`);
+  reportWriteTidy(tidyRes);
   if (justKept.length && tidyDays(proj) === 0) {
     info('tidy.days=0：刚留下的换防快照不随本次写入转存，下次换焦点或 kom tidy 时转出——要它久留把 tidy.days 调大');
   }
@@ -280,76 +313,6 @@ export function cmdFocus(text, args) {
 
 // ---------- log ----------
 
-export const LOG_HEADINGS = ['## 完成', '## 换防', '## 结论 / 踩坑', '## 未竟（同步到 open-loops）'];
-
-export const LOG_SKELETON = (date) => `# ${date} 工作日志
-
-## 完成
-
-## 换防
-
-## 结论 / 踩坑
-
-## 未竟（同步到 open-loops）
-`;
-
-// 向当日日志的指定分区追加一条（batch close 等内部复用）
-export function appendLog(proj, heading, entry, writerCmd = null) {
-  const file = path.join(proj.memDir, 'log', `${todayStr()}.md`);
-  if (!exists(file)) {
-    writeText(file, LOG_SKELETON(todayStr()));
-  }
-  // 严格读取（F-23）：exists→read 窗口被删/权限异常时给 komRead 中文收口，不再抛英文堆栈
-  const rawLog = readForRewrite(file) || '';
-  const eol = eolOf(rawLog);
-  const lines = rawLog.split(/\r?\n/);
-  let headIdx = lines.findIndex(l => l.trim() === heading);
-  if (headIdx === -1) {
-    // 分区标题被手工改坏/删除时自愈补回，而不是让此后所有写入永久失败；
-    // 补回位置按骨架顺序（插在骨架序靠后的第一个分区之前），没有更靠后的就补在文末
-    const want = LOG_HEADINGS.indexOf(heading);
-    let insertAt = lines.length;
-    if (want !== -1) {
-      for (let i = 0; i < lines.length; i++) {
-        if (!SECTION_BOUNDARY_RE.test(lines[i].trim())) continue;
-        if (LOG_HEADINGS.indexOf(lines[i].trim()) > want) { insertAt = i; break; }
-      }
-    }
-    const atEnd = insertAt >= lines.length;
-    lines.splice(insertAt, 0, heading, '');
-    // 旧模板日志没有「换防」分区（UG-02 才加）：升级后首次换防补回是版本差异，不是有人改坏标题。
-    // 只在其余骨架分区都在位时才这么判；别的分区缺失仍按手工改动提示。
-    const othersInPlace = LOG_HEADINGS.every(h => h === heading || lines.some(l => l.trim() === h));
-    if (heading === '## 换防' && othersInPlace) {
-      info('日志是旧模板（没有「换防」分区），已按现行骨架补回——升级后的正常现象，无需处理');
-    } else {
-      warn(`日志缺分区 ${heading}，已补回${atEnd ? '（文末）' : ''}——标题可能被手工改动过`);
-    }
-    headIdx = insertAt;
-  }
-  let nextIdx = lines.length;
-  for (let i = headIdx + 1; i < lines.length; i++) {
-    if (SECTION_BOUNDARY_RE.test(lines[i])) { nextIdx = i; break; }
-  }
-  // 收集分区内已有条目，丢弃尾部空行，再以统一格式重写该区间
-  const items = [];
-  for (let i = headIdx + 1; i < nextIdx; i++) {
-    if (lines[i].trim()) items.push(lines[i]);
-  }
-  items.push(entry);
-  // 写入基线锚点（HM-04）：子行缩进随父条目，tidy 搬移与 drift 的「完成」段同文比对只认父行，
-  // 不受影响。非 git / 无提交时省略该行，不报错。
-  const base = headShort(proj.root);
-  if (base) items.push(`  commit:${base}`);
-  const rebuilt = [...items];
-  if (nextIdx < lines.length) rebuilt.push(''); // 与下一个分区之间留一个空行
-  lines.splice(headIdx + 1, nextIdx - headIdx - 1, ...rebuilt);
-  const out = lines.join(eol);
-  writeText(file, out.endsWith('\n') ? out : `${out}${eol}`);
-  if (writerCmd) markWriter(proj, writerCmd, 'memory');
-  return file;
-}
-
 export function cmdLog(text, args) {
   const proj = requireProject();
   lockForCommand(proj.memDir, 'log');
@@ -380,6 +343,11 @@ export function cmdLog(text, args) {
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';
   const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`, 'log');
+  const warnKB = cfgInt(proj, 'budget.logEntryWarnKB');
+  const entryBytes = Buffer.byteLength(summary, 'utf8');
+  if (entryBytes > warnKB * 1024) {
+    warn(`单条日志 ${(entryBytes / 1024).toFixed(1)}KB 超 ${warnKB}KB 预警（budget.logEntryWarnKB）：建议拆分——过程留 log，结论/取舍进 decisions.md（不拒写，写入照常完成）`);
+  }
   try { cleanupFlushedPending(proj); } catch { /* 证据清理失败不影响日志主契约 */ }
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。
@@ -414,11 +382,22 @@ export function cmdLog(text, args) {
       hitInvalid: hitInvalid,
     });
   } catch { /* 派生信号失败不影响日志写入 */ }
+  // 收尾判据在瘦身前判：机械轴可能给今日日志补「头部叙事转存」条目，那不算用户写了结论。
+  const lessonMissing = !args.flags.note && lessonGap(proj);
+  // 不带 --focus 时也执行写入时全量机械瘦身（卡 05）：普通 log / --note / --open 同属收尾写入。
+  // 带 --focus 时由 setFocus 内部统一执行一次，避免重复。
+  let tidyRes = null;
+  if (!hasFocus) {
+    const skipLoops = batonSliceChangedSinceRead(proj);
+    tidyRes = runWriteTidy(proj, { writer: 'log', skipLoops });
+    if (skipLoops) info('接力棒读后被外部改动：本次 log 跳过接力棒机械瘦身（不吞外部改动），重读或对账后再写');
+  }
   // 带 --focus 时指纹由 setFocus 回显（那才是链上最后一次写入）
-  ok(`已记入 ${path.relative(proj.root, file)} → ${heading.replace('## ', '')}${args.options.focus !== undefined ? '' : freshVerNote(proj)}`);
+  ok(`已记入 ${path.relative(proj.root, file)} → ${heading.replace('## ', '')}${hasFocus ? '' : freshVerNote(proj)}`);
   if (args.flags.open) info('记得同步更新 open-loops.md 的下一步与现场状态');
+  reportWriteTidy(tidyRes);
 
-  if (args.options.focus !== undefined) {
+  if (hasFocus) {
     setFocus(proj, args.options.focus, { keepOld: !!args.flags['keep-old'], oldDone: !!args.flags.done });
   } else if (!args.flags.note) {
     // 进度类日志（完成/未竟）该带焦点；知识类（--note）与焦点无关，不催——避免狼来了
@@ -426,9 +405,14 @@ export function cmdLog(text, args) {
   }
   // 内容级收尾判据（RC-03 A）：文件写过了 ≠ 留下过程。只在「今日仍无结论条目」时提一句，
   // 不阻断、不改退出码；带 --note 时今日已有结论，自然不命中（不新增状态文件，靠分区内容判定）。
-  if (!args.flags.note && lessonGap(proj)) {
+  if (lessonMissing) {
     info('今日日志还没有「结论 / 踩坑」条目——试过什么、哪里死了、为什么改道，写进去才传得下去：kom log "<结论>" --note');
   }
   touchActivity(proj);
-  noteVer(proj, 'write', 'log', { wrote: hasFocus ? [LOOPS_SLICE, logSliceTarget()] : [logSliceTarget()] });
+  // 不带 --focus 的 log 只对账当日日志分片；写入时瘦身实际改过接力棒时把接力棒分片一并续写，
+  // 否则下一次 log --focus 会把本命令自己的机械转存误判成外部改动；没改过就不续写（不喂平分片）。
+  const wrote = hasFocus
+    ? [LOOPS_SLICE, logSliceTarget()]
+    : (tidyRes?.touchedLoops ? [LOOPS_SLICE, logSliceTarget()] : [logSliceTarget()]);
+  noteVer(proj, 'write', 'log', { wrote });
 }

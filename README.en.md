@@ -18,19 +18,13 @@ where the last one stopped. Organized per the Agent Skills layout (`SKILL.md` + 
 - **Two memory layers + a trail**: global long-term layer, project layer (synced with git), and daily logs — readable, reviewable, portable.
 - **Zero dependencies, controllable**: runs directly on Node ≥ 18 (no `npm install`); read-only mode, pre-write reconciliation, local console dry-runs and backups.
 
-## Contents
-
-- [Quick start](#quick-start) · [Other install paths](#other-install-paths) · [Host support and special cases](#host-support-and-special-cases)
-- [Memory layout](#memory-layout) · [Command quick reference](#command-quick-reference) · [CI integration (reusable action)](#ci-integration-reusable-action)
-- [Sync and privacy](#sync-and-privacy) · [Docs](#docs)
-
 ## Quick start
 
 One command (recommended, straight from GitHub; pin a tag — latest tags under
 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)):
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.2
+npx -y github:XueQiang666/keep-one-memory#v0.1.3
 ```
 
 It first **bootstraps** the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable
@@ -39,7 +33,7 @@ then runs `install --link --hook` from that copy: global layer, `~/.agents/AGENT
 links for detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run` (preview),
 `--no-hook` (skip hooks), `--no-console` (do not auto-open the console on first install);
 **on a first interactive install it automatically launches `kom console`** when done
-(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.2 doctor`
+(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.3 doctor`
 forwards any kom subcommand to the stable copy. Most hosts snapshot hooks at startup, so restart them.
 
 Requirements: Node.js ≥ 18 (no third-party dependencies, no `npm install` needed) and git
@@ -57,13 +51,29 @@ node <skill-dir>/scripts/kom.mjs recall          # 3. restore at session start: 
 must be `.keep-memory/` or `--dir docs/memory`. A project layer that resolves outside the project
 root through a symlink/junction is rejected with a migration hint; in-project links still work.
 
+### First walkthrough
+
+First time? Follow the [quickstart walkthrough (references/quickstart.md)](references/quickstart.md) — install, initialize, `recall`, record a preference, wrap up with `log --focus`, and verify with `search`.
+
+### On-demand docs
+
+- First time: [references/quickstart.md](references/quickstart.md)
+- Full command and option table: [references/command-reference.md](references/command-reference.md)
+- Architecture / capture / recall / batch / hygiene / sync / hosts: [references/](references/) (full list under [Docs](#docs))
+
+## Contents
+
+- [Quick start](#quick-start) · [Other install paths](#other-install-paths) · [Host support and special cases](#host-support-and-special-cases)
+- [Memory layout](#memory-layout) · [Command quick reference](#command-quick-reference) · [CI integration (reusable action)](#ci-integration-reusable-action)
+- [Sync and privacy](#sync-and-privacy) · [Docs](#docs)
+
 ## Other install paths
 
 ### Generic Agent Skills installer (`npx skills`, Node ≥ 22.20)
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.3 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.3 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
 ```
 
 It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
@@ -131,9 +141,9 @@ node <skill-dir>/scripts/kom.mjs console --no-open    # default port 4765; --por
 
 | Host | Integration notes |
 |---|---|
-| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy (AI) / Trae CN / Gemini / OpenCode / Qwen etc. | `kom wire` writes each user-level instruction file; `install --link` links the skill; `hook install` adds SessionStart / SessionEnd where supported |
+| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy (AI) / Trae CN / Gemini / OpenCode / Qwen etc. | `kom wire` writes each user-level instruction file; `install --link` links the skill; `hook install` adds SessionStart / SessionEnd where supported (Trae / Trae CN / DSH have no SessionEnd: wrap-up evidence unavailable → run `kom capture` manually; `kom doctor --hooks` names them) |
 | Universal `.agents` | `~/.agents/AGENTS.md` + `~/.agents/skills`; Kimi / DSH / Step Code reuse it, no duplicate writes |
-| DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only) |
+| DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only); no SessionEnd, run `kom capture` manually at wrap-up |
 | CodeArts (Huawei desktop) | Real directories only: copy install, no global pointer |
 | Step Code | Reads `~/.stepcode/agent/AGENTS.md`, reuses `~/.agents/skills`; no file-based hooks |
 | PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; no file-based hooks |
@@ -174,8 +184,8 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `forget [--dir <path>] [--dry-run] [--force]` | Unregister from the global registry; data is never deleted |
 | `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>] [--verbose]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only; folds observation/teaching lines by default, `--verbose` expands |
 | `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (per-host formats; MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
-| `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default, observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
-| `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `--fix` whitelisted deployment repair (dry-run by default) |
+| `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default (including `# 治理：` over-limit hint and `# 待反思：`), observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
+| `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `doctor --hooks` names hosts without SessionEnd and points to manual `kom capture`; `--fix` whitelisted deployment repair (dry-run by default) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
 | `sync [--json]` | Global-layer sync check (**read-only, writes nothing**): uncommitted / ahead-behind (no fetch), tracked personal layer and host state, `.gitignore` coverage for `local/` and `run/`, cloud conflict copies; exits 1 on blocking findings |
 | `search <terms…> [--all] [--scope <kind>] [--since/--until <date>] [--as-of <date>]` | Search global, project, logs, archives, batch cards; supports `@from..to` validity windows |
@@ -239,10 +249,24 @@ template references the action instead of `npx`.
 - Machine changes, branch concurrency, worktrees, and merge reconciliation:
   [references/sync-guide.md](references/sync-guide.md).
 
+## External reproducibility (recall quality)
+
+`bench` is a development-repo command and **does not ship in the install package**; external users can validate recall quality with their own corpus without a public benchmark:
+
+```bash
+git clone https://github.com/XueQiang666/keep-one-memory.git && cd keep-one-memory
+node scripts/bench-convert.mjs --from my-corpus.jsonl --out /tmp/my-bench.jsonl --set my-corpus --date 2026-12-19
+node scripts/kom.mjs bench --from /tmp/my-bench.jsonl   # prints R@5 / MRR@5 / negFp; add --json for machine output
+```
+
+- `paraphrase-28` is a seed set (20 positive / 8 negative), not a public leaderboard; its current R@5 0/20 only shows the size of the semantic gap and is **not by itself a reason to unfreeze vectors** (all three reopening conditions must hold).
+- `seed-300` is self-referential; your own corpus is what reflects your scenario. Full notes and limits: [docs/quality/README.md](docs/quality/README.md).
+
 ## Docs
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
 - [SKILL.en.md](SKILL.en.md) — English skill entry 
+- [references/quickstart.md](references/quickstart.md) — first walkthrough: install to `search` verification
 - [CHANGELOG.md](CHANGELOG.md) — changelog: unreleased changes plus per-version history (version source of truth: `metadata.version` in SKILL.md frontmatter)
 - [references/command-reference.md](references/command-reference.md) — full command and option table
 - [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation

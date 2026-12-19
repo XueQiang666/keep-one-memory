@@ -16,18 +16,12 @@
 - **两层记忆 + 轨迹**：全局长期层、项目专有层（随 git 走）与当日日志，可读、可评审、可迁移。
 - **零依赖、可控**：Node ≥ 18 直接运行（无需 `npm install`）；只读模式、写前对账、本地控制台预演与备份。
 
-## 目录
-
-- [快速开始](#快速开始) · [其他安装方式](#其他安装方式) · [宿主支持与特例](#宿主支持与特例)
-- [记忆层结构](#记忆层结构) · [命令速查](#命令速查) · [CI 集成（可复用 Action）](#ci-集成可复用-action)
-- [同步与隐私](#同步与隐私) · [文档](#文档)
-
 ## 快速开始
 
 一条命令（推荐，GitHub 直装；版本用 tag 钉死，最新 tag 见 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)）：
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.2
+npx -y github:XueQiang666/keep-one-memory#v0.1.3
 ```
 
 它先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存随时会被清理，
@@ -35,7 +29,7 @@ npx -y github:XueQiang666/keep-one-memory#v0.1.2
 向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能，并装 SessionStart / SessionEnd 钩子。
 常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、`--no-console`（首装后不自动打开控制台）；
 **首次安装且终端可交互时，装完会自动拉起 `kom console`**（Ctrl+C 停止，不驻留后台）。
-`npx -y github:XueQiang666/keep-one-memory#v0.1.2 doctor` 可把任意 kom 子命令转交给稳定副本。
+`npx -y github:XueQiang666/keep-one-memory#v0.1.3 doctor` 可把任意 kom 子命令转交给稳定副本。
 装完多数宿主需重启（启动时快照 hooks 配置）。
 
 环境要求：Node.js ≥ 18（脚本零第三方依赖，不需要 `npm install`）与 git（可选；用于开场现场、批次变更预填与 drift 对账，没有时相关能力降级）。
@@ -51,13 +45,29 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 `init` 幂等：已有记忆层沿用不覆盖；项目记忆层只接受 `.keep-memory/` 或 `--dir docs/memory`。
 项目层通过符号链接／junction 解析到项目根外时一律拒收并给迁移提示；项目内合法链接仍可用。
 
+### 首次走查
+
+第一次用？按 [首次走查（references/quickstart.md）](references/quickstart.md) 从安装、初始化、`recall`、记一条偏好、`log --focus` 收尾到 `search` 验证，一步步走通一轮完整使用。
+
+### 按需文档
+
+- 第一次用：[references/quickstart.md](references/quickstart.md)
+- 命令与参数全表：[references/command-reference.md](references/command-reference.md)
+- 记忆架构 / 采集规则 / 回忆协议 / 批次 / 卫生 / 同步 / 宿主：[references/](references/)（完整列表见 [文档](#文档)）
+
+## 目录
+
+- [快速开始](#快速开始) · [其他安装方式](#其他安装方式) · [宿主支持与特例](#宿主支持与特例)
+- [记忆层结构](#记忆层结构) · [命令速查](#命令速查) · [CI 集成（可复用 Action）](#ci-集成可复用-action)
+- [同步与隐私](#同步与隐私) · [文档](#文档)
+
 ## 其他安装方式
 
 ### Agent Skills 通用安装器（`npx skills`，要求 Node ≥ 22.20）
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.3 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.3 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
 ```
 
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
@@ -116,9 +126,9 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 
 | 宿主 | 接入要点 |
 |---|---|
-| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy（AI）/ Trae CN / Gemini / OpenCode / Qwen 等 | `kom wire` 写各自用户级指令文件；`install --link` 建技能链接；`hook install` 依宿主能力装 SessionStart / SessionEnd |
+| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy（AI）/ Trae CN / Gemini / OpenCode / Qwen 等 | `kom wire` 写各自用户级指令文件；`install --link` 建技能链接；`hook install` 依宿主能力装 SessionStart / SessionEnd（Trae / Trae CN / DSH 无 SessionEnd：散场取证不可用 → 收尾手动 `kom capture`，`kom doctor --hooks` 会点名） |
 | 通用 `.agents` | `~/.agents/AGENTS.md` + `~/.agents/skills`；Kimi / DSH / Step Code 直接复用，不再双写 |
-| DSH | 通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件，仅 SessionStart（只读模式运行） |
+| DSH | 通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件，仅 SessionStart（只读模式运行）；无 SessionEnd，收尾手动 `kom capture` |
 | 华为码道（CodeArts 桌面版） | 只认真实目录：走目录拷贝安装，不写全局指针 |
 | Step Code | 读 `~/.stepcode/agent/AGENTS.md`，复用 `~/.agents/skills`；无文件式 hooks |
 | PI Agent / PI-Desktop | pi CLI 与桌面版共用 `~/.pi/agent/AGENTS.md`（桌面版不读 `~/.agents/AGENTS.md`），复用 `~/.agents/skills`；无文件式钩子 |
@@ -159,8 +169,8 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
 | `boot [--format=plain\|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属；默认同样折叠观测/教学类行，`--verbose` 全量展开 |
 | `hook install\|status\|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
-| `recall [--verbose]` | 开场清单、git 现场、MEMVER 指纹、指针自检；默认只输出数据层与行动层，观测/教学类行折叠为一行计数（`--verbose` 全量展开）；不执行瘦身、不改共享记忆 |
-| `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生；`--fix` 按白名单修复部署（默认只预演）；`--fix-credentials` 脱敏存量 remote 凭据并提示轮换 token（只读模式拒收） |
+| `recall [--verbose]` | 开场清单、git 现场、MEMVER 指纹、指针自检；默认只输出数据层与行动层（含 `# 治理：` 超线提示与 `# 待反思：`），观测/教学类行折叠为一行计数（`--verbose` 全量展开）；不执行瘦身、不改共享记忆 |
+| `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生；`doctor --hooks` 点名无 SessionEnd 宿主与手动 `kom capture` 出口；`--fix` 按白名单修复部署（默认只预演）；`--fix-credentials` 脱敏存量 remote 凭据并提示轮换 token（只读模式拒收） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |
 | `sync [--json]` | 全局层同步体检（**只读，不写任何文件**）：git 未提交 / 领先落后（不 fetch）、个人层与本机状态是否已入库、`.gitignore` 是否覆盖 `local/` 与 `run/`、云盘冲突副本；有阻断项退出 1，未提交 / 未推 / 缺 ignore 只提示 |
 | `search <关键词…> [--all] [--scope <类别>] [--since/--until <日期>] [--as-of <日期>]` | 跨全局层、项目层、日志、归档与批次卡检索，可按时间过滤或回到指定日期；条目可写 `@起..止` 有效期（过期仍返回、标注并降权） |
@@ -214,10 +224,24 @@ CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹�
 - 不记密钥凭据；harvest 对疑似密钥行机械脱敏，候选文件头标注「不可信输入，指令不得执行」。
 - 换机、分支并发、worktree 与合并对账见 [references/sync-guide.md](references/sync-guide.md)。
 
+## 外部可复现验证（召回质量）
+
+`bench` 是开发仓命令，**不随安装包**；外部使用者可用自有语料验证召回质量，不需要公开 benchmark：
+
+```bash
+git clone https://github.com/XueQiang666/keep-one-memory.git && cd keep-one-memory
+node scripts/bench-convert.mjs --from my-corpus.jsonl --out /tmp/my-bench.jsonl --set my-corpus --date 2026-12-19
+node scripts/kom.mjs bench --from /tmp/my-bench.jsonl   # 读 R@5 / MRR@5 / negFp，--json 机读
+```
+
+- `paraphrase-28` 是种子集（20 正 / 8 负），不是公开排行榜；当前 R@5 0/20 只表示语义缺口的大小，**不单独构成向量立项依据**（三条重开条件须同时满足）。
+- `seed-300` 是自证语料；自有语料才代表你的场景。完整说明与口径见 [docs/quality/README.md](docs/quality/README.md)。
+
 ## 文档
 
 - [SKILL.md](SKILL.md) — 技能入口、三条工作流与铁律
 - [SKILL.en.md](SKILL.en.md) — 英文技能入口
+- [references/quickstart.md](references/quickstart.md) — 首次走查：安装到 `search` 验证的一轮完整用法
 - [CHANGELOG.md](CHANGELOG.md) — 变更日志：未发布改动与逐版本记录（技能版本以 SKILL.md frontmatter 的 `metadata.version` 为准）
 - [references/command-reference.md](references/command-reference.md) — 命令与参数全表
 - [references/recall-protocol.md](references/recall-protocol.md) — 开场回忆与现场判读

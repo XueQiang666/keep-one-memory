@@ -9,7 +9,7 @@
 //   node <skill目录>/scripts/kom.mjs wire [--force]       （重）写全局记忆指针到各编辑器指令文件
 //                                                         （KOM_HOME 指向系统临时目录而编辑器配置根是真实目录时拒写——防测试环境变量写坏真实指针；--force 确认）
 //   node <skill目录>/scripts/kom.mjs unwire [--project]   卸载指针块（默认全局层；只拆指针不删数据）
-//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] [--path <登记路径>] [--dry-run] 从全局登记册退册（默认仅当前项目；--path 按确切登记路径只删那一行，同名多行用它；--dry-run 只预览块内/块外行）
+//   node <skill目录>/scripts/kom.mjs forget [--dir <路径>] [--path <登记路径>] [--dry-run] 从全局登记册退册（默认仅当前项目；--path 按确切登记路径只删那一行，同名多行用它；与 --dir 同用时名字取 --dir、路径筛选取 --path；--dry-run 只预览块内/块外行）
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集/摘要）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
