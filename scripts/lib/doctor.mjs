@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorInstalled, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, daysBetween, editorInstalled, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { conflictRanges, fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -22,7 +22,7 @@ import { gitRun } from './git.mjs';
 import { inspectRegistry, isTempPath, projectPitch } from './registry-read.mjs';
 import { scanGlobalEntries } from './prefs.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
-import { dirManifest } from './deliverable.mjs';
+import { compareSemver, dirManifest, skillVersionOf } from './deliverable.mjs';
 import { distState, skillSourceDir } from './build-skill.mjs';
 import { deployFix, discoverUnregisteredEditors, inspectDeploymentRows, inspectSkillPath } from './deploy-inspect.mjs';
 import { cmdInstallRepair } from './repair.mjs';
@@ -132,6 +132,14 @@ function deploymentSection(r) {
     r.info(`安装基准：仓库整目录（dist/skill 未构建；kom build 可产出标准安装包）`);
   } else {
     r.caution(`安装基准：仓库整目录（dist/skill 已过期：${dist.detail}）`);
+  }
+  const stableCopy = agentsSkillTarget();
+  if (!samePath(SKILL_DIR, stableCopy) && exists(path.join(stableCopy, 'SKILL.md'))) {
+    const curVer = skillVersionOf(SKILL_DIR);
+    const stVer = skillVersionOf(stableCopy);
+    if (curVer && stVer && compareSemver(stVer, curVer) === -1) {
+      r.bad(`稳定副本版本落后：${stableCopy} 为 v${stVer}，当前入口 ${SKILL_DIR} 为 v${curVer} → 运行 kom setup 重新自举（旧版覆盖稳定副本不再静默）`);
+    }
   }
   const selfScan = dirManifest(baseDir);
   if (selfScan.unreadable.length) {

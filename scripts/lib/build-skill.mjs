@@ -100,7 +100,7 @@ export function buildSkillDist() {
   const { root, skill, manifest } = distPaths();
   assertReadableDeliverables(SKILL_DIR);
   fs.mkdirSync(root, { recursive: true });
-  copyDeliverablesAtomically(SKILL_DIR, skill, { allowIncomplete: true });
+  copyDeliverablesAtomically(SKILL_DIR, skill, { allowIncomplete: true, force: true });
   const scan = dirManifest(skill);
   const count = scan.man.size;
   if (scan.unreadable.length) {

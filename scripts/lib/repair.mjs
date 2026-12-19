@@ -188,13 +188,13 @@ function applyOne(item, target, stamp, record) {
     }
     if (item.kind === 'copy' || item.kind === 'unlink-copy') {
       if (item.kind === 'unlink-copy') removeLinkAt(item.path);
-      copyDeliverablesAtomically(target.dir, item.path);
+      copyDeliverablesAtomically(target.dir, item.path, { force: true });
       record.push({ path: item.path, kind: item.kind, linkTarget: item.linkTarget || null });
       return { ok: true, detail: item.kind === 'copy' ? '已拷贝' : '已由链接改为真实目录拷贝' };
     }
     if (item.kind === 'recopy') {
       const backup = backupDirCopy(item.path, stamp, item.name);
-      copyDeliverablesAtomically(target.dir, item.path);
+      copyDeliverablesAtomically(target.dir, item.path, { force: true });
       record.push({ path: item.path, kind: item.kind, backup });
       return { ok: true, detail: `已重拷（旧副本备份：${backup}）` };
     }

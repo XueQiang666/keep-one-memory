@@ -63,6 +63,7 @@ npx skills@latest add XueQiang666/keep-one-memory@v0.1.0 -g -a claude-code -y   
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
 它会先把本体自举到 `~/.agents/skills/keep-one-memory`（项目级安装也不会把全局钩子指向项目目录），
 再执行 `install --link --hook`（幂等；agent 首次加载时也会按 SKILL.md 的自检提示补这一步）。
+自举或安装发现目标位置已有更高版本时会拒绝覆盖并点名两边版本（防降级），确需回退到旧版请显式加 `--force`。
 更新用 `npx skills@latest update`，然后重跑一次 `setup`（单项安装的自举副本需要刷新）。多 Agent 同时安装时
 它自己就用 `~/.agents/skills` 作真实目录、各宿主建链接，与 kom 的 canonical 布局一致。
 

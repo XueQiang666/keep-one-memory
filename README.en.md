@@ -70,6 +70,8 @@ It only copies files and **never runs scripts**, so run `node scripts/kom.mjs se
 installed skill directory: it first bootstraps the body to `~/.agents/skills/keep-one-memory` (so a
 project-level install never leaves global hooks pointing into a project), then runs
 `install --link --hook` (idempotent; the agent also runs it on first load following the SKILL.md check).
+Bootstrap and install refuse to overwrite a target that has a higher version (downgrade guard) and
+name both versions; pass `--force` explicitly only when you intend to roll back.
 Update with `npx skills@latest update`, then re-run `setup` (single-agent installs keep a bootstrapped
 copy that needs refreshing). When several agents are selected, the installer itself uses
 `~/.agents/skills` as the real directory and links each host, matching kom's canonical layout.

@@ -30,9 +30,11 @@ export function usage() {
                              --link 技能目录链接（继承型宿主只落 ~/.agents/skills，不重复铺宿主目录）
                              --hook 同时给已检测到的宿主装 SessionStart / SessionEnd 钩子
                              幂等；不建项目层；--dry-run 只报告不写；--force 越过临时目录护栏（防死链）
-  kom setup [--dry-run] [--no-hook]  首次加载自检：通用安装器（npx skills add / 手工拷贝）
+                             目标已有更高版本时拒绝覆盖（防降级）并说明双方版本，需 --force 才回退
+  kom setup [--dry-run] [--no-hook] [--force]  首次加载自检：通用安装器（npx skills add / 手工拷贝）
                              只复制文件、不执行脚本，装完跑一次。当前副本不在 ~/.agents/skills 时
                              先自举到该稳定落点，再 install --link --hook（幂等）
+                             稳定落点已有更高版本时拒绝覆盖并说明双方版本，需 --force 才回退
   kom install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]
                              部署修复：把技能安装点收敛到同一目标（缺省＝当前运行这份本体）
                              默认只预演不动盘，--yes 才落盘；「指向其他目录」默认不碰，

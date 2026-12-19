@@ -97,9 +97,9 @@ export function applySkillLink(e, target = skillTarget(e)) {
 
 // 拷贝型宿主：目标可以是三种形态——不存在（新建）、指向本仓库的 junction（摘链接后重建）、
 // 旧版本拷贝（整目录重铺）。只认这三种，用户自己的目录/其他链接一律拒绝覆盖。
-export function applySkillCopy(e, target = skillTarget(e)) {
+export function applySkillCopy(e, target = skillTarget(e), opts = {}) {
   if (!target) throw invariantError('未发现可接入的技能目录');
-  return copyDeliverablesAtomically(skillSourceInfo().dir, target);
+  return copyDeliverablesAtomically(skillSourceInfo().dir, target, { force: opts.force === true });
 }
 
 function skillUnlinkAt(e, target) {
@@ -165,7 +165,7 @@ function linkSkillDirs(args) {
       const verb = mode === 'copy' ? 'copied-now' : 'linked-now';
       if (dry) { rows.push({ name: e.name, state: mode === 'copy' ? 'would-copy' : 'would-link', target: target.file }); continue; }
       try {
-        if (mode === 'copy') applySkillCopy(e, target.file);
+        if (mode === 'copy') applySkillCopy(e, target.file, { force: !!args.flags.force });
         else applySkillLink(e, target.file);
         rows.push({ name: e.name, state: verb, target: target.file });
       } catch (err) {
@@ -261,10 +261,11 @@ export function cmdSetup(args = {}) {
   const readOnly = process.env.KOM_READ_ONLY === '1';
   if (!samePath(SKILL_DIR, stable) && !dry && !readOnly) {
     info(`自举：${SKILL_DIR} → ${stable}`);
-    copyDeliverablesAtomically(SKILL_DIR, stable);
+    copyDeliverablesAtomically(SKILL_DIR, stable, { force: !!args.flags?.force });
     const child = spawnSync(process.execPath, [
       path.join(stable, 'scripts', 'kom.mjs'), 'install', '--link',
       ...(args.flags?.['no-hook'] ? [] : ['--hook']),
+      ...(args.flags?.force ? ['--force'] : []),
     ], { stdio: 'inherit', cwd: process.cwd(), env: { ...process.env, KOM_BOOTSTRAPPED: '1' } });
     if (child.error) throw invariantError(`自举后执行失败：${child.error.message}`);
     process.exitCode = child.status == null ? 1 : child.status;

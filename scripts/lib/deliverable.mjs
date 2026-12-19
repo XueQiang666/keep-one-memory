@@ -102,6 +102,37 @@ export function assertReadableDeliverables(root) {
   return scan;
 }
 
+// 版本单点：SKILL.md frontmatter metadata.version 优先（仓库 AGENTS.md 规定的唯一来源），
+// 回退 package.json；用于安装防降级与体检版本比对。
+export function skillVersionOf(dir) {
+  try {
+    const md = readText(path.join(dir, 'SKILL.md'));
+    const fm = (md || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    const m = fm && fm[1].match(/^\s{2}version:\s*["']?([^"'\s]+)["']?/m);
+    if (m) return m[1];
+  } catch { /* 回退 package.json */ }
+  try {
+    const pkg = JSON.parse(readText(path.join(dir, 'package.json')) || '{}');
+    return typeof pkg.version === 'string' && pkg.version.trim() ? pkg.version.trim() : null;
+  } catch { return null; }
+}
+
+export function parseSemver(v) {
+  const m = String(v || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+// a > b → 1，a === b → 0，a < b → -1；任一不可解析返回 null。
+export function compareSemver(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
 // 两份清单是否完全一致（含「都读得全」这一条）：读不全就不算一致，
 // 否则「读不到」会被当成「没差异」放过去。
 export function manifestsEqual(a, b) {
@@ -152,8 +183,14 @@ function pathIdentity(target) {
 
 // 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。
 export function copyDeliverablesAtomically(source, target, opts = {}) {
+  const srcVer = skillVersionOf(source);
   assertReadableDeliverables(source);
-  assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
+  const existing = assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
+  const tgtVer = existing ? skillVersionOf(target) : null;
+  if (!opts.force && srcVer && tgtVer && compareSemver(tgtVer, srcVer) === 1) {
+    throw userError(`目标位置已有更高版本，拒绝覆盖（防降级）：${target}（v${tgtVer}）> 当前来源（v${srcVer}）\n`
+      + '  确需回退到旧版请显式加 --force；不强制则保留目标不动');
+  }
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const stage = fs.mkdtempSync(path.join(path.dirname(target), `.${path.basename(target)}-staging-`));
   const backup = `${stage}.old`;

@@ -93,7 +93,7 @@ const readOnly = process.env.KOM_READ_ONLY === '1';
 const firstInstall = !dry && !readOnly && !fs.existsSync(path.join(stable, 'scripts', 'kom.mjs'));
 if (!alreadyStable && !dry && !readOnly) {
   try {
-    copyDeliverablesAtomically(SKILL_DIR, stable);
+    copyDeliverablesAtomically(SKILL_DIR, stable, { force: installArgs.includes('--force') });
     console.log(`✓ 已自举到稳定位置：${stable}（v${version()}）`);
   } catch (err) {
     console.error(`✗ 自举失败：${err && (err.message || err.code) || err}`);
