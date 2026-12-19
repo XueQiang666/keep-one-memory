@@ -66,6 +66,11 @@ export const EDITOR_REGISTRY = [
   // 它还会自动扫描 ~/.agents/skills 与 ~/.claude/skills——技能只落通用根，
   // 否则同一技能会从 .stepcode/agent/skills、.agents/skills、.claude/skills 被数三遍。
   { name: 'Step Code', dir: '.stepcode', file: '.stepcode/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'agent/skills', skillsViaAgents: true },
+  // MiniMax Code（桌面端 Mavis）：数据根可被桌面配置 localRuntimeDataParentDir 迁走（本机实测在
+  // D:\Data\minimax\.minimax），默认 ~/.minimax；用户技能根 <dataDir>/skills，全局指令入口
+  // <dataDir>/AGENTS.md（static-prompt-reader），会话钩子 <dataDir>/hooks.json（见 HOOK_TARGETS minimax）。
+  // dynamic: minimax 让所有落点每次按 MINIMAX_DATA_DIR/MAVIS_DATA_DIR → 桌面配置 → 默认根解析。
+  { name: 'MiniMax Code', dir: '.minimax', file: '.minimax/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', dynamic: 'minimax', hook: 'minimax' },
   // PI 家族：pi agent（CLI）与 PI-Desktop 共用 agent 根 ~/.pi/agent，全局指令都是
   // ~/.pi/agent/AGENTS.md。PI-Desktop 侧已按安装包核对：agent-runtime 只读这一处全局入口，
   // 再叠项目链路 AGENTS.override.md → AGENTS.md → CLAUDE.md → .claude/CLAUDE.md（各 32KB 截断）。
@@ -85,17 +90,78 @@ export const EDITOR_REGISTRY = [
   { name: '通用 .agents', dir: '.agents', file: '.agents/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', canonical: true, instructionsViaAgents: true, skillsViaAgents: true },
 ];
 
+// 桌面配置目录只相对 TOOLS_HOME 推导：沙箱测试的 KOM_TOOLS_HOME 与真实 home 隔离，
+// 不能回读真实 APPDATA（否则测试会解析到本机迁走的数据根，甚至写进真实目录）。
+export function minimaxConfigDirs(toolsHome = TOOLS_HOME) {
+  const names = process.platform === 'win32'
+    ? [path.join('AppData', 'Roaming', 'MiniMax'), path.join('AppData', 'Roaming', 'MiniMax Agent')]
+    : process.platform === 'darwin'
+      ? [path.join('Library', 'Application Support', 'MiniMax'), path.join('Library', 'Application Support', 'MiniMax Agent')]
+      : [path.join('.config', 'MiniMax'), path.join('.config', 'MiniMax Agent')];
+  return names.map(rel => path.join(toolsHome, rel));
+}
+
+// MiniMax 活跃数据根：宿主 data-dir.js 的顺序是环境变量优先，其次桌面配置
+// config.localRuntimeDataParentDir + .minimax，最后回落 home/.minimax。
+// 返回来源供 hook install/status、doctor、console 直接展示「读了哪个目录、为什么」。
+export function minimaxDataRoot(toolsHome = TOOLS_HOME, env = process.env) {
+  const direct = [['MINIMAX_DATA_DIR', env?.MINIMAX_DATA_DIR], ['MAVIS_DATA_DIR', env?.MAVIS_DATA_DIR]]
+    .map(([name, value]) => [name, typeof value === 'string' ? value.trim() : ''])
+    .find(([, value]) => value && path.isAbsolute(value));
+  if (direct) return { dir: path.normalize(direct[1]), source: `env:${direct[0]}` };
+  for (const dir of minimaxConfigDirs(toolsHome)) {
+    for (const name of ['minimax-agent-cn-config.json', 'minimax-agent-config.json']) {
+      try {
+        const file = path.join(dir, name);
+        const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const raw = cfg?.config?.localRuntimeDataParentDir ?? cfg?.localRuntimeDataParentDir;
+        if (typeof raw !== 'string' || !raw.trim()) continue;
+        const expanded = raw.trim().replace(/^~(?=[/\\]|$)/, toolsHome);
+        const parent = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(toolsHome, expanded);
+        return { dir: path.join(parent, '.minimax'), source: `desktop-config:${file}` };
+      } catch { /* 继续找下一份配置 */ }
+    }
+  }
+  return { dir: path.join(toolsHome, '.minimax'), source: 'default' };
+}
+
+export function minimaxDataDir(toolsHome = TOOLS_HOME, env = process.env) {
+  return minimaxDataRoot(toolsHome, env).dir;
+}
+
+// 被迁移前的默认落点：仅当活跃数据根不同于 ~/.minimax 时返回，供旧根残留体检对比。
+export function minimaxLegacyDataDir(toolsHome = TOOLS_HOME, env = process.env) {
+  const active = minimaxDataRoot(toolsHome, env).dir;
+  const fallback = path.join(toolsHome, '.minimax');
+  const norm = (p) => {
+    const resolved = path.resolve(p);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  return norm(active) === norm(fallback) ? '' : fallback;
+}
+
+export function editorInstructionFile(e, toolsHome = TOOLS_HOME) {
+  if (!e?.file) return null;
+  if (e.dynamic === 'minimax') return path.join(minimaxDataDir(toolsHome), path.relative(e.dir, e.file));
+  return path.join(toolsHome, e.file);
+}
+
 // 各编辑器入口：`dir`（配置目录）存在 = 编辑器已安装。入口文件缺失时自动创建，
 // 目录也不存在才跳过——很多人装了编辑器但从没手工建过指令文件。
-export const EDITOR_ENTRIES = EDITOR_REGISTRY.filter(e => e.file).map(e => ({
-  name: e.name,
-  dir: path.join(TOOLS_HOME, e.dir),
-  file: path.join(TOOLS_HOME, e.file),
-  header: e.header,
-  canonical: !!e.canonical,
-  instructionsViaAgents: !!e.instructionsViaAgents,
-  skillsViaAgents: !!e.skillsViaAgents,
-}));
+// 每次调用重算，不把动态数据根烘死在模块常量里；EDITOR_ENTRIES 保留为启动时快照兼容导出。
+export function editorEntries(toolsHome = TOOLS_HOME) {
+  return EDITOR_REGISTRY.filter(e => e.file).map(e => ({
+    name: e.name,
+    dir: e.dynamic === 'minimax' ? minimaxDataDir(toolsHome) : path.join(toolsHome, e.dir),
+    file: editorInstructionFile(e, toolsHome),
+    header: e.header,
+    canonical: !!e.canonical,
+    instructionsViaAgents: !!e.instructionsViaAgents,
+    skillsViaAgents: !!e.skillsViaAgents,
+  }));
+}
+
+export const EDITOR_ENTRIES = editorEntries();
 
 // 跨工具通用入口的两个规范落点：技能根与指令文件。npx 安装器、wire、部署检查共用这一份。
 export function agentsSkillTarget(toolsHome = TOOLS_HOME) {
@@ -123,6 +189,9 @@ export function editorSkillTargets(e, toolsHome = TOOLS_HOME) {
   if (e.dynamic === 'miaoshou') {
     return miaoshouProfiles(toolsHome).map(profile => path.join(profile, e.skillSub, 'keep-one-memory'));
   }
+  if (e.dynamic === 'minimax') {
+    return [path.join(minimaxDataDir(toolsHome), e.skillSub, 'keep-one-memory')];
+  }
   const dir = path.isAbsolute(e.dir) ? e.dir : path.join(toolsHome, e.dir);
   if (Array.isArray(e.skillRoots) && e.skillRoots.length) {
     const root = e.skillRoots[0];
@@ -141,6 +210,7 @@ export function legacySkillTargets(e, toolsHome = TOOLS_HOME) {
 // 宿主的全部检测目录（主目录 + altDirs）：同一宿主的两条安装形态（pi CLI 的 ~/.pi
 // 与桌面版数据根 ~/.pi-desktop）都要算「已安装」，只认主目录会漏。
 export function editorDirs(e, toolsHome = TOOLS_HOME) {
+  if (e.dynamic === 'minimax') return [minimaxDataDir(toolsHome)];
   return [e.dir, ...(Array.isArray(e.altDirs) ? e.altDirs : [])]
     .filter(Boolean)
     .map(dir => (path.isAbsolute(dir) ? dir : path.join(toolsHome, dir)));
@@ -158,5 +228,6 @@ export function editorInstalled(e, toolsHome = TOOLS_HOME) {
   if (e.dynamic === 'miaoshou') {
     return exists(path.join(toolsHome, '.catpaw')) || miaoshouProfiles(toolsHome).length > 0;
   }
+  if (e.dynamic === 'minimax') return exists(minimaxDataDir(toolsHome));
   return editorDirs(e, toolsHome).some(dir => exists(dir));
 }

@@ -6,7 +6,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 
-import { CWD, EDITOR_ENTRIES, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, agentsInstructionFile, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, realOrResolve, stripComments, warn, writeText } from './base.mjs';
+import { CWD, EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_HOME_EXPLICIT, KOM_START, SKILL_DIR, TOOLS_HOME, agentsInstructionFile, assertEditorWriteSafe, editorInstalled, escapeRe, envError, exists, info, ok, readForRewrite, readText, realOrNull, realOrResolve, stripComments, warn, writeText } from './base.mjs';
+import { editorDirs, editorEntries, editorInstructionFile } from './editors.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { HOOK_TARGETS, inspectHookTarget } from './hooks.mjs';
@@ -70,12 +71,15 @@ export function upsertBlock(file, blockLines, newFileHeader) {
 function entryInstalled(entry) {
   // 注册表里的 file 是相对 TOOLS_HOME 的登记值，entry.file 是绝对路径——不能直接字符串比较，
   // 否则 canonical 入口（目录不存在也算已安装）永远匹配不上，setup 首次运行时指针被跳过。
-  const registered = EDITOR_REGISTRY.find(e => e.file && path.resolve(TOOLS_HOME, e.file) === path.resolve(entry.file));
+  const registered = EDITOR_REGISTRY.find(e => {
+    const file = editorInstructionFile(e);
+    return file && samePath(file, entry.file);
+  });
   return registered ? editorInstalled(registered) : !!(entry.dir && exists(entry.dir));
 }
 
 export function loadEditorEntries() {
-  const entries = [...EDITOR_ENTRIES];
+  const entries = editorEntries();
   const raw = readText(path.join(GLOBAL_HOME, 'editors.json'));
   if (raw == null) return entries;
   let cfg;
@@ -180,7 +184,7 @@ export function inlinePrefProblems(entries = loadEditorEntries()) {
 function pointerHookStartInstalled(entry) {
   if (!entry?.dir) return false;
   const reg = EDITOR_REGISTRY.find(r => r.hook
-    && path.resolve(path.join(TOOLS_HOME, r.dir)) === path.resolve(entry.dir));
+    && editorDirs(r).some(d => samePath(d, entry.dir)));
   if (!reg) return false;
   const t = HOOK_TARGETS.find(x => x.id === reg.hook);
   if (!t) return false;
@@ -375,7 +379,7 @@ function wireGlobalLocked(args = {}, opts = {}) {
     else warn('未发现任何已安装编辑器的指令文件，本次没有写入');
     // 提示清单从注册表派生：写死字符串在加了新宿主（Qoder CN / Kimi Code / 通用 .agents）后
     // 会漏报，wired===0 时把人指向一份过期的入口名单。
-    const known = EDITOR_ENTRIES.map((e) => {
+    const known = editorEntries().map((e) => {
       const rel = path.relative(TOOLS_HOME, e.file);
       const shown = rel.startsWith('..') || path.isAbsolute(rel)
         ? e.file.split(path.sep).join('/')

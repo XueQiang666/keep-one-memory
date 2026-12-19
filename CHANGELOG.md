@@ -8,6 +8,12 @@
 
 （暂无）
 
+## 0.1.5 — 2026-12-19
+
+### 新增
+
+- **MiniMax Code 适配器**：按本机 MiniMax Code 桌面端探测补齐编辑器注册与 hooks 适配——`EDITOR_REGISTRY` 新增 `MiniMax Code`（`.minimax`，全局指令入口 `<dataDir>/AGENTS.md`，技能根 `<dataDir>/skills`）；数据根按宿主 `data-dir.js` 口径动态解析（`MINIMAX_DATA_DIR`/`MAVIS_DATA_DIR` → 桌面配置 `localRuntimeDataParentDir` + `.minimax` → `~/.minimax`），`wire` / `hooks` / `doctor` / `console` / `install` / `deploy-inspect` 全部跟随活跃数据根，旧 `~/.minimax` 迁移残留不算未注册；`HOOK_TARGETS` 新增 `minimax`（活跃数据根下 `hooks.json`，顶层自动写 `enabled: true`，`SessionStart` 组 `matcher: "startup|resume"` / timeout 10，`SessionEnd` timeout 3，Windows 写 `commandWindows`，保留用户已有 hooks 与字段）；`hook install/status`、`doctor`、`console` 展示实际生效的数据根与解析来源（`env:*` / `desktop-config:<文件>` / `default`）；旧 `~/.minimax/hooks.json` 或 `AGENTS.md` 残留 kom 配置而活跃数据根缺失时，`hook status` 与 `doctor` 明确报警并提示重装命令（只提示不自动删旧文件）；`doctor` / `usage` / 宿主文档 / 命令参考 / README 同步；新增组 257（`scripts/selftests/groups-bq.mjs`）。
+
 ## 0.1.4 — 2026-12-19
 
 ### 变更

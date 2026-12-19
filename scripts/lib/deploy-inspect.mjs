@@ -201,7 +201,12 @@ const KNOWN_INSTRUCTION_FILES = [...new Set([
 export function discoverUnregisteredEditors(toolsHome, extraDirs = []) {
   const out = [];
   const registered = new Set([
-    ...EDITOR_REGISTRY.flatMap(e => editorDirs(e, toolsHome)).map(dir => path.resolve(dir)),
+    ...EDITOR_REGISTRY.flatMap(e => {
+      const dirs = editorDirs(e, toolsHome);
+      // MiniMax 数据根迁移后旧的 ~/.minimax 仍可能留有技能链接；那是同一宿主的旧落点，不算未注册。
+      if (e.dynamic === 'minimax') dirs.push(path.join(toolsHome, '.minimax'));
+      return dirs;
+    }).map(dir => path.resolve(dir)),
     path.resolve(toolsHome, '.meituan-catpaw'),
     ...extraDirs.map(d => path.resolve(d)),
   ]);

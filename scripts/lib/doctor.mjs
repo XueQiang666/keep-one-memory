@@ -15,7 +15,8 @@ import { OWNERS_FILE } from './paths.mjs';
 import { cmdDoctorTeam } from './team.mjs';
 import { collectDrift, formatDriftItem } from './drift.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
-import { HOOK_TARGETS, inspectHookTarget, presentTargets } from './hooks.mjs';
+import { HOOK_TARGETS, inspectHookTarget, minimaxRootNotice, minimaxRootResidues, presentTargets } from './hooks.mjs';
+import { minimaxDataRoot, minimaxLegacyDataDir } from './editors.mjs';
 import { bootLogPath, readBootRecords } from './boot-log.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { gitRun } from './git.mjs';
@@ -250,6 +251,14 @@ function deploymentSection(r) {
       + (d.hasSkill
         ? '技能副本已按上一行结论处理；注册（editors.json）只是让 kom wire 一并维护指针'
         : '如需接入：在 editors.json 注册后重跑 kom wire'));
+  }
+  // MiniMax 数据根可被桌面配置迁移：把实际生效目录与来源摆出来，并点名旧根残留
+  // （旧 ~/.minimax 还有 kom 配置但活跃根没有），只提示重装，不自动删除旧文件。
+  const minimaxRoot = minimaxDataRoot();
+  const minimaxInstalled = EDITOR_REGISTRY.some(e => e.dynamic === 'minimax' && editorInstalled(e));
+  if (minimaxInstalled || minimaxLegacyDataDir() || minimaxRoot.source !== 'default') {
+    r.info(minimaxRootNotice());
+    for (const item of minimaxRootResidues()) r.caution(item.message);
   }
 }
 
@@ -517,7 +526,9 @@ function cmdDoctorHooks() {
   console.log('kom doctor --hooks — 宿主开场矩阵');
   console.log(`  开场账本：${bootLogPath()}${exists(bootLogPath()) ? '' : '（尚无记录，重开一个会话再看）'}`);
   if (!proj) console.log('  当前不在项目内：回执列不可用；在项目根重跑可看完整矩阵');
-  if (!present.size) { info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh）'); return; }
+  if (!present.size) { info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax）'); return; }
+  if (present.has('minimax')) info(minimaxRootNotice());
+  for (const item of minimaxRootResidues()) warn(item.message);
   const noEnd = HOOK_TARGETS.filter(t => present.has(t.id) && t.sessionEnd === false);
   if (noEnd.length) info(`无 SessionEnd 宿主：${noEnd.map(t => t.name).join('、')} —— 散场取证不可用 → 收尾手动 kom capture`);
   let attention = 0;

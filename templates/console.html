@@ -711,11 +711,14 @@ function renderHost(id, navigate = true) {
   ].join('');
   $('#hookPreview').textContent = `SessionStart\n  state: ${start.label}\n  command: ${start.command}\n\nSessionEnd\n  state: ${end.label}\n  command: ${end.command}`;
   $('#schemaLabel').textContent = host.hook?.schema || '通用入口';
+  const rootSource = host.dataRoot?.source || '';
   $('#pathRows').innerHTML = [
-    ['配置目录', host.dir], ['技能目录', host.skill.path], ['指令文件', host.pointer.path],
+    ['配置目录', host.dir],
+    ...(rootSource ? [['数据根来源', rootSource]] : []),
+    ['技能目录', host.skill.path], ['指令文件', host.pointer.path],
     ['钩子文件', host.hook.path], ['配置格式', host.hook?.schema || '不适用'],
   ].map(([k, v]) => `<div class="kv-row"><div class="kv-key">${esc(k)}</div><div class="kv-value">${esc(v)}</div></div>`).join('');
-  $('#configPreview').textContent = `host: ${host.name}\nconfig: ${host.dir}\nskill: ${host.skill.path}\npointer: ${host.pointer.path}\nhooks: ${host.hook.path}\n\n控制台只展示路径与状态，不展示配置密钥。`;
+  $('#configPreview').textContent = `host: ${host.name}\nconfig: ${host.dir}${rootSource ? `\ndataRootSource: ${rootSource}` : ''}\nskill: ${host.skill.path}\npointer: ${host.pointer.path}\nhooks: ${host.hook.path}\n\n控制台只展示路径与状态，不展示配置密钥。`;
   const hostPlans = plans.filter(p => p.hostId === host.id && p.kind !== 'uninstall');
   $('#repairBtn').disabled = !hostPlans.length || !!state.meta.readOnly;
   $('#uninstallBtn').disabled = !host.installed || !!state.meta.readOnly;
