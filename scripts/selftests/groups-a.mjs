@@ -352,7 +352,7 @@ function G4() {
     write(path.join(MEM(s), 'log', `${DAYS_AGO(1)}.md`), '# 昨天日志\n');
     write(path.join(MEM(s), 'log', '2025-01.md'), '# 月度合并\n');
     write(path.join(MEM(s), 'log', `${TODAY}.md`), '# 今天\n');
-    const r = kom(['recall'], s);
+    const r = kom(['recall', '--verbose'], s);
     const logs = r.out.split('\n').filter(l => l.startsWith('LOG')).map(l => path.basename(l.trim().split(' ').pop()));
     assert('recall 必读只取最近 1 个日志', logs.length === 1, JSON.stringify(logs));
     assert('recall 取最新的那份日志', logs[0] === `${TODAY}.md`, JSON.stringify(logs));

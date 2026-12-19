@@ -55,12 +55,14 @@ export function usage() {
                              --dry-run 同时预览块内/块外匹配行与生命周期状态，不写盘
                              --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
-  kom recall                 开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
+  kom recall [--verbose]     开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >${u.batonDigestKB}KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
-                             另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）
-  kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]  hook 专用开场：与 recall 同一份只读清单
-                              （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根
+                             另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）；
+                             默认折叠观测/教学类行为一行计数，--verbose 全量展开
+  kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]  hook 专用开场：与 recall 同一份只读清单
+                              （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根；
+                              --verbose 与 recall 同源全量展开观测/教学类行
   kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code|miaoshou|dsh]
                               装 SessionStart + SessionEnd 钩子：开场读记忆由宿主执行，散场落取证（capture --hook）
                               WorkBuddy 两版 / Qoder 两版 / Trae 两版 / Kimi Code 写 json 格式，CodeBuddy 写 plain；

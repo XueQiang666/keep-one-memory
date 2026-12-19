@@ -92,7 +92,7 @@ function G210() {
     const r1 = kom(['log', '只写了完成'], s);
     assert('RC-03 提示不改退出码', r1.code === 0, r1.out + r1.err);
     assertIncludes('RC-03 完成型日志提示无结论', r1.out, '还没有「结论 / 踩坑」条目');
-    assertIncludes('RC-03 recall 显式 LESSON 0 行', kom(['recall'], s).out, 'LESSON 0 条');
+    assertIncludes('RC-03 recall 显式 LESSON 0 行', kom(['recall', '--verbose'], s).out, 'LESSON 0 条');
     assertIncludes('RC-03 status 同源指标', kom(['status', '--metrics'], s).out, '篇结论段空');
     kom(['log', '一条真结论', '--note'], s);
     assert('RC-03 补结论后不再提示', !kom(['log', '再写一条完成'], s).out.includes('还没有「结论 / 踩坑」条目'));
@@ -105,7 +105,7 @@ function G210() {
     kom(['init'], s);
     const items = Array.from({ length: 11 }, (_, i) => `- 结论第 ${i + 1} 条：判断与边界`).join('\n');
     write(path.join(MEM(s), 'log', `${TODAY}.md`), `# ${TODAY}\n\n## 完成\n- 做了一件事\n\n## 结论 / 踩坑\n${items}\n`);
-    const out = kom(['recall'], s).out;
+    const out = kom(['recall', '--verbose'], s).out;
     assertIncludes('RC-03 单篇 11 条给注入差量', out, '已注入 1 条，另有 10 条未注入');
     assert('RC-03 单篇仍只注入 1 条结论', (out.match(/结论第 \d+ 条/g) || []).length === 1, out);
   }

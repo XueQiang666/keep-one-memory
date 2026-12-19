@@ -36,7 +36,7 @@ function G42() {
     const fw = kom(['focus', '跨区在写焦点乙'], s, { cwd: wt });
     assert('worktree 内 focus 成功', fw.code === 0, fw.err);
 
-    const r = kom(['recall'], s);
+    const r = kom(['recall', '--verbose'], s);
     const sibLine = r.out.split(/\r?\n/).find(l => l.startsWith('SIBLING') && l.includes('wt')) || '';
     assertIncludes('主工作区 recall 列出 SIBLING', r.out, 'SIBLING');
     assert('SIBLING 行指向另一工作区', sibLine.includes('/wt') || sibLine.includes('\\wt'), sibLine);
@@ -46,7 +46,7 @@ function G42() {
     assertIncludes('主工作区看到跨工作区在场', r.out, '跨工作区在场');
     assert('在场行带对方命令与焦点', r.out.split(/\r?\n/).some(l => l.includes('跨工作区在场') && l.includes('跨区在写焦点乙')), r.out);
 
-    const rw = kom(['recall'], s, { cwd: wt });
+    const rw = kom(['recall', '--verbose'], s, { cwd: wt });
     assert('worktree 自己 recall 不把自己当跨工作区在场', !rw.out.includes('跨工作区在场'), rw.out);
     assertIncludes('worktree 侧 SIBLING 指回主工作区', rw.out, 'SIBLING');
   }

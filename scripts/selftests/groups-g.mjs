@@ -124,7 +124,7 @@ function G74() {
     assertIncludes('M0-b 零候选不等于零扫描', r3.out, '零候选 ≠ 零扫描');
 
     // M0-c：开场必经点能看到日期 / 候选明细 / 扫描量
-    const rc = kom(['recall'], s);
+    const rc = kom(['recall', '--verbose'], s);
     assertIncludes('M0-c recall 显示上次反思', rc.out, '上次反思');
     assert('M0-c 摘要含候选明细与扫描量',
       /上次反思 \d{4}-\d{2}-\d{2}（\d+ 天前）· 候选 \d+（重复 \d+ \/ 老化 \d+ \/ 缺词 \d+ \/ 漏检 \d+） · 扫描 \d+ 文件\/\d+ 条目/.test(rc.out), rc.out);
@@ -146,19 +146,19 @@ function G74() {
     const oldT = new Date(Date.now() - 20 * 86400000);
     fs.utimesSync(oldSnap, oldT, oldT);
 
-    const quiet = kom(['recall'], s);
+    const quiet = kom(['recall', '--verbose'], s);
     assert('M0-d 无新信号不按天数催', !quiet.out.includes('距上次 kom reflect'), quiet.out);
     assertIncludes('M0-d 摘要仍可见（不催不等于不可见）', quiet.out, '上次反思');
 
     // 新 miss 行 = 强信号：当天也要提醒
     write(path.join(MEM(s), 'log', `${TODAY}.md`),
       `# ${TODAY} 工作日志\n\n## 结论 / 踩坑\n- miss: 燃料池 → 期望命中 glossary 词条\n`);
-    const noisy = kom(['recall'], s);
+    const noisy = kom(['recall', '--verbose'], s);
     assertIncludes('M0-d 新 miss 触发提醒', noisy.out, '新增 miss 1 条');
 
     // 消音仍然有效
     assert('M0-d 消音退出码 0', kom(['reflect', '--stale-ok'], s).code === 0);
-    assert('M0-d 消音后不再提醒', !kom(['recall'], s).out.includes('距上次 kom reflect'), '');
+    assert('M0-d 消音后不再提醒', !kom(['recall', '--verbose'], s).out.includes('距上次 kom reflect'), '');
   }
 }
 
@@ -180,7 +180,7 @@ function G75() {
   assertIncludes('M2 基线：零带归因', st0.out, '归因：search 0 次');
 
   // ---------- M2-a：recall 落账 / 去重 / 只读不写 / 不改指纹 ----------
-  const rc = kom(['recall'], s);
+  const rc = kom(['recall', '--verbose'], s);
   assert('M2 recall 退出码 0', rc.code === 0, rc.out + rc.err);
   assertIncludes('M2 开场引导检索而非翻文件', rc.out, 'kom search <关键词>');
   let pr = presentedRows(s);

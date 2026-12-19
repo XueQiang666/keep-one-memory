@@ -317,7 +317,7 @@ function RC09TriggerAndVisibility() {
     kom(['init'], s);
     write(path.join(MEM(s), 'local', 'reflect', `${DAYS_AGO(8)}.md`), '# 旧快照\n');
     write(path.join(MEM(s), 'log', `${DAYS_AGO(2)}.md`), '# 日志\n\n## 结论 / 踩坑\n\n- 一条别的结论\n');
-    const rc = kom(['recall'], s);
+    const rc = kom(['recall', '--verbose'], s);
     assertIncludes('RC-09 逾期提示带天数', rc.out, '距上次 kom reflect 8 天');
     assertIncludes('RC-09 逾期提示带新增篇数', rc.out, '之后新增 1 篇日志');
   }
@@ -337,7 +337,7 @@ function RC09TriggerAndVisibility() {
     }
     const snapT = new Date(Date.now() - 26 * 3600 * 1000);
     fs.utimesSync(snap, snapT, snapT);
-    const rc = kom(['recall'], s);
+    const rc = kom(['recall', '--verbose'], s);
     assert('RC-09 昨天跑过且无新日志不催', !rc.out.includes('kom reflect'), rc.out);
   }
 
@@ -347,11 +347,11 @@ function RC09TriggerAndVisibility() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     write(path.join(MEM(s), 'log', `${DAYS_AGO(1)}.md`), '# 日志\n\n- 一篇\n');
-    assert('RC-09 日志不足 3 篇不催', !kom(['recall'], s).out.includes('kom reflect'), '');
+    assert('RC-09 日志不足 3 篇不催', !kom(['recall', '--verbose'], s).out.includes('kom reflect'), '');
     for (let i = 2; i <= 3; i++) {
       write(path.join(MEM(s), 'log', `${DAYS_AGO(i)}.md`), `# 日志\n\n- 第 ${i} 篇\n`);
     }
-    assertIncludes('RC-09 够 3 篇才提示从未跑过', kom(['recall'], s).out, '还没跑过 kom reflect（已有 3 篇日志');
+    assertIncludes('RC-09 够 3 篇才提示从未跑过', kom(['recall', '--verbose'], s).out, '还没跑过 kom reflect（已有 3 篇日志');
   }
 
   // ④ 候选落地：文件存在、条数与报告一致、status 读同一数字、共享记忆层一字未动

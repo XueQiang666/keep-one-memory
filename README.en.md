@@ -172,9 +172,9 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `editors register <dir>` / `editors list` | Register editor dirs that hold a skill copy but are not registered (writes global `editors.json` only); `list` shows registry and unregistered dirs |
 | `wire [--rewrite]` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept; `wire` refuses when the script path points to another copy unless `--rewrite` |
 | `forget [--dir <path>] [--dry-run] [--force]` | Unregister from the global registry; data is never deleted |
-| `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only |
+| `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>] [--verbose]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only; folds observation/teaching lines by default, `--verbose` expands |
 | `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (per-host formats; MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
-| `recall` | Read list, git scene, MEMVER fingerprint, pointer self-check; never tidies or edits shared memory |
+| `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default, observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `--fix` whitelisted deployment repair (dry-run by default) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
 | `sync [--json]` | Global-layer sync check (**read-only, writes nothing**): uncommitted / ahead-behind (no fetch), tracked personal layer and host state, `.gitignore` coverage for `local/` and `run/`, cloud conflict copies; exits 1 on blocking findings |

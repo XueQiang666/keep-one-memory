@@ -926,7 +926,7 @@ function G139() {
     }
     write(path.join(MEM(s), 'INDEX.md'), `# 索引\n\n关联层: ${layers.join(' ')}\n`);
     write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 1 }));
-    const r = kom(['boot'], s);
+    const r = kom(['boot', '--verbose'], s);
     assert('RT-1 必读项超预算时显式告警', r.out.includes('无法压到预算内'), r.out.slice(-500));
     assertIncludes('RT-1 告警说明剩余项', r.out, '剩余项：必读文件 / 现场');
     assert('RT-1 无法压缩时仍保留全部关联层入口', (r.out.match(/^RELATED /gm) || []).length === 24, r.out);

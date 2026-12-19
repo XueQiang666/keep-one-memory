@@ -47,7 +47,7 @@ metadata:
 ### 1. 开场回忆（RECALL）
 
 - 跑 `node <skill目录>/scripts/kom.mjs recall`，按清单读必读集；三句话简报：项目是什么 / 上次进展与下一步 / 已加载哪些偏好。
-- `recall` 给 git 现场与 MEMVER；注入按 `INJECT` 字节计量，接力棒超 `budget.batonDigestKB` 摘要注入（焦点 + 下一步前 `budget.nextInjectItems` 条 + 现场），近 1 日志超 `budget.logInjectKB` 只读文末最近 `budget.logTailLines` 行。
+- `recall` 给 git 现场与 MEMVER；注入按 `INJECT` 字节计量，接力棒超 `budget.batonDigestKB` 摘要注入（焦点 + 下一步前 `budget.nextInjectItems` 条 + 现场），近 1 日志超 `budget.logInjectKB` 只读文末最近 `budget.logTailLines` 行；默认折叠观测/教学类行为一行计数，`--verbose` 全量展开。
 - **主动提议**：`doctor` 报读侧未记账或首次在某项目使用，问一次是否装 SessionStart 钩子（`kom hook install`，改编辑器 `settings.json` 并重启；拒绝后不再问）。
 - **写前对账**：`focus` / `log --focus` 只比对本次改写的接力棒分片，其余写命令与显式 `--if-ver` 整层；指纹变了先 `git log -p -- .keep-memory` 回放。
 - **瘦身两档**：`focus` / `log --focus` 顺手转存过期快照与完成态勾行；其余轴只由显式 `kom tidy` 执行（只搬不删，归档不进开场加载）。

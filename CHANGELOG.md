@@ -37,6 +37,10 @@
 
 ### 变更
 
+- **开场输出分层（UG-13）**：`kom recall`（`kom boot` 同源）缺省只输出数据层（全局偏好路径、导航文件、接力棒或摘要、近 1 日志、七日摘要、现场、指纹、注入量）与行动层（指针死链、内联偏好过期、写保护 / 并行 / 分支提示、未收尾点名、批次半状态、现场纪律）；观测 / 教学类行（反思摘要与提醒、LESSON 分母说明、检索与收尾教学行、关联层 RELATED 与越界声明、跨工作区在场、规模画像）折叠成一行 `# 观测/教学类 N 行已折叠（--verbose 展开）`。新增 `recall --verbose` / `boot --verbose` 全量展开，展开输出与分层前逐字一致；焦点、当前日志有效尾部与代码围栏不截断，注入预算压缩顺序与不变量不变。
+  - `scripts/lib/recall.mjs` 在渲染输出上标记观测/教学类行，`cmdRecall` 按 `--verbose` 决定展开或折叠计数；`scripts/lib/args.mjs` 为 `recall` / `boot` 注册 `--verbose`，`scripts/kom.mjs` 把解析参数交给 `cmdRecall`，`scripts/lib/boot.mjs` 透传开关；`references/recall-protocol.md`、`references/command-reference.md`、`scripts/lib/usage.mjs`、`SKILL.md` / `SKILL.en.md`（各 ≤8KB）与 `README.md` / `README.en.md` 同步口径；按仓库版本规则记入 `[未发布]`，不升版本。
+  - 既有自测中检查观测 / 教学类行的 `recall` 断言改为 `--verbose`（原 `RT-1` 超预算保留关联层用例同改 `boot --verbose`）；新增组 236（`scripts/selftests/groups-bi.mjs`）覆盖默认折叠与行动层可见、`--verbose` 展开与计数一致、boot 同源、焦点保留与开关适用性。
+  - 验证：`npm run check` 169/169；定向组 236 32/0；全量 `npm test` 4755/0（168.5 s，6 worker）；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **状态输出分层（UG-08）**：`kom status` 缺省只输出 ≤10 行健康摘要——全局与项目两层位置 / 文件齐备 / MEMVER、接力棒体积与「下一步」拆分（`下一步：真待办 N / 历史快照 M`）、最近日志，再按优先级取前几条待处理项（最多补到 10 行）并附 `完整仪表：kom status --metrics`；`--metrics` 输出原有全部仪表行（开场注入量、复用信号四层、观测健康、会话收尾率、eval、别名覆盖、规模观测等，逐行口径不变），`--cross` 仍输出全量并附跨项目段；退出码契约不变，`doctor` 不受影响。
   - `scripts/lib/memory-stats.mjs` 的 `loopsStats` 增出 `nextReal` / `nextSnapshots`（复用 `markdown.mjs` 的 `isSnapshotLine` 单点）；`scripts/lib/args.mjs` 为 `status` 注册 `--metrics`；`scripts/lib/recall.mjs` 保留 `renderStatus` 全量渲染并在命令层按开关分流，摘要解析复用同一份渲染文本，避免两套统计口径。
   - 同步 `references/command-reference.md`、`scripts/lib/usage.mjs` 帮助、`SKILL.md` / `SKILL.en.md`（各 ≤8KB）；既有自测里断言原仪表行的 `status` 调用改为 `status --metrics`，新增组 231（`scripts/selftests/groups-bd.mjs`）覆盖 ≤10 行、真待办/快照拆分、`--metrics` 全部仪表与口径、退出码一致与 `doctor` 不受影响。

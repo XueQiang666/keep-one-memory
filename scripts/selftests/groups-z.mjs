@@ -710,7 +710,7 @@ function G157() {
     write(path.join(legal, 'open-loops.md'), '# 合法关联层 LEGAL_RELATED_TOKEN\n');
     const index = path.join(MEM(s), 'INDEX.md');
     write(index, `${read(index)}\n关联层: ${outside}\n关联层: ../outside-memory\n关联层: linked-memory\n关联层: legal-memory\n关联层: legal-memory\n关联层: missing-memory\n`);
-    const r = kom(['recall'], s, { env: { KOM_READ_ONLY: '1' } });
+    const r = kom(['recall', '--verbose'], s, { env: { KOM_READ_ONLY: '1' } });
     assert('R5-06 绝对关联层被忽略', r.out.includes('关联层声明越界已忽略') && !r.out.includes(`RELATED ${outside}`), r.out);
     assert('R5-06 父目录关联层被忽略', r.out.includes('越出项目根'), r.out);
     const relatedPaths = dataEnvelopes(r.out).map(row => row?.text);

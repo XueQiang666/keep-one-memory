@@ -209,8 +209,33 @@ function batchHalfState(proj) {
   return `批次半状态：卡 ${gap.id} 已在途，但焦点还停在「${gap.prev} ✅ → 下一步 ${gap.id}」——start 的卡态已落盘、水位没跟上；跑 kom batch start ${gap.id} 幂等补水位`;
 }
 
+// 观测 / 教学类行的折叠标记：默认输出只保留数据层与行动层，这些行折叠为一行计数；
+// --verbose 原样展开（与折叠前的全量输出逐字一致）。标记只在本模块内部流转，写 stdout 前剥离。
+const FOLD_MARK = String.fromCharCode(0xE000) + 'KOMFOLD' + String.fromCharCode(0xE000);
+const NL = String.fromCharCode(10);
+const foldLog = (line) => console.log(`${FOLD_MARK}${line}`);
+
+function foldObservational(raw, verbose) {
+  const lines = String(raw || '').split(NL);
+  if (verbose) return lines.map(l => (l.startsWith(FOLD_MARK) ? l.slice(FOLD_MARK.length) : l)).join(NL);
+  let count = 0;
+  let at = -1;
+  const out = [];
+  for (const line of lines) {
+    if (line.startsWith(FOLD_MARK)) {
+      count++;
+      if (at === -1) at = out.length;
+      continue;
+    }
+    out.push(line);
+  }
+  if (count) out.splice(at, 0, `# 观测/教学类 ${count} 行已折叠（--verbose 展开）`);
+  return out.join(NL);
+}
+
 export function cmdRecall(opts = {}) {
   const proj = findProject(opts.cwd || CWD);
+  const verbose = !!(opts.verbose || opts.flags?.verbose);
   const ro = readOnlyMode();
   const par = proj ? parallelSessionSuspected(proj) : null;
   const captured = captureStdout(() => {
@@ -231,7 +256,8 @@ export function cmdRecall(opts = {}) {
       opts.boot ? { session: opts.session, entry: opts.entry } : {});
     return meta;
   });
-  const fitted = proj ? fitInjectionBudget(captured.text, proj) : { text: captured.text, report: null };
+  const layered = foldObservational(captured.text, verbose);
+  const fitted = proj ? fitInjectionBudget(layered, proj) : { text: layered, report: null };
   process.stdout.write(fitted.text);
   return fitted.report;
 }
@@ -414,9 +440,9 @@ function renderRecall(opts) {
     if (scanned) {
       if (lessonTotal) {
         const injected = weekRows.filter(r => r.startsWith('LESSON ')).length;
-        console.log(`# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${lessonTotal - injected} 条未注入，全文按需读原文）`);
+        foldLog(`# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${lessonTotal - injected} 条未注入，全文按需读原文）`);
       } else {
-        console.log(`# LESSON 0 条：近 7 天 ${scanned} 篇日志，结论段空 ${emptyLesson} 篇——结论/踩坑是下一场唯一的过程信号；补写用 kom log "<结论>" --note`);
+        foldLog(`# LESSON 0 条：近 7 天 ${scanned} 篇日志，结论段空 ${emptyLesson} 篇——结论/踩坑是下一场唯一的过程信号；补写用 kom log "<结论>" --note`);
       }
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
@@ -433,22 +459,22 @@ function renderRecall(opts) {
       console.log(`# 「下一步」${ns.next} 条超开场上限 ${nextCap} 条：开场只按文件顺序处理前 ${nextCap} 条，其余留待收尾用 kom tidy 收口`);
     }
     for (const problem of relatedLayerProblems(proj)) {
-      console.log(`# 关联层声明越界已忽略：${memoryData(problem.raw)}（${problem.reason}）`);
+      foldLog(`# 关联层声明越界已忽略：${memoryData(problem.raw)}（${problem.reason}）`);
     }
     for (const d of relatedLayers(proj)) {
       const lp = path.join(d, 'open-loops.md');
-      if (exists(lp)) console.log(`RELATED ${memoryData(lp)}`);
+      if (exists(lp)) foldLog(`RELATED ${memoryData(lp)}`);
     }
     // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次。
     // 先给「上次跑成什么样」（M0-c），再按新信号决定要不要催（M0-d）——只看日期会催空跑。
     const rsLine = formatReflectSummary(reflectLastSummary(proj));
-    if (rsLine) console.log(`# ${memoryData(rsLine)}`);
+    if (rsLine) foldLog(`# ${memoryData(rsLine)}`);
     const rr = reflectReminder(proj);
-    if (rr) console.log(`# ${memoryData(rr)}`);
+    if (rr) foldLog(`# ${memoryData(rr)}`);
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
     // boot 压缩：指针块每场常驻注入，已详述 search / log 的用法与参数，hook 载荷不必再教一遍。
-    if (opts.boot) console.log('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');
-    else console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
+    if (opts.boot) foldLog('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');
+    else foldLog('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
     // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
     // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
@@ -503,8 +529,8 @@ function renderRecall(opts) {
       }
       for (const e of crossWorktreeActivity(proj)) {
         const mins = Math.max(1, Math.round((Date.now() - e.ts) / 60000));
-        console.log(`# 跨工作区在场：${memoryData(`${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`)}`);
-        console.log('# 另一个工作区的会话与这条记忆轨互不可见：动手前先与用户确认分工，勿抢焦点、勿重做同一段工作');
+        foldLog(`# 跨工作区在场：${memoryData(`${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`)}`);
+        foldLog('# 另一个工作区的会话与这条记忆轨互不可见：动手前先与用户确认分工，勿抢焦点、勿重做同一段工作');
       }
     }
     if (par) {
@@ -521,7 +547,7 @@ function renderRecall(opts) {
     if (half) console.log(`# ${memoryData(half)}`);
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     // boot 模式这句已并进上面的压缩行（指针块常驻也有完整版），不重复占 hook 载荷。
-    if (!opts.boot) console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
+    if (!opts.boot) foldLog('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }
   return { shown, globalB, weekRows, weekDays };
 }

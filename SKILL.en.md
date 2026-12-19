@@ -47,7 +47,7 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 ### 1. Recall (RECALL)
 
 - Run `node <skill-dir>/scripts/kom.mjs recall`, read the must-read set, then brief in three sentences: what the project is / last progress and next step / loaded preferences.
-- `recall` prints the git scene and MEMVER; injection is measured in `INJECT` bytes; baton over `budget.batonDigestKB` is injected as a summary (focus + first `budget.nextInjectItems` next steps + scene), and the latest log over `budget.logInjectKB` yields only its last `budget.logTailLines` lines.
+- `recall` prints git scene, MEMVER, `INJECT` bytes; baton over `budget.batonDigestKB` summarizes (focus + first `budget.nextInjectItems` next steps + scene); latest log over `budget.logInjectKB` gives `budget.logTailLines` lines; folds observation/teaching lines by default, `--verbose` expands.
 - **Offer proactively**: when `doctor` reports no read-side record or on first use in a project, ask once about installing the SessionStart hook (`kom hook install`, edits editor `settings.json` and needs restart; do not ask again after a decline).
 - **Write-before check**: `focus` / `log --focus` compare only the baton slice this write touches; other writes and explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.
 - **Two-tier tidy**: `focus` / `log --focus` rotate expired snapshots and done lines in the same write; other axes run only on explicit `kom tidy` (move, never delete; archives stay out of startup injection).

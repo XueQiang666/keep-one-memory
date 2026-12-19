@@ -157,9 +157,9 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `editors register <目录>` / `editors list` | 登记装了技能副本但没登记的编辑器目录（只写全局 `editors.json`，不移动任何文件）；`list` 列登记册与未登记目录 |
 | `wire [--rewrite]` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据；指针块脚本路径指向别的副本时 `wire` 报错不改写，`--rewrite` 才改 |
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
-| `boot [--format=plain\|json] [--cwd <目录>] [--entry <宿主入口>]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属 |
+| `boot [--format=plain\|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属；默认同样折叠观测/教学类行，`--verbose` 全量展开 |
 | `hook install\|status\|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
-| `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；不执行瘦身、不改共享记忆 |
+| `recall [--verbose]` | 开场清单、git 现场、MEMVER 指纹、指针自检；默认只输出数据层与行动层，观测/教学类行折叠为一行计数（`--verbose` 全量展开）；不执行瘦身、不改共享记忆 |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生；`--fix` 按白名单修复部署（默认只预演）；`--fix-credentials` 脱敏存量 remote 凭据并提示轮换 token（只读模式拒收） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |
 | `sync [--json]` | 全局层同步体检（**只读，不写任何文件**）：git 未提交 / 领先落后（不 fetch）、个人层与本机状态是否已入库、`.gitignore` 是否覆盖 `local/` 与 `run/`、云盘冲突副本；有阻断项退出 1，未提交 / 未推 / 缺 ignore 只提示 |

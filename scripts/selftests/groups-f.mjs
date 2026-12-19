@@ -485,11 +485,11 @@ function G60() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    assert('R3 从未跑过且无日志不催', !kom(['recall'], s).out.includes('kom reflect'), '');
+    assert('R3 从未跑过且无日志不催', !kom(['recall', '--verbose'], s).out.includes('kom reflect'), '');
     for (let i = 3; i >= 1; i--) {
       write(path.join(MEM(s), 'log', `${DAYS_AGO(i)}.md`), `# ${DAYS_AGO(i)}\n\n## 结论 / 踩坑\n\n- 第 ${i} 篇的结论\n`);
     }
-    const firstRun = kom(['recall'], s);
+    const firstRun = kom(['recall', '--verbose'], s);
     assertIncludes('R3 从未跑过时提示', firstRun.out, '还没跑过 kom reflect');
     assertIncludes('R3 从未跑过时带日志篇数', firstRun.out, '已有 3 篇日志');
 
@@ -499,15 +499,15 @@ function G60() {
     const oldT = new Date(Date.now() - 30 * 86400000);
     fs.utimesSync(path.join(MEM(s), 'local', 'reflect', `${DAYS_AGO(30)}.md`), oldT, oldT);
     write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n- 2026-11-15 · 反思之后新增的决策条目\n');
-    assertIncludes('R3 超期且有新信号时提示', kom(['recall'], s).out, '距上次 kom reflect 30 天');
+    assertIncludes('R3 超期且有新信号时提示', kom(['recall', '--verbose'], s).out, '距上次 kom reflect 30 天');
 
     write(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`), '# 新快照\n');
-    assert('R3 刚跑过不提示', !kom(['recall'], s).out.includes('距上次 kom reflect'), '');
+    assert('R3 刚跑过不提示', !kom(['recall', '--verbose'], s).out.includes('距上次 kom reflect'), '');
 
     // 消音后即便超期也不再提示
     fs.rmSync(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`), { force: true });
     assert('R3 消音退出码 0', kom(['reflect', '--stale-ok'], s).code === 0);
-    assert('R3 消音后不再提示', !kom(['recall'], s).out.includes('距上次 kom reflect'), '');
+    assert('R3 消音后不再提示', !kom(['recall', '--verbose'], s).out.includes('距上次 kom reflect'), '');
     assert('R3 消音不写记忆层快照', !fs.existsSync(path.join(MEM(s), 'local', 'reflect', `${TODAY}.md`)));
   }
 

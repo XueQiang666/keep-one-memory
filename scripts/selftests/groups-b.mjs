@@ -1013,8 +1013,8 @@ function G27() {
     const bullets = projectBlock.split(/\r?\n/).filter(l => l.startsWith('- '));
     assert('项目块恰好 3 行（入口 / 约定 / 收尾）', bullets.length === 3, projectBlock);
     assert('项目块不再重复通用检索说明', !projectBlock.includes('查具体条目先检索') && !projectBlock.includes('脚本路径见本机全局指令文件'), projectBlock);
-    assertIncludes('recall 末尾提示收尾要写', kom(['recall'], s).out, '收尾要写');
-    assertIncludes('recall 提示 log/focus 命令', kom(['recall'], s).out, 'kom log "<摘要>" --focus');
+    assertIncludes('recall 末尾提示收尾要写', kom(['recall', '--verbose'], s).out, '收尾要写');
+    assertIncludes('recall 提示 log/focus 命令', kom(['recall', '--verbose'], s).out, 'kom log "<摘要>" --focus');
   }
 
   // ---------- 审计修复批：参数白名单 / focus 不蒸发内容 / MEMVER 排除 local/ / gitignore 创建 / harvest 脱敏 / drift 标签 / 文档锚定 ----------

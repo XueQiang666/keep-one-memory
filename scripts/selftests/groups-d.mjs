@@ -473,7 +473,7 @@ function G38() {
     const r1 = kom(['search', 'RELKW'], s);
     assertIncludes('关联层进检索范围', r1.out, 'RELKW 书侧棒上的焦点');
     assertIncludes('关联层标签可辨认', r1.out, '关联层[book]');
-    const r2 = kom(['recall'], s);
+    const r2 = kom(['recall', '--verbose'], s);
     assertIncludes('recall 列出关联层接力棒', r2.out, 'RELATED');
     assertIncludes('RELATED 指向书侧', r2.out, 'book');
     idx += '\n- 关联层: ../no-such-layer\n';
