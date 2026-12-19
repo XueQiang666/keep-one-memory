@@ -8,6 +8,12 @@
 
 ### 新增
 
+- **体检重复发现与 ZCode 去重（UG-11）**：ZCode 登记为原生读通用技能根（`skillsViaAgents`），`install --link` 不再往 `~/.zcode/skills` 建链接，技能只落 `~/.agents/skills`；非原生宿主行为不变。
+  - `scripts/lib/deploy-inspect.mjs` 新增 `redundantHostSkillLinks()` 单点：原生读通用根宿主的宿主根链接与通用根解析到同一本体即判冗余；`doctor` 报「冗余技能链接」并给修复命令 `kom install --repair --yes`。
+  - `install --repair` / `doctor --fix` 计划加入 `prune` 动作：预演只报告「将移除冗余链接」，`--yes` 后仅拆链接、通用根本体不动，走既有确认门不自动删。
+  - 更新既有组 203（未接入点改用非原生宿主 `.qoder`）；新增组 234（`scripts/selftests/groups-bg.mjs`）覆盖 ZCode 无宿主根链接、Claude 行为不变、doctor 报冗余与 repair 预演/确认门；同步 `references/host-support.md`（ZCode 节）与 `references/command-reference.md`。
+  - 真机 ZCode 新会话技能列表只出现一条待用户点头验收；沙箱断言与全量自测已覆盖。
+  - 验证：`npm run check` 167/167；定向组 203 / 234 共 33/0；全量 `npm test` 4705/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **安装防降级（UG-10）**：自举（`npx` 引导器 `scripts/cli.mjs` / `kom setup` 写稳定落点）与安装（`install --link` 的拷贝型宿主）覆盖目标前比较双方版本（`SKILL.md` frontmatter `metadata.version` 优先，回退 `package.json`）：目标版本高于当前来源时拒绝覆盖、退出码非 0 并点名两边版本，目标逐字节不变；显式 `--force` 才继续回退。目标为低版本或同版本照常覆盖，行为不变。
   - `scripts/lib/deliverable.mjs` 新增 `skillVersionOf` / `parseSemver` / `compareSemver`，`copyDeliverablesAtomically` 在所有权检查后加防降级守卫；`setup` / `install --link` / `cli.mjs` 透传 `--force`，构建、控制台应用与部署修复（已带确认门）保持原覆盖行为不受影响。
   - `doctor` 从开发仓入口运行时比对稳定副本与当前入口版本，稳定副本落后即列为问题并指明两边版本（同版本或更高不报）。

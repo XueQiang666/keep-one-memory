@@ -53,8 +53,8 @@ function G203() {
   // ③ copy 型宿主（华为码道）：走重拷，不建 junction
   const pCodearts = installPoint(s.tools, '.codearts');
   staleCopy(pCodearts, 'codearts-stale');
-  // ④ 尚未接入：应建链接
-  const pZcode = installPoint(s.tools, '.zcode');
+  // ④ 尚未接入：应建链接（用非原生读通用根的宿主；ZCode 已登记为原生读通用根）
+  const pZcode = installPoint(s.tools, '.qoder');
   // ⑤ 未登记目录里的技能副本：只报告不动盘
   const pJoy = installPoint(s.tools, '.joycode');
   staleCopy(pJoy, 'joycode');

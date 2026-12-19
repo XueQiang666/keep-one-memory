@@ -22,7 +22,7 @@ import {
   realOrResolve, nowStamp, userError, warn,
 } from './base.mjs';
 import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
-import { discoverUnregisteredEditors, skillMode, skillSourceInfo, skillTargets } from './deploy-inspect.mjs';
+import { discoverUnregisteredEditors, redundantHostSkillLinks, skillMode, skillSourceInfo, skillTargets } from './deploy-inspect.mjs';
 import { samePath } from './project.mjs';
 import { loadEditorEntries, wireGlobal } from './wire.mjs';
 
@@ -131,6 +131,13 @@ export function planRepair(args = {}) {
     const verdict = analyzePoint(point.path, point.mode, target, force);
     items.push({ ...point, ...verdict });
   }
+  for (const dup of redundantHostSkillLinks()) {
+    items.push({
+      name: dup.name, mode: 'link', path: dup.path, registered: true, kind: 'prune',
+      reason: '宿主根链接与通用根指向同一本体（冗余，仅移除链接，本体不动）',
+      linkTarget: dup.real,
+    });
+  }
   const unregistered = unregisteredPoints();
   return {
     target,
@@ -180,6 +187,11 @@ function applyLink(target, point) {
 // 执行一个动作。返回 { ok, detail }。
 function applyOne(item, target, stamp, record) {
   try {
+    if (item.kind === 'prune') {
+      removeLinkAt(item.path);
+      record.push({ path: item.path, kind: 'prune', linkTarget: item.linkTarget || null });
+      return { ok: true, detail: '已移除冗余链接（本体未动）' };
+    }
     if (item.kind === 'link' || item.kind === 'relink') {
       if (item.kind === 'relink') removeLinkAt(item.path);
       applyLink(target.real, item.path);
@@ -230,7 +242,7 @@ export function applyRepair(plan) {
 // ---------- 命令层 ----------
 
 const KIND_LABEL = {
-  link: '建链接', copy: '拷贝', relink: '改链接', recopy: '重拷', 'unlink-copy': '改为拷贝',
+  link: '建链接', copy: '拷贝', relink: '改链接', recopy: '重拷', 'unlink-copy': '改为拷贝', prune: '移除冗余链接',
 };
 
 export function cmdInstallRepair(args = {}, opts = {}) {

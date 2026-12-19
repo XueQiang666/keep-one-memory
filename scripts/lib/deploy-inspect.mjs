@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, editorDirs, editorInstalled, editorSkillTargets, exists, realOrNull, realOrResolve } from './base.mjs';
+import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, editorDirs, editorInstalled, editorSkillTargets, exists, legacySkillTargets, realOrNull, realOrResolve } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir } from './build-skill.mjs';
 import { samePath } from './project.mjs';
@@ -119,6 +119,26 @@ export function inspectSkillInstall(e, installed = true) {
     return { tone: 'warn', label: '部分待链接', detail: `${states.filter(x => x.tone === 'ok').length}/${states.length} 个账号已接入`, path: states.find(x => x.tone !== 'ok').path };
   }
   return states.find(state => state.tone === 'bad') || states[0];
+}
+
+// 冗余链接：原生读通用根的宿主，其旧技能根链接与通用根解析到同一本体时，同一技能会被
+// 两个入口各扫一次（ZCode 实测技能列表出现两条）。doctor 只报告，repair 在确认后才移除。
+export function redundantHostSkillLinks() {
+  const out = [];
+  const generic = agentsSkillTarget();
+  const genericReal = realOrNull(generic);
+  if (!genericReal) return out;
+  for (const e of EDITOR_REGISTRY) {
+    if (!e.skillsViaAgents || e.canonical || !e.skillSub || !editorInstalled(e)) continue;
+    for (const p of legacySkillTargets(e)) {
+      let lst = null;
+      try { lst = fs.lstatSync(p); } catch { continue; }
+      if (!lst.isSymbolicLink()) continue;
+      const real = realOrNull(p);
+      if (real && samePath(real, genericReal)) out.push({ name: e.name, entry: e, path: p, real, generic });
+    }
+  }
+  return out;
 }
 
 // 部署行：一次调用返回所有已登记宿主的 live 状态，供 doctor 渲染、improve 取证、

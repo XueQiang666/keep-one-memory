@@ -24,7 +24,7 @@ import { scanGlobalEntries } from './prefs.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 import { compareSemver, dirManifest, skillVersionOf } from './deliverable.mjs';
 import { distState, skillSourceDir } from './build-skill.mjs';
-import { deployFix, discoverUnregisteredEditors, inspectDeploymentRows, inspectSkillPath } from './deploy-inspect.mjs';
+import { deployFix, discoverUnregisteredEditors, inspectDeploymentRows, inspectSkillPath, redundantHostSkillLinks } from './deploy-inspect.mjs';
 import { cmdInstallRepair } from './repair.mjs';
 import { createReport, runSections } from './report.mjs';
 
@@ -227,6 +227,11 @@ function deploymentSection(r) {
     }
   }
 
+  // 宿主原生读通用根时，宿主自己的技能根链接与通用根指向同一本体 = 冗余（同一技能会被扫两次）。
+  // 只报告并给修复命令；不自动删，确认门在 kom install --repair --yes。
+  for (const it of redundantHostSkillLinks()) {
+    r.bad(`${it.name}：冗余技能链接——宿主根链接与通用根指向同一本体：${it.path} → ${it.real}；修复：kom install --repair --yes（默认只预演，确认后才移除链接，本体不动）`);
+  }
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
   for (const e of EDITOR_REGISTRY) {
     if (e.file || !e.skillSub) continue;
