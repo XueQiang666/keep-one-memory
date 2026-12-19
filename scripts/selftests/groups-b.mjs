@@ -285,21 +285,21 @@ function G16() {
     const prof = path.join(s.home, 'profile.md');
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(20)} · Windows 10 x64 · 出处：init\n`);
 
-    const rs = kom(['status'], s);
+    const rs = kom(['status', '--metrics'], s);
     assert('status 停滞提醒 20 天触发', rs.out.includes('未进新条目') && rs.out.includes('20 天'), rs.out);
     assertIncludes('recall 停滞提醒带 kom pref 指引', kom(['recall'], s).out, 'kom pref');
 
     const future = new Date(Date.now() + 3600e3);
     fs.utimesSync(prof, future, future);
-    assert('status 停滞提醒看内容日期不看 mtime', kom(['status'], s).out.includes('未进新条目'));
+    assert('status 停滞提醒看内容日期不看 mtime', kom(['status', '--metrics'], s).out.includes('未进新条目'));
 
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(14)} · 边界十四天 · 出处：init\n`);
-    assert('status 14 天整不提醒（阈值 >14）', !kom(['status'], s).out.includes('未进新条目'));
+    assert('status 14 天整不提醒（阈值 >14）', !kom(['status', '--metrics'], s).out.includes('未进新条目'));
     write(prof, `# 用户画像\n\n## 环境\n\n- ${DAYS_AGO(15)} · 边界十五天 · 出处：init\n`);
-    assert('status 15 天提醒', kom(['status'], s).out.includes('未进新条目'));
+    assert('status 15 天提醒', kom(['status', '--metrics'], s).out.includes('未进新条目'));
 
     approvedPref(['pref', '今日新条目验证自灭', '--sec', '环境'], s);
-    assert('pref 写入后停滞提醒自灭', !kom(['status'], s).out.includes('未进新条目'));
+    assert('pref 写入后停滞提醒自灭', !kom(['status', '--metrics'], s).out.includes('未进新条目'));
     // 断言的锚点从「全局偏好层」改为告警短语「未进新条目」：RC-01 让模板态也打一行
     // 「全局偏好层 0 条（模板态）」，同一个名词现在既出现在状态陈述里也出现在停滞铃里，
     // 继续拿名词当「铃响了」的代理会把状态行误判成告警（0.0.122 前这里没有状态行，所以够用）。
@@ -309,14 +309,14 @@ function G16() {
     kom(['init', '--global'], s2);
     kom(['init'], s2);
     write(path.join(s2.home, 'profile.md'), '# 用户画像\n\n## 环境\n\n<!-- 例：占位 -->\n');
-    assert('模板态无日期条目不误报停滞', !kom(['status'], s2).out.includes('未进新条目'));
-    assert('模板态显式报 0 条（模板态）', kom(['status'], s2).out.includes('全局偏好层 0 条（模板态）'));
+    assert('模板态无日期条目不误报停滞', !kom(['status', '--metrics'], s2).out.includes('未进新条目'));
+    assert('模板态显式报 0 条（模板态）', kom(['status', '--metrics'], s2).out.includes('全局偏好层 0 条（模板态）'));
 
     // RC-01 回归：模板占位行（`- <日期> · …`）有真实内容但没有 ISO 日期——
     // 0.0.122 的 templates/global/profile.md 原样落盘就是这样，结果条目不算、铃永不响、且无人知道。
     // 三处输出都要点名并指向同一条可执行命令，修完要幂等。
     write(path.join(s2.home, 'profile.md'), '# 用户画像\n\n## 环境\n\n- <日期> · 语言：中文。出处：init\n');
-    const phStatus = kom(['status'], s2).out;
+    const phStatus = kom(['status', '--metrics'], s2).out;
     assert('占位行不计入条目也不再静默', phStatus.includes('0 条真条目') && phStatus.includes('kom pref --fix-dates'), phStatus);
     assert('占位行让 doctor 给出可行动告警', kom(['doctor'], s2).out.includes('kom pref --fix-dates'));
     assert('占位行让 recall 点名', kom(['recall'], s2).out.includes('模板占位'));
@@ -336,7 +336,7 @@ function G16() {
     write(path.join(MEM(s), 'glossary.md'), '# 术语\n\n| 名 | 义 |\n|---|---|\n| X | 标 [待提升] 的行 |\n');
     write(path.join(MEM(s), 'open-loops.md'),
       (read(path.join(MEM(s), 'open-loops.md')) || '') + '\n- [ ] 焦点里的待提升不该进队列 [待提升]\n');
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 列出提升队列计数', r.out, '提升队列 3 条');
     assert('status 队列含 conventions 行', /conventions\.md:\d+ .*待提升/.test(r.out), r.out);
     assert('status 队列含 decisions 行', /decisions\.md:\d+ /.test(r.out), r.out);
@@ -353,7 +353,7 @@ function G16() {
     let md = '# 约定\n';
     for (let i = 1; i <= 6; i++) md += `\n- 2026-09-0${i} · 待提升条目${i} [待提升]\n`;
     write(path.join(MEM(s), 'conventions.md'), md);
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assert('status 队列只展示 5 行', (r.out.match(/conventions\.md:\d+/g) || []).length === 5, r.out);
     assertIncludes('status 队列超 5 条折叠并计数', r.out, '其余 1 条');
   }

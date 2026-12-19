@@ -564,7 +564,8 @@ function aliasCoverage(md, { adr = false, exp = false } = {}) {
   return { total: units.length, withAlias };
 }
 
-export function cmdStatus(args = {}) {
+// 状态分层（UG-08）：缺省只输出十行内健康摘要；--metrics（或 --cross）保持原有全量仪表口径。
+function renderStatus(args = {}) {
   console.log('keep-one-memory 状态');
   // CR-019：分节之间原先靠「就地往同一个 ctx 上挂字段」传值（statusGlobal 挂 today、
   // statusProject 挂 mv/terms/...），谁给谁供数只能靠读函数体反推，改顺序就静默拿到
@@ -577,10 +578,96 @@ export function cmdStatus(args = {}) {
   if (!proj) {
     warn('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
     process.exitCode = exists(GLOBAL_HOME) ? 0 : 1;
-    return;
+    return null;
   }
   ctx.proj = proj;
   runSections([statusProject, statusSignals, statusQueues], ctx);
+  return proj;
+}
+
+// 摘要告警优先级：越靠前越先在缺省输出里露面（完整清单始终在 --metrics）
+const STATUS_WARN_PRIORITY = [
+  /文件缺失|冲突/,
+  /批次|待认领|自称/,
+  /收尾提醒/,
+  /待确认/,
+  /全局记忆未初始化|全局偏好层|未进新条目/,
+  /漂移/,
+  /提升队列/,
+  /harvest|候选区/,
+  /决策库|决策有/,
+  /冷记忆/,
+  /实际注入载荷超软预算/,
+];
+function statusWarnRank(msg) {
+  const i = STATUS_WARN_PRIORITY.findIndex(re => re.test(msg));
+  return i === -1 ? STATUS_WARN_PRIORITY.length : i;
+}
+
+function statusSummary(capturedText, proj) {
+  const lines = String(capturedText || '').replace(/\r?\n$/, '').split(/\r?\n/);
+  const strip = (l) => l.replace(/^(?:✓ |! |  )/, '');
+  const infoLine = (re) => lines.find(l => l.startsWith('  ') && re.test(strip(l)));
+  const out = ['keep-one-memory 状态'];
+
+  const globalDir = infoLine(/^全局目录：/);
+  const globalOk = lines.find(l => l.startsWith('✓ 全局记忆就位'));
+  const globalInitWarn = lines.find(l => l.startsWith('! 全局记忆未初始化'));
+  if (globalDir || globalOk || globalInitWarn) {
+    const parts = [];
+    if (globalDir) parts.push(strip(globalDir));
+    if (globalOk) parts.push(strip(globalOk));
+    else if (globalInitWarn) parts.push(strip(globalInitWarn));
+    out.push(`  ${parts.join(' · ')}`);
+  }
+
+  const projDir = infoLine(/^项目记忆：/);
+  const projOk = lines.find(l => l.startsWith('✓ 项目文件齐全'));
+  const projMissing = lines.find(l => l.startsWith('! 文件缺失：'));
+  const memver = infoLine(/^MEMVER /);
+  if (projDir || projOk || projMissing) {
+    const parts = [];
+    if (projDir) parts.push(strip(projDir));
+    if (projOk) parts.push(strip(projOk));
+    else if (projMissing) parts.push(strip(projMissing));
+    if (memver) parts.push(strip(memver));
+    out.push(`  ${parts.join(' · ')}`);
+  }
+
+  if (proj) {
+    const st = loopsStats(proj);
+    if (st) {
+      out.push(`  接力棒 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（下一步：真待办 ${st.nextReal} / 历史快照 ${st.nextSnapshots}）`);
+    } else {
+      out.push('  接力棒：缺失 · 下一步：真待办 0 / 历史快照 0');
+    }
+    const recent = infoLine(/^最近日志：/);
+    out.push(`  ${recent ? strip(recent) : '最近日志：无'}`);
+  }
+
+  for (const l of lines) {
+    if (!l.startsWith('✓ ') || l.startsWith('✓ 全局记忆就位') || l.startsWith('✓ 项目文件齐全')) continue;
+    out.push(`  ${strip(l)}`);
+  }
+
+  const skip = new Set([globalInitWarn, projMissing].filter(Boolean));
+  const warns = lines
+    .filter(l => l.startsWith('! ') && !skip.has(l))
+    .map((l, i) => ({ msg: strip(l), i, rank: statusWarnRank(strip(l)) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const room = Math.max(0, 10 - out.length - 1);
+  for (const w of warns.slice(0, Math.min(4, room))) out.push(`! ${w.msg}`);
+  out.push('  完整仪表：kom status --metrics');
+  return out;
+}
+
+export function cmdStatus(args = {}) {
+  const cap = captureStdout(() => renderStatus(args));
+  if (args.flags?.metrics || args.flags?.cross) {
+    process.stdout.write(cap.text);
+    return;
+  }
+  process.stdout.write(`${statusSummary(cap.text, cap.value).join('\n')}\n`);
 }
 
 function statusGlobal(ctx) {

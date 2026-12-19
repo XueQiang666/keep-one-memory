@@ -147,7 +147,7 @@ function G129() {
     const wf = (() => { try { return JSON.parse(read(path.join(MEM(s), '.kom-writer.json')) || '{}'); } catch { return {}; } })();
     assert('G1 batch new 登记写者 kind=memory / cmd=batch',
       wf.kind === 'memory' && wf.cmd === 'batch', JSON.stringify(wf));
-    assertIncludes('G1 非 git 项目 status 报断链', kom(['status'], s).out, '收尾提醒');
+    assertIncludes('G1 非 git 项目 status 报断链', kom(['status', '--metrics'], s).out, '收尾提醒');
   }
 
   // ---------- ② add/residue 同契约：删掉登记再跑，文件必须被重新写出来 ----------
@@ -188,7 +188,7 @@ function G130() {
     + `- ${DAYS_AGO(40)} · 旧结论待复核 [待验证]\n`
     + `- ${DAYS_AGO(10)} · 已过期 → 见 2099-12-31 条\n`
     + `- ${DAYS_AGO(7)} · 已过期 → 见 ${DAYS_AGO(7)} 条（自指日期）\n`);
-  const r = kom(['status'], s);
+  const r = kom(['status', '--metrics'], s);
   assert('B79 status 退出码 0', r.code === 0, r.out + r.err);
   const lines = r.out.split(/\r?\n/).filter(l => l.trimStart().startsWith('toolchain.md:') && l.includes('→ 见'));
   assert('B79 指向不存在日期的悬空指针被报', lines.some(l => l.includes('2099-12-31')), lines.join(' | '));
@@ -633,7 +633,7 @@ function G137() {
     const rec = rs.find(x => x.session === 'sess-never-booted');
     assert('RT-2 缺本场开场仍落一条记录', !!rec, r.out + r.err + JSON.stringify(rs));
     assert('RT-2 缺本场开场记 sessionStart=null', rec && rec.sessionStart === null, JSON.stringify(rec));
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-2 status 把缺开场单列为未知', st.out, '未知');
   }
 
@@ -644,7 +644,7 @@ function G137() {
     write(path.join(MEM(s), 'log', `${TODAY}.md`), '# 日志\n');
     touch(s, 'flushed');
     hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-ok' });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-2 单会话写日志判已收尾', st.out, '已收尾 1');
     assert('RT-2 单会话无未知', !/未知 [1-9]/.test(st.out), st.out);
   }
@@ -653,7 +653,7 @@ function G137() {
     hook(s, ['boot', '--format=plain'], { cwd: s.proj, session_id: 'sess-no-log' });
     touch(s, 'unflushed');
     hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-no-log' });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-2 单会话没写日志判未收尾', st.out, '未收尾 1');
   }
 
@@ -668,7 +668,7 @@ function G137() {
     write(path.join(MEM(s), 'log', `${TODAY}.md`), '# 日志\n');
     hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-P' });
     hook(s, ['capture', '--hook'], { cwd: s.proj, session_id: 'sess-Q' });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-2 同日多场日志归属不明单列', st.out, '无法归属');
     assert('RT-2 归属不明时不判任何一场已收尾', !/已收尾 [1-9]/.test(st.out), st.out);
     assertIncludes('RT-2 未收尾率分母只含可判定场次', st.out, '分母');
@@ -742,7 +742,7 @@ function G138() {
   {
     const s = base();
     const md0 = setLoops(s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-4 版本串漂移被点名', st.out, '接力棒漂移');
     assert('RT-4 点名接力棒原话', driftLine(st.out, '9\\.9\\.9'), st.out);
     assert('RT-4 点名权威现值', st.out.includes(AUTHORITATIVE), `${AUTHORITATIVE} 未出现：${st.out}`);
@@ -758,7 +758,7 @@ function G138() {
   {
     const s = base();
     setLoops(s, { note: [`- 版本 ${AUTHORITATIVE}；HEAD abc1234`] });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('RT-4 同版本后不再告警', !st.out.includes('接力棒漂移'), st.out);
     const dr = kom(['doctor'], s);
     assert('RT-4 同版本 doctor 恢复绿灯', dr.code === 0, `code=${dr.code} ${dr.out}${dr.err}`);
@@ -770,7 +770,7 @@ function G138() {
     setLoops(s, { note: ['- 当前账本 0 条待裁决（漏检账本口径）'] });
     write(path.join(MEM(s), 'local', 'reflect', 'misses.jsonl'),
       `${JSON.stringify({ date: TODAY, q: '漂移探针查询', src: 'search-zero' })}\n`);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-4 待裁决条数漂移被点名', st.out, '接力棒漂移');
     assert('RT-4 点名接力棒原话 0 条', driftLine(st.out, '0 条待裁决'), st.out);
     assert('RT-4 点名权威现值 1 条', /权威现值「1 条待裁决/.test(st.out), st.out);
@@ -780,7 +780,7 @@ function G138() {
   {
     const s = base();
     setLoops(s, { next: ['- [x] 已完成的条目', '- [ ] 正文带 ✅ 但没勾的条目'] });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-4 已勾选仍在未勾区被点名', st.out, '接力棒漂移');
     assert('RT-4 点名那条已勾选条目', driftLine(st.out, '已完成的条目'), st.out);
     assert('RT-4 正文 ✅ 不作数（B77 单点）', !/接力棒原话「[^」]*正文带 ✅/.test(st.out), st.out);
@@ -792,7 +792,7 @@ function G138() {
     setLoops(s, { next: ['- [ ] 条目 B 已完成'] });
     write(path.join(MEM(s), 'log', `${TODAY}.md`),
       `# ${TODAY} 工作日志\n\n## 完成\n\n- 09:00 条目 B 已完成\n\n## 结论 / 踩坑\n\n## 未竟（同步到 open-loops）\n`);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-4 日志已完成仍在未勾区被点名', st.out, '接力棒漂移');
     assert('RT-4 点名那条日志已完成条目', driftLine(st.out, '条目 B 已完成'), st.out);
   }
@@ -806,7 +806,7 @@ function G138() {
       next: ['- （接自焦点 2026-11-24）旧快照：版本 9.9.9 已落档'],
       note: [`- 版本 ${AUTHORITATIVE}；HEAD abc1234`],
     });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('RT-4 换防快照里的旧版本不误报', !st.out.includes('接力棒漂移'), st.out);
   }
 
@@ -816,7 +816,7 @@ function G138() {
     setLoops(s);
     const set = kom(['config', 'set', 'drift.skip', 'version', '--basis', '验证单项检查可关闭'], s);
     assert('RT-4 漂移单项可关', set.code === 0, set.out + set.err);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('RT-4 关闭版本检查后不再报该项', !st.out.includes('接力棒漂移'), st.out);
   }
 
@@ -824,7 +824,7 @@ function G138() {
   {
     const s = base();
     setLoops(s, { focus: '- [ ] 收尾 版本 9.9.9 的遗留', note: [`- 版本 ${AUTHORITATIVE}`] });
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-4 焦点里的旧版本也被点名', st.out, '接力棒漂移');
     assert('RT-4 点名焦点那条原话', driftLine(st.out, '9\\.9\\.9'), st.out);
   }
@@ -835,7 +835,7 @@ function G138() {
     setLoops(s, { focus: '- [ ] 执行 甲批次 · W1 收尾', note: [`- 版本 ${AUTHORITATIVE}`] });
     write(path.join(MEM(s), 'batches', '2026-11-01-甲批次.md'),
       '# 批次：甲批次\n\n> 开始：2026-11-01 · 状态：进行中\n\n## 卡片\n\n- [x] W1 卡一\n- [ ] W2 卡二\n');
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RT-4 批次卡态矛盾被点名', st.out, '接力棒漂移');
     assert('RT-4 点名那张已完成的卡', /权威现值「[^」]*W1/.test(st.out), st.out);
   }
@@ -846,7 +846,7 @@ function G138() {
     setLoops(s, { focus: '- [ ] 执行 甲批次 · W2 收尾', note: [`- 版本 ${AUTHORITATIVE}`] });
     write(path.join(MEM(s), 'batches', '2026-11-01-甲批次.md'),
       '# 批次：甲批次\n\n> 开始：2026-11-01 · 状态：进行中\n\n## 卡片\n\n- [x] W1 卡一\n- [ ] W2 卡二\n');
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('RT-4 在途卡不误报', !st.out.includes('接力棒漂移'), st.out);
   }
 }
@@ -894,7 +894,7 @@ function G139() {
   const recall = kom(['recall'], s);
   const recallMetric = recall.out.match(/INJECT  实际载荷 (\d+)B/);
   assert('RT-1 recall 仪表等于自身输出字节', !!recallMetric && Number(recallMetric[1]) === Buffer.byteLength(recall.out, 'utf8'), recall.out.slice(-500));
-  const status = kom(['status'], s);
+  const status = kom(['status', '--metrics'], s);
   assert('RT-1 status 复用同一实际载荷口径', !!recallMetric && status.out.includes(`实际注入载荷 ${recallMetric[1]}B`), status.out);
 
   // ② 没有摘要超限时， reminders 仍按实际字节参与预算并优先压缩。

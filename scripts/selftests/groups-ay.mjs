@@ -44,7 +44,7 @@ function G226() {
     const s = gitSandbox();
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, baton());
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     const r = kom(['log', '写入时转存首条', '--focus', '写入后焦点'], s);
     assert('226 log --focus 成功', r.code === 0, r.out + r.err);
     assertIncludes('226 回显一行转存结果', r.out, '写入时转存：转出 4 条（完成态 2 · 焦点快照 2');
@@ -82,7 +82,7 @@ function G226() {
     const s = gitSandbox();
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, baton());
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     const r = kom(['focus', '单独刷新焦点'], s);
     assert('226 focus 成功（写锁内未重复取锁）', r.code === 0, r.out + r.err);
     assertIncludes('226 focus 也回显转存行', r.out, '写入时转存：转出 4 条');
@@ -117,7 +117,7 @@ function G226() {
     const s = gitSandbox();
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, baton());
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     const before = read(loops) || '';
     const rec = kom(['recall'], s);
     assert('226 recall 成功', rec.code === 0, rec.out + rec.err);
@@ -134,7 +134,7 @@ function G226() {
     const s = gitSandbox();
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, baton());
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     fs.mkdirSync(path.join(MEM(s), 'open-loops-archive.md'), { recursive: true });
     const r = kom(['log', '失败场景主写入', '--focus', '失败场景新焦点'], s);
     assert('226 转存失败不影响主写入退出码', r.code === 0, r.out + r.err);

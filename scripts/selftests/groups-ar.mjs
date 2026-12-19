@@ -22,11 +22,11 @@ function RC03Wrapup() {
   kom(['batch', 'add', 'T1', '测试卡'], s);
   kom(['batch', 'start', 'T1'], s);
   kom(['log', '今天已记'], s);
-  const out = kom(['status'], s).out;
+  const out = kom(['status', '--metrics'], s).out;
   assert('E3 有今日日志不再报「还没有今日日志」', !out.includes('还没有今日日志'), out);
   assert('RC-03 有今日日志但结论段空仍提醒', out.includes('无「结论 / 踩坑」条目'), out);
   kom(['log', '一条真结论', '--note'], s);
-  assert('RC-03 补了结论后不再提醒', !kom(['status'], s).out.includes('收尾提醒'), '');
+  assert('RC-03 补了结论后不再提醒', !kom(['status', '--metrics'], s).out.includes('收尾提醒'), '');
 }
 
 // R7-12：库函数自主抢的锁随函数返回释放（原 groups-z 的 R7-12 段）。
@@ -236,7 +236,7 @@ function RC08ReuseLayers() {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('RC-08 空账四层同段', st.out.includes('展示 recall 0 次 / search 0 次') && st.out.includes('提及 0/0 条 log')
       && st.out.includes('显式 0/0') && st.out.includes('引擎 0 次'), st.out);
     assertIncludes('RC-08 空账带归因', st.out, '归因：search 0 次');
@@ -255,7 +255,7 @@ function RC08ReuseLayers() {
     kom(['log', text, '--note'], s);
     const row = logRowsOf(s).pop() || {};
     assert(`RC-08 ${tag}计入提及`, row.usedAuto === 1 && row.usedMention === 1, JSON.stringify(row));
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes(`RC-08 ${tag}进 status 提及层`, st.out, '提及 1/1 条 log');
   }
 
@@ -269,7 +269,7 @@ function RC08ReuseLayers() {
     kom(['log', '看了 conventions 的约定', '--note'], s);
     const row = logRowsOf(s).pop() || {};
     assert('RC-08 recall 展示不算复用', row.usedAuto === 0, JSON.stringify(row));
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RC-08 提及层分母仍按 log 行', st.out, '提及 0/1 条 log');
     assertIncludes('RC-08 归因指向没有检索展示', st.out, '检索侧无展示，提及层分子恒 0');
   }
@@ -284,7 +284,7 @@ function RC08ReuseLayers() {
     const row = logRowsOf(s).pop() || {};
     assert('RC-08 被拒的命中单独计数', row.usedExplicit === 0 && row.hitInvalid === 1, JSON.stringify(row));
     assert('RC-08 被拒的命中不入账', !(read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '').includes('deadbeef00'), '');
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RC-08 显式层报分母与被拒数', st.out, '显式 0/1（1 条因指纹失效被拒）');
   }
 
@@ -298,7 +298,7 @@ function RC08ReuseLayers() {
     kom(['search', '提交信息'], s);
     kom(['search', '提交信息'], s);
     kom(['log', '看了 conventions 的约定', '--note'], s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RC-08 两次检索计两次', st.out, '/ search 2 次');
     assertIncludes('RC-08 提及按 log 行不重复计数', st.out, '提及 1/1 条 log');
   }
@@ -371,7 +371,7 @@ function RC09TriggerAndVisibility() {
     assertIncludes('RC-09 落地文件带来源行号', pend, '来源：log/');
     assertIncludes('RC-09 落地文件带单日标注', pend, '[单日]');
     assert('RC-09 落地文件保留完整原文', pend.includes('根因是锁只在 worker 里取，进程内直调绕过了它'), pend);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('RC-09 status 显示同一数字', st.out, '待沉淀经验候选 2 条');
     assert('RC-09 不自动写共享记忆层', (read(path.join(MEM(s), 'conventions.md')) || '') === convBefore, '');
     // 连跑两次：覆盖而非追加，同一候选不重复累积
@@ -390,7 +390,7 @@ function RC09TriggerAndVisibility() {
     const pend = read(PEND(s)) || '';
     assertIncludes('RC-09 无候选也写文件', pend, '合计 0 条');
     assertIncludes('RC-09 无候选写明原因', pend, '无候选：本次扫描没有可提名的经验行');
-    assertIncludes('RC-09 status 显示 0 条', kom(['status'], s).out, '待沉淀经验候选 0 条');
+    assertIncludes('RC-09 status 显示 0 条', kom(['status', '--metrics'], s).out, '待沉淀经验候选 0 条');
   }
 }
 

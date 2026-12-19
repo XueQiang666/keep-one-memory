@@ -250,7 +250,7 @@ function G98() {
     const w = writerOf(s);
     assert('reflect 登记 cmd=reflect', w.cmd === 'reflect', JSON.stringify(w));
     assert('reflect 登记 kind=memory', w.kind === 'memory', JSON.stringify(w));
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('reflect apply 已写今日日志，不报断链', !st.out.includes('写者登记'), st.out.slice(-300));
   }
 
@@ -260,7 +260,7 @@ function G98() {
     const r = kom(['reflect', '--apply'], s);
     assert('零重复 reflect --apply 退出 0', r.code === 0, r.out + r.err);
     assert('零重复 reflect --apply 不登记写者', writerBytes(s) === null, String(writerBytes(s)));
-    assert('零重复 reflect --apply 不报断链', !kom(['status'], s).out.includes('写者登记'), '');
+    assert('零重复 reflect --apply 不报断链', !kom(['status', '--metrics'], s).out.includes('写者登记'), '');
   }
 
   // ② 只改配置不算「干过活」：config set → kind=config → 不报断链
@@ -271,7 +271,7 @@ function G98() {
     const w = writerOf(s);
     assert('config set 登记 cmd=config', w.cmd === 'config', JSON.stringify(w));
     assert('config set 登记 kind=config', w.kind === 'config', JSON.stringify(w));
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('config 类登记不报写者断链', !st.out.includes('写者登记'), st.out.slice(-200));
   }
 
@@ -341,7 +341,7 @@ function G98() {
     assert('recall 退出 0', r.code === 0, `exit=${r.code} ${(r.err || '').slice(0, 140)}`);
     assert('recall 不改共享接力棒', read(loopsPath) === before);
     assert('recall 不登记写者', writerBytes(s) === null);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('recall 不产生写者断链', !st.out.includes('写者断链'), st.out.slice(-200));
   }
 

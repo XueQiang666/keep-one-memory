@@ -510,7 +510,7 @@ function G7() {
     write(path.join(MEM(s), 'glossary.md'), read(path.join(MEM(s), 'glossary.md')) + '\n- 倾向 zod [待确认]\n');
     kom(['recall'], s); // 直改记忆层后按缺省对账纪律先重读，再走 kom 写
     kom(['log', '记一笔'], s);
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 术语计数过滤占位行', r.out, '术语 1 条');
     assert('status 决策行带体积', /决策 1 条（\d+\.\dKB）/.test(r.out), r.out);
     assertIncludes('status 未竟计数过滤占位行', r.out, '未竟事项 1 条');
@@ -527,7 +527,7 @@ function G7() {
     kom(['init'], s);
     write(path.join(MEM(s), 'open-loops.md'), '# 接力棒\n\n## 下一步\n\n' + '- 待办：内容若干，模拟超重接力棒的一行\n'.repeat(1400));
     write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.loadKB': 1 }));
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 实际注入载荷超软预算告警', r.out, '实际注入载荷超软预算');
     assert('status 超预算点名最大分类', /最大 (?:必读文件|摘要|提醒|现场) \d+B/.test(r.out), r.out);
   }
@@ -538,7 +538,7 @@ function G7() {
     kom(['init'], s);
     kom(['log', '旧日志'], s);
     fs.renameSync(path.join(MEM(s), 'log', `${TODAY}.md`), path.join(MEM(s), 'log', `${DAYS_AGO(10)}.md`));
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 7 天无日志告警', r.out, '天没有日志');
   }
 
@@ -547,13 +547,13 @@ function G7() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     fs.rmSync(path.join(s.home, 'toolchain.md'));
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 列出全局缺失文件', r.out, 'toolchain.md');
   }
 
   {
     const s = sandbox();
-    const r = kom(['status'], s, { home: path.join(s.dir, 'absent-home') });
+    const r = kom(['status', '--metrics'], s, { home: path.join(s.dir, 'absent-home') });
     assert('status 全局缺失且无项目退出码 1', r.code === 1, `code=${r.code}`);
     assertIncludes('status 全局缺失提示 init', r.out, 'kom init --global');
   }
@@ -615,7 +615,7 @@ function G9() {
     kom(['init'], s);
     const m1 = kom(['recall'], s).out.match(/MEMVER ([0-9a-f]{8})/);
     assert('recall 输出 MEMVER 指纹', !!m1);
-    assertIncludes('status 输出 MEMVER 与最后修改时刻', kom(['status'], s).out, 'MEMVER');
+    assertIncludes('status 输出 MEMVER 与最后修改时刻', kom(['status', '--metrics'], s).out, 'MEMVER');
     kom(['focus', '手工焦点A'], s);
     const m2 = kom(['recall'], s).out.match(/MEMVER ([0-9a-f]{8})/);
     assert('记忆写入后 MEMVER 随之变化', m1 && m2 && m1[1] !== m2[1], `${m1 && m1[1]} -> ${m2 && m2[1]}`);
@@ -1077,7 +1077,7 @@ function G12() {
     assertIncludes('采集既有 CLAUDE.md', c, '缩进统一两格');
     assertIncludes('报告里有 git 近史分区', c, 'git 近 7 天');
     assertIncludes('init 自动把候选区加进 .gitignore', read(path.join(s.proj, '.gitignore')), '.keep-memory/local/');
-    assertIncludes('status 提醒候选区待提炼', kom(['status'], s).out, '待提炼');
+    assertIncludes('status 提醒候选区待提炼', kom(['status', '--metrics'], s).out, '待提炼');
   }
 
   {
@@ -1086,7 +1086,7 @@ function G12() {
     kom(['init', '--global'], s);
     kom(['init'], s);
     write(path.join(MEM(s), 'harvest', '2026-09-01.md'), '# 旧候选区\n');
-    assertIncludes('status 发现旧版候选区提示迁移', kom(['status'], s).out, '挪到');
+    assertIncludes('status 发现旧版候选区提示迁移', kom(['status', '--metrics'], s).out, '挪到');
   }
 
   {

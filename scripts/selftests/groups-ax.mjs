@@ -24,7 +24,7 @@ function G225() {
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, '# 未竟事项\n\n## 当前焦点\n\n- [ ] 起点焦点零\n\n## 下一步\n\n- 既有下一步甲\n');
     kom(['focus', '起点焦点零'], s);
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     const nextBefore = sectionOf(read(loops) || '', /^##\s*下一步.*$/m);
     assert('225 前置：初始下一步 1 条', (nextBefore.match(/^- /gm) || []).length === 1, nextBefore);
     let allOk = true;
@@ -59,7 +59,7 @@ function G225() {
     kom(['init'], s);
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, '# 未竟事项\n\n## 当前焦点\n\n- [ ] 旧未竟甲\n\n## 下一步\n');
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     const r1 = kom(['focus', '新焦点乙', '--keep-old'], s);
     const next1 = sectionOf(read(loops) || '', /^##\s*下一步.*$/m);
     assert('225 --keep-old 成功', r1.code === 0, r1.err);
@@ -77,7 +77,7 @@ function G225() {
     assert('225 --done 旧焦点不进 log「换防」区', !sectionOf(daily2, /^##\s*换防.*$/m).includes('新焦点乙'), daily2);
 
     write(loops, '# 未竟事项\n\n## 当前焦点\n\n- [x] 已勾旧焦丁\n\n## 下一步\n');
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     const r3 = kom(['focus', '新焦点戊'], s);
     const next3 = sectionOf(read(loops) || '', /^##\s*下一步.*$/m);
     const daily3 = read(path.join(MEM(s), 'log', `${TODAY}.md`)) || '';
@@ -100,7 +100,7 @@ function G225() {
     kom(['init'], s);
     const loops = path.join(MEM(s), 'open-loops.md');
     write(loops, '# 未竟事项\n\n## 当前焦点\n\n- [ ] 批次前焦点\n\n## 下一步\n\n- 批次既有下一步\n');
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     assert('225 batch new', kom(['batch', 'new', 'B9'], s).code === 0);
     assert('225 batch add', kom(['batch', 'add', 'K1', '卡一'], s).code === 0);
     const start = kom(['batch', 'start', 'K1'], s);

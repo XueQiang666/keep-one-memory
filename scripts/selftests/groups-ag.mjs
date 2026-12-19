@@ -125,7 +125,7 @@ function G192() {
   // 行为级：statusSignals 依赖 statusGlobal 算出的 today，输出必须仍有展示信号行。
   kom(['init', '--global'], s);
   kom(['init'], s);
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assert('192 status 退出 0', st.code === 0, st.out + st.err);
   assert('192 全局段在前、统计段在后', st.out.indexOf('全局目录') < st.out.indexOf('复用信号'), st.out);
   assert('192 跨节取到 today', st.out.includes('复用信号') && !st.out.includes('undefined'), st.out);

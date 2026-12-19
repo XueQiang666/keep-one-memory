@@ -43,7 +43,7 @@ function G112() {
     kom(['focus', '联调支付接口'], s);
     const p = path.join(MEM(s), 'open-loops.md');
     write(p, insertUnder(read(p), /^##\s*下一步/, '- 联调支付接口'));
-    kom(['status'], s); // 手工改接力棒后重读指纹，否则写前对账按并行写拒绝
+    kom(['status', '--metrics'], s); // 手工改接力棒后重读指纹，否则写前对账按并行写拒绝
     const r = kom(['focus', '修复支付回调', '--keep-old'], s);
     const nextBody = sectionOf(read(p), /^##\s*下一步.*$/m);
     const count = (nextBody.match(/联调支付接口/g) || []).length;
@@ -60,7 +60,7 @@ function G112() {
     kom(['focus', '登录超时问题'], s);
     const p = path.join(MEM(s), 'open-loops.md');
     write(p, insertUnder(read(p), /^##\s*备注 \/ 现场状态/, '- 关注登录超时问题'));
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     kom(['focus', '修复支付回调', '--keep-old'], s);
     const nextBody = sectionOf(read(p), /^##\s*下一步.*$/m);
     assert('CR-1 现场子串不拦归档', nextBody.includes('接自焦点') && nextBody.includes('登录超时问题'), nextBody);
@@ -74,7 +74,7 @@ function G112() {
     kom(['focus', '数据迁移脚本'], s);
     const p = path.join(MEM(s), 'open-loops.md');
     write(p, insertUnder(read(p), /^##\s*下一步/, '- [x] 数据迁移脚本'));
-    kom(['status'], s);
+    kom(['status', '--metrics'], s);
     kom(['focus', '重构导出模块', '--keep-old'], s);
     const nextBody = sectionOf(read(p), /^##\s*下一步.*$/m);
     assert('CR-1 完成态不冒充未竟归档', nextBody.includes('接自焦点') && nextBody.includes('数据迁移脚本'), nextBody);
@@ -97,7 +97,7 @@ function G113() {
     const id = (sr.out.match(/id：(\S+)/) || [])[1];
     assert('CR-2 search id 带布局前缀', !!id && id.startsWith('docs/memory/conventions.md:'), sr.out);
     kom(['log', `引用约定 hit: ${id}`], s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     const coldLine = (st.out + st.err).split('\n').filter(l => l.includes('冷记忆')).join('\n');
     assert('CR-2 前置：冷名单非空（否则前缀断言会空转）', /冷记忆 \d+ 个/.test(coldLine), coldLine);
     assert('CR-2 被引用文件不判冷', !coldLine.includes('conventions.md'), coldLine);
@@ -114,7 +114,7 @@ function G113() {
     const id = (sr.out.match(/id：(\S+)/) || [])[1];
     assert('CR-2 默认布局 id 前缀不变', !!id && id.startsWith('.keep-memory/conventions.md:'), sr.out);
     kom(['log', `引用默认 hit: ${id}`], s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     const coldLine = (st.out + st.err).split('\n').filter(l => l.includes('冷记忆')).join('\n');
     assert('CR-2 默认布局被引用不判冷', !coldLine.includes('conventions.md'), coldLine);
   }

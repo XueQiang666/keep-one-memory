@@ -51,7 +51,7 @@ function G74() {
       + `- ${DAYS_AGO(45)} · 待验证：带冒号写法\n`
       + `- ${DAYS_AGO(45)} · 不确定的结论标 [待验证]，一个月后复核\n`
       + `- ${DAYS_AGO(10)} · 未到期结论待验证\n`);
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assert('M0-a status 退出码 0', r.code === 0, r.out + r.err);
     assertIncludes('M0-a 基准：[待验证] 超期提醒仍在', r.out, '[待验证] 超 30 天');
     assert('M0-a 无方括号的待验证被识别', r.out.includes('首跑待验证'), r.out);
@@ -64,7 +64,7 @@ function G74() {
     const s2 = sandbox({ git: true });
     kom(['init', '--global'], s2);
     kom(['init'], s2);
-    const r2 = kom(['status'], s2);
+    const r2 = kom(['status', '--metrics'], s2);
     assertIncludes('M0-b 全局零候选报扫描量', r2.out, '全局时效：扫描');
     assert('M0-b 全局扫描量非零', /全局时效：扫描 [1-9]\d* 文件 \/ \d+ 条目/.test(r2.out), r2.out);
     assert('M0-b 零候选不触发提醒文案', !r2.out.includes('[待验证] 超'), r2.out);
@@ -128,7 +128,7 @@ function G74() {
     assertIncludes('M0-c recall 显示上次反思', rc.out, '上次反思');
     assert('M0-c 摘要含候选明细与扫描量',
       /上次反思 \d{4}-\d{2}-\d{2}（\d+ 天前）· 候选 \d+（重复 \d+ \/ 老化 \d+ \/ 缺词 \d+ \/ 漏检 \d+） · 扫描 \d+ 文件\/\d+ 条目/.test(rc.out), rc.out);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('M0-c status 同样显示上次反思', st.out, '上次反思');
   }
 
@@ -174,7 +174,7 @@ function G75() {
   write(path.join(MEM(s), 'decisions.md'),
     '# 决策\n\n### 2026-11-01 · 燃料账户口径\n\n- 决定：燃料账户按卷分配\n');
 
-  const st0 = kom(['status'], s);
+  const st0 = kom(['status', '--metrics'], s);
   // RC-08：一条都没有时不再是「近 30 天无记录」这种无归因的零——四层各写 0，并点明为什么是 0
   assertIncludes('M2 基线：复用四层全零', st0.out, '复用信号（近 30 天）：展示 recall 0 次 / search 0 次');
   assertIncludes('M2 基线：零带归因', st0.out, '归因：search 0 次');
@@ -205,7 +205,7 @@ function G75() {
   const sm = metricsRows(s).filter(r => r.cmd === 'search').pop();
   assert('M1 search 聚合落账（文件/字节/命中/展示）',
     !!sm && sm.files > 0 && sm.bytes > 0 && sm.hits >= 1 && sm.shown >= 1, JSON.stringify(sm));
-  const st1 = kom(['status'], s);
+  const st1 = kom(['status', '--metrics'], s);
   assert('M1 status 读到检索解析量（带日期）', /最近 search 解析 \d{4}-\d{2}-\d{2} · \d+ 文件/.test(st1.out), st1.out);
   assertIncludes('M2 status 汇总展示信号', st1.out, '复用信号（近 30 天）：展示 recall');
 
@@ -245,7 +245,7 @@ function G75() {
   // ---------- M1：只读 status 不写账 ----------
   const count = () => (read(path.join(MEM(s), 'local', 'reflect', 'metrics.jsonl')) || '').split('\n').filter(Boolean).length;
   const before = count();
-  kom(['status'], s, { env: { KOM_READ_ONLY: '1' } });
+  kom(['status', '--metrics'], s, { env: { KOM_READ_ONLY: '1' } });
   assert('M1 只读 status 不写指标账', count() === before, `${before} → ${count()}`);
 
   // ---------- 裁剪：超 256KB 截头，最新一行保留 ----------
@@ -341,7 +341,7 @@ function G76() {
   // status：显示任务类分数；换了查询集就明说「不与上次比」，而不是拿两套题的分硬减
   write(qPath, JSON.stringify([{ q: '批次水位', expect: 'decisions.md' }], null, 2));
   kom(['reflect', '--eval'], s);
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assertIncludes('M3 status 显示任务类分数', st.out, '任务类');
   assert('M3 status 换题后明说不比', st.out.includes('查询集已换'), st.out);
 }

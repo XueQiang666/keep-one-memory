@@ -393,7 +393,7 @@ function G37() {
     assert('消音退出码 0', okr.code === 0, okr.err);
     assertIncludes('消音回显天数', okr.out, '30 天');
     assert('消音后 recall 不再提醒', !kom(['recall'], s, { cwd: s.dir }).out.includes('未进新条目'));
-    assert('消音后 status 不再提醒', !kom(['status'], s, { cwd: s.dir }).out.includes('未进新条目'));
+    assert('消音后 status 不再提醒', !kom(['status', '--metrics'], s, { cwd: s.dir }).out.includes('未进新条目'));
     // D-05：写入新 pref 必须清掉消音，恢复正常提醒周期
     const pref = approvedPref(['pref', '新偏好一条'], s, { cwd: s.dir });
     assert('写入新 pref 成功', pref.code === 0, pref.err);
@@ -596,7 +596,7 @@ function G40() {
     const tplItems = nextBody.split(/\r?\n/).filter(l => itemRe.test(l)).length;
     assert('模板「下一步」至少有一条示例条目', tplItems >= 1, JSON.stringify(nextBody));
     // init 落地后的真实文件同样被 status 计数认出来
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('init 后 status 能报「下一步」条数', st.out, '「下一步」');
     // 模板里所有分区标题都要被代码找得到（setFocus/tidy 按标题定位分区）
     for (const h of ['## 当前焦点', '## 下一步', '## 悬而未决', '## 备注 / 现场状态']) {
@@ -629,7 +629,7 @@ function G40() {
     for (const numbered of [false, true]) {
       const label = numbered ? '有序写法' : '无序写法';
       const s = mk(numbered);
-      const st = kom(['status'], s);
+      const st = kom(['status', '--metrics'], s);
       assertIncludes(`${label}：status 数出 40 条下一步`, st.out, '「下一步」40 条');
       const r = kom(['tidy'], s);
       assertIncludes(`${label}：超 14KB 触发硬预算`, r.out, '硬预算');
@@ -758,7 +758,7 @@ function G40() {
       '## 下一步', '', '1. <占位不计数>', '',
       '## 悬而未决', '', '2. [ ] 有序写法的未竟项', '',
     ].join('\n'));
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 认有序写法的勾选条目', r.out, '未竟事项 2 条');
   }
 
@@ -818,7 +818,7 @@ function G41() {
     assert('12 条长条目整棒超 14KB 硬预算', bytes > 14 * 1024, String(bytes));
     assert('12 条长条目整棒仍低于旧 32KB 阈值（旧防线漏洞）', bytes < 32 * 1024, String(bytes));
     write(path.join(MEM(s), 'open-loops.md'), baton);
-    assertIncludes('status 数出 12 条（旧防线会整批放过）', kom(['status'], s).out, '「下一步」12 条');
+    assertIncludes('status 数出 12 条（旧防线会整批放过）', kom(['status', '--metrics'], s).out, '「下一步」12 条');
     const r = kom(['tidy'], s);
     assertIncludes('12 条长条目也触发字节硬预算', r.out, '棒硬预算');
     const loops = read(path.join(MEM(s), 'open-loops.md')) || '';

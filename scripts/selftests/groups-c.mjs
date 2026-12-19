@@ -202,11 +202,11 @@ function G30() {
     kom(['init'], s);
     const bDir = path.join(MEM(s), 'batches');
     write(path.join(bDir, 'one.md'), '# 批次：一\n\n> 开始：2026-09-01 · 状态：进行中\n\n## 卡片\n');
-    assertIncludes('status 单孤儿提示待认领', kom(['status'], s).out, '待认领');
+    assertIncludes('status 单孤儿提示待认领', kom(['status', '--metrics'], s).out, '待认领');
     const d1 = kom(['doctor'], s);
     assert('doctor 单孤儿不算问题只提示', d1.code === 0 && d1.out.includes('待认领'), d1.out);
     write(path.join(bDir, 'two.md'), '# 批次：二\n\n> 开始：2026-09-02 · 状态：进行中\n\n## 卡片\n');
-    assertIncludes('status 多孤儿告警', kom(['status'], s).out, '自称「进行中」');
+    assertIncludes('status 多孤儿告警', kom(['status', '--metrics'], s).out, '自称「进行中」');
     const d2 = kom(['doctor'], s);
     assert('doctor 多孤儿报问题退出码 1', d2.code === 1 && d2.out.includes('自称「进行中」'), d2.out);
     kom(['batch', 'adopt', 'one.md'], s);
@@ -645,7 +645,7 @@ function G33() {
       '### 2026-09-02 · 改用 Zustand [已废弃 → 见 2026-09-05]', '- 决定：Zustand（后废弃）', '',
       '### 2026-09-05 · 终选 Zustand', '- 决定：Zustand', '',
     ].join('\n'));
-    const r0 = kom(['status'], s);
+    const r0 = kom(['status', '--metrics'], s);
     assert('status 决策行带体积（轮转前 3 条）', /决策 3 条（\d+\.\dKB）/.test(r0.out), r0.out);
     assertIncludes('status 报废弃未轮转残留', r0.out, '条 [已废弃] 未轮转');
     const r = kom(['tidy'], s);
@@ -703,7 +703,7 @@ function G33() {
   {
     // status 体积盘点（旧「堆积」告警已被 tidy 机械转存取代，status 只读只报告）
     const s = tidySandbox(TIDY_BATON);
-    const r = kom(['status'], s);
+    const r = kom(['status', '--metrics'], s);
     assertIncludes('status 报接力棒体积', r.out, '接力棒');
     assertIncludes('status 报下一步条数', r.out, '「下一步」');
     assert('status 不改棒', (read(path.join(MEM(s), 'open-loops.md')) || '').includes('很久以前的快照'));

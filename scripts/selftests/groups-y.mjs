@@ -31,7 +31,7 @@ function G140() {
   assert('RT-5 真实写失败打标（账本层据此留 stderr）', tagged);
   assert('RT-5 metrics 失败不连累漏检账', fs.existsSync(path.join(MEM(s), 'local', 'reflect', 'misses.jsonl')), search.out);
 
-  const status = kom(['status'], s);
+  const status = kom(['status', '--metrics'], s);
   assertIncludes('RT-5 status 显示 metrics 写失败', status.out, 'metrics 写失败 1');
   assertIncludes('RT-5 目录占位同时报不可读', status.out, 'metrics 不可读 1');
   assertIncludes('RT-5 status 显示近窗健康计数', status.out, '观测健康（近 7 天）');
@@ -71,7 +71,7 @@ function G140() {
       'engine.jsonl': { date: TODAY, file: 'glossary.md', why: 'glossary-expand' },
     };
     for (const [name, row] of Object.entries(rows)) write(path.join(dir, name), `${JSON.stringify(row)}\n{bad json\n`);
-    const status = kom(['status'], s);
+    const status = kom(['status', '--metrics'], s);
     assertIncludes('RT-5 五本账坏行汇总', status.out, '当前坏行 5');
     for (const name of Object.keys(rows)) assertIncludes(`RT-5 ${name} 坏行点名`, status.out, `${name.replace('.jsonl', '')} 坏行 1`);
     const doctor = kom(['doctor'], s);
@@ -89,7 +89,7 @@ function G140() {
       lock.handle.release();
     }
     assert('RT-5 锁竞争时 search 仍退出 0', !!search && search.code === 0, search?.out + search?.err);
-    const status = kom(['status'], s);
+    const status = kom(['status', '--metrics'], s);
     assert('RT-5 跳写计数不等于零事件', /跳写 [1-9]\d*/.test(status.out), status.out);
     assertIncludes('RT-5 metrics 锁跳写点名', status.out, 'metrics 跳写 1');
   }
@@ -108,7 +108,7 @@ function G140() {
       fs.rmSync(lockPath, { recursive: true, force: true });
     }
     assert('RT-5 锁故障时 search 仍退出 0', search?.code === 0, search?.out + search?.err);
-    const status = kom(['status'], s);
+    const status = kom(['status', '--metrics'], s);
     assertIncludes('RT-5 锁故障计入写失败', status.out, 'metrics 写失败');
     assert('RT-5 锁故障不冒充跳写', !/metrics 跳写/.test(status.out), status.out);
   }

@@ -15,6 +15,10 @@
 
 ### 变更
 
+- **状态输出分层（UG-08）**：`kom status` 缺省只输出 ≤10 行健康摘要——全局与项目两层位置 / 文件齐备 / MEMVER、接力棒体积与「下一步」拆分（`下一步：真待办 N / 历史快照 M`）、最近日志，再按优先级取前几条待处理项（最多补到 10 行）并附 `完整仪表：kom status --metrics`；`--metrics` 输出原有全部仪表行（开场注入量、复用信号四层、观测健康、会话收尾率、eval、别名覆盖、规模观测等，逐行口径不变），`--cross` 仍输出全量并附跨项目段；退出码契约不变，`doctor` 不受影响。
+  - `scripts/lib/memory-stats.mjs` 的 `loopsStats` 增出 `nextReal` / `nextSnapshots`（复用 `markdown.mjs` 的 `isSnapshotLine` 单点）；`scripts/lib/args.mjs` 为 `status` 注册 `--metrics`；`scripts/lib/recall.mjs` 保留 `renderStatus` 全量渲染并在命令层按开关分流，摘要解析复用同一份渲染文本，避免两套统计口径。
+  - 同步 `references/command-reference.md`、`scripts/lib/usage.mjs` 帮助、`SKILL.md` / `SKILL.en.md`（各 ≤8KB）；既有自测里断言原仪表行的 `status` 调用改为 `status --metrics`，新增组 231（`scripts/selftests/groups-bd.mjs`）覆盖 ≤10 行、真待办/快照拆分、`--metrics` 全部仪表与口径、退出码一致与 `doctor` 不受影响。
+  - 验证：`npm run check` 164/164；定向组 229 / 231 共 72/0；全量 `npm test` 4633/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **技能入口瘦身 + 项目指令块按需检索（UG-07）**：`SKILL.md`（7.7KB）与 `SKILL.en.md`（8.0KB）压到 8KB 以内，保留首次加载自检、触发时机、按需加载表、三个时刻、输出标准、铁律、参数指针等章节；整段命令清单归 `references/command-reference.md`，入口脚本节只留 `recall` / `search` / `focus` / `log` / `init` 五个高频命令，中英章节与代码块保持对齐。
   - 项目指针块（`scripts/lib/wire.mjs`）改为「涉及代码风格或架构取舍时先检索，再按需读对应条目（conventions / decisions）」，不再点名通读；重跑 `kom init` 可更新旧块并幂等，块外用户内容保留；本仓 `AGENTS.md` 指针行同步。
   - 更新既有组 70 / 104 的命令面断言（入口只校五个高频命令，全量命令仍由 README / command-reference 对账）、组 102 体积预算改 ≤8KB；新增组 230（`scripts/selftests/groups-bc.mjs`）覆盖体积、脚本节、指针块更新与幂等。

@@ -71,7 +71,7 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 - Every entry carries a date and source; mark obsolete entries `[已废弃]` instead of deleting; mark guesses `（待确认）`.
 - Startup brief is three sentences: what the project is / last progress and next step / loaded preferences.
 - Wrap-up outputs: baton + today's log, naming the memory used.
-- Verify after writing: `kom status` / `kom doctor`.
+- Verify: `kom status` / `kom doctor`; `--metrics` full.
 
 ## Two channels: instructions through a deterministic entry, memory on demand
 

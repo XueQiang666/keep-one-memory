@@ -275,7 +275,7 @@ function G56() {
     + `- ${DAYS_AGO(30)} · 已过期 → 见 ghost.md\n`
     + `- ${DAYS_AGO(20)} · 已过期 → 见 ${DAYS_AGO(40)} 条\n`
     + `- ${DAYS_AGO(3)} · 复核过的结论 [已验证 ${DAYS_AGO(2)}]\n`);
-  const r = kom(['status'], s);
+  const r = kom(['status', '--metrics'], s);
   assert('G1 status 退出码 0', r.code === 0, r.out + r.err);
   assertIncludes('G1 待验证超期提醒', r.out, '[待验证] 超 30 天');
   assert('G1 超期条目被点名', r.out.includes('旧结论待复核'), r.out);
@@ -289,7 +289,7 @@ function G56() {
   const s2 = sandbox({ git: true });
   kom(['init', '--global'], s2);
   kom(['init'], s2);
-  const r2 = kom(['status'], s2);
+  const r2 = kom(['status', '--metrics'], s2);
   assert('G1 无标记不产噪', !r2.out.includes('[待验证] 超'), r2.out);
   assert('G1 无标记不报悬空', !r2.out.includes('悬空指针'), r2.out);
 }
@@ -529,7 +529,7 @@ function G60() {
     const hits = read(path.join(MEM(s), 'local', 'reflect', 'hits.jsonl')) || '';
     assert('L2 命中已落盘', hits.includes('decisions.md'), hits);
 
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     // RC-08：显式命中从独立一行并入「复用信号」四层，分子/分母同段（1 次生效 / 1 次尝试）
     assertIncludes('L2 status 命中统计', st.out, '显式 1/1');
     assertIncludes('L2 冷记忆列出', st.out, '冷记忆');
@@ -720,7 +720,7 @@ function G64() {
   assert('B1 落账带查询集标识', !!last && /^[0-9a-f]{8}$/.test(last.set || ''), JSON.stringify(last));
   assert('B1 不再写单点 eval-last.json', !read(path.join(MEM(s), 'local', 'reflect', 'eval-last.json')), '');
 
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assertIncludes('B1 status 显示查询集', st.out, 'eval 查询集');
   assertIncludes('B1 status 显示任务类分数', st.out, '任务类');
 
@@ -819,10 +819,10 @@ function G66() {
   fs.rmSync(path.join(MEM(s), 'local', 'harvest'), { recursive: true, force: true });
   write(path.join(MEM(s), 'local', 'harvest', 'a.md'), '# 候选 A\n\n> 处置：已提炼 2026-11-15\n');
   write(path.join(MEM(s), 'local', 'harvest', 'b.md'), '# 候选 B\n\n正文\n');
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assertIncludes('B3 未处置才计数', st.out, '1 个文件待提炼');
   write(path.join(MEM(s), 'local', 'harvest', 'c.md'), '# 候选 C\n\n> 处置：已丢弃 2026-11-15 无新契约\n');
-  const st2 = kom(['status'], s);
+  const st2 = kom(['status', '--metrics'], s);
   assertIncludes('B3 已丢弃不计数', st2.out, '1 个文件待提炼');
   assert('B3 不误报 3 个', !st2.out.includes('3 个文件待提炼'), st2.out);
 }
@@ -980,19 +980,19 @@ function G71() {
   kom(['batch', 'new', 't'], s);
   kom(['batch', 'add', 'T1', '测试卡'], s);
   kom(['batch', 'start', 'T1'], s);
-  assertIncludes('E3 status 报断链', kom(['status'], s).out, '收尾提醒');
+  assertIncludes('E3 status 报断链', kom(['status', '--metrics'], s).out, '收尾提醒');
   assertIncludes('E3 recall 报断链', kom(['recall'], s).out, '收尾提醒');
 
   const d = kom(['status', '--wrapup-ok'], s);
   assert('E3 消音命令可用', d.code === 0 && d.out.includes('消音'), d.out + d.err);
-  assert('E3 消音后不再提', !kom(['status'], s).out.includes('收尾提醒'), '');
+  assert('E3 消音后不再提', !kom(['status', '--metrics'], s).out.includes('收尾提醒'), '');
 
   // RC-03 的收尾判据三条（文件级 → 内容级）搬到 groups-ar 的 G214：本文件已顶 G50 的 60KB 线
 
   const s3 = sandbox({ git: true });
   kom(['init', '--global'], s3);
   kom(['init'], s3);
-  assert('E3 无写入不提', !kom(['status'], s3).out.includes('收尾提醒'), '');
+  assert('E3 无写入不提', !kom(['status', '--metrics'], s3).out.includes('收尾提醒'), '');
 }
 
 // ---------- 组 72：规模观测（E4）----------
@@ -1003,7 +1003,7 @@ function G72() {
   kom(['init', '--global'], s);
   kom(['init'], s);
   kom(['search', '不存在的关键词甲'], s);
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assertIncludes('E4 status 报规模观测', st.out, '规模观测');
   assert('E4 MEMVER 遍历字节可见', /MEMVER 遍历 \d+ 文件 \/ [\d.]+KB/.test(st.out), st.out);
   assert('E4 search 解析量已落盘', /最近 search 解析 .*\d+ 文件 \/ [\d.]+KB/.test(st.out), st.out);
@@ -1011,7 +1011,7 @@ function G72() {
   const s2 = sandbox({ git: true });
   kom(['init', '--global'], s2);
   kom(['init'], s2);
-  const st2 = kom(['status'], s2);
+  const st2 = kom(['status', '--metrics'], s2);
   assertIncludes('E4 未检索时标无记录', st2.out, '最近 search 解析 无记录');
 }
 

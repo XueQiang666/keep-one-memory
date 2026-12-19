@@ -93,7 +93,7 @@ function G210() {
     assert('RC-03 提示不改退出码', r1.code === 0, r1.out + r1.err);
     assertIncludes('RC-03 完成型日志提示无结论', r1.out, '还没有「结论 / 踩坑」条目');
     assertIncludes('RC-03 recall 显式 LESSON 0 行', kom(['recall'], s).out, 'LESSON 0 条');
-    assertIncludes('RC-03 status 同源指标', kom(['status'], s).out, '篇结论段空');
+    assertIncludes('RC-03 status 同源指标', kom(['status', '--metrics'], s).out, '篇结论段空');
     kom(['log', '一条真结论', '--note'], s);
     assert('RC-03 补结论后不再提示', !kom(['log', '再写一条完成'], s).out.includes('还没有「结论 / 踩坑」条目'));
   }
@@ -164,7 +164,7 @@ function G211() {
     const r2 = kom(['search', '经验'], s);
     assert('RC-04 一条经验只占一个命中位', (r2.out.match(/^[0-9]+\. .*conventions\.md/gm) || []).length === 2, r2.out);
     // 经验四段结构上不可能带「别名：」续行，不该计进分母
-    assertIncludes('RC-04 别名覆盖按整节算', kom(['status'], s).out, 'conventions 1/1');
+    assertIncludes('RC-04 别名覆盖按整节算', kom(['status', '--metrics'], s).out, 'conventions 1/1');
   }
 }
 
@@ -204,7 +204,7 @@ function G212() {
   assert('RC-06 冲突段不入列', !/^1\. .*decisions\.md/m.test(conflictOut), conflictOut);
   assertIncludes('RC-06 冲突跳过点名', conflictOut, '未裁决冲突块');
   assertIncludes('RC-06 块外条目仍命中', kom(['search', 'ZebraCache'], s).out, 'decisions.md');
-  assertIncludes('RC-06 status 提示冲突', kom(['status'], s).out, '未裁决冲突块');
+  assertIncludes('RC-06 status 提示冲突', kom(['status', '--metrics'], s).out, '未裁决冲突块');
   // 裁决后同查询恢复
   write(path.join(MEM(s), 'decisions.md'), DEC.split('\n').filter(l => !/^(<{7}|={7}|>{7})/.test(l)).join('\n'));
   assertIncludes('RC-06 裁决后恢复命中', kom(['search', 'QuokkaTimeout'], s).out, 'decisions.md');

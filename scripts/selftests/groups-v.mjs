@@ -112,7 +112,7 @@ function G126() {
     assert('P1 已裁决查询不再列待裁决明细', !/自动起账待裁决[\s\S]*「孤儿层」/.test(r2.out), r2.out);
 
     // status 必经点可见
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('P1 status 报漏检账本与待裁决', st.out + st.err, '自动起账待裁决 1 条');
   }
 

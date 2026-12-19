@@ -32,7 +32,7 @@ function G106() {
     kom(['batch', 'start', 'T1'], s);
     const rc = kom(['recall'], s);
     assert('A1 正常 start：recall 不报半状态', !rc.out.includes('批次半状态'), rc.out);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('A1 正常 start：status 不报半状态', !st.out.includes('批次半状态'), st.out);
   }
 
@@ -42,7 +42,7 @@ function G106() {
     kom(['batch', 'start', 'T1'], s);
     kom(['batch', 'done', 'T1'], s);
     setCard(s, '- [ ] T2', '- [~] T2');
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('A2 status 点名 start 半状态', st.out, '批次半状态');
     assertIncludes('A2 指向在途卡 T2', st.out, '卡 T2 已在途');
     assertIncludes('A2 给幂等修复命令', st.out, 'kom batch start T2');
@@ -55,7 +55,7 @@ function G106() {
     assertIncludes('A2 明说只补水位', fix.out, '已在途');
     assertIncludes('A2 焦点回到执行态', loopsText(s), '执行 B1 · T2');
     assertIncludes('A2 卡态没被重复改写', read(batchFile(s)), '- [~] T2');
-    assert('A2 修复后 status 清零', !kom(['status'], s).out.includes('批次半状态'));
+    assert('A2 修复后 status 清零', !kom(['status', '--metrics'], s).out.includes('批次半状态'));
   }
 
   {
@@ -63,14 +63,14 @@ function G106() {
     const s = batchSandbox();
     kom(['batch', 'start', 'T1'], s);
     setCard(s, '- [~] T1', '- [x] T1');
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('A3 status 点名 done 半状态', st.out, '批次半状态');
     assertIncludes('A3 指出卡已完成', st.out, '已完成');
     assertIncludes('A3 指向下一卡修复', st.out, 'kom batch start T2');
     const fix = kom(['batch', 'start', 'T2', '--if-ver', memver(s)], s);
     assert('A3 启动下一卡成功', fix.code === 0, fix.out + fix.err);
     assertIncludes('A3 焦点推进到 T2', loopsText(s), '执行 B1 · T2');
-    assert('A3 修复后清零', !kom(['status'], s).out.includes('批次半状态'));
+    assert('A3 修复后清零', !kom(['status', '--metrics'], s).out.includes('批次半状态'));
   }
 
   {
@@ -80,13 +80,13 @@ function G106() {
     kom(['batch', 'done', 'T1'], s);
     kom(['batch', 'start', 'T2'], s);
     setCard(s, '- [~] T2', '- [x] T2');
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('A4 末卡半状态被点名', st.out, '批次半状态');
     assertIncludes('A4 建议 close 收尾', st.out, 'kom batch close');
     const fix = kom(['batch', 'close', '--if-ver', memver(s)], s);
     assert('A4 close 收尾成功', fix.code === 0, fix.out + fix.err);
     assertIncludes('A4 焦点接回无在途态', loopsText(s), '无在途批次');
-    assert('A4 关闭后不再报半状态', !kom(['status'], s).out.includes('批次半状态'));
+    assert('A4 关闭后不再报半状态', !kom(['status', '--metrics'], s).out.includes('批次半状态'));
   }
 
   {
@@ -95,7 +95,7 @@ function G106() {
     kom(['batch', 'start', 'T1'], s);
     const f = kom(['focus', '自己安排的下一步', '--if-ver', memver(s)], s);
     assert('A5 手写焦点成功', f.code === 0, f.out + f.err);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assert('A5 人手焦点不报半状态', !st.out.includes('批次半状态'), st.out);
     const rc = kom(['recall'], s);
     assert('A5 recall 也不误报', !rc.out.includes('批次半状态'), rc.out);
@@ -109,7 +109,7 @@ function G106() {
     kom(['batch', 'start', 'T2'], s);
     kom(['batch', 'done', 'T2'], s);
     assertIncludes('A6 末卡水位是全部完成', loopsText(s), '全部 2 卡完成');
-    assert('A6 全部完成不误报', !kom(['status'], s).out.includes('批次半状态'));
+    assert('A6 全部完成不误报', !kom(['status', '--metrics'], s).out.includes('批次半状态'));
   }
 }
 

@@ -117,7 +117,7 @@ function G149() {
   assert('R5-01 recall 同样不泄露原始伪造标记', !recall.out.includes('<system-reminder>'), recall.out);
   assert('R5-01 recall 数据区可解析', dataEnvelopes(recall.out).some(r => r?.text?.includes(payload)), recall.out);
 
-  const status = kom(['status'], s);
+  const status = kom(['status', '--metrics'], s);
   assert('R5-01 status 注入仪表增加数据分解', /实际注入载荷 \d+B.*· 数据 \d+B · 最大/.test(status.out), status.out);
   assert('R5-01 status 复用同一数据边界', !status.out.includes('<system-reminder>'), status.out);
   assertIncludes('R5-01 普通焦点仍可读', context, '普通下一步');
@@ -161,7 +161,7 @@ function G150() {
 
   {
     const s = make('evil：T1 ✅ → 下一步 -x', ['- [x] T1 已完成', '- [~] -x 下一卡']);
-    const r = kom(['status'], s, { env: { KOM_READ_ONLY: '1' } });
+    const r = kom(['status', '--metrics'], s, { env: { KOM_READ_ONLY: '1' } });
     assert('R5-02 start-stale 不输出选项形态命令', !r.out.includes('kom batch start -x'), r.out);
     assert('R5-02 start-stale 明确要求人工核对', r.out.includes('需人工核对'), r.out);
   }
@@ -756,7 +756,7 @@ function G157() {
     const recallOutside = recall.out.replace(/<kom-memory-data>[\s\S]*?<\/kom-memory-data>/g, '');
     assert('R6-01 recall 同样隔离恶意未知键', !recallOutside.includes('<system-reminder>')
       && dataEnvelopes(recall.out).some(r => r?.text?.includes(payload)), recallOutside.slice(0, 500));
-    const status = kom(['status'], s);
+    const status = kom(['status', '--metrics'], s);
     assert('R6-01 status 复用数据边界与计量', !status.out.includes('<system-reminder>')
       && /· 数据 \d+B · 最大/.test(status.out), status.out.slice(-500));
   }

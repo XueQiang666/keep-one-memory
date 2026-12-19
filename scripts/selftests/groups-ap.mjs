@@ -17,7 +17,7 @@ function G205() {
   kom(['init'], s);
 
   // init 的决策模板自带占位块：status 必须把「占位」与「决策」分开报，不能只报 0 条
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assert('205 status 报出模板占位条数', /另有 \d+ 条模板占位未使用/.test(st.out), st.out.slice(0, 400));
 
   // 「约束」只在占位正文里出现：默认检索不该把它当命中
@@ -35,7 +35,7 @@ function G205() {
   write(dec, `${read(dec)}\n### 2026-12-12 · 选 zod 做校验\n\n- 背景：约束是零依赖\n- 决定：用 zod\n`);
   const r3 = kom(['search', '约束'], s);
   assert('205 真决策照常命中', /选 zod 做校验/.test(r3.out), r3.out);
-  const st2 = kom(['status'], s);
+  const st2 = kom(['status', '--metrics'], s);
   assert('205 决策计数只算真条目', /决策 1 条/.test(st2.out), st2.out);
 }
 
@@ -118,18 +118,18 @@ function G208() {
 
   // 词条正文里描述机制的 `[待确认]` 是转述，不是催办（真实踩坑：glossary 把计数顶成 1 条）
   write(gl, `${read(gl)}\n| 反思 | 出重复结论 / \`[待确认]\` 老化 / 缺词 〔别名：reflect〕 | a.md / 2026-11-20 |\n`);
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assert('208 行内代码里的字面量不算标记', /待确认 0 条/.test(st.out), st.out);
 
   // 条目行上的真标记照数
   const lo = path.join(MEM(s), 'open-loops.md');
   write(lo, `${read(lo)}\n- [ ] 待裁定 [待确认 2026-12-01]：口径\n`);
-  const st2 = kom(['status'], s);
+  const st2 = kom(['status', '--metrics'], s);
   assert('208 条目行的标记照数', /待确认 1 条/.test(st2.out), st2.out);
 
   // 围栏内的示例不算
   write(gl, `${read(gl)}\n\`\`\`\n- [待确认] 示例\n\`\`\`\n`);
-  const st3 = kom(['status'], s);
+  const st3 = kom(['status', '--metrics'], s);
   assert('208 围栏内示例不算标记', /待确认 1 条/.test(st3.out), st3.out);
 }
 

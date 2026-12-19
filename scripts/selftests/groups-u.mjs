@@ -216,7 +216,7 @@ function G121() {
   const batchText = read(path.join(bDir, batchFile || ''));
   // Windows 的 self-SIGKILL 不报 signal（退出码 1），故以「卡已置 ~、焦点未推进」为硬证据
   assert('注入 kill 后卡已在途（写卡已落盘）', k.code !== 0 && /- \[~\] F1/.test(batchText), `${k.code} ${k.err} ${batchText.slice(0, 100)}`);
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assert('半状态可检测（点名卡与补水位）', st.out.includes('批次半状态') && st.out.includes('F1'), st.out.slice(0, 300));
   const heal = kom(['batch', 'start', 'F1'], s);
   assert('重跑 start 幂等补水位', heal.code === 0 && heal.out.includes('已重推焦点水位'), heal.out + heal.err);
@@ -312,7 +312,7 @@ function G123() {
     // 制造一次命中，否则 status 走「近 30 天无记录」分支、冷记忆根本不打印
     fs.appendFileSync(path.join(MEM(s), 'decisions.md'), `\n${pad(40)}`);
     kom(['log', '按 hit: .keep-memory/decisions.md:3 执行', '--note'], s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     const out = st.out + st.err;
     const coldLine = out.split('\n').filter(l => l.includes('冷记忆')).join('\n');
     assert('CR-12 新建项目不因 owners.md 报冷', !coldLine.includes('owners.md'), coldLine || out);
@@ -329,7 +329,7 @@ function G123() {
     write(path.join(MEM(s), 'glossary.md'), `# 术语\n\n${pad(200)}`);
     fs.appendFileSync(path.join(MEM(s), 'decisions.md'), `\n${pad(40)}`);
     kom(['log', '按 hit: .keep-memory/decisions.md:3 执行', '--note'], s);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     const coldLine = (st.out + st.err).split('\n').filter(l => l.includes('冷记忆')).join('\n');
     assert('CR-12 接力棒归档不判冷', !coldLine.includes('open-loops-archive.md'), coldLine);
     assert('CR-12 决策归档不判冷', !coldLine.includes('decisions-archive.md'), coldLine);
@@ -393,7 +393,7 @@ function G124() {
     assert('E3 未触发扩展不记账', engineLines(s).length === 1, engineLines(s).join(' | '));
 
     // status 要能看见这一档，且 glossary.md 因引擎消费不再被判冷
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     const out = st.out + st.err;
     assertIncludes('E4 status 列出引擎消费', out, '引擎消费（近 30 天）：1 次');
     const coldLine = out.split('\n').filter(l => l.includes('冷记忆')).join('\n');

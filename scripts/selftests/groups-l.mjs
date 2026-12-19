@@ -82,7 +82,7 @@ function G101() {
 
   // ② status 读账本：给出档位、解析量、冷热读与阈值，但不越权下结论
   // 断言必须落在「规模实测」那两行里——status 别处也有「无记录」「解析」字样，全文匹配是假绿
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   const stBlock = scaleBlock(st.out);
   assertIncludes('O6 status 有规模画像', stBlock, '规模实测');
   assertIncludes('O6 status 报最大档', stBlock, '@600');
@@ -93,18 +93,18 @@ function G101() {
 
   // ③ 判定：同一次 run 内 @20000 超阈值 → 已触发；换成低值 → 未触发
   appendScale(s, [scaleRec({ hotP95Ms: 9999 })]);
-  assertIncludes('O6 热读超阈值判已触发', scaleBlock(kom(['status'], s).out), '已触发');
+  assertIncludes('O6 热读超阈值判已触发', scaleBlock(kom(['status', '--metrics'], s).out), '已触发');
   appendScale(s, [scaleRec({ run: 'fake-low', hotP95Ms: 120, memverMs: 20 })]);
-  const low = scaleBlock(kom(['status'], s).out);
+  const low = scaleBlock(kom(['status', '--metrics'], s).out);
   assertIncludes('O6 低值判未触发', low, '未触发');
   assert('O6 只看末次 run（旧的高值不残留）', !low.includes('已触发'), low);
   appendScale(s, [scaleRec({ run: 'fake-write', hotP95Ms: 120, memverMs: 421 })]);
-  assertIncludes('O6 写路径超阈值也触发', scaleBlock(kom(['status'], s).out), '已触发');
+  assertIncludes('O6 写路径超阈值也触发', scaleBlock(kom(['status', '--metrics'], s).out), '已触发');
 
   // 账本行缺 hotP95Ms：NaN > 阈值恒 false，若按「未触发」放行就是假阴性
   appendScale(s, [{ cmd: 'bench-scale', ts: '2026-11-17T00:00:00.000Z', run: 'fake-bad',
     n: 20000, hits: 20000, files: 1, bytes: 1, coldMs: 1, hotP50Ms: 1, memverBytes: 1 }]);
-  const badRec = scaleBlock(kom(['status'], s).out);
+  const badRec = scaleBlock(kom(['status', '--metrics'], s).out);
   assertIncludes('O6 账本缺字段点名缺什么', badRec, '缺 hotP95Ms');
   assert('O6 账本缺字段不下触发结论', !badRec.includes('未触发') && !badRec.includes('已触发'), badRec);
 
@@ -136,7 +136,7 @@ function G101() {
     const s0 = sandbox({ git: true });
     kom(['init', '--global'], s0);
     kom(['init'], s0);
-    const st0 = scaleBlock(kom(['status'], s0).out);
+    const st0 = scaleBlock(kom(['status', '--metrics'], s0).out);
     assertIncludes('O6 无账本明说无记录', st0, '无记录');
     assert('O6 无账本不提触发', !st0.includes('已触发'), st0);
   }

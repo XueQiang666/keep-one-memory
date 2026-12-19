@@ -123,7 +123,7 @@ function G184() {
     '# 术语\n\n| 术语 | 说明 |\n|---|---|\n| MEMVER | 记忆层指纹 |\n');
   write(path.join(s.proj, '.keep-memory', 'conventions.md'), '# 约定\n\n- 使用中文。\n');
 
-  const st = kom(['status'], s);
+  const st = kom(['status', '--metrics'], s);
   assert('184 status 退出 0', st.code === 0, st.out + st.err);
   assert('184 status 全局段在', st.out.includes('全局目录') && st.out.includes('项目记忆'), st.out);
   assert('184 status 统计段在', st.out.includes('MEMVER') && st.out.includes('术语') && st.out.includes('观测健康'), st.out);

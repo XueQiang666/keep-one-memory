@@ -45,7 +45,7 @@ function G107() {
     write(path.join(MEM(s), 'conventions.md'),
       '# 项目约定\n\n## 提交 / 分支\n\n- 2026-11-18 · 提交信息中文 · 出处：团队约定\n  别名：commit message、分支前缀\n');
     assertIncludes('A1b 列表续行别名可检索', kom(['search', '分支前缀'], s).out, 'conventions.md');
-    const c = cov(kom(['status'], s).out);
+    const c = cov(kom(['status', '--metrics'], s).out);
     assert('A1b 列表续行计入覆盖', c && c.conventions.hit === 1 && c.conventions.total === 1, JSON.stringify(c));
   }
 
@@ -55,7 +55,7 @@ function G107() {
     write(path.join(MEM(s), 'glossary.md'),
       '# 术语表\n\n| 术语 | 含义 | 出处 / 日期 |\n|---|---|---|\n| MT 卡 | 本项目中指月卡〔别名：月卡、MTcard〕 | 2026-09-10 |\n');
     assertIncludes('A1c 单元格别名可检索', kom(['search', 'MTcard'], s).out, 'glossary.md');
-    const c = cov(kom(['status'], s).out);
+    const c = cov(kom(['status', '--metrics'], s).out);
     assert('A1c 单元格标记计入且表头不进分母', c && c.glossary.hit === 1 && c.glossary.total === 1, JSON.stringify(c));
   }
 
@@ -74,17 +74,17 @@ function G107() {
     // 对照组是同一位置写成缩进续行——只有形态变了，分子必须从 0 变 1。
     const s = freshSandbox();
     write(path.join(MEM(s), 'decisions.md'), ADR('2026-11-18 · 甲', '- 别名：乙丙丁\n'));
-    const c = cov(kom(['status'], s).out);
+    const c = cov(kom(['status', '--metrics'], s).out);
     assert('A3 同级列表项不计入', c && c.decisions.hit === 0 && c.decisions.total > 0, JSON.stringify(c));
     write(path.join(MEM(s), 'decisions.md'), ADR('2026-11-18 · 甲', '  别名：乙丙丁\n'));
-    const c2 = cov(kom(['status'], s).out);
+    const c2 = cov(kom(['status', '--metrics'], s).out);
     assert('A3 同一位置改缩进即计入（只差形态）', c2 && c2.decisions.hit === 1 && c2.decisions.total === c.decisions.total, JSON.stringify(c2));
   }
 
   {
     // ④ 模板占位不算覆盖；分母照样算得出来（空文件显示 0/0，不硬凑分母）
     const s = freshSandbox();
-    const out = kom(['status'], s).out;
+    const out = kom(['status', '--metrics'], s).out;
     const c = cov(out);
     assert('A4 三文件覆盖齐备', !!c, out);
     assert('A4 decisions / glossary 分母可算', c && c.decisions.total === 1 && c.glossary.total === 1, JSON.stringify(c));
@@ -92,7 +92,7 @@ function G107() {
     assert('A4 模板占位不计入分子', c && c.decisions.hit === 0 && c.conventions.hit === 0 && c.glossary.hit === 0, JSON.stringify(c));
     assertIncludes('A4 零覆盖给提示', out, '别名覆盖为 0');
     write(path.join(MEM(s), 'decisions.md'), ADR('2026-11-18 · 有别名', '  别名：燃料账户、fuel-acct\n'));
-    const c2 = cov(kom(['status'], s).out);
+    const c2 = cov(kom(['status', '--metrics'], s).out);
     assert('A4 写入后分子上升且分母仍可读', c && c.decisions.hit === 0 && c2 && c2.decisions.hit === 1 && c2.decisions.total > 0,
       JSON.stringify([c, c2]));
   }

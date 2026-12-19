@@ -66,7 +66,7 @@ export function usage() {
                               Trae 的全局配置是 hooks.json，且六类事件里没有 SessionEnd（只装开场）；
                               Kimi Code 是唯一的 TOML 宿主：写 ~/.kimi-code/config.toml 的 [[hooks]] 块，
                               字段只认 event/matcher/command/timeout；装完需重启编辑器生效
-  kom status [--cross] [--wrapup-ok]  两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
+  kom status [--cross] [--wrapup-ok] [--metrics]  两层记忆健康度摘要（缺省 ≤10 行）；--metrics 展开全部仪表（全局最后更新 / 开场注入量 / 复用信号 / 决策体积等，口径不变）
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）

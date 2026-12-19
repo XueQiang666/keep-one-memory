@@ -878,7 +878,7 @@ function G49() {
     const prevEnd = new Date(now.getFullYear(), now.getMonth(), 0);
     const name = `${prevEnd.getFullYear()}-${pad2(prevEnd.getMonth() + 1)}`;
     write(path.join(MEM(s), 'log', `${name}.md`), `# ${name} 工作日志\n\n- 月度合并\n`);
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const gap = Math.round((today0 - prevEnd) / 86400000);
     assertIncludes('月报按月末算龄', st.out, `最近日志：${name}（${gap} 天前）`);
@@ -899,7 +899,7 @@ function G49() {
     const logLines = r.out.split(/\r?\n/).filter(l => l.startsWith('LOG '));
     assert('同月并存时 recall 注入日报而非月度归档',
       logLines.length === 1 && logLines[0].includes(`${day}.md`), logLines.join(' / '));
-    const st = kom(['status'], s);
+    const st = kom(['status', '--metrics'], s);
     assertIncludes('同月并存时最近日志取日报', st.out, `最近日志：${day}`);
   }
 
