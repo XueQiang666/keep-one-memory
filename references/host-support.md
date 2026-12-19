@@ -95,6 +95,33 @@ log 命令行即可工作。
 `onPanelInvoke` / `onRendererCall` 这类操作回调，不是 `SessionStart` / `SessionEnd` 宿主事件，
 kom 只做指针与技能接入，不伪造 hook；要更早注入只能写一个 PI-Desktop 插件，那是另一件事。
 
+## MiniMax Code（桌面端 Mavis）
+
+本机按 MiniMax Code 3.1.24 的内置文档、应用安装包与真实配置目录探测：
+
+- **数据根（动态）**：宿主 `data-dir.js` 的解析顺序是环境变量 `MINIMAX_DATA_DIR` / `MAVIS_DATA_DIR`
+  （绝对路径优先）→ 桌面配置 `config.localRuntimeDataParentDir` 下的 `.minimax` → 回落 `~/.minimax`
+  （profile 形态为 `~/.minimax-<profile>`）。桌面配置在 Windows 读
+  `%APPDATA%\MiniMax\minimax-agent-cn-config.json`（英文版 `minimax-agent-config.json`），
+  沙箱测试相对 `TOOLS_HOME` 推导、不读真实 APPDATA。**数据根会被用户迁移**：本机实测
+  `localRuntimeDataParentDir` 指到 `D:\Data\minimax` 后，活跃目录是 `D:\Data\minimax\.minimax`，
+  旧的 `~/.minimax` 不再被宿主读取；`kom` 的指针、技能与钩子全部按活跃数据根解析，而不是写死 `~/.minimax`。
+- **配置与技能根**：活跃数据根下 `<dataDir>/skills/` 是用户技能根，项目技能根是
+  `<repo>/.minimax/skills/`，Agent 私有技能根是 `<dataDir>/agents/<agent>/skills/`；
+  `kom install --link` 走 `<dataDir>/skills/keep-one-memory`。
+- **用户级全局指令入口**：`<dataDir>/AGENTS.md`（`static-prompt-reader` 读取，上限 32KB；与工作区
+  `AGENTS.md` 并列加载）。`kom wire` 把指针块写进活跃数据根的 `AGENTS.md`，保留文件里原有内容；
+  未配置迁移时即 `~/.minimax/AGENTS.md`。
+- **用户级会话钩子**：`<dataDir>/hooks.json`，用户文件必须顶层 `"enabled": true`，否则整份不运行；结构为
+  `{ "enabled": true, "hooks": { "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "...", "timeout": 10 }] }] } }`。
+  处理器支持 `commandWindows`（Windows 下优先于 `command`）与整数 `timeout`（1–10 秒）；
+  `SessionStart` 支持 `hookSpecificOutput.additionalContext`（与 `kom boot --format=json` 同构），
+  `SessionEnd` 支持但同一事件所有 hooks 共享 3 秒预算。`kom hook install --target=minimax` 写入
+  SessionStart（`matcher: "startup|resume"`，timeout 10）与 SessionEnd（timeout 3），Windows 同时写 `commandWindows`，
+  保留用户已有 hooks 与未知字段；改动从下一回合生效，不自动生成项目级 `.minimax/hooks.json`。
+  设置页「钩子 → 全局」看的是活跃数据根；若把 hook 写到已停用的 `~/.minimax/hooks.json`，页面会显示「暂未配置」。
+- **排查与残留告警**：`kom hook install/status`、`kom doctor`、`kom console` 会显示实际生效的数据根与解析来源（`env:*` / `desktop-config:<配置文件>` / `default`）；若旧 `~/.minimax/hooks.json` 或 `AGENTS.md` 还留着 kom 配置而活跃数据根没有，`hook status` 与 `doctor` 会明确提示并给出重装命令（`kom hook install --target=minimax` / `kom wire`），不会自动删旧文件。
+
 ## 美团妙手
 
 使用稳定规则入口 `~/.catpaw/AGENTS.md`，技能链接自动写入每个已登录账号的

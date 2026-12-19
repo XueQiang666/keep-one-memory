@@ -8,6 +8,7 @@
 //   WorkBuddy / WorkBuddy AI（桌面）→ --format=json
 //   Qoder / Qoder CN               → --format=json（settings.json 的 hooks，SessionStart 读 additionalContext）
 //   Trae / Trae CN                 → --format=json（全局 hooks.json；六类事件里没有 SessionEnd）
+//   MiniMax Code                   → --format=json（全局 hooks.json；顶层 enabled=true，SessionStart/SessionEnd）
 //   CodeBuddy（CLI/IDE）           → --format=plain
 //   SessionEnd 一律 capture --hook：输出不被依赖（宿主多不展示），证据落 local/pending，下一次开场点名。
 //   Trae 没有 SessionEnd 事件，只装 SessionStart——不拿 Stop 当替身（每次回合结束都跑会刷出噪声证据）。
@@ -17,11 +18,12 @@
 // 用户若在同一 hook 里加了 --cwd 等参数，视为自定义，安装/卸载都不动它，避免静默抹掉参数。
 import path from 'node:path';
 
-import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, invariantError, miaoshouProfiles, ok, readForRewrite, realOrNull, userError, warn, writeText } from './base.mjs';
+import { EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, invariantError, miaoshouProfiles, ok, readForRewrite, readText, realOrNull, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { applyHostChanges } from './host-write.mjs';
 import { applyMiaoshouChanges, inspectMiaoshouHook, miaoshouExtensionRoots, planMiaoshouInstall, planMiaoshouUninstall } from './hooks-miaoshou.mjs';
 import { tomlAppendBlocks, tomlDropBlocks, tomlHookBlock, tomlHookBlocks } from './hooks-toml.mjs';
+import { minimaxDataRoot, minimaxLegacyDataDir } from './editors.mjs';
 
 // dir 相对 TOOLS_HOME（与 EDITOR_REGISTRY 同规则，自测可用 KOM_TOOLS_HOME 隔离）
 export const HOOK_TARGETS = [
@@ -40,6 +42,9 @@ export const HOOK_TARGETS = [
   // 且 stdout 会追加进开场上下文——与 kom boot --format=json 同构，所以 format 仍是 json。
   { id: 'kimi-code', name: 'Kimi Code', dir: '.kimi-code', format: 'json', hooksFile: 'config.toml', toml: true },
   { id: 'miaoshou', name: '美团妙手', dir: '.catpaw', format: 'json', miaoshou: true },
+  // MiniMax Code：用户 hooks 在 ~/.minimax/hooks.json，顶层 enabled:true 必填；event 组可带 matcher。
+  // SessionStart 接 startup|resume；timeout 只能 1..10 秒，SessionEnd 事件总预算 3 秒。
+  { id: 'minimax', name: 'MiniMax Code', dir: '.minimax', format: 'json', hooksFile: 'hooks.json', minimax: true, startMatcher: 'startup|resume', startTimeout: 10, endTimeout: 3 },
   // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
   { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
 ];
@@ -136,11 +141,70 @@ function detectIndent(raw) {
   return m ? m[1] : '  ';
 }
 
+// MiniMax 的数据根可被桌面配置迁走，钩子配置必须跟着活跃数据根走而不是静态 ~/.minimax。
+function hookRootDir(t) {
+  if (t?.minimax) return minimaxDataRoot().dir;
+  return path.join(TOOLS_HOME, t.dir);
+}
+
+export function minimaxRootNotice() {
+  const { dir, source } = minimaxDataRoot();
+  return `MiniMax Code 数据根：${dir}（来源：${source}）`;
+}
+
+function hooksHaveKom(file) {
+  const raw = readText(file);
+  if (!raw) return false;
+  try {
+    const json = JSON.parse(raw);
+    const hooks = json?.hooks && typeof json.hooks === 'object' ? json.hooks : {};
+    return ['SessionStart', 'SessionEnd'].some(event =>
+      (Array.isArray(hooks[event]) ? hooks[event] : []).some(entry => isKomEntry(entry) || isCaptureEntry(entry)));
+  } catch { return false; }
+}
+
+function pointerHasKom(file) {
+  const raw = readText(file);
+  return !!raw && raw.includes(KOM_START) && raw.includes(KOM_END);
+}
+
+// 旧数据根残留体检：数据根迁移后，旧 ~/.minimax 仍可能留着上次安装的 kom hooks / 指针块，
+// 而活跃数据根没有。只报告不自动改（避免误删用户配置），由 hook status / doctor 引用。
+export function minimaxRootResidues(toolsHome = TOOLS_HOME, env = process.env) {
+  const activeDir = minimaxDataRoot(toolsHome, env).dir;
+  const legacyDir = minimaxLegacyDataDir(toolsHome, env);
+  if (!legacyDir) return [];
+  const out = [];
+  const legacyHooks = path.join(legacyDir, 'hooks.json');
+  const activeHooks = path.join(activeDir, 'hooks.json');
+  if (exists(legacyHooks) && hooksHaveKom(legacyHooks) && !hooksHaveKom(activeHooks)) {
+    out.push({
+      kind: 'hooks',
+      legacyPath: legacyHooks,
+      activePath: activeHooks,
+      command: 'kom hook install --target=minimax',
+      message: `MiniMax Code：检测到旧数据根残留 hooks（${legacyHooks} 有 kom 配置，活跃数据根 ${activeHooks} 未安装）→ 重新运行 kom hook install --target=minimax`,
+    });
+  }
+  const legacyAgents = path.join(legacyDir, 'AGENTS.md');
+  const activeAgents = path.join(activeDir, 'AGENTS.md');
+  if (exists(legacyAgents) && pointerHasKom(legacyAgents) && !pointerHasKom(activeAgents)) {
+    out.push({
+      kind: 'pointer',
+      legacyPath: legacyAgents,
+      activePath: activeAgents,
+      command: 'kom wire',
+      message: `MiniMax Code：检测到旧数据根残留指令指针（${legacyAgents} 有 kom 指针块，活跃数据根 ${activeAgents} 未写入）→ 重新运行 kom wire`,
+    });
+  }
+  return out;
+}
+
 // 「检测到宿主」只要求配置目录在，不要求 settings.json 已存在——首次安装恰恰发生在还没有配置时。
 export function presentTargets() {
   return HOOK_TARGETS.filter(t => t.miaoshou
     ? exists(path.join(TOOLS_HOME, t.dir)) || miaoshouProfiles(TOOLS_HOME).length > 0
-    : exists(path.join(TOOLS_HOME, t.dir)));
+    : exists(hookRootDir(t)));
 }
 
 // init 结尾的提议：装与不装都要给出代价与出口。
@@ -148,7 +212,7 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
   info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
@@ -287,6 +351,7 @@ function hookInstallProblem(t) {
 export function hookConfigPath(t) {
   if (!t) return '无';
   if (t.miaoshou) return miaoshouExtensionRoots()[0] || path.join(TOOLS_HOME, '.meituan-catpaw');
+  if (t.minimax) return path.join(hookRootDir(t), t.hooksFile || 'hooks.json');
   if (!t.dsh) return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
   try {
     const plugin = dshPluginState();
@@ -379,6 +444,12 @@ function noteToml(t) {
   info('生效条件：Kimi Code 在启动时读 config.toml，装完需重启该客户端；字段只认 event/matcher/command/timeout，别手加');
 }
 
+function commandHandler(t, command, timeout = 15) {
+  const handler = { type: 'command', command, timeout };
+  if (t.minimax && process.platform === 'win32') handler.commandWindows = command;
+  return handler;
+}
+
 function jsonHookNested(json) {
   return !!(json && json.hooks && typeof json.hooks === 'object');
 }
@@ -399,17 +470,21 @@ function jsonHookMap(json, t) {
 function jsonInstallText(t, loaded) {
   const json = loaded.json;
   if (t.version && json.version == null) json.version = 1;
+  if (t.minimax) json.enabled = true;
   const nested = jsonHookNested(json);
   const flat = !!t.dsh && !nested && jsonHasFlatHooks(json);
   const hooks = nested ? json.hooks : (flat ? json : {});
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
   const kept = list.filter(e => !isKomEntry(e));
-  const startHooks = [{ type: 'command', command: bootCommand(t), timeout: 15 }];
-  kept.push(t.hooksFile ? { hooks: startHooks } : { matcher: 'startup', hooks: startHooks });
+  const startHooks = [commandHandler(t, bootCommand(t), t.startTimeout ?? 15)];
+  const startGroup = t.startMatcher
+    ? { matcher: t.startMatcher, hooks: startHooks }
+    : (t.hooksFile ? { hooks: startHooks } : { matcher: 'startup', hooks: startHooks });
+  kept.push(startGroup);
   const endList = Array.isArray(hooks.SessionEnd) ? hooks.SessionEnd : [];
   const endKept = endList.filter(e => !isCaptureEntry(e));
   if (t.sessionEnd !== false) {
-    endKept.push({ hooks: [{ type: 'command', command: captureCommand(t), timeout: 15 }] });
+    endKept.push({ hooks: [commandHandler(t, captureCommand(t), t.endTimeout ?? 15)] });
   }
   const next = { ...hooks, SessionStart: kept };
   if (endKept.length || t.sessionEnd !== false) next.SessionEnd = endKept;
@@ -544,7 +619,7 @@ function installOne(t) {
     warn(`${t.name}：Node 或技能路径含 cmd 元字符 % / !，已保留双引号但无法保证 cmd 不展开；请改用不含元字符的路径`);
   }
   const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
-  const startDesc = t.hooksFile ? '无 matcher' : 'startup';
+  const startDesc = t.startMatcher || (t.hooksFile ? '无 matcher' : 'startup');
   ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${plan.file}`);
   if (t.toml) noteToml(t);
   if (t.id === 'dsh') {
@@ -558,7 +633,10 @@ function installOne(t) {
   if (t.id === 'trae' || t.id === 'trae-cn') {
     info('Trae 侧要确认两处：设置 > Hooks 里「全局」Hook 已启用；运行方式若为「沙箱运行」，boot 读写 .keep-memory 会被拦，需切「本地自动运行」');
   }
-  if (t.id === 'qoder-cn') {
+  if (t.id === 'minimax') {
+    info(`MiniMax Code 的 hooks 写在 ${plan.file}（顶层 enabled=true；改动从下一回合生效）`);
+    info('SessionStart 注入记忆清单（startup|resume），SessionEnd 跑 capture --hook 落取证');
+  } else if (t.id === 'qoder-cn') {
     info('实测（2026-11-18）：Qoder CN 新开会话即生效，无需重启；若没注入再重启');
   } else {
     info('生效条件：多数宿主启动时快照 hooks，需重启该编辑器；新开会话不读新配置');
@@ -566,6 +644,7 @@ function installOne(t) {
 }
 
 function uninstallOne(t) {
+  if (t.minimax) info(minimaxRootNotice());
   const plan = planHookUninstall(t);
   if (t.miaoshou) {
     applyMiaoshouChanges(plan.changes);
@@ -627,7 +706,7 @@ function statusOne(t) {
       console.log(`✗ ${t.name}：SessionStart 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
       startCls = 'bad';
     } else {
-      ok(`${t.name}：SessionStart 已装（startup，--format=${t.format}）`);
+      ok(`${t.name}：SessionStart 已装（${t.startMatcher || 'startup'}，--format=${t.format}）`);
       startCls = 'ok';
     }
   }
@@ -659,8 +738,9 @@ function installTargets(targets, args) {
   // B21：hook 写的是真实编辑器配置（settings.json / hooks.json / config.toml），护栏与 wire 同源
   assertEditorWriteSafe(args, 'hook install');
   const skipped = targets.filter(t => !present.includes(t));
+  if (present.some(t => t.minimax) || String(args.options?.target || '').trim() === 'minimax') info(minimaxRootNotice());
   if (!present.length) {
-    warn(`未发现任何目标编辑器的配置目录（TOOLS_HOME=${TOOLS_HOME}）：${targets.map(t => t.dir).join(' / ')}`);
+    warn(`未发现任何目标编辑器的配置目录（TOOLS_HOME=${TOOLS_HOME}）：${targets.map(t => t.minimax ? hookRootDir(t) : t.dir).join(' / ')}`);
     return { installed: 0, skipped };
   }
   const blocked = present.map(t => {
@@ -675,7 +755,7 @@ function installTargets(targets, args) {
   const blockedIds = new Set(blocked.map(item => item.target.id));
   const installed = present.filter(t => !blockedIds.has(t.id));
   for (const t of installed) installOne(t);
-  for (const t of skipped) info(`— ${t.name}：跳过（无 ${path.join(TOOLS_HOME, t.dir)}）`);
+  for (const t of skipped) info(`— ${t.name}：跳过（无 ${hookRootDir(t)}）`);
   return { installed: installed.length, skipped: skipped.length + blocked.length };
 }
 
@@ -697,7 +777,7 @@ export function cmdHook(args = {}) {
     // 卸载同样会改真实编辑器配置：护栏与 install 同口径（KOM_HOME 在临时目录而配置根真实时拒写）
     assertEditorWriteSafe(args, 'hook uninstall');
     for (const t of present) uninstallOne(t);
-    for (const t of targets.filter(x => !present.includes(x))) info(`— ${t.name}：跳过（无 ${path.join(TOOLS_HOME, t.dir)}）`);
+    for (const t of targets.filter(x => !present.includes(x))) info(`— ${t.name}：跳过（无 ${hookRootDir(t)}）`);
     return;
   }
   if (sub === 'status' || sub === '') {
@@ -705,6 +785,10 @@ export function cmdHook(args = {}) {
     let discovered = 0;
     const start = { ok: 0, none: 0, bad: 0, unparsed: 0 };
     const end = { ok: 0, none: 0, bad: 0, unparsed: 0 };
+    const minimaxSelected = targets.some(t => t.minimax);
+    if (minimaxSelected && (present.some(t => t.minimax) || String(args.options?.target || '').trim() === 'minimax')) {
+      info(minimaxRootNotice());
+    }
     const installed = new Set(presentTargets().map(x => x.id));
     for (const t of targets) {
       if (!installed.has(t.id)) { info(`— ${t.name}：未安装（无配置目录）`); continue; }
@@ -714,6 +798,9 @@ export function cmdHook(args = {}) {
       if (res.start === 'bad' || res.end === 'bad') bad++;
       if (res.start !== 'na') start[res.start]++;
       if (res.end !== 'na') end[res.end]++;
+    }
+    if (minimaxSelected) {
+      for (const item of minimaxRootResidues()) warn(item.message);
     }
     // 汇总与逐事件行同一套口径。散场的失效 / 解析不出、开场的解析不出只在非零时追加：
     // 健康态那一行保持原样，不给没出问题的宿主添噪声。

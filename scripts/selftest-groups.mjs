@@ -71,10 +71,11 @@ import { groups as groupsBM } from './selftests/groups-bm.mjs';
 import { groups as groupsBN } from './selftests/groups-bn.mjs';
 import { groups as groupsBO } from './selftests/groups-bo.mjs';
 import { groups as groupsBP } from './selftests/groups-bp.mjs';
+import { groups as groupsBQ } from './selftests/groups-bq.mjs';
 
 export const GROUPS = [
   ...groupsA, ...groupsB, ...groupsC, ...groupsC1, ...groupsD, ...groupsE, ...groupsF,
   ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK, ...groupsL,
   ...groupsM, ...groupsN, ...groupsO, ...groupsP, ...groupsQ, ...groupsR,
-  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ, ...groupsAA, ...groupsAB, ...groupsAC, ...groupsAD, ...groupsAE, ...groupsAF, ...groupsAG, ...groupsAH, ...groupsAI, ...groupsAJ, ...groupsAK, ...groupsAL, ...groupsAM, ...groupsAN, ...groupsAO, ...groupsAP, ...groupsAQ, ...groupsAR, ...groupsAS, ...groupsAT, ...groupsAU, ...groupsAV, ...groupsAW, ...groupsAX, ...groupsAY, ...groupsAZ, ...groupsBA, ...groupsBB, ...groupsBC, ...groupsBD, ...groupsBE, ...groupsBF, ...groupsBG, ...groupsBH, ...groupsBI, ...groupsBJ, ...groupsBK, ...groupsBL, ...groupsBM, ...groupsBN, ...groupsBO, ...groupsBP,
+  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ, ...groupsAA, ...groupsAB, ...groupsAC, ...groupsAD, ...groupsAE, ...groupsAF, ...groupsAG, ...groupsAH, ...groupsAI, ...groupsAJ, ...groupsAK, ...groupsAL, ...groupsAM, ...groupsAN, ...groupsAO, ...groupsAP, ...groupsAQ, ...groupsAR, ...groupsAS, ...groupsAT, ...groupsAU, ...groupsAV, ...groupsAW, ...groupsAX, ...groupsAY, ...groupsAZ, ...groupsBA, ...groupsBB, ...groupsBC, ...groupsBD, ...groupsBE, ...groupsBF, ...groupsBG, ...groupsBH, ...groupsBI, ...groupsBJ, ...groupsBK, ...groupsBL, ...groupsBM, ...groupsBN, ...groupsBO, ...groupsBP, ...groupsBQ,
 ].sort((a, b) => a.n - b.n);

@@ -188,6 +188,9 @@ export function kom(args, s, opts = {}) {
       ...process.env,
       KOM_HOME: opts.home ?? s.home,
       KOM_TOOLS_HOME: opts.tools ?? s.tools,
+      // 宿主环境变量会把沙箱里的 MiniMax 根指向真实数据目录；默认清空，用例要测时经 opts.env 覆盖。
+      MINIMAX_DATA_DIR: '',
+      MAVIS_DATA_DIR: '',
       ...(opts.env || {}),
     },
   });

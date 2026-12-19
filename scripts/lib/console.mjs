@@ -26,6 +26,7 @@ import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { applyHostChanges, hostConflict, pathIdentity } from './host-write.mjs';
 import { collectUiData } from './ui.mjs';
+import { editorInstructionFile, minimaxDataRoot } from './editors.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_PLANS = 20;
@@ -61,7 +62,7 @@ function collectHostRecords(proj) {
     add({
       name: e.name,
       dir: editorPrimaryDir(e),
-      file: e.file ? path.join(TOOLS_HOME, e.file) : null,
+      file: e.file ? editorInstructionFile(e) : null,
       header: e.header,
       skillSub: e.skillSub || null,
       skillRoots: e.skillRoots || null,
@@ -71,11 +72,17 @@ function collectHostRecords(proj) {
       canonical: !!e.canonical,
       instructionsViaAgents: !!e.instructionsViaAgents,
       skillsViaAgents: !!e.skillsViaAgents,
+      dataRoot: e.dynamic === 'minimax' ? minimaxDataRoot() : null,
     });
   }
   for (const e of loadEditorEntries()) add(e);
   for (const t of HOOK_TARGETS) {
-    add({ name: t.name, dir: path.join(TOOLS_HOME, t.dir), file: null, header: '', skillSub: null });
+    add({
+      name: t.name,
+      dir: t.minimax ? minimaxDataRoot().dir : path.join(TOOLS_HOME, t.dir),
+      file: null, header: '', skillSub: null,
+      dataRoot: t.minimax ? minimaxDataRoot() : null,
+    });
   }
   return [...byDir.values()].map(entry => {
     const installed = editorInstalled(entry);
@@ -99,6 +106,7 @@ function collectHostRecords(proj) {
     const healthy = installed && !attention;
     return {
       id: hostId(entry), name: entry.name, entry, hookTarget, installed, skill, pointer, hook, runtime, attention, healthy,
+      dataRoot: entry.dataRoot || null,
     };
   }).sort((a, b) => Number(b.installed) - Number(a.installed) || a.name.localeCompare(b.name));
 }
@@ -379,7 +387,7 @@ export function collectConsoleState() {
     },
     hosts: records.map(h => ({
       id: h.id, name: h.name, installed: h.installed, attention: h.attention, healthy: h.healthy,
-      dir: h.entry.dir,
+      dir: h.entry.dir, dataRoot: h.dataRoot || null,
       skill: h.skill, pointer: h.pointer, hook: h.hook, runtime: h.runtime,
     })),
     repairPlans: repairPlans.map(publicPlan),

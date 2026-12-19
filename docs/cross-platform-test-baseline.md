@@ -1,6 +1,6 @@
 # 跨平台测试基线（A6）
 
-> 2026-12-19 阶段 4 落地。目标：平台探测可注入、OS 专属自测显式标注/跳过、保留 Windows 与 Linux 共用基线；**不改变已支持宿主协议与宿主矩阵**（10 个 hook 目标保持原样）。
+> 2026-12-19 阶段 4 落地。目标：平台探测可注入、OS 专属自测显式标注/跳过、保留 Windows 与 Linux 共用基线；**不改变已支持宿主协议与宿主矩阵**（阶段 4 时 10 个 hook 目标保持原样；后续新增 MiniMax Code 为第 11 个）。
 
 ## 平台探测单点（`scripts/lib/platform.mjs`）
 
@@ -38,4 +38,4 @@
 
 - 见 `.scratch/architecture-remediation/spec.md` 阶段 4 实施结果与 `CHANGELOG.md` `## [未发布]`。
 - 验证：`npm run check` 187/187；全量 `npm test` 5536/0（181.3s，6 worker）；`kom build` + `build --check` 通过（128 交付物 · v0.1.3 · `5eaf15d15ed5`）；`npm pack --dry-run` 133 文件 / 0 dev-only。
-- 不改变宿主协议：`hooks.mjs` 的 10 宿主目标、配置格式、命令形态与 `references/host-support.md` 均未改。
+- 不改变宿主协议：`hooks.mjs` 的阶段 4 既有 10 宿主目标、配置格式、命令形态与 `references/host-support.md` 均未改；MiniMax Code 为后续单独适配。

@@ -69,9 +69,9 @@ export function usage() {
   kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]  hook 专用开场：与 recall 同一份只读清单
                               （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根；
                               --verbose 与 recall 同源全量展开观测/教学类行
-  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code|miaoshou|dsh]
+  kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code|miaoshou|dsh|minimax]
                               装 SessionStart + SessionEnd 钩子：开场读记忆由宿主执行，散场落取证（capture --hook）
-                              WorkBuddy 两版 / Qoder 两版 / Trae 两版 / Kimi Code 写 json 格式，CodeBuddy 写 plain；
+                              WorkBuddy 两版 / Qoder 两版 / Trae 两版 / Kimi Code / MiniMax Code 写 json 格式，CodeBuddy 写 plain；
                               妙手安装 chat.hooks App Extension，不改 Desktop 内部 shell hook 配置；
                               Trae 的全局配置是 hooks.json，且六类事件里没有 SessionEnd（只装开场）；
                               Kimi Code 是唯一的 TOML 宿主：写 ~/.kimi-code/config.toml 的 [[hooks]] 块，
