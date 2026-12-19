@@ -19,8 +19,9 @@ import { memVersion } from './memory.mjs';
 import { enumerateEntries, presentedEntryMap, scanEntryLifecycle } from './lifecycle.mjs';
 import { readMetrics } from './metrics.mjs';
 import { readPresented } from './presented.mjs';
-import { countPendingMarks, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, countPendingMarks, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 import { latestRecord, legacyDays, legacyPath, readDayRecords, sessionDays } from './pending.mjs';
+import { openTarget } from './platform.mjs';
 import { wrapupGap } from './wrapup.mjs';
 
 const ACTIVE_DAYS = 30;
@@ -153,8 +154,8 @@ export function collectUiData(proj) {
   const gap = hasLogToday ? [] : wrapupGap(proj);
   const loopsMd = readText(path.join(proj.memDir, 'open-loops.md')) || '';
   const loopLines = loopsMd.split(/\r?\n/);
-  const focus = listItems(loopLines, /^##\s*当前焦点/)[0] || '';
-  const next = listItems(loopLines, /^##\s*下一步/);
+  const focus = listItems(loopLines, SECTION_CURRENT_FOCUS_RE)[0] || '';
+  const next = listItems(loopLines, SECTION_NEXT_RE);
   const active = activeSeries(proj);
   const life80 = {
     entries: life.entries,
@@ -363,9 +364,7 @@ footer b{color:var(--ink)}
 
 // 打开产物（CR-9）：一律参数数组、不开 shell——Windows 直接交给 explorer，避免 cmd 元字符展开。
 function openFile(p) {
-  const [cmd, argv] = process.platform === 'win32'
-    ? ['explorer.exe', [p]]
-    : process.platform === 'darwin' ? ['open', [p]] : ['xdg-open', [p]];
+  const { cmd, argv } = openTarget('file', p);
   try {
     const child = spawn(cmd, argv, { detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', () => { /* 打不开只影响便利性 */ });

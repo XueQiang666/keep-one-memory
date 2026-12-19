@@ -21,6 +21,7 @@ import {
 } from './install.mjs';
 import { skillSourceDir } from './build-skill.mjs';
 import { compareSkillCopies } from './deliverable.mjs';
+import { openTarget, lowerPath } from './platform.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { applyHostChanges, hostConflict, pathIdentity } from './host-write.mjs';
@@ -35,8 +36,7 @@ function version() {
 }
 
 function norm(p) {
-  const r = path.resolve(p);
-  return process.platform === 'win32' ? r.toLowerCase() : r;
+  return lowerPath(path.resolve(p));
 }
 
 // 与 prefs.mjs 的 hostId 同名不同义：这里是注册表 hook id / 目录派生 id。
@@ -562,9 +562,7 @@ export function createConsoleServer(opts = {}) {
 }
 
 function openBrowser(url) {
-  const [cmd, argv] = process.platform === 'win32'
-    ? ['cmd', ['/c', 'start', '', url]]
-    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  const { cmd, argv } = openTarget('url', url);
   try {
     const child = spawn(cmd, argv, { detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', () => { /* 打不开不影响服务本身 */ });

@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { DAY_MS, exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
-import { firstOpenItem, fenceStates, sectionBounds } from './markdown.mjs';
+import { SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, firstOpenItem, fenceStates, sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
 import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
 import {
@@ -145,11 +145,11 @@ function sectionLines(md, re) {
 }
 
 function currentFocus(md) {
-  return firstOpenItem(String(md || '').split(/\r?\n/), /^##\s*当前焦点/) || '';
+  return firstOpenItem(String(md || '').split(/\r?\n/), SECTION_CURRENT_FOCUS_RE) || '';
 }
 
 function nextItems(md) {
-  return sectionLines(md, /^##\s*下一步/)
+  return sectionLines(md, SECTION_NEXT_RE)
     .map(l => l.trim())
     .filter(l => /^(?:-\s*(?:\[[ xX]\]\s*)?|\d+\.\s*)\S/.test(l))
     .slice(0, CAPTURE_NEXT_ITEMS);

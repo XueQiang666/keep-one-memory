@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { exists, eolOf, pad2 } from './base.mjs';
-import { blockMovesWhole, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { LOG_SECTION_RULES, blockMovesWhole, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 
 // 单日裁剪保底：两分区都只剩这么多条时不再搬，防抖（tidy 与 recall 治理预判共用）。
 export const LOG_DAILY_KEEP_MIN = 3;
 export const LOG_TRIM_SECTIONS = [
-  { re: /^##\s*换防/, key: 'handover', label: '换防' },
-  { re: /^##\s*完成/, key: 'done', label: '完成' },
+  { re: LOG_SECTION_RULES.handover.re, key: 'handover', label: LOG_SECTION_RULES.handover.label },
+  { re: LOG_SECTION_RULES.done.re, key: 'done', label: LOG_SECTION_RULES.done.label },
 ];
 
 // 单日日志超预算的纯计划：只算「tidy 会搬哪些条目」，不落盘。

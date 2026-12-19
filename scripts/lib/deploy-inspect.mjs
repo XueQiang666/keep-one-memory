@@ -10,6 +10,7 @@ import path from 'node:path';
 import { EDITOR_REGISTRY, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, editorDirs, editorInstalled, editorSkillTargets, exists, legacySkillTargets, realOrNull, realOrResolve } from './base.mjs';
 import { assertReadableDeliverables, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { skillSourceDir } from './build-skill.mjs';
+import { linkRepairCommand } from './platform.mjs';
 import { samePath } from './project.mjs';
 
 // 技能接入方式：link（junction，即时生效）/ copy（真实目录拷贝）。
@@ -180,7 +181,7 @@ export function deployFix(target, mode = 'link', label = '') {
   if (mode === 'copy') {
     return `重新拷贝：kom install --repair --yes，或在 kom console 应用「拷贝 keep-one-memory 技能目录」`;
   }
-  return `修复：kom install --repair --yes（默认只预演）；或删除该目录后重建 junction：cmd /c mklink /J "${target || '<目标>'}" "${SKILL_DIR}"`;
+  return `修复：kom install --repair --yes（默认只预演）；或删除该目录后重建 junction：${linkRepairCommand(target, SKILL_DIR)}`;
 }
 
 // ---------- 未登记编辑器目录（doctor 与 repair 共用同一份发现口径） ----------

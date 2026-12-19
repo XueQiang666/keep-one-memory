@@ -5,21 +5,21 @@
 import path from 'node:path';
 
 import { eolOf, exists, info, readForRewrite, todayStr, warn, writeText } from './base.mjs';
-import { SECTION_BOUNDARY_RE } from './markdown.mjs';
+import { LOG_HEADING_ORDER, LOG_SECTION_RULES, SECTION_BOUNDARY_RE } from './markdown.mjs';
 import { markWriter } from './memory.mjs';
 import { headShort } from './git.mjs';
 
-export const LOG_HEADINGS = ['## 完成', '## 换防', '## 结论 / 踩坑', '## 未竟（同步到 open-loops）'];
+export const LOG_HEADINGS = LOG_HEADING_ORDER.map(k => LOG_SECTION_RULES[k].heading);
 
 export const LOG_SKELETON = (date) => `# ${date} 工作日志
 
-## 完成
+${LOG_SECTION_RULES.done.heading}
 
-## 换防
+${LOG_SECTION_RULES.handover.heading}
 
-## 结论 / 踩坑
+${LOG_SECTION_RULES.lesson.heading}
 
-## 未竟（同步到 open-loops）
+${LOG_SECTION_RULES.pending.heading}
 `;
 
 // 向当日日志的指定分区追加一条（batch close 等内部复用）
@@ -49,7 +49,7 @@ export function appendLog(proj, heading, entry, writerCmd = null) {
     // 旧模板日志没有「换防」分区（UG-02 才加）：升级后首次换防补回是版本差异，不是有人改坏标题。
     // 只在其余骨架分区都在位时才这么判；别的分区缺失仍按手工改动提示。
     const othersInPlace = LOG_HEADINGS.every(h => h === heading || lines.some(l => l.trim() === h));
-    if (heading === '## 换防' && othersInPlace) {
+    if (heading === LOG_SECTION_RULES.handover.heading && othersInPlace) {
       info('日志是旧模板（没有「换防」分区），已按现行骨架补回——升级后的正常现象，无需处理');
     } else {
       warn(`日志缺分区 ${heading}，已补回${atEnd ? '（文末）' : ''}——标题可能被手工改动过`);

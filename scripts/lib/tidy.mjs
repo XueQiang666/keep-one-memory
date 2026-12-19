@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DAY_MS, eolOf, exists, faultPoint, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { LOG_DAILY_KEEP_MIN, LOG_TRIM_SECTIONS, planDailyTrim, recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, blockMovesWhole, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SECTION_EXPIRED_NEXT_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, SUBSECTION_LINE_RE, blockMovesWhole, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -91,7 +91,7 @@ export function tidyLoops(proj, opts = {}) {
   // 过期意图写回文件：分区已存在则插到其末尾（下一个顶格分区标题之前），
   // 不存在则在文末新建；只搬不删，处理完可手工删或移回「下一步」。
   if (expiredLines.length) {
-    const secIdx = out.findIndex(l => /^##\s*已过期的下一步/.test(l));
+    const secIdx = out.findIndex(l => SECTION_EXPIRED_NEXT_RE.test(l));
     if (secIdx === -1) {
       if (out.length && out[out.length - 1].trim()) out.push('');
       out.push('## 已过期的下一步', '');
@@ -363,8 +363,8 @@ export function trimLoopsBudget(proj, opts = {}) {
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const fenced = fenceStates(lines); // 围栏内的伪标题/伪条目都不是可搬对象（F4）
-  const nextSec = sectionBounds(lines, /^##\s*下一步/, fenced);
-  const sceneSec = sectionBounds(lines, /^##\s*备注/, fenced);
+  const nextSec = sectionBounds(lines, SECTION_NEXT_RE, fenced);
+  const sceneSec = sectionBounds(lines, SECTION_NOTES_RE, fenced);
   // 「备注」体积只算可转存部分（### 调试现场子分区在排查期永不动）：
   // 判断是否超限与能转什么必须同一口径，否则备注本体未超限也会因调试现场而误触发转存
   let sceneEnd = sceneSec ? sceneSec.end : 0;
@@ -581,7 +581,7 @@ export function cmdTidy(args) {
     const md = readText(path.join(proj.memDir, 'open-loops.md')) || '';
     const lines = md.split(/\r?\n/);
     const fenced = fenceStates(lines);
-    const sec = sectionBounds(lines, /^##\s*下一步/, fenced);
+    const sec = sectionBounds(lines, SECTION_NEXT_RE, fenced);
     const cutoff = todayStr(new Date(Date.now() - tidyDays(proj) * DAY_MS));
     const candidates = sec
       ? itemBlocks(lines, sec.start, sec.end, fenced)

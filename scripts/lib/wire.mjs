@@ -152,11 +152,11 @@ export function inlinePrefsVer(prefs) {
 
 // 内联偏好对账：stale = 版本不一致；legacy = 缺版本标记（旧格式）；
 // extra = profile 已无可内联项但块内仍有旧内联。只报告，不自动改写（写权归 wire）。
-export function inlinePrefProblems() {
+export function inlinePrefProblems(entries = loadEditorEntries()) {
   const problems = [];
   const current = profileInlinePrefs();
   const ver = current.length ? inlinePrefsVer(current) : '';
-  for (const e of loadEditorEntries()) {
+  for (const e of entries) {
     if (!exists(e.file)) continue;
     const content = readText(e.file) || '';
     const m = content.match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));

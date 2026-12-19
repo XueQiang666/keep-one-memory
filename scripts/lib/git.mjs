@@ -1,6 +1,7 @@
 // git.mjs — git 只读探测：现场、分支、worktree、提交
 // 由 scripts/kom.mjs 拆分而来；零依赖，Node 18+。
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -44,7 +45,19 @@ export function gitRun(cwd, args, keepRaw = false) {
 // excludeRel：记忆目录相对路径（如 .keep-memory）——kom 自己写的记忆文件不算「现场脏」，
 // 否则每次 recall 都被自己的接力棒触发「接力棒可能过期」误报。
 export function gitScene(cwd, excludeRel) {
-  const inRepo = gitRun(cwd, ['rev-parse', '--is-inside-work-tree']);
+  // 热路径合并：一次 rev-parse 同时问「是否仓库 + 分支名」，正常仓库少起一个 git 进程。
+  // 失败时退回两次独立探测，保持非仓库 null / unborn 分支 '-' / git 不可用分类完全一致。
+  let inRepo;
+  let branch = '-';
+  const combined = gitRun(cwd, ['rev-parse', '--is-inside-work-tree', '--abbrev-ref', 'HEAD']);
+  if (combined != null) {
+    const nl = combined.indexOf('\n');
+    inRepo = (nl === -1 ? combined : combined.slice(0, nl)).trim();
+    if (nl !== -1) branch = combined.slice(nl + 1).trim() || '-';
+  } else {
+    inRepo = gitRun(cwd, ['rev-parse', '--is-inside-work-tree']);
+    if (inRepo === 'true') branch = gitRun(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']) || '-';
+  }
   if (inRepo !== 'true') {
     const err = lastGitError;
     const code = err && err.code;
@@ -53,7 +66,6 @@ export function gitScene(cwd, excludeRel) {
     if (code === 'ETIMEDOUT') return { unavailable: true, reason: 'git 探测超时' };
     return null;
   }
-  const branch = gitRun(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']) || '-';
   const statusOut = gitRun(cwd, ['status', '--porcelain'], true);
   // status 失败（输出超 maxBuffer、超时、权限）不能当成「工作区干净」：
   // 返回不可用态，让 recall 明说现场校验失效，而不是输出 SCENE 0 个文件。
@@ -91,6 +103,19 @@ export function gitBranch(cwd) {
 // 语义是「写入时点之前最近一笔提交」，不是「本条内容所在的提交」——日志写在提交之前。
 export function headShort(cwd) {
   return gitRun(cwd, ['rev-parse', '--short', 'HEAD']) || null;
+}
+
+// 是否可能有姊妹 worktree：主仓库 `.git` 是目录且 `.git/worktrees` 不存在/为空时，
+// 连 `git worktree list` 都不必起（常见单工作区仓库省一个 git 子进程）。
+// 无 `.git`（父仓库/非仓库）、`.git` 是文件（linked worktree/submodule）或读取失败时返回 true，
+// 交回 git 判定，保证行为不变。
+export function hasLinkedWorktrees(cwd) {
+  const dotGit = path.join(cwd, '.git');
+  let st;
+  try { st = fs.lstatSync(dotGit); } catch { return true; }
+  if (!st.isDirectory()) return true;
+  try { return fs.readdirSync(path.join(dotGit, 'worktrees')).length > 0; }
+  catch (e) { return !e || e.code !== 'ENOENT'; }
 }
 
 // 同仓库的姊妹工作区（git worktree）：分支并发开发的主要载体。无 worktree 能力返回 null

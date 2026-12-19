@@ -4,14 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
+import { CWD, DAY_MS, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn } from './base.mjs';
 import { readOnlyMode, safeCommandToken } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
-import { gitScene, gitWorktrees } from './git.mjs';
+import { gitScene, gitWorktrees, hasLinkedWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, planDailyTrim, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, SECTION_PENDING_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, logSectionOf, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
 import { CHAT_APPROVAL_TAG, PENDING_PREF_PREFIX, PREF_STALE_DAYS, chatApprovalMessage, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
@@ -21,7 +21,7 @@ import { lastMetric, readMetrics } from './metrics.mjs';
 import { scaleStatusBlock } from './scale.mjs';
 import { runSections } from './report.mjs';
 import { RECALL_DEDUPE_MS, lastPresentedMs, readPresented, recordPresented } from './presented.mjs';
-import { WRAPUP_DISMISS_DAYS, WRAPUP_DISMISS_FILE, lessonStats, wrapupNote } from './wrapup.mjs';
+import { WRAPUP_DISMISS_DAYS, dismissWrapup, lessonStats, wrapupNote } from './wrapup.mjs';
 import { pendingNote, unclosedNote } from './capture.mjs';
 import { SESSION_WINDOW_DAYS, summarize as summarizeSessions } from './pending.mjs';
 import { STALE_DISMISS_DAYS, staleDismissed } from './stale.mjs';
@@ -35,7 +35,7 @@ import { formatHealthIssues, readHealth } from './health.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
 import { projectRegistered } from './registry-read.mjs';
-import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
+import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
 import { faultPoint } from './io.mjs';
 
 // O-01 导入守卫：入口按需加载时，启动路径不应加载本模块
@@ -47,6 +47,7 @@ faultPoint('import:recall');
 // 每个 worktree 的记忆轨随各自分支检出，互不影响；这里只读不写，供开场对分工用。
 export function siblingDigests(proj) {
   const out = [];
+  if (!hasLinkedWorktrees(proj.root)) return out;
   for (const w of (gitWorktrees(proj.root) || [])) {
     if (samePath(w.dir, proj.root)) continue;
     const info = { dir: w.dir, branch: w.branch || '未知', text: '' };
@@ -62,7 +63,7 @@ export function siblingDigests(proj) {
     }
     const mv = memVersion({ memDir });
     const lines = (readText(path.join(memDir, 'open-loops.md')) || '').split(/\r?\n/);
-    let focus = firstOpenItem(lines, /^##\s*当前焦点/) || '';
+    let focus = firstOpenItem(lines, SECTION_CURRENT_FOCUS_RE) || '';
     if (focus.length > 60) focus = `${focus.slice(0, 60)}…`;
     const parts = [`焦点 ${focus || '（空）'}`, `MEMVER ${mv.ver}`];
     if (mv.ver !== '-') parts.push(`最后修改 ${mv.latest}`);
@@ -84,7 +85,7 @@ export function sceneDeclaration(proj) {
   const md = readText(path.join(proj.memDir, 'open-loops.md'));
   if (!md) return null;
   const lines = md.split(/\r?\n/);
-  const sec = sectionBounds(lines, /^##\s*备注/);
+  const sec = sectionBounds(lines, SECTION_NOTES_RE);
   if (!sec) return null;
   for (const l of lines.slice(sec.start, sec.end)) {
     const m = l.match(/现场[：:]\s*(.+)$/);
@@ -133,7 +134,7 @@ export function batonDigest(proj) {
   const kb = `${(bytes / 1024).toFixed(1)}KB`;
   const out = [`PROJECT ${file}（摘要注入：${kb} > ${cfgInt(proj, 'budget.batonDigestKB')}KB；全文按需读）`];
 
-  const focusSec = sectionBounds(lines, /^##\s*当前焦点/);
+  const focusSec = sectionBounds(lines, SECTION_CURRENT_FOCUS_RE);
   const focus = focusSec
     ? lines.slice(focusSec.start, focusSec.end).map(l => l.trim())
       .filter(l => l && !QUOTE_LINE_RE.test(l) && ITEM_LINE_RE.test(l))
@@ -141,7 +142,7 @@ export function batonDigest(proj) {
     : [];
   out.push(`  焦点：${memoryData(focus.length ? focus.join(' / ') : '（空）')}`);
 
-  const nextSec = sectionBounds(lines, /^##\s*下一步/);
+  const nextSec = sectionBounds(lines, SECTION_NEXT_RE);
   const nextAll = nextSec
     ? lines.slice(nextSec.start, nextSec.end).filter(l => ITEM_LINE_RE.test(l))
     : [];
@@ -160,11 +161,11 @@ export function batonDigest(proj) {
     out.push('  下一步：（空）');
   }
 
-  const pendingSec = sectionBounds(lines, /^##\s*悬而未决/);
+  const pendingSec = sectionBounds(lines, SECTION_PENDING_RE);
   const pending = pendingSec
     ? lines.slice(pendingSec.start, pendingSec.end).filter(l => OPEN_CHECKBOX_RE.test(l.trim())).length
     : 0;
-  const sceneSec = sectionBounds(lines, /^##\s*备注/);
+  const sceneSec = sectionBounds(lines, SECTION_NOTES_RE);
   const scene = sceneSec
     ? lines.slice(sceneSec.start, sceneSec.end).map(l => l.trim())
       .filter(l => l && ITEM_LINE_RE.test(l)).slice(-1)[0]
@@ -190,7 +191,7 @@ function batchHalfState(proj) {
   if (parseBatchState(lines).state !== 'inFlight') return null;
   const name = (lines.find(l => l.startsWith('# 批次：')) || '').replace(/^# 批次：/, '').trim();
   const loops = (readText(path.join(proj.memDir, 'open-loops.md')) || '').split(/\r?\n/);
-  const focus = firstOpenItem(loops, /^##\s*当前焦点/) || '';
+  const focus = firstOpenItem(loops, SECTION_CURRENT_FOCUS_RE) || '';
   const gap = watermarkGap(name, parseCards(lines), focus);
   if (!gap) return null;
   if (gap.kind === 'exec-stale') {
@@ -389,11 +390,12 @@ function renderRecall(opts) {
   }
   // 指针自检（每会话必经点的轻体检）：编辑器指针块里的记忆路径死链 = 必达通道断路——
   // doctor 会点名，但「记得跑 doctor」不可靠，正常时这里零输出
-  const ptrBad = pointerPathProblems();
+  const entries = loadEditorEntries();
+  const ptrBad = pointerPathProblems(entries);
   for (const pr of ptrBad) console.log(`! 指针块记忆路径失效（${pr.editor}）：${pr.path} → 重跑 kom wire 修复`);
   if (ptrBad.length) console.log('# 指针死链 = 全局偏好可能读不到：本会话先直接读记忆文件补位，项目层不受影响');
   // 内联偏好对账：块内复制品带版本标记，与当前 profile 派生值比对；过期时按块内文本行事会拿到旧结论
-  const inlineBad = inlinePrefProblems();
+  const inlineBad = inlinePrefProblems(entries);
   for (const pr of inlineBad) {
     console.log(`! 内联偏好${pr.kind === 'stale' ? '已过期' : pr.kind === 'legacy' ? '块缺版本标记（旧格式）' : '有多余旧条目'}（${pr.editor}）→ 重跑 kom wire`);
   }
@@ -471,7 +473,11 @@ function renderRecall(opts) {
       scanned++;
       let sec = '', taken = 0, lessons = 0, lessonCount = 0;
       for (const line of md.split(/\r?\n/)) {
-        if (/^##\s/.test(line)) { sec = /^##\s*结论/.test(line) ? 'lesson' : /^##\s*完成/.test(line) ? 'done' : ''; continue; }
+        if (/^##\s/.test(line)) {
+          const kind = logSectionOf(line);
+          sec = kind === 'lesson' ? 'lesson' : kind === 'done' ? 'done' : '';
+          continue;
+        }
         const m = line.match(/^-\s+(.*\S)/);
         if (!m) continue;
         if (sec === 'done' && taken < 2) {
@@ -931,7 +937,7 @@ function statusProject(ctx) {
   if (args.flags && args.flags['wrapup-ok']) {
     if (readOnlyMode()) warn('只读模式下不写消音标记（KOM_READ_ONLY=1）');
     else {
-      writeText(path.join(proj.memDir, WRAPUP_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'status --wrapup-ok' }));
+      dismissWrapup(proj);
       ok(`收尾提醒已消音 ${WRAPUP_DISMISS_DAYS} 天（今日日志出现后自然不再提）`);
     }
   }

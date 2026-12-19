@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CWD, envError, exists, info, writeText } from './base.mjs';
+import { lowerPath } from './platform.mjs';
 
 // 受支持的记忆层位置（唯一定义）：发现 / 孤儿检测 / init --dir / 姊妹工作区都从这里取。
 // 同一项目根只允许存在一层：两种位置都在自动发现范围内，同时存在时按 .keep-memory 优先——
@@ -107,7 +108,7 @@ export function samePath(a, b) {
   const norm = (p) => { try { return path.resolve(String(p)); } catch { return String(p); } };
   const na = norm(a);
   const nb = norm(b);
-  return na === nb || (process.platform === 'win32' && na.toLowerCase() === nb.toLowerCase());
+  return na === nb || lowerPath(na) === lowerPath(nb);
 }
 
 export function realPathInside(root, target) {

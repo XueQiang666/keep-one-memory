@@ -14,6 +14,7 @@ import { assertReadableDeliverables, compareSkillCopies, copyDeliverablesAtomica
 import { skillSourceDir, distState } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 import { skillMode, skillTarget, skillTargets, skillSourceInfo, inspectSkillPath, inspectSkillInstall, deployFix, inspectDeploymentRows } from './deploy-inspect.mjs';
+import { linkType } from './platform.mjs';
 import { cmdInstallRepair, isKomCopyDir } from './repair.mjs';
 import { installHooksForDetected } from './hooks.mjs';
 
@@ -91,7 +92,7 @@ export function applySkillLink(e, target = skillTarget(e)) {
   if (exists(target)) throw invariantError(`技能路径已存在，拒绝覆盖：${target}`);
   const src = skillSourceInfo();
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.symlinkSync(src.dir, target, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.symlinkSync(src.dir, target, linkType());
   return target;
 }
 

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { daysBetween, nowStamp, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { withBestEffortLock } from './lock.mjs';
-import { readJsonl, readJsonlLines, writeJsonlLines } from './jsonl.mjs';
+import { readJsonl, readJsonlLines, trimJsonlLinesByBytes, writeJsonlLines } from './jsonl.mjs';
 
 export const HEALTH_FILE = 'local/reflect/health.jsonl';
 const LEDGER_FILES = {
@@ -32,8 +32,7 @@ function recordHealth(proj, ledger, kind, code = '') {
       const lines = readJsonlLines(p);
       lines.push(JSON.stringify({ ts: nowStamp(), ledger, kind, ...(code ? { code } : {}) }));
       const maxBytes = cfgInt(proj, 'budget.healthLedgerKB') * 1024;
-      while (lines.length > 1 && Buffer.byteLength(`${lines.join('\n')}\n`, 'utf8') > maxBytes) lines.shift();
-      writeJsonlLines(p, lines);
+      writeJsonlLines(p, trimJsonlLinesByBytes(lines, maxBytes));
     });
   } catch { /* 健康账失败不递归上报 */ }
 }

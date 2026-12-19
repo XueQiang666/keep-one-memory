@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 
 import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, realOrNull, userError, writeText } from './base.mjs';
 import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { linkType, lowerPath } from './platform.mjs';
 import { samePath } from './project.mjs';
 
 export function hostConflict(statusOrMessage, message) {
@@ -32,7 +33,7 @@ function readLinkOrNull(target) {
 export function assertHostChangesCurrent(changes) {
   // 接管计划形如 [dir-move, link-create|dir-copy]：后一步的目标就是刚被移走的目录，
   // 断言必须按「移动前」的状态核对，不能当成被外部占用。
-  const keyOf = (p) => process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
+  const keyOf = (p) => lowerPath(path.resolve(p));
   const moves = new Map();
   for (const change of changes) if (change.type === 'dir-move') moves.set(keyOf(change.target), change);
   for (const change of changes) {
@@ -136,7 +137,7 @@ export function createHostBackup(changes, plans, label = 'host') {
       if (row.isSymbolicLink()) {
         let type = 'file';
         try {
-          if (fs.statSync(src).isDirectory()) type = process.platform === 'win32' ? 'junction' : 'dir';
+          if (fs.statSync(src).isDirectory()) type = linkType();
         } catch {
           throw userError(`目录删除包含悬空符号链接，无法安全备份：${src}`);
         }
@@ -170,7 +171,7 @@ export function createHostBackup(changes, plans, label = 'host') {
         const cur = lstatOrNull(change.target);
         if (cur && cur.isSymbolicLink()) {
           let type = 'file';
-          try { if (fs.statSync(change.target).isDirectory()) type = process.platform === 'win32' ? 'junction' : 'dir'; } catch { /* 悬空：按 file 记 */ }
+          try { if (fs.statSync(change.target).isDirectory()) type = linkType(); } catch { /* 悬空：按 file 记 */ }
           change.backupLink = { target: fs.readlinkSync(change.target), type };
           manifest.targets.push({ type: change.type, target: change.target, link: change.backupLink });
         } else if (cur && cur.isDirectory()) {
@@ -215,12 +216,12 @@ export function applyHostChange(change) {
   else if (change.type === 'file-delete') fs.rmSync(change.target, { force: true });
   else if (change.type === 'link-create') {
     fs.mkdirSync(path.dirname(change.target), { recursive: true });
-    fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+    fs.symlinkSync(change.source, change.target, linkType());
   } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
   else if (change.type === 'link-repoint') {
     fs.rmSync(change.target, { force: true });
     fs.mkdirSync(path.dirname(change.target), { recursive: true });
-    fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+    fs.symlinkSync(change.source, change.target, linkType());
   } else if (change.type === 'dir-move') fs.renameSync(change.target, change.backup);
   else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
   else if (change.type === 'dir-copy') {
@@ -277,14 +278,14 @@ export function rollbackHostChanges(changes) {
         const back = change.beforeReal || change.beforeLink;
         if (back) {
           fs.mkdirSync(path.dirname(change.target), { recursive: true });
-          fs.symlinkSync(back, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+          fs.symlinkSync(back, change.target, linkType());
         }
       } else if (change.type === 'dir-move') {
         // 反向改名：只有备份还在、目标又空出来时才动，避免覆盖别人后来放下的内容。
         if (exists(change.backup) && !exists(change.target)) fs.renameSync(change.backup, change.target);
       } else if (change.type === 'link-delete') {
         fs.mkdirSync(path.dirname(change.target), { recursive: true });
-        fs.symlinkSync(change.source, change.target, process.platform === 'win32' ? 'junction' : 'dir');
+        fs.symlinkSync(change.source, change.target, linkType());
       } else if (change.type === 'dir-delete' || change.type === 'dir-copy') {
         const cur = lstatOrNull(change.target);
         if (cur) {

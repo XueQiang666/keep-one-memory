@@ -14,7 +14,7 @@ import { projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
 import { normalize } from './normalize.mjs';
-import { fenceStates, glossaryCollectedTerms, itemBlocks, searchUnits, sectionBounds, supersedesTargets, unitFingerprint } from './markdown.mjs';
+import { SECTION_EXPERIENCE_RE, fenceStates, glossaryCollectedTerms, itemBlocks, logSectionOf, searchUnits, sectionBounds, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
 import { buildNoiseRules, classifyNoise } from './term-noise.mjs';
 
@@ -383,8 +383,8 @@ export function findExperienceCandidates(proj, scan = null) {
     const lines = conv.split(/\r?\n/);
     const parts = [];
     for (let i = 0; i < lines.length; i++) {
-      if (!/^##\s*经验/.test(lines[i])) continue;
-      const sec = sectionBounds(lines.slice(i), /^##\s*经验/);
+      if (!SECTION_EXPERIENCE_RE.test(lines[i])) continue;
+      const sec = sectionBounds(lines.slice(i), SECTION_EXPERIENCE_RE);
       if (!sec) continue;
       parts.push(lines.slice(i + sec.start, i + sec.end).join('\n'));
       i += Math.max(sec.end - 1, 0);
@@ -416,7 +416,7 @@ export function findExperienceCandidates(proj, scan = null) {
     let sec = '';
     lines.forEach((line, i) => {
       if (fence[i]) return;
-      if (/^##\s/.test(line)) { sec = /^##\s*结论/.test(line) ? 'lesson' : ''; return; }
+      if (/^##\s/.test(line)) { sec = logSectionOf(line) === 'lesson' ? 'lesson' : ''; return; }
       if (sec !== 'lesson') return;
       const m = line.match(/^-\s+(.*\S)/);
       if (!m) return;

@@ -10,8 +10,10 @@ import { CWD, GLOBAL_HOME, WRITE_EPOCH, envError, exists, invariantError, pidAli
 import { readOnlyMode } from './args.mjs';
 import { gitBranch, gitRun } from './git.mjs';
 import { tryAcquireLock, withBestEffortLock } from './lock.mjs';
-import { firstOpenItem } from './markdown.mjs';
+import { SECTION_CURRENT_FOCUS_RE, firstOpenItem } from './markdown.mjs';
+import { debugDegraded, reportCritical } from './diagnostics.mjs';
 import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR } from './paths.mjs';
+import { lowerPath } from './platform.mjs';
 import { assertMemDirInsideRoot, findProject, samePath } from './project.mjs';
 
 // 记忆层指纹（MEMVER）：memDir 下共享工作状态的（相对路径+内容哈希）汇总哈希 + 最近修改时刻。
@@ -245,6 +247,7 @@ const SLICE_ABSENT = 'absent';
 const isSliceAbsent = (v) => v === SLICE_ABSENT;
 
 export function noteVer(proj, kind, cmd, extra = {}) {
+  const reportFail = (e) => reportCritical('读侧指纹记录', e, '缺省写前对账将退化；修好路径后读一次即可自愈');
   try {
     const mv = memVersion(proj);
     if (mv.ver === '-') return;
@@ -304,9 +307,13 @@ export function noteVer(proj, kind, cmd, extra = {}) {
       } else if (prevBoot != null) rec.bootTs = prevBoot;
       if (Object.keys(boots).length) rec.boots = boots;
       if (Object.keys(bootEntries).length) rec.bootEntries = bootEntries;
-      writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec));
-    }, { waitMs: 3000 });
-  } catch { /* ignore */ }
+      writeTextQuiet(path.join(proj.memDir, LASTVER_FILE), JSON.stringify(rec), reportFail);
+    }, {
+      waitMs: 3000,
+      onSkip: () => debugDegraded('读侧指纹记录（写锁被占）', new Error('本轮跳过落盘')),
+      onError: reportFail,
+    });
+  } catch (e) { reportFail(e); }
 }
 
 // 并行会话疑似在跑：① 另一个 kom 进程 PARALLEL_WINDOW_MIN 分钟内写过焦点且仍存活（同机最强信号，
@@ -321,11 +328,27 @@ export const WRITER_FILE = '.kom-writer.json';
 // run/<repoId>.json；只认同主机——全局层可能随云盘同步，别的机器上的 PID 判断在本机无意义。
 export const RUN_TTL_MIN = 24 * 60;
 
+// 常见仓库形态直接读文件系统得 common dir，省一个 git 子进程；非常见形态（环境变量改写、
+// submodule、无 .git 的父仓库等）返回 null 交回 git rev-parse，保证等价。
+function commonDirFast(root) {
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_COMMON_DIR) return null;
+  const dotGit = path.join(root, '.git');
+  let st;
+  try { st = fs.lstatSync(dotGit); } catch { return null; }
+  if (st.isDirectory()) return '.git';
+  if (!st.isFile()) return null;
+  const raw = readText(dotGit) || '';
+  const m = raw.match(/^gitdir:\s*(.+)$/m);
+  if (!m) return null;
+  const gitdir = path.resolve(root, m[1].trim());
+  if (path.basename(path.dirname(gitdir)).toLowerCase() !== 'worktrees') return null;
+  return path.dirname(path.dirname(gitdir));
+}
+
 export function repoId(root) {
-  const common = gitRun(root, ['rev-parse', '--git-common-dir']);
+  const common = commonDirFast(root) || gitRun(root, ['rev-parse', '--git-common-dir']);
   if (!common) return null;
-  let abs = path.resolve(root, common).replace(/\\/g, '/');
-  if (process.platform === 'win32') abs = abs.toLowerCase();
+  const abs = lowerPath(path.resolve(root, common).replace(/\\/g, '/'));
   return createHash('md5').update(abs).digest('hex').slice(0, 8);
 }
 
@@ -348,21 +371,26 @@ function readRunEntries(id) {
 
 function batonFocus(proj) {
   const lines = (readText(path.join(proj.memDir, 'open-loops.md')) || '').split(/\r?\n/);
-  return (firstOpenItem(lines, /^##\s*当前焦点/) || '').slice(0, 80);
+  return (firstOpenItem(lines, SECTION_CURRENT_FOCUS_RE) || '').slice(0, 80);
 }
 
 function writeRunEntry(id, entry) {
   // run 登记中心是跨 worktree 共享的全局文件：读-合并-写必须在锁内，
   // 否则并发写者各读旧快照、后写者覆盖先写者（跨工作区在场提示丢条目）
   const got = tryAcquireLock(GLOBAL_HOME, 'run-registry');
-  if (!got.ok) return; // 尽力而为：抢不到跳过，不影响主流程
+  if (!got.ok) {
+    if (got.error) reportCritical('跨工作区在场登记', got.error, '锁创建失败，本轮跳过');
+    else debugDegraded('跨工作区在场登记', new Error('写锁被占，本轮跳过'));
+    return;
+  }
   try {
     const now = Date.now();
     const keep = readRunEntries(id).filter(e => e && typeof e.ts === 'number'
       && now - e.ts <= RUN_TTL_MIN * 60000 && !samePath(e.worktree, entry.worktree));
     keep.push(entry);
     // 原子写：并发读不会看到半截 JSON
-    writeTextQuiet(runFile(id), JSON.stringify({ entries: keep }));
+    writeTextQuiet(runFile(id), JSON.stringify({ entries: keep }),
+      e => reportCritical('跨工作区在场登记', e, '其他 worktree 可能看不到本次写者'));
   } finally {
     got.handle.release();
   }
@@ -394,7 +422,8 @@ export function markWriter(proj, cmd, kind) {
   // 尽力而为：写不进不影响主流程（原子写，避免并行检测读到半截 JSON）。
   // 带 host：云盘同步回灌他机的写者登记后，本机 pidAlive 误判会报假「另一 kom 进程仍在运行」（F-22）
   writeTextQuiet(path.join(proj.memDir, WRITER_FILE),
-    JSON.stringify({ pid: process.pid, ts, cmd, kind: k, host: os.hostname() }));
+    JSON.stringify({ pid: process.pid, ts, cmd, kind: k, host: os.hostname() }),
+    e => reportCritical('写者登记', e, '并行/收尾归属判断可能失真'));
   const id = proj && proj.root ? repoId(proj.root) : null;
   if (!id || !exists(GLOBAL_HOME)) return;
   writeRunEntry(id, {
@@ -452,7 +481,7 @@ export function parallelSessionSuspected(proj) {
   const mins = (Date.now() - st.mtimeMs) / 60000;
   if (mins > PARALLEL_WINDOW_MIN) return null;
   const lines = (readText(file) || '').split(/\r?\n/);
-  const focus = firstOpenItem(lines, /^##\s*当前焦点/);
+  const focus = firstOpenItem(lines, SECTION_CURRENT_FOCUS_RE);
   if (!focus || !/^执行\s/.test(focus)) return null;
   // 启发式信号（接力棒刚刷新 + 焦点是「执行 …」在途形态）分两种强弱：
   // strong=false 表示本地写者登记能解释这次刷新——多半是本会话刚跑的 batch 流转，

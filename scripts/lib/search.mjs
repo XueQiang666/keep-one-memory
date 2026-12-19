@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, KOM_DEBUG, exists, isPlaceholderLine, readText, sanitizeTerminalText, todayStr, userError } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, exists, isPlaceholderLine, readText, sanitizeTerminalText, todayStr, userError } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
+import { debugSkipped } from './diagnostics.mjs';
 import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
 import { recordMiss } from './misses.mjs';
@@ -39,12 +40,7 @@ export const LOW_HIT_MIN = 3;
 // docs/plan/2026-11-18-recall-quality-design.md §4.7 一。
 export const DEGRADE_MIN_GROUPS = 3;
 
-// 观测账本落盘失败默认静默：附赠信号不阻塞检索（既有哲学）；KOM_DEBUG=1 时留一行 stderr，
-// 好让「账本坏了」这件事在需要定位时看得见（B10：坏一本账不许连累其余账）。
-function debugObsFail(label, e) {
-  if (!KOM_DEBUG) return;
-  console.error(`# 观测落盘跳过（${label}）：${(e && e.message) || e}`);
-}
+// 观测账本落盘失败默认静默（附赠信号不阻塞检索）；KOM_DEBUG=1 时由 diagnostics 留一行 stderr。
 export const SEARCH_SNIPPET_LIMIT = 800;
 // stdout 总预算按字节计，与 boot 的 INJECT 载荷（字节）和 config 的 budget.*KB 同一口径。
 // 按码点计时中文 12000 码点可达 36KB，名义预算与实际注入差 3 倍（实测 15.8KB 输出仍报「预算省略 0 条」）。
@@ -768,7 +764,7 @@ export function cmdSearch(args) {
     // 观测落盘（M1/M2）：四本账各自独立 try（B10）——任何一本账读坏（komRead）或抢锁失败，
     // 都不许连累其余账与主命令；旧实现共用一个 try，metrics 一坏 presented/engine/misses 全被跳过
     // （零命中时就等于漏检账本该起账却没起）。默认静默，KOM_DEBUG=1 才留痕。
-    const observe = (label, fn) => { try { fn(); } catch (e) { debugObsFail(label, e); } };
+    const observe = (label, fn) => { try { fn(); } catch (e) { debugSkipped(label, e); } };
     observe('metrics', () => appendMetric(proj, {
       cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,
       hits: hits.length, shown,

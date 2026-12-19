@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { daysBetween, todayStr } from './base.mjs';
 import { observeLedgerWrite } from './health.mjs';
-import { appendJsonl, readJsonl, readJsonlLines } from './jsonl.mjs';
+import { appendJsonlUnique, readJsonl } from './jsonl.mjs';
 
 export const ENGINE_FILE = 'local/reflect/engine.jsonl';
 
@@ -23,13 +23,8 @@ export function enginePath(proj) {
 // 与 metrics 同一契约（F-12/E1）：读命令不持项目写锁，读-改-写必须进尽力而为锁；
 // 主命令已持锁直接执行，抢不到按「本轮不记」跳过（附赠信号不值得阻塞检索）。
 export function recordEngineUse(proj, file, why) {
-  return observeLedgerWrite(proj, 'engine', () => {
-    const p = enginePath(proj);
-    const line = JSON.stringify({ date: todayStr(), file, why });
-    if (readJsonlLines(p).some(l => l.trim() === line)) return false;
-    appendJsonl(p, { date: todayStr(), file, why });
-    return true;
-  }) === true;
+  return observeLedgerWrite(proj, 'engine', () =>
+    appendJsonlUnique(enginePath(proj), { date: todayStr(), file, why })) === true;
 }
 
 // 近 N 天引擎消费统计：{ total, byFile: [{ file, count, last, why }] }

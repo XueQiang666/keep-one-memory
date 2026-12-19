@@ -13,11 +13,33 @@ import { createHash } from 'node:crypto';
 export const SECTION_BOUNDARY_RE = /^ {0,3}##(?!#)\s*/;
 export const SECTION_TITLE_RE = /^ {0,3}##(?!#)[ \t]*(.*)$/;
 export const SUBSECTION_LINE_RE = /^###\s+/;
+// 常用分区标题匹配（单点定义）：各消费方一律引用这些常量，不手写标题正则。
+export const SECTION_CURRENT_FOCUS_RE = /^##\s*当前焦点/m;
+export const SECTION_NEXT_RE = /^##\s*下一步/m;
+export const SECTION_NOTES_RE = /^##\s*备注/m;
+export const SECTION_DONE_RE = /^##\s*完成/m;
+export const SECTION_PENDING_RE = /^##\s*悬而未决/m;
+export const SECTION_EXPIRED_NEXT_RE = /^##\s*已过期的下一步/m;
+export const SECTION_EXPERIENCE_RE = /^##\s*经验/m;
+export const SECTION_RESIDUE_RE = /^##\s*闭环残留\s*$/m;
 export const ITEM_LINE_RE = NEXT_ITEM_RE;
 export const OPEN_CHECKBOX_RE = /^(?:-|\d+\.)\s*\[\s*\]/;
 export const DONE_CHECKBOX_RE = /^(?:-|\d+\.)\s*\[x\]/;
 export const QUOTE_LINE_RE = /^>/;
 export const LAST_UPDATE_RE = /^>\s*最后更新[：:]/;
+
+// 日志分区契约（单点）：写入骨架、单日裁剪、摘要注入与反思解析共用同一份标题与匹配规则。
+export const LOG_SECTION_RULES = {
+  done: { heading: '## 完成', re: SECTION_DONE_RE, label: '完成' },
+  handover: { heading: '## 换防', re: /^##\s*换防/m, label: '换防' },
+  lesson: { heading: '## 结论 / 踩坑', re: /^##\s*结论/m, label: '结论 / 踩坑' },
+  pending: { heading: '## 未竟（同步到 open-loops）', re: /^##\s*未竟/m, label: '未竟' },
+};
+export const LOG_HEADING_ORDER = ['done', 'handover', 'lesson', 'pending'];
+export function logSectionOf(line) {
+  for (const key of LOG_HEADING_ORDER) if (LOG_SECTION_RULES[key].re.test(line)) return key;
+  return null;
+}
 
 // 完成态判定单点（B77）：只认复选框契约——模板规定「完成的事项勾掉或删除」，
 // 正文里出现 ✅ 只说明某个交付单元做完了（batch 水位行、交付报告都是这种形态），

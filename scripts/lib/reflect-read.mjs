@@ -17,6 +17,7 @@ import { fenceStates } from './markdown.mjs';
 import { readMetrics } from './metrics.mjs';
 import { missStats } from './misses.mjs';
 import { normalize } from './normalize.mjs';
+import { readDismissTimestamp } from './state.mjs';
 
 // 参与条目级扫描的共享文件（glossary 是表格、log 是轨迹，不在此列；归档是历史，不翻旧账）
 export const REFLECT_SCAN_FILES = ['INDEX.md', 'decisions.md', 'conventions.md', 'open-loops.md'];
@@ -288,12 +289,8 @@ export function reflectSignalSince(proj) {
 }
 
 export function reflectRemindDismissed(proj) {
-  const raw = readText(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE));
-  if (!raw) return false;
-  try {
-    const w = JSON.parse(raw);
-    return typeof w.ts === 'number' && (Date.now() - w.ts) / 86400000 <= REFLECT_REMIND_DAYS;
-  } catch { return false; }
+  const ts = readDismissTimestamp(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE));
+  return ts != null && (Date.now() - ts) / 86400000 <= REFLECT_REMIND_DAYS;
 }
 
 // 给 recall/status 的提示文本：无需提示时返回 null。

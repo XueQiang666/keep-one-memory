@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import { readText } from './base.mjs';
 import { cfgInt } from './config.mjs';
-import { ITEM_LINE_RE, SECTION_BOUNDARY_RE, isSnapshotLine } from './markdown.mjs';
+import { ITEM_LINE_RE, SECTION_BOUNDARY_RE, SECTION_NEXT_RE, isSnapshotLine } from './markdown.mjs';
 
 export const loopsBudgetBytes = proj => cfgInt(proj, 'budget.loopsKB') * 1024;
 export const decisionsWarnBytes = proj => cfgInt(proj, 'budget.decisionsWarnKB') * 1024;
@@ -15,7 +15,7 @@ export function loopsStats(proj) {
   let nextReal = 0;
   let nextSnapshots = 0;
   let nextBytes = 0;
-  const head = lines.findIndex(l => /^##\s*下一步/.test(l.trim()));
+  const head = lines.findIndex(l => SECTION_NEXT_RE.test(l.trim()));
   if (head !== -1) {
     for (let i = head + 1; i < lines.length; i++) {
       if (SECTION_BOUNDARY_RE.test(lines[i])) break;

@@ -23,6 +23,7 @@ import {
 } from './base.mjs';
 import { compareSkillCopies, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { discoverUnregisteredEditors, redundantHostSkillLinks, skillMode, skillSourceInfo, skillTargets } from './deploy-inspect.mjs';
+import { lowerPath, linkType } from './platform.mjs';
 import { samePath } from './project.mjs';
 import { loadEditorEntries, wireGlobal } from './wire.mjs';
 
@@ -51,8 +52,7 @@ export function isKomCopyDir(dir) {
 
 // 与 sync.mjs 的 normPath 同名不同义：这里保留反斜杠，只去尾部分隔符（win32 小写）。
 function normPath(p) {
-  const s = path.resolve(String(p || '')).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? s.toLowerCase() : s;
+  return lowerPath(path.resolve(String(p || '')).replace(/[\\/]+$/, ''));
 }
 
 // ---------- 安装点枚举 ----------
@@ -198,7 +198,7 @@ function backupDirCopy(point, stamp, label = '') {
 }
 
 function linkKind() {
-  return process.platform === 'win32' ? 'junction' : 'dir';
+  return linkType();
 }
 
 function applyLink(target, point) {

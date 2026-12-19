@@ -3,16 +3,18 @@
 
 import path from "node:path";
 
-import { GLOBAL_HOME, envError, exists, info, ok, oneline, todayStr, userError, writeText } from "./base.mjs";
+import { GLOBAL_HOME, envError, exists, info, ok, oneline, todayStr, userError } from "./base.mjs";
 import { globalDismissPath, isGlobalScopeKey, readDismissedAt, writeDismissedAt } from "./candidates.mjs";
 import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, syncDismissExport, writeLearnedTable, readLearned } from "./learned.mjs";
 import { lockForCommand } from "./lock.mjs";
 import { GLOBAL_CONTENT_FILES } from "./prefs.mjs";
+import { writeDismissTimestamp } from "./state.mjs";
 import { scanGlobalTimeliness, timelinessDays } from "./timeliness.mjs";
 import { touchActivity } from "./registry.mjs";
 import { REFLECT_DISMISS_FILE, REFLECT_REMIND_DAYS } from "./reflect-read.mjs";
 import { dismissedPath, findDuplicateGroupsIn, findStalePendingIn, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
 import { cfgInt } from "./config.mjs";
+import { debugDegraded } from "./diagnostics.mjs";
 import { safeCommandToken } from "./args.mjs";
 
 // 候选来源是全局视野，否决也应按全局记。列表同时展示两表。
@@ -69,7 +71,12 @@ export function cmdDismiss(args, proj, opts = {}) {
   }
   // 缺词判噪立刻回流到全局摘要（M4）：下一次任何项目跑 reflect 就能看到「已在 X 判噪」
   if (!globalScope && proj) {
-    try { syncDismissExport(proj); } catch { /* 回流失败不影响判噪本身 */ }
+    try {
+      const ex = syncDismissExport(proj);
+      if (ex && ex.ok === false && ex.reason && ex.reason !== 'no-global') {
+        debugDegraded('判噪摘要回流', new Error(`跳过：${ex.reason}`));
+      }
+    } catch (e) { debugDegraded('判噪摘要回流', e); }
   }
   if (proj) touchActivity(proj);
 }
@@ -133,7 +140,7 @@ export function cmdLearned(args) {
 }
 
 export function dismissReflectRemind(proj) {
-  writeText(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE), JSON.stringify({ ts: Date.now(), cmd: 'reflect --stale-ok' }));
+  writeDismissTimestamp(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE), 'reflect --stale-ok');
 }
 
 // 全局层反思（--global，G3）：把项目层三检测器作用于 profile / coding-style / toolchain。

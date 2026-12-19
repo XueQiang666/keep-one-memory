@@ -4,8 +4,9 @@
 import path from 'node:path';
 
 import { eolOf, envError, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, userError, warn, writeText } from './base.mjs';
+import { debugDegraded } from './diagnostics.mjs';
 import { lockForCommand } from './lock.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, doneState, fenceStates, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
 import { LOOPS_SLICE, assertVersionForWrite, freshVerNote, logSliceTarget, markWriter, memVersion, noteVer, parallelSessionSuspected, readLastVerInfo } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -33,7 +34,7 @@ export { appendLog, LOG_HEADINGS, LOG_SKELETON };
 export function setFocusReady(proj) {
   const md = readText(path.join(proj.memDir, 'open-loops.md'));
   if (!md) return 'open-loops.md 不存在';
-  if (!/^##\s*当前焦点/m.test(md)) return 'open-loops.md 中找不到「## 当前焦点」分区';
+  if (!SECTION_CURRENT_FOCUS_RE.test(md)) return 'open-loops.md 中找不到「## 当前焦点」分区';
   return null;
 }
 
@@ -147,7 +148,7 @@ export function setFocus(proj, text, opts = {}) {
   const fenced = fenceStates(lines);
   // 旧口径引导行趁这次写入顺手迁走；批次内部流转（quiet）只动焦点，不碰别的行
   const guidesMigrated = opts.quiet ? 0 : migrateGuideLines(lines, fenced);
-  const headIdx = lines.findIndex(l => /^##\s*当前焦点/.test(l));
+  const headIdx = lines.findIndex(l => SECTION_CURRENT_FOCUS_RE.test(l));
   if (headIdx === -1) {
     warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
     return false;
@@ -209,7 +210,7 @@ export function setFocus(proj, text, opts = {}) {
     const writer = opts.quiet ? 'batch' : 'focus';
     if (openArc.length && opts.keepOld) {
       const openTexts = openArc.map(a => a.text);
-      const nextHead = lines.findIndex(l => /^##\s*下一步/.test(l));
+      const nextHead = lines.findIndex(l => SECTION_NEXT_RE.test(l));
       // 判重只看「下一步」分区内条目本体（精确相等）。裸 includes 会让「新焦点包含旧焦点」
       // 或现场分区的偶然子串把整条旧焦点的存档静默吞掉（CR-1）。
       const nextBodies = new Set();
@@ -348,7 +349,7 @@ export function cmdLog(text, args) {
   if (entryBytes > warnKB * 1024) {
     warn(`单条日志 ${(entryBytes / 1024).toFixed(1)}KB 超 ${warnKB}KB 预警（budget.logEntryWarnKB）：建议拆分——过程留 log，结论/取舍进 decisions.md（不拒写，写入照常完成）`);
   }
-  try { cleanupFlushedPending(proj); } catch { /* 证据清理失败不影响日志主契约 */ }
+  try { cleanupFlushedPending(proj); } catch (e) { debugDegraded('证据清理', e); }
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。
   let explicitHits = 0;
@@ -362,7 +363,7 @@ export function cmdLog(text, args) {
     if (hit.invalid.length) {
       warn(`命中记账跳过 ${hit.invalid.length} 条（目标不存在或条目指纹未命中）：${hit.invalid.slice(0, 3).map(h => h.file).join('、')}——hit: 后写记忆层内相对路径 + search 输出的指纹`);
     }
-  } catch { /* 反馈是附赠信号，不是主契约 */ }
+  } catch (e) { debugDegraded('命中记账', e); }
   // 展示-使用派生（M2）：窗口取「上次 log 之后」与「24 小时内」的较晚者——
   // 一次工作里先检索后收尾，展示账才有资格被这次日志认领。文件级匹配只认检索展示过的文件，
   // recall 的必读集恒在注入，不参与使用率；条目级不做自动匹配。
@@ -381,7 +382,7 @@ export function cmdLog(text, args) {
       // 「没人写 hit:」与「写了但全被拒」，而这两种情况该做的动作完全相反。
       hitInvalid: hitInvalid,
     });
-  } catch { /* 派生信号失败不影响日志写入 */ }
+  } catch (e) { debugDegraded('展示-使用派生记账', e); }
   // 收尾判据在瘦身前判：机械轴可能给今日日志补「头部叙事转存」条目，那不算用户写了结论。
   const lessonMissing = !args.flags.note && lessonGap(proj);
   // 不带 --focus 时也执行写入时全量机械瘦身（卡 05）：普通 log / --note / --open 同属收尾写入。

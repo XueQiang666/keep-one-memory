@@ -12,7 +12,7 @@ import { collectAnchorDrift, formatAnchorReport } from './drift.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
-import { QUOTE_LINE_RE, sectionBounds, stripSnapshotPrefix } from './markdown.mjs';
+import { QUOTE_LINE_RE, SECTION_NEXT_RE, SECTION_RESIDUE_RE, sectionBounds, stripSnapshotPrefix } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, runRegistryPath } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -179,7 +179,7 @@ export function setCardMark(b, id, mark) {
 // 「闭环残留」分区边界单点（CR-019）：residueLines / addResidueLine / batch residue --clear
 // 原先各自手抄「找分区头 + 向后找下一个分区」，三份实现一旦有一份漏了围栏或标题变体就会
 // 互相打架（写入与清除落在不同区间）。标题判定必须保持精确匹配：`## 闭环残留（旧）` 不是本分区。
-const RESIDUE_HEAD_RE = /^##\s*闭环残留\s*$/;
+const RESIDUE_HEAD_RE = SECTION_RESIDUE_RE;
 export function residueSection(b) {
   return sectionBounds(b.lines, RESIDUE_HEAD_RE);
 }
@@ -214,7 +214,7 @@ function focusWatermark(proj, text, opts = {}) {
 // 跳过引导行、占位行与已完成勾行；剥掉「接自焦点」与日期尾注，焦点只留事项本体。
 function firstNextAction(proj) {
   const lines = (readText(path.join(proj.memDir, 'open-loops.md')) || '').split(/\r?\n/);
-  const sec = sectionBounds(lines, /^##\s*下一步/);
+  const sec = sectionBounds(lines, SECTION_NEXT_RE);
   if (!sec) return null;
   for (let i = sec.start; i < sec.end; i++) {
     const t = lines[i].trim();

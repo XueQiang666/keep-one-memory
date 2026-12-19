@@ -5,10 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, daysBetween, exists, readText, todayStr, writeText } from './base.mjs';
+import { DAY_MS, daysBetween, exists, readText, todayStr } from './base.mjs';
 import { gitRun } from './git.mjs';
 import { ITEM_LINE_RE, fenceStates, sectionTitle } from './markdown.mjs';
 import { WRITER_FILE } from './memory.mjs';
+import { readDismissTimestamp, writeDismissTimestamp } from './state.mjs';
 
 export const WRAPUP_DISMISS_FILE = 'local/reflect/wrapup-dismiss.json';
 export const WRAPUP_DISMISS_DAYS = 3;
@@ -29,12 +30,12 @@ function dayOf(ts) {
 }
 
 export function wrapupDismissed(proj) {
-  const raw = readText(path.join(proj.memDir, WRAPUP_DISMISS_FILE));
-  if (!raw) return false;
-  try {
-    const w = JSON.parse(raw);
-    return typeof w.ts === 'number' && Date.now() - w.ts <= WRAPUP_DISMISS_DAYS * DAY_MS;
-  } catch { return false; }
+  const ts = readDismissTimestamp(path.join(proj.memDir, WRAPUP_DISMISS_FILE));
+  return ts != null && Date.now() - ts <= WRAPUP_DISMISS_DAYS * DAY_MS;
+}
+
+export function dismissWrapup(proj) {
+  writeDismissTimestamp(path.join(proj.memDir, WRAPUP_DISMISS_FILE), 'status --wrapup-ok');
 }
 
 // 返回断链原因数组（空 = 无断链或已消音）

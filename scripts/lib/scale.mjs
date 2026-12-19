@@ -21,7 +21,7 @@ import { performance } from 'node:perf_hooks';
 
 import { DAY_MS, keepOrCleanSandbox, nowStamp, readText, TEMPLATES, todayStr, userError, writeText } from './base.mjs';
 import { withBestEffortLock } from './lock.mjs';
-import { readJsonlLines, writeJsonlLines } from './jsonl.mjs';
+import { parseJsonl, readJsonlLines, trimJsonlLineGroups, writeJsonlLines } from './jsonl.mjs';
 import { memVersion } from './memory.mjs';
 import { requireProject, scaffold } from './project.mjs';
 import { pairwiseClusters, pairwisePairs } from './pairwise.mjs';
@@ -274,29 +274,13 @@ export function appendScaleRecords(proj, run, ts, rows) {
     const prev = readJsonlLines(p);
     const all = [...prev, ...rows.map(r => JSON.stringify({ cmd: 'bench-scale', ts, run, ...r }))];
     // 按「整次运行」截断：切在半次运行中间，status 会拿残档判定（例如只剩 20000 之外的小档 → 谎报「未覆盖」）
-    const order = [];
-    const byRun = new Map();
-    for (const line of all) {
-      let o;
-      try { o = JSON.parse(line); } catch { continue; } // 坏行丢弃：账本是观测层，不阻塞写入
-      const id = o.run || `no-run@${o.ts || ''}`;
-      if (!byRun.has(id)) { byRun.set(id, []); order.push(id); }
-      byRun.get(id).push(line);
-    }
-    const kept = order.slice(-SCALE_LEDGER_RUNS).flatMap(id => byRun.get(id));
+    const kept = trimJsonlLineGroups(all, o => o.run || `no-run@${o.ts || ''}`, SCALE_LEDGER_RUNS);
     writeJsonlLines(p, kept);
   });
 }
 
 export function readScaleRecords(proj) {
-  const raw = readText(scalePath(proj));
-  if (!raw) return [];
-  const out = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try { out.push(JSON.parse(line)); } catch { /* 坏行跳过：账本是观测层，不阻塞 status */ }
-  }
-  return out;
+  return parseJsonl(readText(scalePath(proj)) || '').rows;
 }
 
 // 末次运行 = 文件里最后一条的 run；同一 run 的多档必须一起看，否则「最大档」会取到上一次的
