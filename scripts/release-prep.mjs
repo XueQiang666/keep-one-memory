@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // release-prep.mjs — 发版前的机器准备（开发者手动跑，不进安装包）。
 // 把最容易漏的手工步骤收进一个脚本：三处版本号（package.json / SKILL.md / SKILL.en.md）、
-// CHANGELOG 的 `[未发布]` 并入新版本段并留新的空段、README 里钉死的安装 tag、
+// CHANGELOG 的 `[未发布]` 并入新版本段并留新的空段、README / quickstart 里钉死的安装 tag、
 // 以及质量闸记分。发布仓的 GitHub Release 由 tag push 触发的 Actions 工作流创建，不靠人记住。
 //
 // 用法：
@@ -105,21 +105,21 @@ function main() {
   const restIdx = head.index + head[0].length + (nextIdx === -1 ? afterHead.length : nextIdx);
   const clNew = `${cl.slice(0, head.index)}## [未发布]\n\n（暂无）\n\n## ${o.version} — ${today()}\n\n${body}\n\n${cl.slice(restIdx)}`;
 
-  const readmeFiles = ['README.md', 'README.en.md'].map(rel => ({ rel, file: path.join(root, rel) }));
-  const readmeEdits = [];
-  for (const { rel, file } of readmeFiles) {
+  const tagFiles = ['README.md', 'README.en.md', 'references/quickstart.md'].map(rel => ({ rel, file: path.join(root, ...rel.split('/')) }));
+  const tagEdits = [];
+  for (const { rel, file } of tagFiles) {
     const raw = readRequired(file, `${rel} `);
     let count = 0;
     const next = raw.replace(/(keep-one-memory[#@]v)(\d+\.\d+\.\d+)/g, (_, pre) => { count++; return `${pre}${o.version}`; });
     if (!count) fail(`${rel} 里没找到钉死的安装 tag（keep-one-memory#vX.Y.Z / keep-one-memory@vX.Y.Z）`);
-    readmeEdits.push({ rel, file, next, count });
+    tagEdits.push({ rel, file, next, count });
   }
 
   if (o.dryRun) {
     console.log(`预演（未写盘）：`);
     console.log(`  版本 ${pkg.version} → ${o.version}：package.json / SKILL.md / SKILL.en.md`);
     console.log(`  CHANGELOG：[未发布] 并入 ${o.version} — ${today()}，顶部留新的空 [未发布]`);
-    for (const e of readmeEdits) console.log(`  ${e.rel}：${e.count} 处钉死 tag → v${o.version}`);
+    for (const e of tagEdits) console.log(`  ${e.rel}：${e.count} 处钉死 tag → v${o.version}`);
     if (!o.skipQuality) console.log(`  质量闸记分：scripts/quality-record.mjs --force（${o.note || `发版 ${o.version}`}）`);
     return;
   }
@@ -129,11 +129,11 @@ function main() {
   fs.writeFileSync(skillZhFile, replaceSkillVersion(skillZh, o.version, 'SKILL.md'));
   fs.writeFileSync(skillEnFile, replaceSkillVersion(skillEn, o.version, 'SKILL.en.md'));
   fs.writeFileSync(changelogFile, clNew.replace(/\n/g, clEol));
-  for (const e of readmeEdits) fs.writeFileSync(e.file, e.next);
+  for (const e of tagEdits) fs.writeFileSync(e.file, e.next);
 
   console.log(`✓ 版本号已改为 ${o.version}：package.json / SKILL.md / SKILL.en.md`);
   console.log(`✓ CHANGELOG：[未发布] 并入 ${o.version} — ${today()}，顶部留新的空 [未发布]`);
-  for (const e of readmeEdits) console.log(`✓ ${e.rel}：${e.count} 处钉死 tag 已同步 v${o.version}`);
+  for (const e of tagEdits) console.log(`✓ ${e.rel}：${e.count} 处钉死 tag 已同步 v${o.version}`);
 
   if (!o.skipQuality) {
     const qr = path.join(root, 'scripts', 'quality-record.mjs');

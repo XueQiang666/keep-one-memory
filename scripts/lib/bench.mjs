@@ -21,8 +21,6 @@ import { searchStrict } from './search.mjs';
 
 export const BENCH_NEG_MIN_SHARE = 0.2;
 export const BENCH_TOP_K = 5;
-export const NEG_MIN_SHARE = BENCH_NEG_MIN_SHARE;
-export const TOP_K = BENCH_TOP_K;
 
 // 语料校验：非法行一律报错带行号。静默跳过会让分母失真，分数就不可比了。
 export function parseCorpus(file) {
@@ -63,7 +61,7 @@ export function parseCorpus(file) {
 }
 
 // 字段按 key 排序：--json 要能跨次比字节，键序不能依赖构造顺序
-function sortKeys(o) {
+export function sortKeys(o) {
   if (Array.isArray(o)) return o.map(sortKeys);
   if (o && typeof o === 'object') {
     const out = {};
@@ -71,6 +69,37 @@ function sortKeys(o) {
     return out;
   }
   return o;
+}
+
+// 控制跑（q 换成 anchor）的题面解析：正例必须提供 anchor，负例保持原 q。
+export function queryOfCase(c, control = false) {
+  if (!control || c.neg) return c.q;
+  const anchor = String(c.anchor || '').trim();
+  if (!anchor) throw new Error(`--control 需要正例 ${c.id} 提供 anchor（q 换成 anchor 才可控制跑）`);
+  return anchor;
+}
+
+// 词面基线逐题打分：bench 与语义实验台共用同一套 searchStrict + rankOf 口径。
+export function searchCases(cases, sb, { control = false } = {}) {
+  return cases.map(c => {
+    const q = queryOfCase(c, control);
+    const kws = q.split(/\s+/).filter(Boolean);
+    const { hits } = searchStrict({ proj: sb.benchProj, kws, scope: c.scope || 'all', all: false, globalHome: sb.home });
+    if (c.neg) return { id: c.id, q, rank: 0, ok: hits.length === 0, neg: true, hits: hits.length };
+    const rank = rankOf(hits, c, BENCH_TOP_K);
+    return { id: c.id, q, rank, ok: rank > 0, neg: false };
+  });
+}
+
+// R@5 / MRR@5 / negFp 口径单点：bench 与语义实验台共用。
+export function scoreRows(rows) {
+  const pos = rows.filter(r => !r.neg);
+  const neg = rows.filter(r => r.neg);
+  const hit = pos.filter(r => r.ok).length;
+  const r5 = pos.length ? hit / pos.length : 0;
+  const mrr5 = pos.length ? pos.reduce((a, r) => a + (r.ok ? 1 / r.rank : 0), 0) / pos.length : 0;
+  const negFp = neg.length ? neg.filter(r => !r.ok).length / neg.length : 0;
+  return { posN: pos.length, negN: neg.length, hit, r5, mrr5, negFp };
 }
 
 // 隔离沙箱：与 init 同一套模板脚手架（quiet：--json 的 stdout 必须是纯 JSON），
@@ -125,28 +154,15 @@ export function cmdBench(args) {
   const { meta, cases } = parseCorpus(file);
   const negCount = cases.filter(c => c.neg).length;
   const share = negCount / cases.length;
-  if (share < NEG_MIN_SHARE) {
-    throw userError(`bench 负例占比 ${(share * 100).toFixed(1)}% 低于 ${NEG_MIN_SHARE * 100 | 0}%（${negCount}/${cases.length}）：`
+  if (share < BENCH_NEG_MIN_SHARE) {
+    throw userError(`bench 负例占比 ${(share * 100).toFixed(1)}% 低于 ${BENCH_NEG_MIN_SHARE * 100 | 0}%（${negCount}/${cases.length}）：`
       + '没有负例就测不出假阳性，R@5 可以靠堆正例刷上去');
   }
 
   const sb = prepareBenchSandbox(cases, withDir);
-  const { home, benchProj } = sb;
   try {
-    const rows = cases.map(c => {
-      const kws = c.q.split(/\s+/).filter(Boolean);
-      const { hits } = searchStrict({ proj: benchProj, kws, scope: c.scope || 'all', all: false, globalHome: home });
-      if (c.neg) return { id: c.id, q: c.q, rank: 0, ok: hits.length === 0, neg: true, hits: hits.length };
-      const rank = rankOf(hits, c, TOP_K);
-      return { id: c.id, q: c.q, rank, ok: rank > 0, neg: false };
-    });
-
-    const pos = rows.filter(r => !r.neg);
-    const neg = rows.filter(r => r.neg);
-    const hit = pos.filter(r => r.ok).length;
-    const r5 = pos.length ? hit / pos.length : 0;
-    const mrr5 = pos.length ? pos.reduce((a, r) => a + (r.ok ? 1 / r.rank : 0), 0) / pos.length : 0;
-    const negFp = neg.length ? neg.filter(r => !r.ok).length / neg.length : 0;
+    const rows = searchCases(cases, sb);
+    const { posN, negN, hit, r5, mrr5, negFp } = scoreRows(rows);
     const set = String(meta.set || path.basename(file, path.extname(file)));
 
     const payload = {
@@ -160,8 +176,8 @@ export function cmdBench(args) {
     if (json) {
       console.log(JSON.stringify(sortKeys(payload), null, 2));
     } else {
-      console.log(`bench ${set}：${rows.length} 题（正例 ${pos.length} / 负例 ${neg.length}）`);
-      console.log(`R@5 ${hit}/${pos.length} = ${(r5 * 100).toFixed(1)}% · MRR@5 ${mrr5.toFixed(3)} · negFp ${(negFp * 100).toFixed(1)}%`);
+      console.log(`bench ${set}：${rows.length} 题（正例 ${posN} / 负例 ${negN}）`);
+      console.log(`R@5 ${hit}/${posN} = ${(r5 * 100).toFixed(1)}% · MRR@5 ${mrr5.toFixed(3)} · negFp ${(negFp * 100).toFixed(1)}%`);
       const bad = rows.filter(r => !r.ok);
       if (bad.length) {
         console.log('未通过：');
@@ -177,7 +193,7 @@ export function cmdBench(args) {
     try {
       appendMetric(realProj, {
         cmd: 'bench', date: todayStr(), source: path.basename(file), set,
-        n: rows.length, posN: pos.length, negN: neg.length, r5, mrr5, negFp,
+        n: rows.length, posN, negN, r5, mrr5, negFp,
       });
     } catch { /* 落账失败不改变本次评测结果 */ }
   } finally {

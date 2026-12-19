@@ -4,7 +4,49 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { exists, pad2 } from './base.mjs';
+import { exists, eolOf, pad2 } from './base.mjs';
+import { blockMovesWhole, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+
+// 单日裁剪保底：两分区都只剩这么多条时不再搬，防抖（tidy 与 recall 治理预判共用）。
+export const LOG_DAILY_KEEP_MIN = 3;
+export const LOG_TRIM_SECTIONS = [
+  { re: /^##\s*换防/, key: 'handover', label: '换防' },
+  { re: /^##\s*完成/, key: 'done', label: '完成' },
+];
+
+// 单日日志超预算的纯计划：只算「tidy 会搬哪些条目」，不落盘。
+// 返回 { lines, eol, moved, counts }；未超限或没有可搬条目返回 null。
+// 判定规则是 tidy 与 recall 治理提示的唯一一份口径：先「换防」再「完成」，
+// 每区至少保留 LOG_DAILY_KEEP_MIN 条，结论/未竟分区永远不动。
+export function planDailyTrim(md, capBytes) {
+  if (Buffer.byteLength(md, 'utf8') <= capBytes) return null;
+  let lines = md.split(/\r?\n/);
+  const eol = eolOf(md);
+  const moved = [];
+  const counts = { handover: 0, done: 0 };
+  for (let guard = 0; guard < 200; guard++) {
+    if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;
+    const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移
+    let pick = null;
+    for (const { re, key } of LOG_TRIM_SECTIONS) {
+      const sec = sectionBounds(lines, re, fenced);
+      if (!sec) continue;
+      const blocks = itemBlocks(lines, sec.start, sec.end, fenced).filter(b => blockMovesWhole(b, fenced));
+      if (blocks.length <= LOG_DAILY_KEEP_MIN) continue;
+      pick = { key, first: blocks[0] };
+      break;
+    }
+    if (!pick) break;
+    moved.push(pick.first.text);
+    counts[pick.key]++;
+    const drop = new Set(pick.first.idx);
+    const after = pick.first.idx[pick.first.idx.length - 1] + 1; // 顺带吃掉条目后的空行，免得留下空洞
+    if (after < lines.length && !lines[after].trim()) drop.add(after);
+    lines = lines.filter((_, i) => !drop.has(i));
+  }
+  if (!moved.length) return null;
+  return { lines, eol, moved, counts };
+}
 
 // 日志文件排序键：日报按日；月度合并文件（YYYY-MM.md）键为 MM00，即「早于该月任何日报」。
 // 为什么不是月末：月度文件是「该月已归档的较早部分」——同月若还有未合并的日报（合并窗口/

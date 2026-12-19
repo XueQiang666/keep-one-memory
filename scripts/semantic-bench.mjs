@@ -9,11 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { BENCH_NEG_MIN_SHARE, BENCH_TOP_K, parseCorpus, prepareBenchSandbox } from './lib/bench.mjs';
+import { BENCH_NEG_MIN_SHARE, BENCH_TOP_K, parseCorpus, prepareBenchSandbox, queryOfCase, scoreRows, searchCases, sortKeys } from './lib/bench.mjs';
 import { searchUnits } from './lib/markdown.mjs';
 import { normalize } from './lib/normalize.mjs';
 import { rankOf } from './lib/reflect-read.mjs';
-import { searchStrict } from './lib/search.mjs';
 
 const NGRAM_MIN_COVERAGE = 0.5;
 
@@ -88,38 +87,10 @@ function featuresOf(text) {
   return feats;
 }
 
-const queryOf = (c, control) => {
-  if (!control) return c.q;
-  if (c.neg) return c.q;
-  if (!c.anchor) throw new Error(`--control 需要正例 ${c.id} 提供 anchor（q 换成 anchor 才可控制跑）`);
-  return c.anchor;
-};
-
-function scoreRows(rows) {
-  const pos = rows.filter(r => !r.neg);
-  const neg = rows.filter(r => r.neg);
-  const hit = pos.filter(r => r.ok).length;
-  const r5 = pos.length ? hit / pos.length : 0;
-  const mrr5 = pos.length ? pos.reduce((a, r) => a + (r.ok ? 1 / r.rank : 0), 0) / pos.length : 0;
-  const negFp = neg.length ? neg.filter(r => !r.ok).length / neg.length : 0;
-  return { posN: pos.length, negN: neg.length, hit, r5, mrr5, negFp };
-}
-
-function runBase(cases, sb, control) {
-  return cases.map(c => {
-    const q = queryOf(c, control);
-    const kws = q.split(/\s+/).filter(Boolean);
-    const { hits } = searchStrict({ proj: sb.benchProj, kws, scope: c.scope || 'all', all: false, globalHome: sb.home });
-    if (c.neg) return { id: c.id, q, rank: 0, ok: hits.length === 0, neg: true, hits: hits.length };
-    const rank = rankOf(hits, c, BENCH_TOP_K);
-    return { id: c.id, q, rank, ok: rank > 0, neg: false };
-  });
-}
-
 function runNgram(cases, docs, control) {
   const docFeats = docs.map(d => ({ ...d, feats: featuresOf(d.norm) }));
   return cases.map(c => {
-    const q = queryOf(c, control);
+    const q = queryOfCase(c, control);
     const qf = featuresOf(q);
     const matched = [];
     for (const d of docFeats) {
@@ -165,7 +136,7 @@ function runEmbed(cases, docs, control, embedCmd, threshold) {
   const embed = makeEmbedder(embedCmd);
   const docVecs = docs.map(d => ({ ...d, vec: embed(d.rawText) }));
   return cases.map(c => {
-    const q = queryOf(c, control);
+    const q = queryOfCase(c, control);
     const qv = embed(q);
     const scored = [];
     for (const d of docVecs) {
@@ -178,16 +149,6 @@ function runEmbed(cases, docs, control, embedCmd, threshold) {
     const rank = rankOf(hits, c, BENCH_TOP_K);
     return { id: c.id, q, rank, ok: rank > 0, neg: false };
   });
-}
-
-function sortKeys(o) {
-  if (Array.isArray(o)) return o.map(sortKeys);
-  if (o && typeof o === 'object') {
-    const out = {};
-    for (const k of Object.keys(o).sort()) out[k] = sortKeys(o[k]);
-    return out;
-  }
-  return o;
 }
 
 function main() {
@@ -206,7 +167,7 @@ function main() {
   try {
     const docs = readDocDocs(sb.home, sb.memDir);
     const signals = {};
-    signals.base = runBase(cases, sb, opt.control);
+    signals.base = searchCases(cases, sb, { control: opt.control });
     if (opt.enhance !== 'none') signals[opt.enhance] = runNgram(cases, docs, opt.control);
     if (opt.embedCmd) signals.embed = runEmbed(cases, docs, opt.control, opt.embedCmd, opt.embedThreshold);
     const set = String(meta.set || path.basename(file, path.extname(file)));

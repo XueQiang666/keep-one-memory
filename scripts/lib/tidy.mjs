@@ -6,8 +6,8 @@ import path from 'node:path';
 
 import { DAY_MS, eolOf, exists, faultPoint, invariantError, info, nowTime, ok, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { LOG_DAILY_KEEP_MIN, LOG_TRIM_SECTIONS, planDailyTrim, recentLogs } from './logs.mjs';
+import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SUBSECTION_LINE_RE, blockMovesWhole, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -17,7 +17,7 @@ import { reportGlobalTidy, tidyGlobal } from './global-tidy.mjs';
 import { cfgInt } from './config.mjs';
 import { appendLog } from './log-append.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
-import { ARCHIVE_BANNER, TIDY_PENDING_RE, blockMovesWhole, commitLoopsRotation, intentDueDays, intentDueOf, itemSnapshotDate, planLoopsRotation, rotateLoopsOnWrite, tidyDays, tidyStub, tidyStubDays } from './loops-rotate.mjs';
+import { ARCHIVE_BANNER, TIDY_PENDING_RE, commitLoopsRotation, intentDueDays, intentDueOf, itemSnapshotDate, planLoopsRotation, rotateLoopsOnWrite, tidyDays, tidyStub, tidyStubDays } from './loops-rotate.mjs';
 
 export { ARCHIVE_BANNER, TIDY_PENDING_RE, intentDueDays, intentDueOf, tidyDays, tidyStub, tidyStubDays };
 
@@ -56,7 +56,7 @@ function convergeHeaderNarrative(out, proj, dry = false) {
 // ① 单日日志超 16KB → 先「换防」、再「完成」分区最早条目转存 log/archive/（结论/未竟不动）；
 // ② 日报总量超 512KB 或单日超过 90 天才按月合并。字节触发只选 30 天以上的日报，
 //    最近一个月的日报永不合并——合并是目录卫生，不能吃掉开场要读的近期轨迹。
-export const LOG_DAILY_KEEP_MIN = 3;
+export { LOG_DAILY_KEEP_MIN };
 
 // 接力棒机械瘦身：只搬不删，只认三种无歧义形态——
 // ① 完成态勾行（- [x]）：模板自身契约「完成的事项勾掉或删除（结论留在当日 log）」；
@@ -192,50 +192,16 @@ const logTotalBytes = (proj) => cfgInt(proj, 'budget.logTotalKB') * 1024;
 const logMergeDays = (proj) => cfgInt(proj, 'budget.logMergeDays');
 const logMergeMinAgeDays = (proj) => cfgInt(proj, 'budget.logMergeMinAgeDays');
 
-// 单日日志超预算：先搬「换防」、再搬「完成」分区最早的条目（结论/未竟不动）。
-// 「换防」是换焦点时机械写下的被取代旧焦点，没人写过摘要、价值最低——先收它；收到保底条数后
-// 文件仍超限，再按原口径收「完成」。只认「完成」时，一天换 150 次焦点（换防 22.8KB）的日志
-// 收不动：完成分区搬空了文件还是超限，换防区却一条没少。
-// 日志按时间追加，最早条目在最上面；保留最近的（结论多在文末分区，近期流水才有现场价值）。
-// 一直搬到文件 ≤ logDailyCapBytes(proj) 或两个分区都只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
-// 连续几次 tidy 不会把分区搬空。返回 null = 未超限/无条目可搬；
-// moved 是合计条数，handover / done 是两分区各自的条数。
-const LOG_TRIM_SECTIONS = [
-  { re: /^##\s*换防/, key: 'handover', label: '换防' },
-  { re: /^##\s*完成/, key: 'done', label: '完成' },
-];
+// 单日日志超预算的转存计划由 logs.mjs 的 planDailyTrim 单点提供（recall 治理提示共用同一口径）。
 function trimDailyLog(dir, name, opts, capBytes) {
   const file = path.join(dir, name);
   const pendingPath = path.join(path.dirname(dir), 'local', 'tidy-pending.json');
   if (!opts.dryRun) recoverArchivePending(file, pendingPath);
   const md = readText(file);
   if (!md) return null;
-  if (Buffer.byteLength(md, 'utf8') <= capBytes) return null;
-  let lines = md.split(/\r?\n/);
-  const eol = eolOf(md);
-  const moved = [];
-  const counts = { handover: 0, done: 0 };
-  for (let guard = 0; guard < 200; guard++) {
-    if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;
-    const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移
-    let pick = null;
-    for (const { re, key } of LOG_TRIM_SECTIONS) {
-      const sec = sectionBounds(lines, re, fenced);
-      if (!sec) continue;
-      const blocks = itemBlocks(lines, sec.start, sec.end, fenced).filter(b => blockMovesWhole(b, fenced));
-      if (blocks.length <= LOG_DAILY_KEEP_MIN) continue;
-      pick = { key, first: blocks[0] };
-      break;
-    }
-    if (!pick) break;
-    moved.push(pick.first.text);
-    counts[pick.key]++;
-    const drop = new Set(pick.first.idx);
-    const after = pick.first.idx[pick.first.idx.length - 1] + 1; // 顺带吃掉条目后的空行，免得留下空洞
-    if (after < lines.length && !lines[after].trim()) drop.add(after);
-    lines = lines.filter((_, i) => !drop.has(i));
-  }
-  if (!moved.length) return null;
+  const plan = planDailyTrim(md, capBytes);
+  if (!plan) return null;
+  const { lines, eol, moved, counts } = plan;
   const date = name.slice(0, 10);
   const summary = { moved: moved.length, ...counts };
   if (opts.dryRun) return { date, ...summary };

@@ -28,6 +28,8 @@ Blocked by: 无
 - 自测：新增组 248（`scripts/selftests/groups-bm.mjs`）覆盖未超线零输出、优先级前 2、≤120B、日志总量轴、待反思默认可见、`recall`/`boot` 共享记忆逐字节不变；同步更新组 236 折叠断言（默认可见待反思、折叠计数排除可见行）。
 - 文档：`references/command-reference.md`、`references/recall-protocol.md`、`README*`；验证 `npm run check` 175/175、全量 `npm test` 5148/0。
 
+- 2026-12-19 复审修正：治理行只列 tidy 可处理的预算超线项（接力棒/决策库/可搬日志；日志按 tidy 实际可搬条件判定，不再对近期日志或仅结论分区超限误报）；`待反思` 改为独立默认短提示 `# 待反思：有信号或到期 · kom reflect`（与治理行合计 ≤120B，`--verbose` 展开完整提醒），不再混入 `kom tidy --dry-run` 指路；组 248 同步覆盖并存字节上限与误报反例。
+
 ## Comments
 
 - 2026-12-19：由 `/to-tickets` 从 `../spec.md` 拆出。

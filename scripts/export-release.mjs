@@ -98,6 +98,10 @@ function cutSection(text, fromHead, toHead, label) {
   return text.slice(0, a) + text.slice(b);
 }
 
+function syncPinnedTags(text, version) {
+  return version ? text.replace(/(keep-one-memory[#@]v)\d+\.\d+\.\d+/g, `$1${version}`) : text;
+}
+
 function transformReadme(text, lang) {
   const cut = lang === 'zh'
     ? cutSection(text, '## 开发与自测', '## 文档', 'zh')
@@ -107,13 +111,12 @@ function transformReadme(text, lang) {
   const stripNav = lang === 'zh'
     ? (s) => s.replace(/\[开发与自测\]\(#开发与自测\)\s*·\s*/g, '').replace(/\[发布\]\(#发布\)\s*·\s*/g, '')
     : (s) => s.replace(/\[Development\]\(#development\)\s*·\s*/g, '').replace(/\[Release\]\(#release\)\s*·\s*/g, '');
-  const version = repoVersion();
   const pinned = stripNav(cut)
     .replace(/\n*（与 SKILL\.md 同版本，组 104 守卫）/g, '')
     .replace(/\n*\(same version as SKILL\.md, guarded by group 104\)/g, '');
   // 发布仓的安装示例 tag 始终跟当前版本走：dev 侧由组 102 V8 守卫把关，这里再兜一层，
   // 即使开发仓 README 漏改，导出的入口也不会教人装旧版。
-  return version ? pinned.replace(/(keep-one-memory[#@]v)\d+\.\d+\.\d+/g, `$1${version}`) : pinned;
+  return syncPinnedTags(pinned, repoVersion());
 }
 
 // 发布仓库的 package.json 只保留使用者能跑的脚本：check / test / quality:record 指向的
@@ -189,6 +192,7 @@ function main() {
     let body = readText(path.join(SKILL_DIR, ...rel.split('/')));
     if (body == null) fail(`交付物不可读：${rel}`);
     if (rel === 'package.json') body = transformPackageJson(body);
+    else if (rel === 'references/quickstart.md') body = syncPinnedTags(body, version);
     else if (o.owner) body = applyOwner(body, o.owner);
     writeText(to, body);
   }

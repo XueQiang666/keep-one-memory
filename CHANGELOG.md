@@ -114,6 +114,12 @@
 
 ### 修复
 
+- **本轮复审修正（kom-optimization 卡 01–09）**：
+  - 发版 tag 同步补齐 `references/quickstart.md`：`scripts/release-prep.mjs` 的钉死 tag 同步清单从 README×2 扩为 README×2 + quickstart，`scripts/export-release.mjs` 导出时对 quickstart 也兜底同步当前版本；组 102 V8 守卫与组 246 夹具/断言同步覆盖 quickstart，避免下次发版后首次走查仍教人装旧版。
+  - 召回实验台去重：`scripts/lib/bench.mjs` 导出 `sortKeys` / `queryOfCase` / `searchCases` / `scoreRows`，`scripts/semantic-bench.mjs` 删除同形副本并复用同一套词面基线与评分口径；删除 `NEG_MIN_SHARE` / `TOP_K` 旧别名，常量统一为 `BENCH_NEG_MIN_SHARE` / `BENCH_TOP_K`。
+  - 开场治理提示与实际 tidy 能力对齐：`scripts/lib/logs.mjs` 抽出 `planDailyTrim`（与 `tidy` 的 `trimDailyLog` 共用同一份单日裁剪计划），`recall.mjs` 的日志超限判定改为「单日存在可搬条目或存在可合并日报」，不再对仅结论分区超限、近期日志超总量误报 `日志超限 → kom tidy --dry-run`；`blockMovesWhole` 收敛到 `markdown.mjs`。
+  - 待反思与治理行拆分：`待反思` 不再混入 `# 治理：` 的 tidy 指路；默认输出短提示 `# 待反思：有信号或到期 · kom reflect`，与治理行合计增量 ≤120B，完整提醒仅在 `--verbose` 展开；组 248 补并存字节上限与误报反例，组 236 同步；`references/command-reference.md`、`references/recall-protocol.md`、spec 卡 03/05 口径同步。
+  - 验证：`npm run check` 177/177；定向组 102/117/222/246/248/252/253 共 171/0、236/243/247/248 共 168/0、组 144 12/0；全量 `npm test` 5299/0（228.5 s，6 worker）；`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · `83e3eb29d31f`）。
 - **README 安装示例 tag 同步当前版本**：`README.md` / `README.en.md` 的 `npx -y github:...#v0.1.0` 与 `npx skills add ...@v0.1.0` 共 8 处改为 `v0.1.2`（此前 0.1.1 发布时漏改，首页一直教人装旧版）；组 102 新增 V8 守卫：README 钉死的 tag 与 `SKILL.md` 版本不一致即红。
 - **单日日志超限先收「换防」（卡 25）**：`kom tidy` 单日日志超过 `budget.logDailyCapKB` 时先搬「换防」分区最早条目，收到只剩 3 条（`LOG_DAILY_KEEP_MIN` 保底）后仍超限再按原口径搬「完成」；回显与归档块头两区并报、各记各的条数，归档头注明来源分区；两区都只剩保底条数时不搬不报、文件原样。只认「完成」时一天换 150 次焦点的日志收不动（完成分区搬空仍超限，换防区一条没少）。
   - `scripts/lib/tidy.mjs` 的 `trimDailyLog` 改走 `LOG_TRIM_SECTIONS`（换防 → 完成）；`references/command-reference.md`、`scripts/lib/usage.mjs`、`config.defaults.json` 的 `budget.logDailyCapKB.why` 同步。

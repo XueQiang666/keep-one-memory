@@ -388,6 +388,10 @@ function releaseFixture() {
   ].join('\n');
   write(path.join(root, 'README.md'), readme);
   write(path.join(root, 'README.en.md'), readme);
+  write(path.join(root, 'references', 'quickstart.md'), [
+    '# quickstart', '',
+    '`npx -y github:XueQiang666/keep-one-memory#v0.1.2`', '',
+  ].join('\n'));
   return root;
 }
 const runPrep = (args) => {
@@ -406,6 +410,7 @@ function G246() {
     const r = runPrep(['0.2.0', '--root', root, '--skip-quality', '--dry-run']);
     assert('246 预演退出 0', r.code === 0, r.out + r.err);
     assertIncludes('246 预演列出 README 同步', r.out, 'README.md：2 处钉死 tag → v0.2.0');
+    assertIncludes('246 预演列出 quickstart 同步', r.out, 'references/quickstart.md：1 处钉死 tag → v0.2.0');
     assert('246 预演不改任何文件', read(path.join(root, 'package.json')) === before
       && read(path.join(root, 'README.md')) === read(path.join(root, 'README.en.md')), '');
   }
@@ -422,10 +427,11 @@ function G246() {
     const cl = read(path.join(root, 'CHANGELOG.md')) || '';
     assert('246 CHANGELOG 顶部留新的空 [未发布]', cl.startsWith(`# 更新日志\n\n## [未发布]\n\n（暂无）\n\n## 0.2.0 — ${TODAY}\n\n### 修复`), cl);
     assert('246 CHANGELOG 旧版本段保留在后', cl.includes('## 0.1.2 — 2026-12-19\n\n### 新增\n\n- 旧版本条目'), cl);
-    for (const f of ['README.md', 'README.en.md']) {
+    for (const f of ['README.md', 'README.en.md', 'references/quickstart.md']) {
       const txt = read(path.join(root, f)) || '';
       assert(`246 ${f} 钉死 tag 全部同步 v0.2.0`,
-        txt.includes('keep-one-memory#v0.2.0') && txt.includes('keep-one-memory@v0.2.0') && !txt.includes('v0.1.2'), txt);
+        txt.includes('keep-one-memory#v0.2.0') && !txt.includes('v0.1.2')
+        && (f === 'references/quickstart.md' || txt.includes('keep-one-memory@v0.2.0')), txt);
     }
   }
 
@@ -455,6 +461,7 @@ function G246() {
     const ex = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'export-release.mjs')) || '';
     assertIncludes('246 导出接线 release.yml', ex, "from: 'docs/release/release.yml'");
     assertIncludes('246 导出兜底同步 README tag', ex, 'keep-one-memory[#@]v');
+    assertIncludes('246 导出兜底同步 quickstart tag', ex, 'references/quickstart.md');
   }
 }
 

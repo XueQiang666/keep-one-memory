@@ -74,10 +74,10 @@ git push -u origin main
 1. 开发仓改完、全量自测绿（`npm test`）。
 2. 机器准备版本（先手工把本批变更写进 `CHANGELOG.md` 的 `## [未发布]`）：
    `node scripts/release-prep.mjs x.y.z --note "质量闸备注"`（可先 `--dry-run` 预演）。
-   脚本一次完成：三处版本号（`package.json` / `SKILL.md` / `SKILL.en.md`）、`[未发布]` 并入 `## x.y.z — YYYY-MM-DD` 并留新的空 `[未发布]`、`README.md` / `README.en.md` 里钉死的安装 tag 同步到 `vx.y.z`、质量闸追加一行。组 102 V8 守卫钉死 README tag 与版本一致。
+   脚本一次完成：三处版本号（`package.json` / `SKILL.md` / `SKILL.en.md`）、`[未发布]` 并入 `## x.y.z — YYYY-MM-DD` 并留新的空 `[未发布]`、`README.md` / `README.en.md` / `references/quickstart.md` 里钉死的安装 tag 同步到 `vx.y.z`、质量闸追加一行。组 102 V8 守卫钉死 README / quickstart tag 与版本一致。
 3. `node scripts/kom.mjs build` 重建 `dist/skill`。
 4. 提交并推送开发仓。
-5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`（导出时 README 的钉死 tag 还会再兜一层同步到当前版本）。
+5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`（导出时 README / quickstart 的钉死 tag 还会再兜一层同步到当前版本）。
 6. 在发布仓 `git add -A && git commit -m "chore: vX.Y.Z" && git tag vX.Y.Z && git push origin main && git push origin vX.Y.Z`。
 7. GitHub Release 由发布仓的 `release.yml` 在 **tag push 时自动创建**（读 `CHANGELOG.md` 的 `x.y.z` 版本段作 notes 并设为 Latest）——不用再手建。若 Actions 不可用，兜底手动：`gh release create vX.Y.Z --title "keep-one-memory X.Y.Z" --notes-file <该版本段> --latest`；事后核对 Releases 页 Latest 是新版本。
 

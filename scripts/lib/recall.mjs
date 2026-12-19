@@ -4,13 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
+import { CWD, DAY_MS, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
 import { readOnlyMode, safeCommandToken } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
-import { logMonthEnd, recentLogs } from './logs.mjs';
+import { logMonthEnd, planDailyTrim, recentLogs } from './logs.mjs';
 import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
@@ -233,32 +233,47 @@ function foldObservational(raw, verbose) {
   return out.join(NL);
 }
 
+// 日志预算是否真的达到 tidy 可搬条件：单日看 planDailyTrim（与 tidy 同一份计划），
+// 总量看是否有日报会被月度合并（>logMergeDays 或总量超限且存在 >logMergeMinAgeDays 的日报）。
+// 只按文件字节会误报「→ kom tidy --dry-run 无事可做」（结论/未竟占满单日、或只有近期日报超总量）。
 function logsBudgetOver(proj) {
   const dir = path.join(proj.memDir, 'log');
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return false; }
+  const dailies = names.filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort();
+  if (!dailies.length) return false;
   const dailyCap = cfgInt(proj, 'budget.logDailyCapKB') * 1024;
-  const totalCap = cfgInt(proj, 'budget.logTotalKB') * 1024;
-  let total = 0;
-  for (const f of names) {
-    if (!/^\d{4}-\d{2}-\d{2}\.md$/.test(f)) continue;
-    let sz = 0;
-    try { sz = fs.statSync(path.join(dir, f)).size; } catch { continue; }
-    if (sz > dailyCap) return true;
-    total += sz;
+  for (const f of dailies) {
+    let md = '';
+    try { md = fs.readFileSync(path.join(dir, f), 'utf8'); } catch { continue; }
+    if (planDailyTrim(md, dailyCap)) return true;
   }
-  return total > totalCap;
+  const totalCap = cfgInt(proj, 'budget.logTotalKB') * 1024;
+  const cutoff = todayStr(new Date(Date.now() - cfgInt(proj, 'budget.logMergeDays') * DAY_MS));
+  const minAge = todayStr(new Date(Date.now() - cfgInt(proj, 'budget.logMergeMinAgeDays') * DAY_MS));
+  const selected = new Set(dailies.filter(f => f.slice(0, 10) < cutoff));
+  const sizeOf = (f) => { try { return fs.statSync(path.join(dir, f)).size; } catch { return 0; } };
+  let total = dailies.reduce((n, f) => n + (selected.has(f) ? 0 : sizeOf(f)), 0);
+  if (total > totalCap) {
+    for (const f of dailies) {
+      if (selected.has(f) || f.slice(0, 10) >= minAge) continue;
+      selected.add(f);
+      total -= sizeOf(f);
+      if (total <= totalCap) break;
+    }
+  }
+  return selected.size > 0;
 }
 
-// 开场只读治理提示（卡 03）：按优先级取前 2 项，总增量 ≤120B；未超线返回空数组（零输出）。
-function governanceItems(proj, reflectHit) {
+// 开场只读治理提示（卡 03）：只列 tidy 能处理的超线项，按优先级取前 2 项，行 ≤120B；
+// 待反思由独立的默认可见短行承担（指向 kom reflect），不混进 tidy 指路。
+function governanceItems(proj) {
   const items = [];
   const st = loopsStats(proj);
   if (st && st.bytes > loopsBudgetBytes(proj)) items.push('接力棒超预算');
   const dec = readText(path.join(proj.memDir, 'decisions.md')) || '';
   if (Buffer.byteLength(dec, 'utf8') > decisionsWarnBytes(proj)) items.push('决策库超预警');
   if (logsBudgetOver(proj)) items.push('日志超限');
-  if (reflectHit) items.push('待反思');
   return items;
 }
 
@@ -500,12 +515,16 @@ function renderRecall(opts) {
     // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次。
     // 先给「上次跑成什么样」（M0-c），再按新信号决定要不要催（M0-d）——只看日期会催空跑。
     const rr = reflectReminder(proj);
-    const gov = governanceItems(proj, !!rr);
+    const gov = governanceItems(proj);
     if (gov.length) console.log(`# 治理：${gov.slice(0, 2).join('、')} → kom tidy --dry-run`);
     const rsLine = formatReflectSummary(reflectLastSummary(proj));
     if (rsLine) foldLog(`# ${memoryData(rsLine)}`);
-    // 待反思进入默认可见层（卡 03）：只是提示，不自动执行或应用 reflect
-    if (rr) console.log(`# 待反思：${memoryData(rr)}`);
+    // 待反思进入默认可见层（卡 03）：短提示占预算（治理行 + 本行 ≤120B）；
+    // 完整提醒仅在 --verbose 展开，只提示不自动执行或应用 reflect
+    if (rr) {
+      const verbose = !!(opts.verbose || opts.flags?.verbose);
+      console.log(verbose ? `# 待反思：${memoryData(rr)}` : '# 待反思：有信号或到期 · kom reflect');
+    }
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
     // boot 压缩：指针块每场常驻注入，已详述 search / log 的用法与参数，hook 载荷不必再教一遍。
     if (opts.boot) foldLog('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');

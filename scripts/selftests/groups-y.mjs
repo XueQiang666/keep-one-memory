@@ -440,8 +440,8 @@ function G144() {
   const sources = Object.fromEntries(fs.readdirSync(libDir).filter(f => f.endsWith('.mjs')).map(f => [f, read(path.join(libDir, f)) || '']));
   const guards = [
     {
-      id: 'tidy-fence', file: 'tidy.mjs',
-      count: () => tidyFenceProblems(sources['tidy.mjs']).calls.length,
+      id: 'tidy-fence', file: 'logs.mjs',
+      count: () => tidyFenceProblems(sources['logs.mjs']).calls.length,
       problems: src => tidyFenceProblems(src).problems,
       mutate: src => src.replace('const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移', 'const fenced = [];'),
     },

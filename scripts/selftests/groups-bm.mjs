@@ -77,18 +77,43 @@ function G248() {
     assert('248 boot 同源输出治理行', boot.code === 0 && govLine(boot.out) === line, boot.out + boot.err);
   }
 
-  // ③ 日志总量超限（单日未超阈）独立触发日志项
+  // ③ 日志总量超限且存在可合并日报（>30 天）独立触发日志项
+  {
+    const s = setup();
+    write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.logTotalKB': 16 }));
+    const body = '日志体积内容'.repeat(400);
+    write(logPath(s, DAYS_AGO(40)), `# ${DAYS_AGO(40)}\n\n## 完成\n\n- ${body}\n`);
+    write(logPath(s, DAYS_AGO(41)), `# ${DAYS_AGO(41)}\n\n## 完成\n\n- ${body}\n- ${body}\n`);
+    const rec = kom(['recall'], s);
+    assert('248 日志总量超限且有可合并日报出现治理行', rec.code === 0 && govLine(rec.out).includes('日志超限'), rec.out + rec.err);
+  }
+
+  // ③b 治理提示对齐 tidy 实际可搬条件：近期日志超总量、或超单日但只有结论分区，均不误报
   {
     const s = setup();
     write(path.join(MEM(s), 'config.json'), JSON.stringify({ 'budget.logTotalKB': 16 }));
     const body = '日志体积内容'.repeat(400);
     write(logPath(s, DAYS_AGO(1)), `# ${DAYS_AGO(1)}\n\n## 完成\n\n- ${body}\n`);
     write(logPath(s, DAYS_AGO(2)), `# ${DAYS_AGO(2)}\n\n## 完成\n\n- ${body}\n- ${body}\n`);
-    const rec = kom(['recall'], s);
-    assert('248 日志总量超限出现治理行', rec.code === 0 && govLine(rec.out).includes('日志超限'), rec.out + rec.err);
+    const recent = kom(['recall'], s);
+    assert('248 近期日志超总量不误报治理行', recent.code === 0 && !govLine(recent.out), recent.out + recent.err);
+    const tidyRecent = kom(['tidy', '--dry-run'], s);
+    assert('248 近期日志超总量 tidy 预演无日志动作', tidyRecent.code === 0 && !tidyRecent.out.includes('日志月度合并'), tidyRecent.out + tidyRecent.err);
+
+    const s2 = setup();
+    write(path.join(MEM(s2), 'config.json'), JSON.stringify({ 'budget.logDailyCapKB': 1 }));
+    write(logPath(s2), `# ${TODAY}\n\n## 结论 / 踩坑\n\n${Array.from({ length: 5 }, (_, i) => `- 结论 ${i} ${body}`).join('\n')}\n`);
+    const concl = kom(['recall'], s2);
+    assert('248 单日仅结论分区超限不误报治理行', concl.code === 0 && !govLine(concl.out), concl.out + concl.err);
+    const tidyConcl = kom(['tidy', '--dry-run'], s2);
+    assert('248 单日仅结论分区超限 tidy 预演无裁剪', tidyConcl.code === 0 && !tidyConcl.out.includes('日志单日超限'), tidyConcl.out + tidyConcl.err);
+
+    write(logPath(s2), `# ${TODAY}\n\n## 完成\n\n${Array.from({ length: 5 }, (_, i) => `- 完成 ${i} ${body}`).join('\n')}\n`);
+    const done = kom(['recall'], s2);
+    assert('248 单日完成分区有可搬条目时出现治理行', done.code === 0 && govLine(done.out).includes('日志超限'), done.out + done.err);
   }
 
-  // ④ reflectReminder 命中：待反思进入默认可见层（带 kom reflect），治理行可列待反思，不自动 apply
+  // ④ reflectReminder 命中：默认短提示（带 kom reflect），完整正文只在 --verbose 展开，不自动 apply
   {
     const s = setup();
     for (let i = 1; i <= 4; i++) {
@@ -97,15 +122,41 @@ function G248() {
     const before = sharedSnapshot(s);
     const rec = kom(['recall'], s);
     assert('248 待反思 recall 成功', rec.code === 0, rec.out + rec.err);
-    assertIncludes('248 默认可见待反思提示', rec.out, '# 待反思：');
-    assert('248 待反思行带 kom reflect 指路', /^# 待反思：.*kom reflect/m.test(rec.out), rec.out);
-    assert('248 治理行含待反思', /^# 治理：待反思 → kom tidy --dry-run$/m.test(rec.out), rec.out);
+    assert('248 待反思不混入治理行', !govLine(rec.out), rec.out);
+    const rline = rec.out.split(/\r?\n/).find(l => l.startsWith('# 待反思：')) || '';
+    assert('248 默认可见待反思短提示', rline === '# 待反思：有信号或到期 · kom reflect', rec.out);
+    assert('248 默认待反思短提示 ≤120B', Buffer.byteLength(rline, 'utf8') <= 120, `${Buffer.byteLength(rline, 'utf8')} ${rline}`);
+    assert('248 默认待反思不展开完整正文', !rec.out.includes('还没跑过 kom reflect'), rec.out);
     assert('248 待反思不自动写共享记忆', sharedSnapshot(s) === before, '');
     const boot = kom(['boot', '--format=plain'], s);
-    assert('248 boot 默认可见待反思', boot.code === 0 && /^# 待反思：/m.test(boot.out) && boot.out.includes('kom reflect'), boot.out + boot.err);
+    assert('248 boot 默认可见待反思短提示', boot.code === 0 && boot.out.split(/\r?\n/).some(l => l === '# 待反思：有信号或到期 · kom reflect'), boot.out + boot.err);
     assert('248 boot 前后共享记忆逐字节不变', sharedSnapshot(s) === before, '');
     const verb = kom(['recall', '--verbose'], s);
-    assert('248 verbose 也可见待反思且不折叠重复', verb.code === 0 && (verb.out.match(/^# 待反思：/gm) || []).length === 1, verb.out);
+    assert('248 verbose 展开完整待反思且不重复', verb.code === 0
+      && (verb.out.match(/^# 待反思：/gm) || []).length === 1
+      && verb.out.includes('还没跑过 kom reflect'), verb.out);
+  }
+
+  // ⑤ 预算超线 + 待反思并存：治理行不含待反思，两行合计增量 ≤120B
+  {
+    const s = setup();
+    write(path.join(MEM(s), 'config.json'), JSON.stringify({
+      'budget.loopsKB': 1, 'budget.decisionsWarnKB': 1,
+    }));
+    const filler = '超线内容'.repeat(120);
+    write(loopsPath(s), `# 未竟事项\n\n## 当前焦点\n\n- [ ] 焦点 ${filler}\n\n## 下一步\n\n## 悬而未决\n\n## 备注 / 现场状态\n`);
+    write(decisionsPath(s), `# 决策记录\n\n### 2026-01-01 · 活决策\n- 决定：${filler}\n`);
+    for (let i = 1; i <= 4; i++) {
+      write(logPath(s, DAYS_AGO(i)), `# ${DAYS_AGO(i)}\n\n## 完成\n\n- 第 ${i} 篇做了一件事\n\n## 结论 / 踩坑\n\n- 第 ${i} 篇结论\n`);
+    }
+    const rec = kom(['recall'], s);
+    const line = govLine(rec.out);
+    const rline = rec.out.split(/\r?\n/).find(l => l.startsWith('# 待反思：')) || '';
+    assert('248 并存时治理行仍为预算前 2 项', line === '# 治理：接力棒超预算、决策库超预警 → kom tidy --dry-run', rec.out);
+    assert('248 并存时治理行不含待反思', !line.includes('待反思'), line);
+    assert('248 并存时待反思为独立短行', rline === '# 待反思：有信号或到期 · kom reflect', rec.out);
+    const total = Buffer.byteLength(line, 'utf8') + Buffer.byteLength(rline, 'utf8');
+    assert('248 治理行 + 待反思短行合计 ≤120B', total <= 120, `${total} ${line} | ${rline}`);
   }
 }
 
