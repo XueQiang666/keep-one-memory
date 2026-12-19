@@ -71,11 +71,12 @@ git push -u origin main
 ## 后续发版
 
 1. 开发仓改完、全量自测绿（`npm test`）。
-2. 发版升版本：把 `CHANGELOG.md` 顶部 `## [未发布]` 并入新的版本段 `## x.y.z — YYYY-MM-DD`（保持倒序在上），同步 `package.json`、`SKILL.md`、`SKILL.en.md` 三处版本号，`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
+2. 发版升版本：把 `CHANGELOG.md` 顶部 `## [未发布]` 并入新的版本段 `## x.y.z — YYYY-MM-DD`（保持倒序在上），同步 `package.json`、`SKILL.md`、`SKILL.en.md` 三处版本号，`README.md` / `README.en.md` 里钉死的安装 tag（组 102 V8 守卫），`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
 3. `node scripts/kom.mjs build` 重建 `dist/skill`。
 4. 提交并推送开发仓。
 5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`。
-6. 在发布仓 `git add -A && git commit -m "chore: vX.Y.Z" && git tag vX.Y.Z && git push --tags`。
+6. 在发布仓 `git add -A && git commit -m "chore: vX.Y.Z" && git tag vX.Y.Z && git push origin main && git push origin vX.Y.Z`。
+7. 在 GitHub 建 Release（只推 tag 不会出现在 Releases 页）：`gh release create vX.Y.Z --title "keep-one-memory X.Y.Z" --notes-file <该版本段>`，或在网页 Releases → Draft a new release 选 tag；核对新版本成为 Latest。
 
 ## 发布仓的 CI
 
