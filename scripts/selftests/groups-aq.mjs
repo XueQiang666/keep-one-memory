@@ -11,6 +11,7 @@ import { DAYS_AGO, KOM, MEM, TODAY, assert, assertIncludes, group, kom, read, sa
 import { searchUnits } from '../lib/markdown.mjs';
 import { layerTargets } from '../lib/search.mjs';
 import { clipLine } from '../lib/recall.mjs';
+import { countLessonItems } from '../lib/wrapup.mjs';
 import { isTempPath } from '../lib/registry-read.mjs';
 
 function G209() {
@@ -118,6 +119,23 @@ function G210() {
     assert('RC-03 无标点才硬切并标量', c2 === `${'甲'.repeat(120)}…（+80 字）`, c2);
     const c3 = clipLine('短句', 120);
     assert('RC-03 短于窗口不截', c3 === '短句', c3);
+  }
+
+  {
+    // D：围栏识别与有序写法（B1）——`~~~` 里的 ``` 与伪条目不算结论，`1. ` 计入
+    assert('B1 围栏内含 ``` 不翻转',
+      countLessonItems('## 结论 / 踩坑\n~~~md\n```\n- 围栏里的假结论\n```\n~~~\n') === 0, '');
+    assert('B1 有序结论计入', countLessonItems('## 结论 / 踩坑\n1. 结论一\n2. 结论二\n') === 2, '');
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const log = path.join(MEM(s), 'log', `${TODAY}.md`);
+    write(log, `# ${TODAY}\n\n## 结论 / 踩坑\n\n~~~md\n\`\`\`\n- 围栏里的假结论\n\`\`\`\n~~~\n`);
+    assertIncludes('B1 围栏伪条目不计入 status 统计',
+      kom(['status', '--metrics'], s).out, '近 7 天结论：0 条（1 篇日志，1 篇结论段空）');
+    write(log, `# ${TODAY}\n\n## 结论 / 踩坑\n\n1. 有序结论一\n2. 有序结论二\n`);
+    assertIncludes('B1 有序写法计入 status 统计',
+      kom(['status', '--metrics'], s).out, '近 7 天结论：2 条（1 篇日志，0 篇结论段空）');
   }
 }
 
@@ -287,6 +305,27 @@ function G213() {
     assert('RC-10 forget --path 保留项目自己的行', after.includes(path.basename(s.dir)), after);
     const miss = kom(['forget', '--path', 'C:/No/Such/nope'], s);
     assertIncludes('RC-10 未命中按路径说明', miss.out, '没有路径');
+  }
+
+  // C2. 同用 --dir + --path：名字取 --dir、行取 --path（B2）
+  {
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    const reg = path.join(s.home, 'projects.md');
+    const rows = `| proj | C:/No/Such/twinA | - | .keep-memory | - | ${TODAY} |\n`
+      + `| proj | C:/No/Such/twinB | - | .keep-memory | - | ${TODAY} |\n`
+      + `| other | C:/No/Such/twinA | - | .keep-memory | - | ${TODAY} |`;
+    write(reg, (read(reg) || '').replace('<!-- keep-one-memory:projects:end -->', `${rows}\n<!-- keep-one-memory:projects:end -->`));
+    const r = kom(['forget', '--dir', path.join(s.dir, 'elsewhere', 'proj'), '--path', 'C:/No/Such/twinA'], s);
+    assert('B2 forget 同用退出码 0', r.code === 0, r.out + r.err);
+    const after = read(reg) || '';
+    assert('B2 同用只删 --dir 名下且 --path 匹配的行',
+      !after.includes('| proj | C:/No/Such/twinA |')
+        && after.includes('| proj | C:/No/Such/twinB |')
+        && after.includes('| other | C:/No/Such/twinA |'), after);
+    const miss = kom(['forget', '--dir', path.join(s.dir, 'elsewhere', 'proj'), '--path', 'C:/No/Such/nope'], s);
+    assertIncludes('B2 同用未命中说明按名与路径匹配', miss.out, '没有「proj」且路径为');
   }
 }
 

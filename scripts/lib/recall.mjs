@@ -14,7 +14,7 @@ import { logMonthEnd, planDailyTrim, recentLogs } from './logs.mjs';
 import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
-import { PREF_STALE_DAYS, chatApprovalMessage, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
+import { CHAT_APPROVAL_TAG, PENDING_PREF_PREFIX, PREF_STALE_DAYS, chatApprovalMessage, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
@@ -310,9 +310,24 @@ export function recallInjectionSnapshot(proj) {
   return captureStdout(() => cmdRecall({ cwd: proj.root, renderOnly: true })).value;
 }
 
+// 状态文案单点：渲染与摘要分层共用同一份措辞，改文案不会让摘要静默失配。
+const STATUS_TEXT = {
+  title: 'keep-one-memory 状态',
+  globalDir: '全局目录：',
+  globalOk: '全局记忆就位',
+  globalUninit: '全局记忆未初始化',
+  projDir: '项目记忆：',
+  projOk: '项目文件齐全',
+  projMissing: '文件缺失：',
+  memver: 'MEMVER ',
+  recentLog: '最近日志：',
+  fullMeter: '完整仪表：kom status --metrics',
+  unreg: '当前项目记忆层未登记',
+};
+
 function unregisteredProjectNotice(proj) {
   if (!proj || !exists(GLOBAL_HOME) || projectRegistered(proj.root)) return null;
-  return `当前项目记忆层未登记到全局 projects.md：${proj.root} → 跑 kom init 补登记（或 kom log 写记忆后自动补登记）`;
+  return `${STATUS_TEXT.unreg}到全局 projects.md：${proj.root} → 跑 kom init 补登记（或 kom log 写记忆后自动补登记）`;
 }
 
 function recallExecutableLine() {
@@ -665,7 +680,7 @@ function aliasCoverage(md, { adr = false, exp = false } = {}) {
 
 // 状态分层（UG-08）：缺省只输出十行内健康摘要；--metrics（或 --cross）保持原有全量仪表口径。
 function renderStatus(args = {}) {
-  console.log('keep-one-memory 状态');
+  console.log(STATUS_TEXT.title);
   // CR-019：分节之间原先靠「就地往同一个 ctx 上挂字段」传值（statusGlobal 挂 today、
   // statusProject 挂 mv/terms/...），谁给谁供数只能靠读函数体反推，改顺序就静默拿到
   // undefined。现在每节把自己算出来的东西 return 出去，由 runSections 统一并入 ctx；
@@ -703,15 +718,15 @@ function statusWarnRank(msg) {
   return i === -1 ? STATUS_WARN_PRIORITY.length : i;
 }
 
-function statusSummary(capturedText, proj) {
+export function statusSummary(capturedText, proj) {
   const lines = String(capturedText || '').replace(/\r?\n$/, '').split(/\r?\n/);
   const strip = (l) => l.replace(/^(?:✓ |! |  )/, '');
-  const infoLine = (re) => lines.find(l => l.startsWith('  ') && re.test(strip(l)));
-  const out = ['keep-one-memory 状态'];
+  const infoLine = (prefix) => lines.find(l => l.startsWith('  ') && strip(l).startsWith(prefix));
+  const out = [STATUS_TEXT.title];
 
-  const globalDir = infoLine(/^全局目录：/);
-  const globalOk = lines.find(l => l.startsWith('✓ 全局记忆就位'));
-  const globalInitWarn = lines.find(l => l.startsWith('! 全局记忆未初始化'));
+  const globalDir = infoLine(STATUS_TEXT.globalDir);
+  const globalOk = lines.find(l => l.startsWith(`✓ ${STATUS_TEXT.globalOk}`));
+  const globalInitWarn = lines.find(l => l.startsWith(`! ${STATUS_TEXT.globalUninit}`));
   if (globalDir || globalOk || globalInitWarn) {
     const parts = [];
     if (globalDir) parts.push(strip(globalDir));
@@ -720,10 +735,10 @@ function statusSummary(capturedText, proj) {
     out.push(`  ${parts.join(' · ')}`);
   }
 
-  const projDir = infoLine(/^项目记忆：/);
-  const projOk = lines.find(l => l.startsWith('✓ 项目文件齐全'));
-  const projMissing = lines.find(l => l.startsWith('! 文件缺失：'));
-  const memver = infoLine(/^MEMVER /);
+  const projDir = infoLine(STATUS_TEXT.projDir);
+  const projOk = lines.find(l => l.startsWith(`✓ ${STATUS_TEXT.projOk}`));
+  const projMissing = lines.find(l => l.startsWith(`! ${STATUS_TEXT.projMissing}`));
+  const memver = infoLine(STATUS_TEXT.memver);
   if (projDir || projOk || projMissing) {
     const parts = [];
     if (projDir) parts.push(strip(projDir));
@@ -741,20 +756,20 @@ function statusSummary(capturedText, proj) {
     } else {
       out.push('  接力棒：缺失（真待办 0 / 历史快照 0）');
     }
-    const recent = infoLine(/^最近日志：/);
-    out.push(`  ${recent ? strip(recent) : '最近日志：无'}`);
+    const recent = infoLine(STATUS_TEXT.recentLog);
+    out.push(`  ${recent ? strip(recent) : `${STATUS_TEXT.recentLog}无`}`);
   }
 
-  const unregLine = lines.find(l => l.startsWith('! 当前项目记忆层未登记'));
+  const unregLine = lines.find(l => l.startsWith(`! ${STATUS_TEXT.unreg}`));
   if (unregLine) out.push(`! ${strip(unregLine)}`);
-  const prefPending = lines.find(l => l.startsWith('! 待审全局偏好'));
+  const prefPending = lines.find(l => l.startsWith(`! ${PENDING_PREF_PREFIX}`));
   if (prefPending) out.push(`! ${strip(prefPending)}`);
   // 代批可见行必须进缺省摘要：它存在的意义就是让用户有机会看见「不是本人同意的」那一条
-  const chatLine = lines.find(l => l.startsWith(`! 近 `) && l.includes('天对话确认代批'));
+  const chatLine = lines.find(l => l.startsWith('! 近 ') && l.includes(CHAT_APPROVAL_TAG));
   if (chatLine) out.push(`! ${strip(chatLine)}`);
 
   for (const l of lines) {
-    if (!l.startsWith('✓ ') || l.startsWith('✓ 全局记忆就位') || l.startsWith('✓ 项目文件齐全')) continue;
+    if (!l.startsWith('✓ ') || l.startsWith(`✓ ${STATUS_TEXT.globalOk}`) || l.startsWith(`✓ ${STATUS_TEXT.projOk}`)) continue;
     out.push(`  ${strip(l)}`);
   }
 
@@ -763,10 +778,12 @@ function statusSummary(capturedText, proj) {
     .filter(l => l.startsWith('! ') && !skip.has(l))
     .map((l, i) => ({ msg: strip(l), i, rank: statusWarnRank(strip(l)) }))
     .sort((a, b) => a.rank - b.rank || a.i - b.i);
-  const room = Math.max(0, 10 - out.length - 1);
-  for (const w of warns.slice(0, Math.min(4, room))) out.push(`! ${w.msg}`);
-  out.push('  完整仪表：kom status --metrics');
-  return out;
+  // 硬上限 10 行（含「完整仪表」尾行）：基础行过长时先裁基础行，告警区按剩余行数分配。
+  const head = out.length > 9 ? out.slice(0, 9) : out;
+  const room = Math.max(0, 10 - head.length - 1);
+  for (const w of warns.slice(0, Math.min(4, room))) head.push(`! ${w.msg}`);
+  head.push(`  ${STATUS_TEXT.fullMeter}`);
+  return head;
 }
 
 export function cmdStatus(args = {}) {
@@ -780,10 +797,10 @@ export function cmdStatus(args = {}) {
 
 function statusGlobal(ctx) {
   const today = todayStr();
-  console.log(`  全局目录：${GLOBAL_HOME}`);
+  console.log(`  ${STATUS_TEXT.globalDir}${GLOBAL_HOME}`);
   if (exists(GLOBAL_HOME)) {
     const missing = GLOBAL_FILES.filter(f => !exists(path.join(GLOBAL_HOME, f)));
-    ok(`全局记忆就位（缺失：${missing.length ? missing.join(', ') : '无'}）`);
+    ok(`${STATUS_TEXT.globalOk}（缺失：${missing.length ? missing.join(', ') : '无'}）`);
     let newest = null;
     for (const f of GLOBAL_FILES) {
       const p = path.join(GLOBAL_HOME, f);
@@ -830,7 +847,7 @@ function statusGlobal(ctx) {
       info(`全局时效：扫描 ${tlScan.files} 文件 / ${tlScan.entries} 条目${tlScan.entries ? '' : gscan.placeholder ? '（无真条目，仅模板占位）' : '（模板态，无内容可校验）'}，无超期条目与失效指针`);
     }
   } else {
-    warn('全局记忆未初始化 → kom init --global');
+    warn(`${STATUS_TEXT.globalUninit} → kom init --global`);
   }
   return { today };
 }
@@ -877,10 +894,10 @@ function reuseSignalLines(proj, hitS, engS) {
 
 function statusProject(ctx) {
   const { proj, args } = ctx;
-  console.log(`  项目记忆：${proj.memDir}`);
+  console.log(`  ${STATUS_TEXT.projDir}${proj.memDir}`);
   const missing = PROJECT_FILES.filter(f => !exists(path.join(proj.memDir, f)));
-  if (missing.length) warn(`文件缺失：${missing.join(', ')}`);
-  else ok('项目文件齐全');
+  if (missing.length) warn(`${STATUS_TEXT.projMissing}${missing.join(', ')}`);
+  else ok(STATUS_TEXT.projOk);
   const unregNotice = unregisteredProjectNotice(proj);
   if (unregNotice) warn(unregNotice);
   // 未裁决冲突块（RC-06）：`<<<<<<<` 还在说明 fork 没合完。检索会跳过冲突段（那两侧
@@ -893,7 +910,7 @@ function statusProject(ctx) {
     warn(`未裁决冲突块：${conflicted.join('、')} 含 <<<<<<< 标记——search 会跳过冲突段（不计入命中），裁决后再搜；协作面冲突看 kom doctor --team`);
   }
   const mv = memVersion(proj);
-  if (mv.ver !== '-') info(`MEMVER ${mv.ver} · 记忆层最后修改 ${mv.latest}`);
+  if (mv.ver !== '-') info(`${STATUS_TEXT.memver}${mv.ver} · 记忆层最后修改 ${mv.latest}`);
   // 规模观测（D-18）：先让「每次遍历/解析多少」可见，实测触发阈值再谈缓存优化
   // M1：优先读指标账本最后一条；旧 search-stats.json 保留一个版本做回退（老项目没跑过新版 search）
   let searchStat = null;
@@ -1030,7 +1047,7 @@ function statusSignals(ctx) {
     // 月度合并文件（YYYY-MM）按月末算龄：按当月 1 日会把 30 天龄虚报成 ~59 天
     const lastDay = logEndDate(last, today);
     const gap = daysBetween(lastDay, today);
-    info(`最近日志：${last}${gap === 0 ? '（今天）' : gap > 0 ? `（${gap} 天前）` : ''}`);
+    info(`${STATUS_TEXT.recentLog}${last}${gap === 0 ? '（今天）' : gap > 0 ? `（${gap} 天前）` : ''}`);
     // 结论段空转（RC-03 B）：与 recall 同源（lessonStats），两个界面不各报一套数。
     // 「写了日志」不等于「留下过程」——没有结论的日志，下一场只能看到做完了什么。
     const ls = lessonStats(proj, 7);

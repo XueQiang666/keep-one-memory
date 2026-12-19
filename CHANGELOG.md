@@ -39,6 +39,17 @@
 - **上手入口重排与渐进披露（kom-optimization 卡 08）**：`SKILL.md` / `SKILL.en.md` 主体收敛为首次加载自检 / 何时使用 / 按需加载表 / 三个时刻 / 输出标准 / 铁律 / 五个高频命令（仍 ≤8KB）；批次模式、双通道与分层、参数、harvest 压成「进阶（按需）」一行指针，正文留在对应 `references/` 文档；`README.md` / `README.en.md` 首屏重排为「为什么用它 → 最小默认路径（安装 + 三步启用）→ 首次走查 → 按需文档」，目录后移，完整命令速查与文档清单保留并补 quickstart；中英章节结构对齐。
   - 更新组 104 主分区断言、组 251 覆盖入口/README 顺序与 quickstart 链接；验证 `npm run check` 175/175、组 251 86/0、全量 `npm test` 5234/0（253.1 s，6 worker）、`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · 58dca3c9b1d9）。
 
+### 修复
+
+- **复审缺陷修复（B1–B6，详见 `.scratch/review-defect-remediation/spec.md`）**：
+  - B1 结论条目计数走结构单点：`wrapup.countLessonItems` 改用 `markdown.mjs` 的 `fenceStates` / `sectionTitle` / `ITEM_LINE_RE`，修掉 `~~~` 围栏含 ```` ``` ```` 行时的翻转错误与围栏内伪条目误计，并计入有序写法（`1. `）；`lessonGap` / `lessonStats` 随之纠正。
+  - B2 `kom forget --dir` 与 `--path` 支持同用：名称按 `--dir`、路径筛选取 `--path`（此前入口直接拒绝且注释与实现不一致）；未命中文案区分单用与同用；同步命令文档。
+  - B3 `capture` 当前焦点改走 `markdown.firstOpenItem`（支持有序写法）；`firstOpenItem` 与 `capture.sectionLines` 接入 `fenceStates`，围栏内伪标题不再切入分区。
+  - B4 `status` 摘要与渲染共用状态文案常量（含 `prefs.mjs` 的待审偏好/代批标记前缀），并对摘要做 10 行硬上限（含「完整仪表」尾行），改一条文案不再静默失配、超长时不再溢出。
+  - B5 删除 `global-tidy.mjs` 重复声明 `const ap`（外层死变量）。
+  - B6 `package.json` 的 `files` 改为显式白名单 + 负向模式排除全部 `DEV_ONLY_PREFIXES` 设施（`npm pack --dry-run` 由 219 文件 / 93 个 dev-only 收敛为 125 文件 / 0）；自测组 195 增加白名单守卫（排除 dev 设施、覆盖全部运行时交付物）。
+  - 自测：组 210 补 B1 用例、组 213 补 B2 同用用例、组 96 补 B3 有序焦点用例、组 231 补 B4 硬上限用例、组 195 补 B6 白名单守卫；验证：`npm run check` 177/177、定向组 96/117/122/195/210/213/231 全绿、全量 `npm test` 5332/0（168.5 s，6 worker）、`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · 1962715920c2）。
+
 ## 0.1.2 — 2026-12-19
 
 ### 新增

@@ -68,6 +68,20 @@ function G96() {
     assert('capture 不写当日日志', !fs.existsSync(path.join(MEM(s), 'log', `${TODAY}.md`)), '出现日志文件');
   }
 
+  // ②b 有序当前焦点 / 围栏内伪标题：证据里的 focus 与 next 必须取到真分区（B3）
+  {
+    const s = cleanSandbox();
+    write(path.join(MEM(s), 'open-loops.md'),
+      '# 未竟事项\n\n## 代码示例\n\n~~~\n## 当前焦点\n- [ ] 围栏里的假焦点\n~~~\n\n## 当前焦点\n\n1. [ ] 有序焦点任务\n\n## 下一步\n\n1. [ ] 有序下一步\n');
+    write(path.join(MEM(s), 'decisions.md'), `${read(path.join(MEM(s), 'decisions.md'))}\n- 有序焦点用例写入\n`);
+    const r = kom(['capture'], s);
+    assert('capture 有序焦点退出 0', r.code === 0, r.out + r.err);
+    const j = readJson(pendingPath(s));
+    assert('capture 有序当前焦点可读取', j && j.focus === '有序焦点任务', JSON.stringify(j && j.focus));
+    assert('capture 有序下一步可读取',
+      j && Array.isArray(j.next) && j.next.some(x => String(x).includes('有序下一步')), JSON.stringify(j && j.next));
+  }
+
   // ③ 同日重跑：幂等 + MEMVER 不变
   {
     const s = cleanSandbox();

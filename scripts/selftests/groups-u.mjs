@@ -48,7 +48,7 @@ function G117() {
     // 观测账本落盘（engine/hits）要进尽力而为锁（E1/E2）——写侧依赖显式登记，不再靠「表外不问」
     engine: ['base', 'health', 'jsonl'],
     scale: ['base', 'jsonl', 'lock', 'memory', 'pairwise', 'project', 'search', 'text-sim'],
-    wrapup: ['base', 'git', 'memory'],
+    wrapup: ['base', 'git', 'markdown', 'memory'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
     timeliness: ['base', 'config', 'markdown', 'prefs'],
     team: ['base', 'git', 'paths', 'project', 'text-sim'],

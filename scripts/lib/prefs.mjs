@@ -154,7 +154,7 @@ export function pendingPrefMessage() {
   };
   const shown = rows.slice(0, 5).map(r => `${r.id}「${first(r.claim)}」`).join('；');
   const more = rows.length > 5 ? `；…其余 ${rows.length - 5} 条` : '';
-  return `待审全局偏好 ${rows.length} 条：${shown}${more} → 向用户复述并取得确认后：kom pref --approve <编号> --confirm "<用户确认原话>"`;
+  return `${PENDING_PREF_PREFIX} ${rows.length} 条：${shown}${more} → 向用户复述并取得确认后：kom pref --approve <编号> --confirm "<用户确认原话>"`;
 }
 
 function queuePref(text, args) {
@@ -308,6 +308,8 @@ function revokePref(id) {
 // 通道放宽的是「谁能批准」，代价是代理可能把一句含糊的回应当成同意，或被注入后谎报同意。
 // 谎报挡不住，就让每场开场都看得见：近 N 天的代批在 recall / status 各提示一次，由代理原样转给用户。
 export const CHAT_APPROVAL_VISIBLE_DAYS = 7;
+export const PENDING_PREF_PREFIX = '待审全局偏好';
+export const CHAT_APPROVAL_TAG = '天对话确认代批';
 
 // 回执对应的条目正文：新回执自带，旧回执按哈希回查目标文件。
 // 返回 null = 条目已不在文件里（撤销或手工删过）。
@@ -353,7 +355,7 @@ export function chatApprovalMessage(now = Date.now()) {
     .map(r => `${r.id}「${first(r.claim)}」（${ago(r.approvedAt)}${r.sourceProject && r.sourceProject !== '-' ? ` · ${path.basename(r.sourceProject)}` : ''}）`)
     .join('；');
   const more = rows.length > 3 ? `；…其余 ${rows.length - 3} 条见 kom pref --approvals` : '';
-  return `近 ${CHAT_APPROVAL_VISIBLE_DAYS} 天对话确认代批 ${rows.length} 条（原样转给用户过目；不认可的由用户本人在终端执行 kom pref --revoke <编号>）：${shown}${more}`;
+  return `近 ${CHAT_APPROVAL_VISIBLE_DAYS} 天${CHAT_APPROVAL_TAG} ${rows.length} 条（原样转给用户过目；不认可的由用户本人在终端执行 kom pref --revoke <编号>）：${shown}${more}`;
 }
 
 async function approvePref(id, rawConfirm = null) {

@@ -119,6 +119,23 @@ function G195() {
   const meta = JSON.parse(read(path.join(env.KOM_DIST_DIR, 'skill.manifest.json')) || 'null');
   assert('195 清单文件数与交付物清单一致', !!meta && meta.count === files.length,
     `${meta && meta.count} vs ${files.length}`);
+
+  // ⑤ npm 打包白名单（B6）：package.json files 的正/负向模式覆盖运行时、排除全部 dev 设施
+  {
+    const pkg = JSON.parse(read(path.join(KOM_DIR_FOR_TEST, 'package.json')) || '{}');
+    const patterns = Array.isArray(pkg.files) ? pkg.files : [];
+    const globToRe = (p) => {
+      const body = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*');
+      return new RegExp(`^${body}${p.endsWith('/') ? '.*' : ''}$`);
+    };
+    const pos = patterns.filter(p => !p.startsWith('!')).map(globToRe);
+    const neg = patterns.filter(p => p.startsWith('!')).map(p => globToRe(p.slice(1)));
+    const included = (rel) => pos.some(re => re.test(rel)) && !neg.some(re => re.test(rel));
+    for (const rel of DEV_PATHS) assert(`195 npm 打包排除 dev：${rel}`, !included(rel), rel);
+    assert('195 npm 打包自动排除新增 selftests 文件', !included('scripts/selftests/fixtures/new-case.mjs'), '');
+    const notPacked = files.filter(rel => !included(rel));
+    assert('195 npm 打包白名单覆盖全部运行时交付物', notPacked.length === 0, notPacked.slice(0, 5).join('、'));
+  }
 }
 
 export const groups = [

@@ -188,7 +188,7 @@ export function sanitizeRegisteredRemotes() {
 // （可能连手工登记行一并移除），不猜。--dir 退册不必 cd 进目录（清理测试/临时目录的误登记常用）。
 // 名字之外的第二个查找键（RC-10）：同名多行（多个 worktree/clone，或同一批测试沙箱
 // 都叫 `proj`）按名退册会连带删掉不该动的那几行。--path 指定**确切**的登记路径，
-// 只删路径相同的行；与 --dir 同用时名字取 --dir、筛选取 --path。
+// 只删路径相同的行；与 --dir 同用时名字取 --dir、路径筛选取 --path。
 function rootOf(raw) {
   let root = path.resolve(raw);
   const base = path.basename(root);
@@ -200,9 +200,6 @@ function rootOf(raw) {
 export function cmdForget(args) {
   const raw = args.options.dir;
   const rawPath = args.options.path;
-  if (rawPath && raw) {
-    throw userError('--path 与 --dir 同用时 --dir 只决定项目名、--path 决定删哪一行；只给一个更清楚（同名多行清理用 kom forget --path <路径>）');
-  }
   let root;
   if (raw || rawPath) {
     root = rootOf(raw || rawPath);
@@ -215,7 +212,8 @@ export function cmdForget(args) {
   }
   let name = path.basename(root);
   // 路径筛选只认确切登记路径：不做前缀/包含匹配——退册是不可逆动作，宁可「没找到」
-  const byPath = rawPath ? (r) => samePath(r.root, root) : () => true;
+  const pathRoot = rawPath ? rootOf(rawPath) : null;
+  const byPath = pathRoot ? (r) => samePath(r.root, pathRoot) : () => true;
   // 只给 --path 时**路径是唯一查找键**，不按名字筛：登记行里的名字是「登记当时的目录名」，
   // 与今天这条路径的 basename 可能不同（改了目录名、挂载点不同、测试沙箱），按名筛会漏掉
   // 本该删的那一行，反而让人以为「登记册里没有」。
@@ -229,8 +227,10 @@ export function cmdForget(args) {
   if (rawPath && !raw && targets.length === 1) name = targets[0].name;
   // 只给 --path 时的「没找到」文案必须指向路径——按名说「没有 twinA 的登记行」会误导
   const notFound = (rawPath && !raw)
-    ? `登记册中没有路径 ${root} 的登记行（按路径精确匹配，不做前缀匹配）`
-    : `登记册中没有「${name}」的登记行（${root}）`;
+    ? `登记册中没有路径 ${pathRoot} 的登记行（按路径精确匹配，不做前缀匹配）`
+    : (raw && rawPath)
+      ? `登记册中没有「${name}」且路径为 ${pathRoot} 的登记行（同用时按名与路径同时匹配）`
+      : `登记册中没有「${name}」的登记行（${root}）`;
   const inside = targets.filter(r => r.inside);
   const outside = targets.filter(r => !r.inside);
   const force = !!args.flags.force;
@@ -269,7 +269,7 @@ export function cmdForget(args) {
     info(`登记册没有机器标记块，无从退册（块外手工登记的行请手工移除）：${registerPath}`);
     return;
   }
-  const currentTargets = currentLife.rows.filter(rawPath && !raw ? () => true : (r) => r.name === name).filter(byPath);
+  const currentTargets = currentLife.rows.filter(byName).filter(byPath);
   const currentInside = currentTargets.filter(r => r.inside);
   const currentOutside = currentTargets.filter(r => !r.inside);
   const remove = new Set(currentTargets.filter(r => force || r.inside).map(r => r.line - 1));

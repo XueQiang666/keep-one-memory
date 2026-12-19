@@ -5,6 +5,7 @@
 import path from 'node:path';
 
 import { MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { statusSummary } from '../lib/recall.mjs';
 
 function setup() {
   const s = sandbox({ git: true });
@@ -68,6 +69,22 @@ function G231() {
   const dr = kom(['doctor'], s);
   assertIncludes('231 doctor 正常输出', dr.out, 'kom doctor — 部署与健康体检');
   assert('231 doctor 不混入状态摘要', !dr.out.includes('完整仪表：kom status --metrics'), dr.out);
+
+  // ⑤ 摘要硬上限（B4）：合成超长输入（多条 ✓ 与告警）仍 ≤10 行，且尾行固定为完整仪表
+  {
+    const okLines = Array.from({ length: 8 }, (_, i) => `✓ 额外检查 ${i + 1}`);
+    const warnLines = Array.from({ length: 6 }, (_, i) => `! 告警 ${i + 1}`);
+    const cap = [
+      'keep-one-memory 状态', '  全局目录：X', '✓ 全局记忆就位（缺失：无）',
+      '  项目记忆：Y', '✓ 项目文件齐全', '  MEMVER abc12345',
+      ...okLines, ...warnLines,
+    ].join('\n');
+    const out = statusSummary(cap, null);
+    assert('231 摘要超长输入仍 ≤10 行', out.length <= 10, `${out.length} 行：\n${out.join('\n')}`);
+    assert('231 摘要尾行固定为完整仪表', out[out.length - 1] === '  完整仪表：kom status --metrics', out.join('\n'));
+    const oneWarn = statusSummary('keep-one-memory 状态\n  全局目录：X\n! 唯一告警', null);
+    assert('231 摘要正常输入仍带告警', oneWarn.some(l => l.includes('唯一告警')), oneWarn.join('\n'));
+  }
 }
 
 export const groups = [{ n: 231, fn: G231 }];

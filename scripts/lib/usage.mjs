@@ -53,9 +53,10 @@ export function usage() {
                              KOM_HOME 指向系统临时目录而编辑器配置根为真实目录时拒写（--force 确认）；
                              内联 profile「沟通与协作」前 5 条进指针块（指针死链时偏好仍必达）
   kom unwire [--project]     卸载指针块（默认全局层）：只拆指针不删记忆数据，重新接入跑 wire / init
-  kom forget [--dir <路径>] [--dry-run]  从全局登记册退册（默认仅当前项目，按项目名匹配块内行；非项目目录拒收）
+  kom forget [--dir <路径>] [--path <登记路径>] [--dry-run]  从全局登记册退册（默认仅当前项目，按项目名匹配块内行；非项目目录拒收）
                              --dry-run 同时预览块内/块外匹配行与生命周期状态，不写盘
                              --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
+                             --path 按确切登记路径只删那一行（与 --dir 同用时名字取 --dir、路径筛选取 --path）
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
   kom recall [--verbose]     开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据

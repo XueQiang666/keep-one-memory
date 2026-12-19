@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { DAY_MS, exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
 import { gitRun } from './git.mjs';
-import { sectionBounds } from './markdown.mjs';
+import { firstOpenItem, fenceStates, sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
 import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
 import {
@@ -136,17 +136,16 @@ function commitsSince(proj, iso) {
   return out ? out.split(/\r?\n/).filter(Boolean).length : 0;
 }
 
-// 分区取行：边界判定单点在 markdown.mjs（各模块只传标题正则）
+// 分区取行：边界与围栏判定单点在 markdown.mjs（各模块只传标题正则）
 function sectionLines(md, re) {
   const lines = String(md || '').split(/\r?\n/);
-  const sec = sectionBounds(lines, re);
-  return sec ? lines.slice(sec.start, sec.end) : [];
+  const fenced = fenceStates(lines);
+  const sec = sectionBounds(lines, re, fenced);
+  return sec ? lines.slice(sec.start, sec.end).filter((_, i) => !fenced[sec.start + i]) : [];
 }
 
 function currentFocus(md) {
-  const line = sectionLines(md, /^##\s*当前焦点/).map(l => l.trim()).find(l => /^-\s*\[\s?\]/.test(l));
-  if (!line) return '';
-  return line.replace(/^-\s*\[\s?\]\s*/, '').trim();
+  return firstOpenItem(String(md || '').split(/\r?\n/), /^##\s*当前焦点/) || '';
 }
 
 function nextItems(md) {
