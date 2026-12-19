@@ -83,6 +83,7 @@
 
 ### 修复
 
+- **README 安装示例 tag 同步当前版本**：`README.md` / `README.en.md` 的 `npx -y github:...#v0.1.0` 与 `npx skills add ...@v0.1.0` 共 8 处改为 `v0.1.2`（此前 0.1.1 发布时漏改，首页一直教人装旧版）；组 102 新增 V8 守卫：README 钉死的 tag 与 `SKILL.md` 版本不一致即红。
 - **单日日志超限先收「换防」（卡 25）**：`kom tidy` 单日日志超过 `budget.logDailyCapKB` 时先搬「换防」分区最早条目，收到只剩 3 条（`LOG_DAILY_KEEP_MIN` 保底）后仍超限再按原口径搬「完成」；回显与归档块头两区并报、各记各的条数，归档头注明来源分区；两区都只剩保底条数时不搬不报、文件原样。只认「完成」时一天换 150 次焦点的日志收不动（完成分区搬空仍超限，换防区一条没少）。
   - `scripts/lib/tidy.mjs` 的 `trimDailyLog` 改走 `LOG_TRIM_SECTIONS`（换防 → 完成）；`references/command-reference.md`、`scripts/lib/usage.mjs`、`config.defaults.json` 的 `budget.logDailyCapKB.why` 同步。
 - **接力棒转存计数按条不按行（卡 30）**：转存回显与归档块头的「转出 N 条」改按条计（完成态 + 焦点快照 + 现场），缩进子行不另计——带子行的转存不再出现「转出 7 条」而括号里分类只有 5 条的对不上账；写入时转存与显式 `tidy` 同一把尺。

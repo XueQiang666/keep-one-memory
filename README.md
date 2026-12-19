@@ -27,7 +27,7 @@
 一条命令（推荐，GitHub 直装；版本用 tag 钉死，最新 tag 见 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)）：
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.0
+npx -y github:XueQiang666/keep-one-memory#v0.1.2
 ```
 
 它先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存随时会被清理，
@@ -35,7 +35,7 @@ npx -y github:XueQiang666/keep-one-memory#v0.1.0
 向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能，并装 SessionStart / SessionEnd 钩子。
 常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、`--no-console`（首装后不自动打开控制台）；
 **首次安装且终端可交互时，装完会自动拉起 `kom console`**（Ctrl+C 停止，不驻留后台）。
-`npx -y github:XueQiang666/keep-one-memory#v0.1.0 doctor` 可把任意 kom 子命令转交给稳定副本。
+`npx -y github:XueQiang666/keep-one-memory#v0.1.2 doctor` 可把任意 kom 子命令转交给稳定副本。
 装完多数宿主需重启（启动时快照 hooks 配置）。
 
 环境要求：Node.js ≥ 18（脚本零第三方依赖，不需要 `npm install`）与 git（可选；用于开场现场、批次变更预填与 drift 对账，没有时相关能力降级）。
@@ -56,8 +56,8 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 ### Agent Skills 通用安装器（`npx skills`，要求 Node ≥ 22.20）
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.0 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.0 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
 ```
 
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：

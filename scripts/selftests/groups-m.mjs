@@ -70,6 +70,12 @@ function G102() {
   assert('V3 CHANGELOG 首个版本段与 SKILL.md 一致', !!top && top[1] === skillVer,
     `changelog=${top && top[1]} skill=${skillVer}`);
   assert('V3 CHANGELOG 首个版本段带合法日期', !!top && /^\d{4}-\d{2}-\d{2}$/.test(top[2]), String(top && top[2]));
+  // README 里钉死的安装 tag 要跟当前版本走，否则新版本发布后首页还教人装旧版
+  for (const f of ['README.md', 'README.en.md']) {
+    const readme = read(path.join(root, f)) || '';
+    const pins = [...readme.matchAll(/keep-one-memory[#@]v(\d+\.\d+\.\d+)/g)].map(m => m[1]);
+    assert(`V8 ${f} 的安装示例 tag 与当前版本一致`, pins.length > 0 && pins.every(v => v === skillVer), pins.join(',') || '无');
+  }
 
   const heads = [...changelog.matchAll(/^## (\d+\.\d+\.\d+) — (\d{4}-\d{2}-\d{2})$/gm)].map(m => m[1]);
   const anyVer = [...changelog.matchAll(/^## \d+\.\d+\.\d+.*$/gm)].map(m => m[0]);
