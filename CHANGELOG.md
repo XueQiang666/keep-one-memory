@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+（暂无）
+
+## 0.1.4 — 2026-12-19
+
 ### 变更
 
 - **结构分区标题单点（架构整理 A1-1 / A1-2）**：`scripts/lib/markdown.mjs` 新增常用分区标题常量（`SECTION_CURRENT_FOCUS_RE` / `SECTION_NEXT_RE` / `SECTION_NOTES_RE` / `SECTION_DONE_RE` / `SECTION_PENDING_RE` / `SECTION_EXPIRED_NEXT_RE` / `SECTION_EXPERIENCE_RE` / `SECTION_RESIDUE_RE`）与日志分区契约 `LOG_SECTION_RULES` / `LOG_HEADING_ORDER` / `logSectionOf`；`capture` / `drift` / `loops` / `tidy` / `ui` / `memory` / `memory-stats` / `batch` / `recall` / `reflect-read-extra` / `logs` / `log-append` 的标题正则与日志分区表改为引用同一份常量，行为与输出不变；组 190 契约断言同步校验单点常量与 `batch.mjs` 复用。
