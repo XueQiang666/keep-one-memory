@@ -30,10 +30,11 @@ node scripts/export-release.mjs --out ../keep-one-memory-release --owner <你的
 - `--force`：目标目录已有旧导出时覆盖。
 - `--no-verify`：跳过导出后的自检（构建 / 安装包一致性 / 干净环境体检），不建议。
 
-导出结果（127 个文件）：
+导出结果（128 个文件）：
 
 ```
 .github/workflows/ci.yml     ← 来自 docs/release/ci.yml
+.github/workflows/release.yml ← 来自 docs/release/release.yml（tag push 自动建 GitHub Release）
 .gitattributes               ← 来自本仓 .gitattributes（*.sh 强制 LF）
 .gitignore                   ← 导出时生成，只有 /dist/ /.ci-kom-home/ /.kom-release.json
 .kom-release.json            ← 标记文件：来源提交、是否脏工作区、版本、文件数
@@ -71,20 +72,24 @@ git push -u origin main
 ## 后续发版
 
 1. 开发仓改完、全量自测绿（`npm test`）。
-2. 发版升版本：把 `CHANGELOG.md` 顶部 `## [未发布]` 并入新的版本段 `## x.y.z — YYYY-MM-DD`（保持倒序在上），同步 `package.json`、`SKILL.md`、`SKILL.en.md` 三处版本号，`README.md` / `README.en.md` 里钉死的安装 tag（组 102 V8 守卫），`docs/quality/history.jsonl` 追加一行（`node scripts/quality-record.mjs --note "..."`）。
+2. 机器准备版本（先手工把本批变更写进 `CHANGELOG.md` 的 `## [未发布]`）：
+   `node scripts/release-prep.mjs x.y.z --note "质量闸备注"`（可先 `--dry-run` 预演）。
+   脚本一次完成：三处版本号（`package.json` / `SKILL.md` / `SKILL.en.md`）、`[未发布]` 并入 `## x.y.z — YYYY-MM-DD` 并留新的空 `[未发布]`、`README.md` / `README.en.md` 里钉死的安装 tag 同步到 `vx.y.z`、质量闸追加一行。组 102 V8 守卫钉死 README tag 与版本一致。
 3. `node scripts/kom.mjs build` 重建 `dist/skill`。
 4. 提交并推送开发仓。
-5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`。
+5. 重新导出：`node scripts/export-release.mjs --out ../keep-one-memory-release --owner <账号> --force`（导出时 README 的钉死 tag 还会再兜一层同步到当前版本）。
 6. 在发布仓 `git add -A && git commit -m "chore: vX.Y.Z" && git tag vX.Y.Z && git push origin main && git push origin vX.Y.Z`。
-7. 在 GitHub 建 Release（只推 tag 不会出现在 Releases 页）：`gh release create vX.Y.Z --title "keep-one-memory X.Y.Z" --notes-file <该版本段>`，或在网页 Releases → Draft a new release 选 tag；核对新版本成为 Latest。
+7. GitHub Release 由发布仓的 `release.yml` 在 **tag push 时自动创建**（读 `CHANGELOG.md` 的 `x.y.z` 版本段作 notes 并设为 Latest）——不用再手建。若 Actions 不可用，兜底手动：`gh release create vX.Y.Z --title "keep-one-memory X.Y.Z" --notes-file <该版本段> --latest`；事后核对 Releases 页 Latest 是新版本。
 
 ## 发布仓的 CI
 
-`docs/release/ci.yml` 是发布仓专用的工作流（导出时自动复制过去），只跑：
+`docs/release/ci.yml` 是发布仓专用的 CI 工作流（导出时自动复制过去），只跑：
 
 - `node scripts/kom.mjs doctor`（矩阵 ubuntu-latest / windows-latest × Node 18 / 20 / 22 / 26）
 - `node scripts/kom.mjs build`
 - `node scripts/kom.mjs build --check`
+
+`docs/release/release.yml` 是发布工作流（导出时自动复制过去）：push `v*` tag 时读取 `CHANGELOG.md` 对应版本段作为 notes，创建或更新 GitHub Release 并设为 Latest。只推 tag 不会自动出现在 Releases 页，这条工作流补的就是那一步。
 
 开发仓的 `.github/workflows/ci.yml` 另有 `npm test`、`npm run test:serial`、`bench-gate`，那些脚本不在发布仓里。
 

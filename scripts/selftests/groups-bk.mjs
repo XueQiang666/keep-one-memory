@@ -365,8 +365,102 @@ function G245() {
   }
 }
 
+function releaseFixture() {
+  const s = sandbox({ git: false });
+  const root = path.join(s.dir, 'repo');
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  write(path.join(root, 'package.json'), `${JSON.stringify({ name: 'x', version: '0.1.2', private: true }, null, 2)}\n`);
+  write(path.join(root, 'SKILL.md'), '---\nname: x\nmetadata:\n  version: "0.1.2"\n---\n# body\n');
+  write(path.join(root, 'SKILL.en.md'), '---\nname: x\nmetadata:\n  version: "0.1.2"\n---\n# body\n');
+  write(path.join(root, 'CHANGELOG.md'), [
+    '# 更新日志', '',
+    '## [未发布]', '',
+    '### 修复', '',
+    '- **修了一条**：细节', '',
+    '## 0.1.2 — 2026-12-19', '',
+    '### 新增', '',
+    '- 旧版本条目', '',
+  ].join('\n'));
+  const readme = [
+    '# x', '',
+    '`npx -y github:XueQiang666/keep-one-memory#v0.1.2`',
+    '`npx skills@latest add XueQiang666/keep-one-memory@v0.1.2 -g`', '',
+  ].join('\n');
+  write(path.join(root, 'README.md'), readme);
+  write(path.join(root, 'README.en.md'), readme);
+  return root;
+}
+const runPrep = (args) => {
+  const r = spawnSync(process.execPath,
+    [path.join(KOM_DIR_FOR_TEST, 'scripts', 'release-prep.mjs'), ...args], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+};
+
+function G246() {
+  group('发版机器流程：release-prep 同步 + Release 工作流');
+
+  // ① 预演不写盘
+  {
+    const root = releaseFixture();
+    const before = read(path.join(root, 'package.json'));
+    const r = runPrep(['0.2.0', '--root', root, '--skip-quality', '--dry-run']);
+    assert('246 预演退出 0', r.code === 0, r.out + r.err);
+    assertIncludes('246 预演列出 README 同步', r.out, 'README.md：2 处钉死 tag → v0.2.0');
+    assert('246 预演不改任何文件', read(path.join(root, 'package.json')) === before
+      && read(path.join(root, 'README.md')) === read(path.join(root, 'README.en.md')), '');
+  }
+
+  // ② 实跑：三处版本号 + CHANGELOG 段 + README tag 一次到位
+  {
+    const root = releaseFixture();
+    const r = runPrep(['0.2.0', '--root', root, '--skip-quality']);
+    assert('246 release-prep 退出 0', r.code === 0, r.out + r.err);
+    assert('246 package.json 版本更新', JSON.parse(read(path.join(root, 'package.json'))).version === '0.2.0', read(path.join(root, 'package.json')));
+    assert('246 SKILL.md / SKILL.en.md 版本更新',
+      (read(path.join(root, 'SKILL.md')) || '').includes('version: "0.2.0"')
+      && (read(path.join(root, 'SKILL.en.md')) || '').includes('version: "0.2.0"'), '');
+    const cl = read(path.join(root, 'CHANGELOG.md')) || '';
+    assert('246 CHANGELOG 顶部留新的空 [未发布]', cl.startsWith(`# 更新日志\n\n## [未发布]\n\n（暂无）\n\n## 0.2.0 — ${TODAY}\n\n### 修复`), cl);
+    assert('246 CHANGELOG 旧版本段保留在后', cl.includes('## 0.1.2 — 2026-12-19\n\n### 新增\n\n- 旧版本条目'), cl);
+    for (const f of ['README.md', 'README.en.md']) {
+      const txt = read(path.join(root, f)) || '';
+      assert(`246 ${f} 钉死 tag 全部同步 v0.2.0`,
+        txt.includes('keep-one-memory#v0.2.0') && txt.includes('keep-one-memory@v0.2.0') && !txt.includes('v0.1.2'), txt);
+    }
+  }
+
+  // ③ 校验失败不写盘：目标版本不高于当前 / [未发布] 为空 / 三处版本不一致
+  {
+    const root = releaseFixture();
+    const before = read(path.join(root, 'package.json'));
+    const low = runPrep(['0.1.1', '--root', root, '--skip-quality']);
+    assert('246 低版本被拒', low.code !== 0 && (low.out + low.err).includes('必须高于当前版本'), low.out + low.err);
+    assert('246 低版本拒收后文件不变', read(path.join(root, 'package.json')) === before, '');
+    const emptyRoot = releaseFixture();
+    write(path.join(emptyRoot, 'CHANGELOG.md'), '# 更新日志\n\n## [未发布]\n\n（暂无）\n\n## 0.1.2 — 2026-12-19\n\n- 旧\n');
+    const empty = runPrep(['0.2.0', '--root', emptyRoot, '--skip-quality']);
+    assert('246 空 [未发布] 被拒', empty.code !== 0 && (empty.out + empty.err).includes('是空的'), empty.out + empty.err);
+    const mism = releaseFixture();
+    write(path.join(mism, 'SKILL.md'), '---\nname: x\nmetadata:\n  version: "0.1.0"\n---\n');
+    const bad = runPrep(['0.2.0', '--root', mism, '--skip-quality']);
+    assert('246 版本号不一致被拒', bad.code !== 0 && (bad.out + bad.err).includes('版本号不一致'), bad.out + bad.err);
+  }
+
+  // ④ Release 工作流与导出接线：tag push 自动建 Release 并设 Latest
+  {
+    const wf = read(path.join(KOM_DIR_FOR_TEST, 'docs', 'release', 'release.yml')) || '';
+    for (const piece of ["tags: ['v*']", 'contents: write', 'CHANGELOG.md', 'gh release create', 'gh release edit', '--latest']) {
+      assertIncludes('246 release.yml 含 ' + piece, wf, piece);
+    }
+    const ex = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'export-release.mjs')) || '';
+    assertIncludes('246 导出接线 release.yml', ex, "from: 'docs/release/release.yml'");
+    assertIncludes('246 导出兜底同步 README tag', ex, 'keep-one-memory[#@]v');
+  }
+}
+
 export const groups = [
   { n: 243, fn: G243 },
   { n: 244, fn: G244 },
   { n: 245, fn: G245 },
+  { n: 246, fn: G246 },
 ];

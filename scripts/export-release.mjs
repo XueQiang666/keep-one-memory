@@ -38,6 +38,8 @@ const RELEASE_FILES = [
   { rel: 'action.yml' },
   // 发布仓库的 CI 与开发仓库不同：那里没有自测与基准脚本，只验「装得上、装得对」。
   { from: 'docs/release/ci.yml', rel: '.github/workflows/ci.yml' },
+  // tag push 自动建 GitHub Release（读 CHANGELOG 版本段作 notes 并设为 Latest），不靠人手补。
+  { from: 'docs/release/release.yml', rel: '.github/workflows/release.yml' },
   // 发布仓含 templates/hooks/*.sh：Windows 用户 clone 时 autocrlf 会转成 CRLF，
   // 装进 git hooks 后执行报「bad interpreter」。行尾约束必须随仓库走。
   { rel: '.gitattributes' },
@@ -105,9 +107,13 @@ function transformReadme(text, lang) {
   const stripNav = lang === 'zh'
     ? (s) => s.replace(/\[开发与自测\]\(#开发与自测\)\s*·\s*/g, '').replace(/\[发布\]\(#发布\)\s*·\s*/g, '')
     : (s) => s.replace(/\[Development\]\(#development\)\s*·\s*/g, '').replace(/\[Release\]\(#release\)\s*·\s*/g, '');
-  return stripNav(cut)
+  const version = repoVersion();
+  const pinned = stripNav(cut)
     .replace(/\n*（与 SKILL\.md 同版本，组 104 守卫）/g, '')
     .replace(/\n*\(same version as SKILL\.md, guarded by group 104\)/g, '');
+  // 发布仓的安装示例 tag 始终跟当前版本走：dev 侧由组 102 V8 守卫把关，这里再兜一层，
+  // 即使开发仓 README 漏改，导出的入口也不会教人装旧版。
+  return version ? pinned.replace(/(keep-one-memory[#@]v)\d+\.\d+\.\d+/g, `$1${version}`) : pinned;
 }
 
 // 发布仓库的 package.json 只保留使用者能跑的脚本：check / test / quality:record 指向的
@@ -208,7 +214,7 @@ function main() {
   // 这份名单与白名单同源（dev 前缀），所以「漏删」在结构上不可能，这里是兜底断言。
   const banned = ['docs/', '.scratch/', '.keep-memory/', 'research/', 'scripts/selftests/', 'scripts/selftest',
     'scripts/bench-gate.mjs', 'scripts/bench-convert.mjs', 'scripts/check.mjs', 'scripts/quality-record.mjs',
-    'scripts/wrapup-stats.mjs', 'scripts/export-release.mjs', '.mailmap', '.github/ISSUE_TEMPLATE'];
+    'scripts/wrapup-stats.mjs', 'scripts/export-release.mjs', 'scripts/release-prep.mjs', '.mailmap', '.github/ISSUE_TEMPLATE'];
   const leaked = [];
   const walk = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
