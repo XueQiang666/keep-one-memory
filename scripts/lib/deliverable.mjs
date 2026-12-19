@@ -143,6 +143,45 @@ export function manifestsEqual(a, b) {
   return true;
 }
 
+// 清单差异（来源 a 对目标 b）：新增 / 改动 / 多余三类相对路径，顺序稳定。
+export function manifestDiff(a, b) {
+  const changed = [], added = [], removed = [];
+  for (const [rel, h] of a.man) {
+    if (!b.man.has(rel)) added.push(rel);
+    else if (b.man.get(rel) !== h) changed.push(rel);
+  }
+  for (const rel of b.man.keys()) if (!a.man.has(rel)) removed.push(rel);
+  return { changed, added, removed, count: changed.length + added.length + removed.length };
+}
+
+// 来源与现有目标的只读比对——防降级护栏、修复预演、同版覆盖提示共用这一份口径。
+// downgrade = 目标版本更高；sameVersionDiff = 版本相同但交付物内容不同（只对真实目录拷贝算，
+// 链接型目标的内容就是它指向的本体）。任一侧版本读不出时两项都不判，交回原有护栏。
+export function compareSkillCopies(source, target) {
+  const srcVer = skillVersionOf(source);
+  let lst = null;
+  try { lst = fs.lstatSync(target); } catch { /* 不存在 */ }
+  if (!lst) return { exists: false, srcVer, tgtVer: null, downgrade: false, sameVersionDiff: null };
+  const tgtVer = skillVersionOf(target);
+  const cmp = srcVer && tgtVer ? compareSemver(tgtVer, srcVer) : null;
+  let sameVersionDiff = null;
+  if (cmp === 0 && !lst.isSymbolicLink() && lst.isDirectory()) {
+    const a = dirManifest(source);
+    const b = dirManifest(target);
+    if (!a.unreadable.length && !b.unreadable.length && !manifestsEqual(a, b)) sameVersionDiff = manifestDiff(a, b);
+  }
+  return { exists: true, srcVer, tgtVer, downgrade: cmp === 1, sameVersionDiff };
+}
+
+// 同版本、内容不同的覆盖提示。版本号在这里分不出先后（未发布修复不升版是常态），
+// 所以不拦——把差异摆到明处，由操作者确认「以当前来源为准」是本意。正常自举每次都走这条路。
+export function sameVersionNotice(target, cmp) {
+  if (!cmp || !cmp.sameVersionDiff) return '';
+  const d = cmp.sameVersionDiff;
+  const sample = [...d.added, ...d.changed, ...d.removed].slice(0, 4).join('、');
+  return `同版本 v${cmp.tgtVer} 但内容不同（${d.count} 处：${sample}${d.count > 4 ? ' …' : ''}）→ 以当前来源为准覆盖：${target}`;
+}
+
 // 交付物相对路径清单（POSIX 分隔符），顺序稳定，便于日志与断言。
 export function listDeliverables(root) {
   const scan = scanDeliverables(root, { hash: false });
@@ -183,12 +222,12 @@ function pathIdentity(target) {
 
 // 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。
 export function copyDeliverablesAtomically(source, target, opts = {}) {
-  const srcVer = skillVersionOf(source);
   assertReadableDeliverables(source);
-  const existing = assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
-  const tgtVer = existing ? skillVersionOf(target) : null;
-  if (!opts.force && srcVer && tgtVer && compareSemver(tgtVer, srcVer) === 1) {
-    throw userError(`目标位置已有更高版本，拒绝覆盖（防降级）：${target}（v${tgtVer}）> 当前来源（v${srcVer}）\n`
+  assertSkillCopyTarget(source, target, opts.expectedIdentity, { allowIncomplete: opts.allowIncomplete === true });
+  // 防降级只看版本串；版本相同的先后由调用方的 sameVersionNotice 摆到明处，这里不拦。
+  const cmp = compareSkillCopies(source, target);
+  if (!opts.force && cmp.downgrade) {
+    throw userError(`目标位置已有更高版本，拒绝覆盖（防降级）：${target}（v${cmp.tgtVer}）> 当前来源（v${cmp.srcVer}）\n`
       + '  确需回退到旧版请显式加 --force；不强制则保留目标不动');
   }
   fs.mkdirSync(path.dirname(target), { recursive: true });

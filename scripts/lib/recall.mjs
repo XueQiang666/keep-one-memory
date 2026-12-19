@@ -14,7 +14,7 @@ import { logMonthEnd, recentLogs } from './logs.mjs';
 import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
-import { PREF_STALE_DAYS, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
+import { PREF_STALE_DAYS, chatApprovalMessage, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
@@ -356,6 +356,9 @@ function renderRecall(opts) {
   }
   const prefPending = exists(GLOBAL_HOME) ? pendingPrefMessage() : null;
   if (prefPending) console.log(`! ${prefPending}`);
+  // 对话确认代批是代理替用户按下的「同意」：近几天的每场开场都摆出来，由代理原样转给用户
+  const chatApproved = exists(GLOBAL_HOME) ? chatApprovalMessage() : null;
+  if (chatApproved) console.log(`! ${chatApproved}`);
   if (proj) {
     // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + 接力棒 + 近 1 日志）。
     // INDEX 是导航目录（项目定位 + 记忆文件清单），开场只需知道有哪些文件可查，不必通读 5KB；
@@ -693,13 +696,16 @@ function statusSummary(capturedText, proj) {
   if (unregLine) out.push(`! ${strip(unregLine)}`);
   const prefPending = lines.find(l => l.startsWith('! 待审全局偏好'));
   if (prefPending) out.push(`! ${strip(prefPending)}`);
+  // 代批可见行必须进缺省摘要：它存在的意义就是让用户有机会看见「不是本人同意的」那一条
+  const chatLine = lines.find(l => l.startsWith(`! 近 `) && l.includes('天对话确认代批'));
+  if (chatLine) out.push(`! ${strip(chatLine)}`);
 
   for (const l of lines) {
     if (!l.startsWith('✓ ') || l.startsWith('✓ 全局记忆就位') || l.startsWith('✓ 项目文件齐全')) continue;
     out.push(`  ${strip(l)}`);
   }
 
-  const skip = new Set([globalInitWarn, projMissing, prefPending, unregLine].filter(Boolean));
+  const skip = new Set([globalInitWarn, projMissing, prefPending, unregLine, chatLine].filter(Boolean));
   const warns = lines
     .filter(l => l.startsWith('! ') && !skip.has(l))
     .map((l, i) => ({ msg: strip(l), i, rank: statusWarnRank(strip(l)) }))
@@ -749,6 +755,8 @@ function statusGlobal(ctx) {
     }
     const prefPending = pendingPrefMessage();
     if (prefPending) warn(prefPending);
+    const chatApproved = chatApprovalMessage();
+    if (chatApproved) warn(chatApproved);
     const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
     info(`已登记项目：${projects} 个`);
     // 全局条目时效（G1）：只增不减的全局层靠标记 + 机械统计防「记忆腐烂」

@@ -371,13 +371,16 @@ function G17() {
     kom(['init'], s);
     const loops = path.join(MEM(s), 'open-loops.md');
 
-    // 读取落指纹：recall 之后记忆层被直改 → 不带 --if-ver 的写必须被缺省对账拦下
+    // 读取落指纹：recall 之后接力棒被直改 → 改写接力棒的写必须被缺省对账拦下
+    //（纯日志不碰接力棒，按分片放行）
     kom(['recall'], s);
     write(loops, `${read(loops)}\n<!-- 会话中途的人工直改 -->\n`);
-    const rj = kom(['log', '缺省对账应拒这笔'], s);
+    const plain = kom(['log', '纯日志不对账接力棒'], s);
+    assert('纯日志不比对接力棒：直改后照常放行', plain.code === 0, plain.out + plain.err);
+    const rj = kom(['log', '缺省对账应拒这笔', '--focus', '应被拒的焦点'], s);
     assert('last-read 缺省对账：读取后被直改即拒写退出码 1', rj.code === 1, rj.out + rj.err);
     assertIncludes('拒写给重读恢复路径', rj.out + rj.err, 'recall');
-    assert('拒写未改动接力棒', !read(loops).includes('缺省对账应拒这笔'));
+    assert('拒写未改动接力棒', !read(loops).includes('应被拒的焦点'));
 
     // 恢复路径：重读刷新缺省指纹 → 重写放行
     kom(['recall'], s);

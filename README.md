@@ -167,8 +167,8 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `reflect [--apply] [--words] [--eval]` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 查询集回归，判噪留痕 |
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |
 | `config [list\|<参数名>]` / `config set\|unset <参数名> <值> --basis "<依据>"` / `config log` | 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）；只覆盖项目参数并记账，`unset` 回默认值，`config log` 回看调参记录 |
-| `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点 |
-| `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒）；默认进入待审队列，交互终端 `pref --approve <编号>` 或向用户复述取得确认原话后 `--approve <编号> --confirm "<原话>"` 才写入 |
+| `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点；旧焦点默认进当日 log「换防」，没做完加 `--keep-old` 留在「下一步」 |
+| `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒）；默认进入待审队列，交互终端 `pref --approve <编号>` 或向用户复述取得确认原话后 `--approve <编号> --confirm "<原话>"` 才写入；代批正文不超过 200 字且不含 URL / 命令片段；`pref --revoke <编号>`（仅交互终端）撤销已批准条目 |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位，start 幂等补水位（崩溃窗口自愈） |
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |
 | `drift [<文档>]` | 卡片勾选态 vs git 提交对账 |
@@ -185,7 +185,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 完整参数、边界行为与恢复路径见 [references/command-reference.md](references/command-reference.md)。
 
 写记忆命令缺省开启 last-read 对账：读命令落指纹，写前比对，记忆层被外部改过时拒写并给出
-`recall` 重读 / `--if-ver` 强写两条恢复路径（`focus` 与 `log --focus` 只比对接力棒分片，其余写命令与
+`recall` 重读 / `--if-ver` 强写两条恢复路径（`focus` 与 `log --focus` 只比对接力棒分片，不带 `--focus` 的 `log` 只比对当日日志分片，其余写命令与
 显式 `--if-ver` 仍整层）。本机并发由临时目录写锁串行化；跨机器与双活靠
 MEMVER + `git log -p` + 人工合并兜底（best-effort，见 [references/recall-protocol.md](references/recall-protocol.md)）。
 

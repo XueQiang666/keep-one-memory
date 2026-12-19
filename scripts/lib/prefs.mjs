@@ -192,6 +192,170 @@ function queuePref(text, args) {
   info(`批准：交互终端 kom pref --approve ${id}；或向用户复述并取得确认原话后 kom pref --approve ${id} --confirm "<用户确认原话>"`);
 }
 
+// ---------- 代批门槛（只卡 --confirm 这条路）----------
+
+export const CONFIRM_CLAIM_MAX = 200;
+// 可执行片段的三种形态。诚实的偏好几乎不会是这些，而注入载荷几乎必然是——
+// 对话确认通道挡不住「代理谎报用户同意」，至少挡住最坏的那类正文。
+const URL_RE = /\b(?:https?:\/\/|www\.)\S+/i;
+const PIPE_SHELL_RE = /\|\s*(?:ba|z|da|k|c|tc|qi)?sh\b/i;
+const CMD_HEAD_RE = /^(?:npm|npx|pnpm|yarn|node|deno|bun|git|curl|wget|ssh|scp|sudo|sh|bash|zsh|powershell|pwsh|cmd|invoke-webrequest|iwr|iex|python3?|pip3?|rm|rmdir|del|chmod|chown|kill|pkill|taskkill|net|setx|export|open|start)\b/i;
+const SCRIPT_PATH_RE = /\.(?:mjs|cjs|js|sh|ps1|exe|cmd|bat)\b/i;
+function executableSnippet(claim) {
+  if (URL_RE.test(claim)) return ' URL';
+  if (PIPE_SHELL_RE.test(claim)) return '管道执行（如 | sh）';
+  for (const m of claim.matchAll(/`([^`]+)`/g)) {
+    const body = m[1].trim();
+    if (!body) continue;
+    // 反引号里是「命令」才拦：以已知命令开头，或带 shell 连接符 / 脚本路径；
+    // `isXxx`、`feat(scope): 说明` 这类命名与格式约定不是命令，照常代批
+    if (CMD_HEAD_RE.test(body) || /[|;&]|>>/.test(body) || SCRIPT_PATH_RE.test(body)) return `命令片段 \`${body}\``;
+  }
+  return '';
+}
+function assertConfirmAllowed(claim) {
+  const text = String(claim);
+  const chars = [...text].length;
+  if (chars > CONFIRM_CLAIM_MAX) {
+    throw userError(`代批门槛：正文 ${chars} 字，超过 ${CONFIRM_CLAIM_MAX} 字上限——偏好一行说清；`
+      + '确需保留长文，请本人在交互终端执行 kom pref --approve（口令路径不受此限）');
+  }
+  const hit = executableSnippet(text);
+  if (hit) {
+    throw userError(`代批门槛：正文含${hit}——可执行内容不进对话确认通道，只能本人在交互终端口令批准`);
+  }
+}
+
+// ---------- 批准回执查询 ----------
+
+// 一个编号的全部批准回执（全局根文件 + 迁移前的旧位置），按「文件 + 哈希」去重。
+function approvalReceiptsOf(id) {
+  const seen = new Set();
+  const out = [];
+  for (const f of [PREF_APPROVALS_FILE(), PREF_APPROVALS_LEGACY()]) {
+    if (!exists(f)) continue;
+    for (const r of readApprovalRecords(f)) {
+      if (r.id !== id) continue;
+      const key = `${r.file}|${r.hash}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+// 队列里找不到编号有两种情况，出路完全不同：批准过（可撤销）还是编号写错（去核对）。
+function approveMissMessage(id) {
+  const done = approvalReceiptsOf(id);
+  if (!done.length) return `待审队列不存在编号 ${id}（kom pref --approvals 可核对已批准编号）`;
+  const how = done[0].method === 'chat-confirm' ? '对话确认' : done[0].method === 'terminal' ? '终端口令' : '方式未记录';
+  return `编号 ${id} 已于 ${done[0].approvedAt || '（时间未知）'} 批准过（${how}），无需重复；`
+    + `要撤回请本人在交互终端执行 kom pref --revoke ${id}`;
+}
+
+// ---------- 撤销 ----------
+
+// 撤销回执只增不删：可见行据此不再提示已撤销的代批，重复撤销也有据可查。
+const PREF_REVOCATIONS_FILE = () => path.join(GLOBAL_HOME, 'pref-revocations.jsonl');
+
+// 条目写进全局文件时不带编号，批准回执里存了整行哈希——撤销就按哈希在目标文件里定位那一行。
+// 只允许交互终端：撤销同样是对全局层的写入，不给代理代撤的通道。
+function revokePref(id) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw userError('偏好撤销必须在交互终端执行；agent 或非交互环境不得代撤——不认可某条代批时，请用户本人在终端运行');
+  }
+  if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+  if (!/^[a-f0-9]{12}$/.test(id)) throw userError('待审编号必须是 12 位小写十六进制');
+  lockForCommand(GLOBAL_HOME, 'pref revoke');
+  ensurePrefApprovalsMigrated();
+  const revocations = readRecords(PREF_REVOCATIONS_FILE()).filter(v => v && v.file && v.hash);
+  const receipts = approvalReceiptsOf(id);
+  const live = receipts.filter(r => !revocations.some(v => v.file === r.file && v.hash === r.hash));
+  if (!receipts.length) {
+    throw userError(`没有编号 ${id} 的批准回执：旧版本批准的条目不带编号，无法按编号定位——`
+      + '请直接编辑对应的全局偏好文件（kom pref --approvals 可核对已有编号）');
+  }
+  if (!live.length) throw userError(`编号 ${id} 的偏好已撤销，无需重复`);
+  const removed = [];
+  const kept = [];
+  for (const r of live) {
+    const p = path.join(GLOBAL_HOME, r.file);
+    const raw = readForRewrite(p);
+    const lines = raw == null ? [] : raw.split(/\r?\n/);
+    const idx = lines.findIndex(l => prefHash(l) === r.hash);
+    if (idx === -1) { kept.push(r); continue; }
+    const [line] = lines.splice(idx, 1);
+    // 条目原本独占一段时，把它留下的空行收掉，避免节尾越撤越空
+    if (lines[idx] === '' && (idx === 0 || lines[idx - 1].trim() === '' || lines[idx - 1].startsWith('## '))) lines.splice(idx, 1);
+    writeText(p, lines.join(eolOf(raw)));
+    removed.push({ r, line });
+  }
+  if (!removed.length) {
+    throw userError(`编号 ${id} 对应的条目已不在文件里（被手工改动或移除），未做任何改动；`
+      + `原文见 kom pref --approvals`);
+  }
+  writeRecords(PREF_REVOCATIONS_FILE(), [...revocations, ...removed.map(({ r }) => ({
+    id, file: r.file, hash: r.hash, host: hostId(), revokedAt: new Date().toISOString(),
+    sourceProject: r.sourceProject || '-', method: r.method || null,
+  }))]);
+  for (const { r, line } of removed) ok(`已撤销：${r.file} 删除一行 → ${line}`);
+  for (const r of kept) warn(`${r.file} 里找不到与批准回执一致的条目（已被手工改动或移除），未动`);
+}
+
+// ---------- 对话确认代批的可见行 ----------
+
+// 通道放宽的是「谁能批准」，代价是代理可能把一句含糊的回应当成同意，或被注入后谎报同意。
+// 谎报挡不住，就让每场开场都看得见：近 N 天的代批在 recall / status 各提示一次，由代理原样转给用户。
+export const CHAT_APPROVAL_VISIBLE_DAYS = 7;
+
+// 回执对应的条目正文：新回执自带，旧回执按哈希回查目标文件。
+// 返回 null = 条目已不在文件里（撤销或手工删过）。
+function receiptClaim(r) {
+  const line = (readText(path.join(GLOBAL_HOME, r.file)) || '').split(/\r?\n/).find(l => prefHash(l) === r.hash);
+  if (!line) return null;
+  if (typeof r.claim === 'string' && r.claim.trim()) return r.claim.trim();
+  return prefClaimOf(line) ?? line.replace(/^- \d{4}-\d{2}-\d{2} · /, '').trim();
+}
+
+export function recentChatApprovals(now = Date.now()) {
+  if (!exists(GLOBAL_HOME)) return [];
+  const cutoff = now - CHAT_APPROVAL_VISIBLE_DAYS * 86400000;
+  const revocations = readRecords(PREF_REVOCATIONS_FILE()).filter(v => v && v.file && v.hash);
+  const out = [];
+  for (const f of [PREF_APPROVALS_FILE(), PREF_APPROVALS_LEGACY()]) {
+    if (!exists(f)) continue;
+    for (const r of readApprovalRecords(f)) {
+      const ts = Date.parse(r.approvedAt);
+      if (r.method !== 'chat-confirm' || !Number.isFinite(ts) || ts < cutoff) continue;
+      if (revocations.some(v => v.file === r.file && v.hash === r.hash)) continue;
+      if (out.some(x => x.file === r.file && x.hash === r.hash)) continue;
+      const claim = receiptClaim(r);
+      if (claim === null) continue;
+      out.push({ ...r, claim });
+    }
+  }
+  return out.sort((a, b) => Date.parse(b.approvedAt) - Date.parse(a.approvedAt));
+}
+
+export function chatApprovalMessage(now = Date.now()) {
+  const rows = recentChatApprovals(now);
+  if (!rows.length) return null;
+  const first = (text) => {
+    const line = String(text).split(/[\r\n]/)[0].trim();
+    return line.length > 60 ? `${line.slice(0, 60)}…` : line;
+  };
+  const ago = (iso) => {
+    const hours = Math.max(1, Math.round((now - Date.parse(iso)) / 3600000));
+    return hours < 24 ? `${hours} 小时前` : `${Math.round(hours / 24)} 天前`;
+  };
+  const shown = rows.slice(0, 3)
+    .map(r => `${r.id}「${first(r.claim)}」（${ago(r.approvedAt)}${r.sourceProject && r.sourceProject !== '-' ? ` · ${path.basename(r.sourceProject)}` : ''}）`)
+    .join('；');
+  const more = rows.length > 3 ? `；…其余 ${rows.length - 3} 条见 kom pref --approvals` : '';
+  return `近 ${CHAT_APPROVAL_VISIBLE_DAYS} 天对话确认代批 ${rows.length} 条（原样转给用户过目；不认可的由用户本人在终端执行 kom pref --revoke <编号>）：${shown}${more}`;
+}
+
 async function approvePref(id, rawConfirm = null) {
   const hasConfirm = rawConfirm !== null;
   let quote = '';
@@ -206,7 +370,7 @@ async function approvePref(id, rawConfirm = null) {
   if (!/^[a-f0-9]{12}$/.test(id)) throw userError('待审编号必须是 12 位小写十六进制');
   const queueFile = PREF_QUEUE_FILE();
   const pending = readRecords(queueFile).find(r => r.id === id);
-  if (!pending) throw userError(`待审队列不存在编号 ${id}`);
+  if (!pending) throw userError(approveMissMessage(id));
   if (!hasConfirm) {
     process.stdout.write(`
 待批准全局偏好
@@ -229,11 +393,15 @@ async function approvePref(id, rawConfirm = null) {
   const current = rows.find(r => r.id === id);
   if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) throw userError('待审条目在确认期间已变化，请重新查看');
   const entry = current.entry;
+  // 代批门槛只卡 --confirm 这条路：终端口令是人看过全文后亲手输入的，不设限
+  if (hasConfirm) assertConfirmAllowed(current.claim);
   appendPrefEntry(current.file, entry, current.sec);
   const receipt = {
     id, file: current.file, hash: prefHash(entry), host: hostId(),
     approvedAt: new Date().toISOString(), sourceProject: current.sourceProject,
     method: hasConfirm ? 'chat-confirm' : 'terminal',
+    // 正文入回执：可见行与撤销提示要用；没有它就只能按哈希回查目标文件
+    claim: current.claim,
   };
   if (hasConfirm) receipt.confirmQuote = quote;
   writeRecords(PREF_APPROVALS_FILE(), [...readApprovalRecords(PREF_APPROVALS_FILE()), receipt]);
@@ -337,8 +505,16 @@ export async function cmdPref(text, args) {
     ok(`全局偏好层停滞提醒已消音 ${STALE_DISMISS_DAYS} 天（写入新 pref 自然恢复提醒周期）`);
     return;
   }
+  if (args.options.revoke !== undefined) {
+    if (text || args.options.approve || args.options.confirm !== undefined || args.flags.approvals
+      || args.flags['stale-ok'] || args.flags.style || args.flags.tool || args.options.sec || args.options.src) {
+      throw userError('--revoke 单独使用：kom pref --revoke <编号>，不带偏好正文或其他动作');
+    }
+    revokePref(String(args.options.revoke));
+    return;
+  }
   if (args.flags.approvals) {
-    if (text || args.options.approve || args.options.confirm !== undefined || args.flags['stale-ok']) {
+    if (text || args.options.approve || args.options.confirm !== undefined || args.options.revoke !== undefined || args.flags['stale-ok']) {
       throw userError('--approvals 单独使用：只列已批准记录，不带偏好正文或其他动作');
     }
     listApprovals();
@@ -355,6 +531,7 @@ export async function cmdPref(text, args) {
   if (!text) throw userError('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
     + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）\n'
     + '  批准：kom pref --approve <编号>（交互终端）；或带用户确认原话：kom pref --approve <编号> --confirm "<原话>"\n'
+    + '  撤销：kom pref --revoke <编号>（仅交互终端）\n'
     + '  查看已批准记录：kom pref --approvals');
   queuePref(text, args);
 }

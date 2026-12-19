@@ -83,7 +83,7 @@ function G232() {
   const pointerFile = path.join(s.tools, '.claude', 'CLAUDE.md');
   const block = read(pointerFile) || '';
   assertIncludes('232 指针块含入待审队列', block, '入待审队列');
-  assertIncludes('232 指针块含复述确认', block, '向用户复述条目并请求确认');
+  assertIncludes('232 指针块含复述确认', block, '向用户逐条复述并请求确认');
   assertIncludes('232 指针块含确认后代批命令', block, '--confirm "<用户确认原话>"');
   const rewired = kom(['wire'], s);
   assert('232 指针块重跑幂等', rewired.code === 0 && (read(pointerFile) || '') === block, rewired.out + rewired.err);

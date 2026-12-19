@@ -42,7 +42,9 @@ function G228() {
     assertIncludes('228 接力棒焦点落盘', read(path.join(MEM(s), 'open-loops.md')) || '', 'UG05 收尾焦点');
     const lv = readLastver(s);
     assert('228 写后 lastver 带目标文件分片', typeof (lv.slices || {})['open-loops.md'] === 'string', JSON.stringify(lv).slice(0, 200));
-    assert('228 lastver 分片只记范围目标', Object.keys(lv.slices || {}).join(',') === 'open-loops.md', JSON.stringify(lv.slices));
+    // 卡 24 起当日日志也是按范围对账的目标：分片键 = 接力棒 + 当日日志，别的文件不进分片
+    assert('228 lastver 分片只记范围目标（接力棒 + 当日日志）',
+      Object.keys(lv.slices || {}).sort().join(',') === [`log/${TODAY}.md`, 'open-loops.md'].sort().join(','), JSON.stringify(lv.slices));
   }
 
   // ② recall 后直接编辑决策，再 focus：放行
@@ -89,12 +91,12 @@ function G228() {
     const s = setup();
     kom(['recall'], s);
     editDecisions(s);
+    // 不带 --focus 的 log 自卡 24 起按当日日志分片对账，不再在这张整层清单里（见组 237）
     const cases = [
       ['批次', ['batch', 'new', 'B1']],
       ['发布', ['release', '0.0.9']],
       ['瘦身', ['tidy']],
       ['参数', ['config', 'set', 'reflect.staleDays', '7', '--basis', '228 范围测试']],
-      ['日志(无 --focus)', ['log', 'UG05 纯日志']],
     ];
     for (const [label, args] of cases) {
       const r = kom(args, s);

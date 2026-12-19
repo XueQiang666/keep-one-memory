@@ -182,8 +182,8 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `reflect [--apply] [--words] [--eval]` | Deterministic reflection: duplicate conclusions / aging uncertain items / missing words / query-set regression |
 | `improve` | Read-only improvement proposals: evidence → suggestion → acceptance → rollback, each tied to an evidence key |
 | `config [list\|<param>]` / `config set\|unset <param> <value> --basis "<why>"` / `config log` | Current values and sources (default / project override / cross-project lock); overrides are logged and reversible |
-| `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
-| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactively, or `--approve <id> --confirm "<quote>"` after user confirmation) |
+| `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus; the old focus moves to today's log by default — add `--keep-old` to keep it under next steps |
+| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactively, or `--approve <id> --confirm "<quote>"` after user confirmation; chat-approved text must be ≤200 chars with no URLs / command snippets); `pref --revoke <id>` (interactive terminal only) revokes |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus, start idempotently repairs it (crash-window recovery) |
 | `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
 | `drift [<doc>]` | Reconcile card checkboxes against git commits |
@@ -202,7 +202,7 @@ Full parameters and edge behavior: [references/command-reference.md](references/
 Memory writes enable last-read reconciliation by default: read commands store a fingerprint,
 writes compare it, and refuse when memory changed externally, with two recovery paths
 (`recall` to re-read, or `--if-ver` to force). `focus` / `log --focus` compare only the baton
-slice; other writes and explicit `--if-ver` stay layer-wide. Local concurrency is serialized with a temp-dir
+slice; `log` without `--focus` compares only today's log slice; other writes and explicit `--if-ver` stay layer-wide. Local concurrency is serialized with a temp-dir
 write lock; cross-machine and dual-active cases rely on MEMVER + `git log -p` + manual merge
 (best-effort, see [references/recall-protocol.md](references/recall-protocol.md)).
 

@@ -35,10 +35,12 @@ export function usage() {
                              只复制文件、不执行脚本，装完跑一次。当前副本不在 ~/.agents/skills 时
                              先自举到该稳定落点，再 install --link --hook（幂等）
                              稳定落点已有更高版本时拒绝覆盖并说明双方版本，需 --force 才回退
-  kom install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]
+  kom install --repair [--target <目录>] [--yes] [--force] [--force-own <路径>] [--force-own-all] [--no-wire]
                              部署修复：把技能安装点收敛到同一目标（缺省＝当前运行这份本体）
                              默认只预演不动盘，--yes 才落盘；「指向其他目录」默认不碰，
                              需 --force-own <路径>（可重复）或 --force-own-all 显式确认
+                             安装点版本比来源新（目录重拷 / 链接改指都算）时预演标「会降级」并跳过，--force 才回退；
+                             同版本但内容不同的重拷，预演写明差异处数
                              旧拷贝重拷前备份到 <全局层>/local/console-backup/；落盘后默认带 wire
   kom editors register <目录> | list
                              登记装了技能副本但没登记的编辑器目录（写全局 editors.json；不移动任何文件）
@@ -117,12 +119,15 @@ export function usage() {
   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定：默认进入 local 待审队列，
                              返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 并输入口令，
-                             或向用户复述条目并取得明确确认后带确认原话（非交互可用）：
+                             或向用户复述条目、用户明确表示同意后带确认原话（非交互可用）：
                              kom pref --approve <编号> --confirm "<用户确认原话>"
+                             代批门槛：正文不超过 200 字，且不含 URL / 命令片段 / 管道执行
+                             （这类只能终端口令）；近 7 天的代批在 recall / status 各提示一行，须原样转给用户
                              --style 落 coding-style、--tool 落 toolchain、缺省 profile；
                              --sec 可选，省略时落「其他偏好」节并回显现有节名；同文条目拒绝重复
                              全局层 14 天未进新条目时 recall/status 提醒（批准写入自灭；
                              --stale-ok 不落条目，消音 30 天）
+  kom pref --revoke <编号>   撤销一条已批准的全局偏好：按批准回执定位并删除该行，留撤销回执；仅交互终端
   kom pref --approvals      列出已批准记录（方式 / 确认原话 / 时间 / 来源项目）；只读
   kom tidy [--days <N>] [--dry-run]
                              接力棒机械瘦身：完成态勾行 / 过期「接自焦点」快照 / 过期现场条目

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { eolOf, envError, exists, info, isPlaceholderLine, nowTime, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, doneState, fenceStates, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
-import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
+import { LOOPS_SLICE, assertVersionForWrite, freshVerNote, logSliceTarget, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
 import { recordHits } from './hits.mjs';
@@ -52,6 +52,28 @@ function itemBody(text) {
 // 读侧模块（drift）复用同一把尺，不必依赖写侧 loops.mjs。改判定规则仍只有一处。
 export { doneState } from './markdown.mjs';
 
+// 旧模板留下的引导行 → 现行模板对应行。旧默认是「换焦点时把未完成的旧焦点挪到下一步」，与现行默认
+// （进当日 log「换防」）相反，而引导行随接力棒每次开场注入——不迁，存量项目的代理读到的就是
+// 与工具行为相反的说明。只认整行精确匹配，用户改写过的引导行不动；替换行必须与
+// templates/project/open-loops.md 逐字一致（自测组守着，模板改了映射没跟上即红）。
+export const GUIDE_LINE_MIGRATION = [
+  ['> 换焦点时把未完成的旧焦点挪到「下一步」。',
+    '> 换焦点时旧焦点默认进当日 log「换防」（--keep-old 以换防快照留在「下一步」，--done 或完成态进「完成」）。'],
+  ['> 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；换焦点时把未完成的旧焦点挪到「下一步」。',
+    '> 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；旧焦点默认进当日 log「换防」（--keep-old 留下一步，--done 进完成）。'],
+];
+function migrateGuideLines(lines, fenced) {
+  let changed = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (fenced[i]) continue;
+    const hit = GUIDE_LINE_MIGRATION.find(([from]) => lines[i].trimEnd() === from);
+    if (!hit) continue;
+    lines[i] = hit[1];
+    changed++;
+  }
+  return changed;
+}
+
 export function setFocus(proj, text, opts = {}) {
   const trimmed = oneline(text);
   if (!trimmed) throw userError('焦点不能为空：kom focus "一句话" / kom log "摘要" --focus "一句话"');
@@ -71,6 +93,8 @@ export function setFocus(proj, text, opts = {}) {
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const fenced = fenceStates(lines);
+  // 旧口径引导行趁这次写入顺手迁走；批次内部流转（quiet）只动焦点，不碰别的行
+  const guidesMigrated = opts.quiet ? 0 : migrateGuideLines(lines, fenced);
   const headIdx = lines.findIndex(l => /^##\s*当前焦点/.test(l));
   if (headIdx === -1) {
     warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
@@ -180,6 +204,7 @@ export function setFocus(proj, text, opts = {}) {
     try { rot = rotateLoopsOnWrite(proj); } catch (e) { rotErr = e; }
   }
   if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
+  if (guidesMigrated) info(`接力棒引导行已更新为现行默认（${guidesMigrated} 行）：换焦点时旧焦点进当日 log「换防」，没做完加 --keep-old`);
   if (rotErr) warn(`写入时转存失败：${rotErr?.message || rotErr}（主写入已落盘、未回滚；下次写入或 kom tidy 会重试）`);
   else if (rot && rot.moved) ok(`写入时转存：转出 ${rot.moved} 条（完成态 ${rot.doneCount} · 焦点快照 ${rot.snapshotCount}${rot.stubbed ? `，其中 ${rot.stubbed} 条留「待跟进」桩` : ''}）→ ${rot.dest}`);
   if (sus && sus.strong) {
@@ -208,12 +233,13 @@ export function cmdFocus(text, args) {
   const proj = requireProject();
   lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
   // 空指纹（--if-ver=）视为未提供：走写侧入口（非本机 lastver 先过 host 闸，F-03）
-  assertVersionForWrite(proj, args?.options?.['if-ver'], { canForce: args?.canForce, target: 'open-loops.md' });
+  assertVersionForWrite(proj, args?.options?.['if-ver'], { canForce: args?.canForce, target: LOOPS_SLICE });
   if (!setFocus(proj, text, { keepOld: !!args?.flags?.['keep-old'], oldDone: !!args?.flags?.done })) {
     throw envError('焦点未写入：open-loops.md 缺失或缺少「## 当前焦点」分区；先恢复接力棒（或重跑 kom init）再试');
   }
   touchActivity(proj);
-  noteVer(proj, 'write', 'focus');
+  // 换防 / 完成条目会追加当日日志：两处都算本次改写
+  noteVer(proj, 'write', 'focus', { wrote: [LOOPS_SLICE, logSliceTarget()] });
 }
 
 // ---------- memver（轻量指纹）----------
@@ -302,10 +328,12 @@ export function cmdLog(text, args) {
     const notReady = setFocusReady(proj);
     if (notReady) throw envError(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
   }
-  // 带 --focus 时本轮会改写接力棒，缺省对账只看它；不带 --focus 只写日志，仍走整层
+  // 缺省对账只看本次真正改写的文件：带 --focus 是接力棒；不带时只往当日日志追加一段，
+  // 不碰接力棒——整层对账对它没有保护作用，只剩「逼你重读」的副作用（直接编辑决策文件后收尾被拒）。
+  const hasFocus = args.options.focus !== undefined;
   assertVersionForWrite(proj, args.options['if-ver'], {
     canForce: args.canForce,
-    target: args.options.focus !== undefined ? 'open-loops.md' : undefined,
+    target: hasFocus ? LOOPS_SLICE : logSliceTarget(),
   });
   const heading = args.flags.note ? '## 结论 / 踩坑'
     : args.flags.open ? '## 未竟（同步到 open-loops）'
@@ -361,5 +389,5 @@ export function cmdLog(text, args) {
     info('今日日志还没有「结论 / 踩坑」条目——试过什么、哪里死了、为什么改道，写进去才传得下去：kom log "<结论>" --note');
   }
   touchActivity(proj);
-  noteVer(proj, 'write', 'log');
+  noteVer(proj, 'write', 'log', { wrote: hasFocus ? [LOOPS_SLICE, logSliceTarget()] : [logSliceTarget()] });
 }

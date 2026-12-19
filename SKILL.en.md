@@ -18,7 +18,7 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 ## First-load check (once)
 
 - If the global layer (`~/.keep-one-memory/profile.md`) is missing, or the host instruction file has no keep-one-memory pointer block: run `node scripts/kom.mjs setup` in this skill directory (bootstraps to `~/.agents/skills/keep-one-memory`, then `install --link --hook`, idempotent).
-- Hooks / pointers inject memory automatically afterwards; diagnose with `kom doctor`.
+- Hooks / pointers inject memory afterwards; diagnose with `kom doctor`.
 
 ## When to use
 
@@ -49,13 +49,13 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 - Run `node <skill-dir>/scripts/kom.mjs recall`, read the must-read set, then brief in three sentences: what the project is / last progress and next step / loaded preferences.
 - `recall` prints git scene, MEMVER, `INJECT` bytes; baton over `budget.batonDigestKB` summarizes (focus + first `budget.nextInjectItems` next steps + scene); latest log over `budget.logInjectKB` gives `budget.logTailLines` lines; folds observation/teaching lines by default, `--verbose` expands.
 - **Offer proactively**: when `doctor` reports no read-side record or on first use in a project, ask once about installing the SessionStart hook (`kom hook install`, edits editor `settings.json` and needs restart; do not ask again after a decline).
-- **Write-before check**: `focus` / `log --focus` compare only the baton slice this write touches; other writes and explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.
+- **Write-before check**: `focus` / `log` compare only what they rewrite (baton / today's log); other writes and explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.
 - **Two-tier tidy**: `focus` / `log --focus` rotate expired snapshots and done lines in the same write; other axes run only on explicit `kom tidy` (move, never delete; archives stay out of startup injection).
 
 ### 2. Capture (CAPTURE)
 
 - Preferences / knowledge: note them, flush at natural pauses; global layer uses `kom pref` (pending queue; approve interactively, or with user quote `kom pref --approve <id> --confirm "<quote>"`; capture-rules).
-- Progress: **write before moving on**; use `kom focus "…"` or `kom log "…" --focus "…"`; focus carries a watermark: last done unit → next step → evidence pointer.
+- Progress: **write before moving on**; use `kom focus "…"` (`--keep-old` if unfinished) or `kom log "…" --focus "…"`; focus carries a watermark: last done unit → next step → evidence pointer.
 - Wrap-up fallback: hooks run `kom capture`; without hooks run it manually.
 
 ### 3. Flush (FLUSH)
@@ -104,7 +104,7 @@ For **already-decided** work (schedule cards, fix list, release steps) use `kom 
 
 ## Scripts
 
-All commands and options: [command-reference](references/command-reference.md). Only five high-frequency commands stay here:
+All commands: [command-reference](references/command-reference.md). Five high-frequency commands stay here:
 
 ```bash
 node <skill-dir>/scripts/kom.mjs recall

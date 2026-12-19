@@ -211,8 +211,10 @@ export function pointerBlockLines(entry, cliDir = SKILL_DIR) {
     // 检索引导必须进常驻块：只写在 recall 输出里，没装钩子/没跑 recall 的会话看不到这个能力。
     `- 查具体条目（历史决策 / 术语 / 日志细节）先跑 \`node ${quotedCli} search <关键词…>\`：条目级检索、带 id，比盲读文件快；不确定记忆里有没有时也用。`,
     // 指针块必须把「读」和「写」写成一对：只告诉 agent 开场读，记忆会只读不写、水位永远停在旧位置。
-    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`，知识类用 \`--note\`。`,
-    `- 跨项目偏好：识别到后先 \`node ${quotedCli} pref "<结论>"\` 入待审队列，向用户复述条目并请求确认，取得原话后代批：\`node ${quotedCli} pref --approve <编号> --confirm "<用户确认原话>"\`。`,
+    // 换防新默认也要在这里露一面：入口瘦身时这句话被删过一次，结果代理不知道旧焦点会离开接力棒。
+    `- 收尾要写（任务完成 / 会话将结束 / 用户说“先到这”）：\`node ${quotedCli} log "<摘要>" --focus "<下一步>"\` 把结论与进度落盘；纯换焦点用 \`node ${quotedCli} focus "<焦点>"\`（旧焦点没做完加 \`--keep-old\` 留在「下一步」），知识类用 \`--note\`。`,
+    // 代批是替用户按「同意」：什么算同意、代批了什么，都必须回到用户眼前。
+    `- 跨项目偏好：识别到后先 \`node ${quotedCli} pref "<结论>"\` 入待审队列，向用户逐条复述并请求确认；用户明确表示同意后才代批：\`node ${quotedCli} pref --approve <编号> --confirm "<用户确认原话>"\`（没问过或只回“嗯”不算同意）。recall / status 输出里的「待审全局偏好」「对话确认代批」两行必须原样转给用户；用户不认可的，请其本人在终端运行 \`node ${quotedCli} pref --revoke <编号>\`。`,
   ];
 }
 

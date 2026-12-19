@@ -234,8 +234,16 @@ export const CHANNEL_READ_CMDS = ['recall', 'boot'];
 // 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障。
 // 带上主机名：云盘回灌后，非本机落盘的 lastver 在缺省对账里直接拒写（F-03）
 export const BOOTS_CAP = 8;
-// lastver 落盘的改写范围分片：当前只有接力棒需要按范围对账（focus / log --focus）。
-const LASTVER_SLICE_TARGETS = ['open-loops.md'];
+// lastver 落盘的改写范围分片：接力棒（focus / log --focus）与当日日志（不带 --focus 的 log 只追加它）。
+// 当日日志按「今天」取：跨午夜后读侧记录里没有新一天的分片，那一条写入自动回退整层对账。
+export const LOOPS_SLICE = 'open-loops.md';
+export const logSliceTarget = () => `log/${todayStr()}.md`;
+const sliceTargets = () => [LOOPS_SLICE, logSliceTarget()];
+// 「读的时候这个文件还不存在」的记号：当天第一条日志写入前文件尚未创建，
+// 不记下来就分不清「读后不存在、现在也不存在」和「读后被别人建出来了」。
+const SLICE_ABSENT = 'absent';
+const isSliceAbsent = (v) => v === SLICE_ABSENT;
+
 export function noteVer(proj, kind, cmd, extra = {}) {
   try {
     const mv = memVersion(proj);
@@ -243,9 +251,15 @@ export function noteVer(proj, kind, cmd, extra = {}) {
     const ts = Date.now();
     withBestEffortLock(proj.memDir, 'lastver', () => {
       const prev = readLastVerInfo(proj);
+      // 写命令只续写自己改过的分片：没碰的文件沿用读时的记录。否则一次按范围的放行会把别处的改动
+      // 「喂平」——他机同步改了接力棒 → 本机 log --note 放行 → 紧接着的 log --focus 也放行，对方的焦点被静默盖掉。
+      // extra.wrote 没给（批次 / 发布 / 瘦身 / 参数写入走的是整层对账）时照旧全量取当前值。
+      const wrote = kind === 'write' && Array.isArray(extra.wrote) ? new Set(extra.wrote) : null;
       const slices = {};
-      for (const f of LASTVER_SLICE_TARGETS) {
-        if (mv.slices && typeof mv.slices[f] === 'string') slices[f] = mv.slices[f];
+      for (const f of sliceTargets()) {
+        const cur = typeof mv.slices?.[f] === 'string' ? mv.slices[f] : SLICE_ABSENT;
+        const kept = wrote && !wrote.has(f) && typeof prev?.slices?.[f] === 'string' ? prev.slices[f] : null;
+        slices[f] = kept ?? cur;
       }
       const rec = { ver: mv.ver, slices, ts, pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() };
       // 读侧时间单独记：写命令会覆盖整份 lastver（单槽），读侧活跃度不能跟着被刷掉。
@@ -490,9 +504,13 @@ export function assertVersion(proj, expected, { canForce = true } = {}) {
     throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——记忆层在你读取后被改过`
       + `（并行会话、另一台机器同步落地、或对记忆文件的直接编辑）：`
       + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
-      + forceHint);
+      + `${SELF_EDIT_HINT}${forceHint}`);
   }
 }
+
+// 拒写文案共用的出路：收尾清单允许直接编辑记忆文件，那种「读后被改过」只需要认下现状，不必重读。
+// 限定「没有别的会话在写」，免得被当成跳过重读的捷径。
+const SELF_EDIT_HINT = '若是自己刚直接编辑过记忆文件（没有别的会话在写）：跑 kom memver 认下现状即可（一行输出，不必重读）；';
 
 // 按改写范围对账（UG-05）：只看本次要改写的目标文件分片，读后被改过才拒写。
 // 读侧记录没有分片（旧档）或不覆盖目标文件时回退整层对账，升级无感。
@@ -506,11 +524,13 @@ function assertVersionForTarget(proj, info, target, opts = {}) {
     throw envError(`无法校验 MEMVER：目标文件读取失败（${target}）——`
       + `先修复权限/占用后 kom recall 重读，再执行写入`);
   }
-  if (typeof cur.slices[target] !== 'string') {
+  const curSlice = typeof cur.slices[target] === 'string' ? cur.slices[target] : SLICE_ABSENT;
+  // 读时不在、现在也不在：当天第一条日志（文件由本次写入创建），没有可冲突的东西
+  if (recorded[target] === curSlice) return;
+  if (curSlice === SLICE_ABSENT && !isSliceAbsent(recorded[target])) {
     throw envError(`无法校验 MEMVER：目标文件不存在（${target}）——`
       + `先恢复该文件或 kom recall 重读，再执行写入`);
   }
-  if (cur.slices[target] === recorded[target]) return;
   const forceHint = changeForceHint(cur, opts.canForce);
   const sw = branchSwitchOf(proj);
   if (sw) {
@@ -521,7 +541,7 @@ function assertVersionForTarget(proj, info, target, opts = {}) {
   throw invariantError(`改写目标 \`${target}\` 已在你读取后被改过（MEMVER 已从 ${info.ver} 变为 ${cur.ver}）——`
     + `并行会话、另一台机器同步落地、或对目标文件的直接编辑：`
     + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
-    + forceHint);
+    + `${SELF_EDIT_HINT}${forceHint}`);
 }
 
 // 写侧统一入口：显式 --if-ver 走纯指纹比对（显式意图优先，不做 host 判断）；

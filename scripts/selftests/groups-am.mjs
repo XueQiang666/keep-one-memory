@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { MEM, assert, assertIncludes, group, kom, read, sandbox, snapShared, write } from '../selftest-harness.mjs';
+import { MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, snapShared, write } from '../selftest-harness.mjs';
 
 // 制造「last-read 指纹已过期」：先 recall 落盘基线，再直接改记忆文件（模拟外部改动）。
 function staleBaton() {
@@ -14,6 +14,18 @@ function staleBaton() {
   kom(['init'], s);
   kom(['recall'], s);
   const file = path.join(MEM(s), 'open-loops.md');
+  write(file, `${read(file)}\n<!-- 外部改动：使 last-read 指纹过期 -->\n`);
+  return s;
+}
+
+// 普通 log 只对账当日日志分片（卡 24）：过期要落在那一片上才会被拒。
+function staleTodayLog() {
+  const s = sandbox();
+  kom(['init', '--global'], s);
+  kom(['init'], s);
+  kom(['log', '前置：让当日日志存在'], s);
+  kom(['recall'], s);
+  const file = path.join(MEM(s), 'log', `${TODAY}.md`);
   write(file, `${read(file)}\n<!-- 外部改动：使 last-read 指纹过期 -->\n`);
   return s;
 }
@@ -32,11 +44,19 @@ function G200() {
   }
 
   {
-    const s = staleBaton();
+    const s = staleTodayLog();
     const r = kom(['log', '测试写入'], s);
     const text = `${r.out}${r.err}`;
     assert('200 log 在不一致时拒写', r.code !== 0, text);
     assertIncludes('200 log 的提示给出 --if-ver 强写路径', text, '--if-ver');
+  }
+
+  {
+    const s = staleBaton();
+    const r = kom(['log', '测试写入', '--focus', '测试焦点'], s);
+    const text = `${r.out}${r.err}`;
+    assert('200 log --focus 在接力棒不一致时拒写', r.code !== 0, text);
+    assertIncludes('200 log --focus 的提示给出 --if-ver 强写路径', text, '--if-ver');
   }
 }
 
