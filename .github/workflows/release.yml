@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Publish GitHub Release from CHANGELOG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          node -e '
+            const fs = require("fs");
+            const md = fs.readFileSync("CHANGELOG.md", "utf8");
+            const marker = "## " + process.argv[1] + " — ";
+            const lines = md.split(/\r?\n/);
+            const start = lines.findIndex((l) => l.startsWith(marker));
+            if (start < 0) { console.error("CHANGELOG 缺版本段 " + process.argv[1]); process.exit(1); }
+            let end = lines.length;
+            for (let i = start + 1; i < lines.length; i++) {
+              if (lines[i].startsWith("## ")) { end = i; break; }
+            }
+            const body = lines.slice(start + 1, end).join("\n").trim();
+            if (!body) { console.error("CHANGELOG 版本段为空"); process.exit(1); }
+            fs.writeFileSync("release-notes.md", body + "\n");
+          ' "$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "keep-one-memory $version" --notes-file release-notes.md --latest
+          else
+            gh release create "$tag" --title "keep-one-memory $version" --notes-file release-notes.md --latest
+          fi
+          rm -f release-notes.md

@@ -6,7 +6,12 @@
 
 ## [未发布]
 
-（暂无）
+### 新增
+
+- **发版机器流程（release-prep + 自动 GitHub Release）**：把发版时最容易漏的两步从「靠自觉」改成机器执行。
+  - `scripts/release-prep.mjs <version>`（`--dry-run` 预演 / `--note` / `--skip-quality`）：一次完成三处版本号（`package.json` / `SKILL.md` / `SKILL.en.md`）、`CHANGELOG` 的 `[未发布]` 并入新版本段并留新的空 `[未发布]`、`README.md` / `README.en.md` 里钉死的安装 tag 同步到 `vX.Y.Z`、质量闸记分（`quality-record --force`）；校验不通过（低版本、空 `[未发布]`、三处版本不一致）不写盘。开发仓下不进安装包（`DEV_ONLY_PREFIXES` 与组 195 同步）。
+  - 导出时 `export-release.mjs` 的 README 变换再兜一层 tag 同步；新增发布仓工作流 `docs/release/release.yml`（导出到 `.github/workflows/release.yml`）：push `v*` tag 时读 `CHANGELOG.md` 对应版本段作 notes，创建或更新 GitHub Release 并设为 Latest，不再需要手动补 Releases 页。
+  - 新增组 246 覆盖 release-prep 预演 / 实跑 / 拒收、`release.yml` 关键指令与导出接线；发版流程文档 `docs/release/README.md` 同步（128 文件）。
 
 ## 0.1.2 — 2026-12-19
 
