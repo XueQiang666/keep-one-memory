@@ -29,6 +29,9 @@
 
 ### 修复
 
+- **文档摘要阈值不再写死并加守卫（UG-06）**：技能入口（中英）、回忆协议、命令参考与读侧注释里的摘要阈值改为引用配置项（`budget.batonDigestKB` / `budget.nextInjectItems` / `budget.logInjectKB` / `budget.logTailLines`），修正命令参考里「默认 6KB」的陈旧表述；配置默认值仍是单点。
+  - 新增组 229（`scripts/selftests/groups-bb.mjs`）守卫：扫描 `SKILL.md` / `SKILL.en.md` / `README*` 与 `references/*.md`，点名配置键的「默认 N」标注与常见硬编码阈值表述都必须等于 `config.defaults.json` 的默认值；实测向 `SKILL.md` 注入「接力棒 >9KB」即红（4 条失败），改回即绿（34/0）；命令帮助仍从配置插值。
+  - 验证：`npm run check` 162/162；定向组 229 共 34/0；全量 `npm test` 4629/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **写前对账按改写范围（UG-05）**：`kom focus` 与 `kom log --focus` 的缺省写前对账只比对本次要改写的接力棒 `open-loops.md` 分片，读取后直接编辑决策或日志不再误拒收尾；接力棒本身被改过仍拒写并给 recall 重读路径。批次 / 发布 / 瘦身 / 参数写入与不带 `--focus` 的 `log` 仍整层对账；显式 `--if-ver` 语义与文案不变；非本机 lastver 仍先拒写；无分片旧读侧记录回退整层；仅行尾 / BOM 变化不误报。
   - `memVersion` 遍历时顺带产出单文件内容哈希分片（与整层同尺 `normalizeForHash` + md5，不引入第二套哈希），`noteVer` 随 lastver 落盘、`readLastVerInfo` 解析；`assertVersionForWrite` 按 `opts.files` 分流，目标文件不可读直接拒写；`loops.mjs` 仅 `focus` 与 `log --focus` 传目标。
   - 同步 `references/recall-protocol.md`、`references/command-reference.md`、`references/memory-architecture.md`、`SKILL.md` / `SKILL.en.md`、`README.md` / `README.en.md` 口径；按仓库版本规则记入 `[未发布]`，不升版本。新增组 228（`scripts/selftests/groups-ba.mjs`）。

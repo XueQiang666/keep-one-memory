@@ -80,9 +80,10 @@ metadata:
 - **只读模式**：`KOM_READ_ONLY=1` 关闭 last-read 写入与 `batch list` 自动认领；`tidy` 降级为
   `--dry-run`，`forget --dry-run` 可预览退册，其他写命令直接拒收。
 - **开场成本**：`boot` / `recall` / `status` 按最终渲染载荷输出 `INJECT` 字节数与分解；超预算先压
-  补充摘要与提醒，焦点、当前日志有效尾部与围栏不截断。接力棒 >6KB 时**摘要注入**（焦点 + 下一步
-  前 12 条 + 现场，全文按需读）；近 1 日志 >8KB 只读文末 80 行；姊妹 worktree 以 `SIBLING` 行给出
-  分支 / 焦点 / MEMVER。阈值与完整规则见 [references/recall-protocol.md](references/recall-protocol.md)。
+  补充摘要与提醒，焦点、当前日志有效尾部与围栏不截断。接力棒超 `budget.batonDigestKB` 时**摘要注入**
+  （焦点 + 下一步前 `budget.nextInjectItems` 条 + 现场，全文按需读）；近 1 日志超 `budget.logInjectKB`
+  只读文末最近 `budget.logTailLines` 行；姊妹 worktree 以 `SIBLING` 行给出分支 / 焦点 / MEMVER。
+  阈值与完整规则见 [references/recall-protocol.md](references/recall-protocol.md)。
 - **瘦身分两档**：`kom focus` / `kom log --focus` 成功写入接力棒后，在同一次写锁内顺手转存超
   `tidy.days` 的换防快照与完成态勾行（活环留桩，回显一行，零转存不输出）；其余轴（意图到期、硬预算、
   决策轮转、日志裁剪/合并）仍只由显式 `kom tidy` 执行（只搬不删，归档不进开场加载）；`recall` / `boot`

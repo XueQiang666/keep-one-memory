@@ -95,11 +95,11 @@ export function sceneDeclaration(proj) {
 }
 
 
-// 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。>6KB 时 recall 只输出
-// 焦点 / 下一步前 N 条 / 现场，全文按需读——摘要省的是每会话全量注入的固定成本，
-// 不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
+// 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。超过 budget.batonDigestKB 时
+// recall 只输出焦点 / 下一步前 budget.nextInjectItems 条 / 现场，全文按需读——摘要省的是每会话
+// 全量注入的固定成本，不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
 // 阈值与条数单点：config.defaults.json · budget.batonDigestKB / budget.nextInjectItems
-// （条数曾硬编码 12 与 config 双源，调参不生效——F-14 接回参数单点）
+// （条数曾硬编码与 config 双源，调参不生效——F-14 接回参数单点）
 export const BATON_DIGEST_CLIP = 120;
 
 // 摘要截断（RC-03 C）：切在语义边界，并标注丢掉多少字。
@@ -120,7 +120,7 @@ export function clipLine(s, n) {
   return `${t.slice(0, cut)}…（+${t.length - cut} 字）`;
 }
 
-// 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 12 条、现场；其余计数与路径提示。
+// 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 budget.nextInjectItems 条、现场；其余计数与路径提示。
 // 返回 null = 棒不存在/未超阈值（调用方沿用原 PROJECT 路径行）。
 export function batonDigest(proj) {
   const file = path.join(proj.memDir, 'open-loops.md');
