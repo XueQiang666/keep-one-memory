@@ -82,13 +82,11 @@ function G236() {
     assertIncludes('236 verbose 展开检索教学行', verb.out, '# 按需：kom search <关键词>');
     assertIncludes('236 verbose 展开收尾教学行', verb.out, '# 收尾要写：');
 
-    // 折叠行数 = verbose 里观测/教学类行数
+    // 折叠行数 = verbose 里观测/教学类行数（跨工作区在场是行动层，默认可见，不在其列）
     const obsLines = verb.out.split(/\r?\n/).filter(l => (
       /^(?:# LESSON |RELATED )/.test(l)
       || l.startsWith('# 按需')
       || l.startsWith('# 收尾要写')
-      || l.startsWith('# 跨工作区在场')
-      || l.startsWith('# 另一个工作区')
       || l.startsWith('# 关联层声明越界')
       || l.includes('kom reflect')
       || l.includes('上次反思')

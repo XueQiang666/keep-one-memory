@@ -417,7 +417,7 @@ function G32() {
     assert('recall 不转存接力棒', loops() === before);
     assert('recall 不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
     const r = kom(['tidy'], s);
-    assertIncludes('显式 tidy 回显（7 行含 2 条缩进子行）', r.out, '接力棒瘦身：转出 7 条');
+    assertIncludes('显式 tidy 回显按条计（7 行含 2 条缩进子行 = 5 条）', r.out, '接力棒瘦身：转出 5 条（完成态 2 · 焦点快照 2 · 现场 1）');
     assertIncludes('回显含留桩提示', r.out, '待跟进」桩');
     // 转出
     assert('过期快照转出', !loops().includes('很久以前的快照'));
@@ -444,7 +444,7 @@ function G32() {
     assertIncludes('归档含现场条目', arc, '旧现场应转存');
     assertIncludes('归档保留桩条目全文', arc, '截图四张');
     assertIncludes('归档头标注只搬不删', arc, '原文永不删');
-    assertIncludes('归档记本次转出分类', arc, 'tidy（转出 7 条');
+    assertIncludes('归档记本次转出分类（条数与括号里对得上）', arc, 'tidy（转出 5 条：完成态 2 · 焦点快照 2 · 现场 1）');
     // 最后更新机械维护
     assert('最后更新随瘦身刷新', loops().includes(`最后更新：${TODAY}`) && !loops().includes('2026-01-01'));
     // 幂等：再 tidy 无可转存、归档不重复追加
@@ -459,7 +459,7 @@ function G32() {
     const before = read(loopsPath);
     const r = kom(['tidy', '--dry-run'], s);
     assert('tidy --dry-run 退出码 0', r.code === 0, r.err);
-    assertIncludes('预演回显转出数', r.out, '转出 7 条');
+    assertIncludes('预演回显转出数（按条计）', r.out, '转出 5 条');
     assert('预演不改棒', read(loopsPath) === before);
     assert('预演不建归档', read(path.join(MEM(s), 'open-loops-archive.md')) === null);
   }
@@ -468,7 +468,7 @@ function G32() {
     const s = tidySandbox(TIDY_BATON);
     const r = kom(['tidy', '--days', '0'], s);
     assert('--days 0 全量转存退出码 0', r.code === 0, r.err);
-    assertIncludes('--days 0 连最新现场也转出（含 2 条缩进子行）', r.out, '转出 10 条');
+    assertIncludes('--days 0 连最新现场也转出（按条计 8 条，子行不另计）', r.out, '转出 8 条（完成态 2 · 焦点快照 4 · 现场 2）');
     assert('昨天快照已转出', !(read(path.join(MEM(s), 'open-loops.md')) || '').includes('昨天的快照仍新鲜'));
   }
 

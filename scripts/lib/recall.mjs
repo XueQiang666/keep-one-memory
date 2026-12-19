@@ -389,7 +389,7 @@ function renderRecall(opts) {
       shown.push({ f: `log/${path.basename(l)}`, b: sz });
       const logCap = logInjectCapBytes(proj);
       if (sz > logCap) {
-        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(logCap / 1024) | 0}KB——开场只读文末最近 ${cfgInt(proj, 'budget.logTailLines')} 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);
+        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(logCap / 1024) | 0}KB——开场只读文末最近 ${cfgInt(proj, 'budget.logTailLines')} 行，全文按需再读（kom tidy 会把「换防」「完成」的早期条目转存 log/archive/）`);
       }
     }
     // 近 7 天摘要：只注入最近 1 篇是稳态，但隔几天回来会漏掉中间结论——补 7 天窗口内
@@ -530,10 +530,11 @@ function renderRecall(opts) {
         for (const w of sibs) console.log(`SIBLING ${memoryData(`${w.dir} branch=${w.branch} · ${w.text}`)}`);
         console.log('# 以上是那边记忆轨的现状（只读）：焦点/MEMVER 不同 = 两边分开推进；合并前按 sync-guide「分支并发」收口');
       }
+      // 跨工作区在场是行动层（动手前先确认分工），与下面的并行提示同口径：默认必须可见，不进折叠
       for (const e of crossWorktreeActivity(proj)) {
         const mins = Math.max(1, Math.round((Date.now() - e.ts) / 60000));
-        foldLog(`# 跨工作区在场：${memoryData(`${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`)}`);
-        foldLog('# 另一个工作区的会话与这条记忆轨互不可见：动手前先与用户确认分工，勿抢焦点、勿重做同一段工作');
+        console.log(`# 跨工作区在场：${memoryData(`${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`)}`);
+        console.log('# 另一个工作区的会话与这条记忆轨互不可见：动手前先与用户确认分工，勿抢焦点、勿重做同一段工作');
       }
     }
     if (par) {
@@ -684,9 +685,10 @@ function statusSummary(capturedText, proj) {
   if (proj) {
     const st = loopsStats(proj);
     if (st) {
-      out.push(`  接力棒 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（下一步：真待办 ${st.nextReal} / 历史快照 ${st.nextSnapshots}）`);
+      // 「下一步」已在行首点过名，括号里不再重复一遍标签
+      out.push(`  接力棒 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（真待办 ${st.nextReal} / 历史快照 ${st.nextSnapshots}）`);
     } else {
-      out.push('  接力棒：缺失 · 下一步：真待办 0 / 历史快照 0');
+      out.push('  接力棒：缺失（真待办 0 / 历史快照 0）');
     }
     const recent = infoLine(/^最近日志：/);
     out.push(`  ${recent ? strip(recent) : '最近日志：无'}`);

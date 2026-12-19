@@ -53,7 +53,7 @@ function convergeHeaderNarrative(out, proj, dry = false) {
 }
 
 // 日志双阈值（按体积，不只看天数）：
-// ① 单日日志超 16KB → 「完成」分区最早条目转存 log/archive/（结论/未竟不动）；
+// ① 单日日志超 16KB → 先「换防」、再「完成」分区最早条目转存 log/archive/（结论/未竟不动）；
 // ② 日报总量超 512KB 或单日超过 90 天才按月合并。字节触发只选 30 天以上的日报，
 //    最近一个月的日报永不合并——合并是目录卫生，不能吃掉开场要读的近期轨迹。
 export const LOG_DAILY_KEEP_MIN = 3;
@@ -76,7 +76,7 @@ export function tidyLoops(proj, opts = {}) {
   const eol = eolOf(md);
   const fenced = fenceStates(lines); // 围栏内的 ## / 勾行是代码原文：既不是分区边界，也不是可转存条目
   const plan = planLoopsRotation(proj, lines, fenced, { days });
-  const { out, rotated, expiredLines, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive } = plan;
+  const { out, rotated, expiredLines, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, entryCount } = plan;
 
   // 头部叙事收敛独立于「有没有条目要搬」：它是每会话注入的成本问题，不该等别的东西过期。
   // 先收叙事再刷日期——先刷会把「超 200 字符」的正文留下，下一轮还要再判一次。
@@ -85,7 +85,7 @@ export function tidyLoops(proj, opts = {}) {
     return { moved: 0, doneCount: 0, snapshotCount: 0, sceneCount: 0, stubbed: 0, degraded: 0, intentCount: 0, intentLive, headerMoved: false };
   }
   if (opts.dryRun) {
-    return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
+    return { moved: entryCount, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
   }
 
   // 过期意图写回文件：分区已存在则插到其末尾（下一个顶格分区标题之前），
@@ -117,7 +117,8 @@ export function tidyLoops(proj, opts = {}) {
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
   commitLoopsRotation(proj, file, out, rotated, { doneCount, snapshotCount, sceneCount },
     { eol, pendingPath, writer: 'tidy', label: 'tidy' });
-  return { moved: rotated.length, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
+  // moved 按条计（与回显括号里的完成态 / 快照 / 现场同尺），缩进子行不单独计数
+  return { moved: entryCount, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive, headerMoved };
 }
 
 // 决策轮转：标题带 [已废弃] 的决策条目（ADR-lite 四段式整节）机械搬入 decisions-archive.md。
@@ -191,10 +192,18 @@ const logTotalBytes = (proj) => cfgInt(proj, 'budget.logTotalKB') * 1024;
 const logMergeDays = (proj) => cfgInt(proj, 'budget.logMergeDays');
 const logMergeMinAgeDays = (proj) => cfgInt(proj, 'budget.logMergeMinAgeDays');
 
-// 单日日志超预算：只搬「完成」分区最早的条目（结论/未竟/现场不动）。
+// 单日日志超预算：先搬「换防」、再搬「完成」分区最早的条目（结论/未竟不动）。
+// 「换防」是换焦点时机械写下的被取代旧焦点，没人写过摘要、价值最低——先收它；收到保底条数后
+// 文件仍超限，再按原口径收「完成」。只认「完成」时，一天换 150 次焦点（换防 22.8KB）的日志
+// 收不动：完成分区搬空了文件还是超限，换防区却一条没少。
 // 日志按时间追加，最早条目在最上面；保留最近的（结论多在文末分区，近期流水才有现场价值）。
-// 一直搬到文件 ≤ logDailyCapBytes(proj) 或只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
-// 连续几次 tidy 不会把完成分区搬空。返回 null = 未超限/无条目可搬。
+// 一直搬到文件 ≤ logDailyCapBytes(proj) 或两个分区都只剩 LOG_DAILY_KEEP_MIN 条——后者防抖，
+// 连续几次 tidy 不会把分区搬空。返回 null = 未超限/无条目可搬；
+// moved 是合计条数，handover / done 是两分区各自的条数。
+const LOG_TRIM_SECTIONS = [
+  { re: /^##\s*换防/, key: 'handover', label: '换防' },
+  { re: /^##\s*完成/, key: 'done', label: '完成' },
+];
 function trimDailyLog(dir, name, opts, capBytes) {
   const file = path.join(dir, name);
   const pendingPath = path.join(path.dirname(dir), 'local', 'tidy-pending.json');
@@ -205,43 +214,52 @@ function trimDailyLog(dir, name, opts, capBytes) {
   let lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const moved = [];
+  const counts = { handover: 0, done: 0 };
   for (let guard = 0; guard < 200; guard++) {
     if (Buffer.byteLength(lines.join(eol), 'utf8') <= capBytes) break;
     const fenced = fenceStates(lines); // 每轮重算：上一轮搬走条目后围栏归属可能整体上移
-    const sec = sectionBounds(lines, /^##\s*完成/, fenced);
-    if (!sec) break;
-    const blocks = itemBlocks(lines, sec.start, sec.end, fenced).filter(b => blockMovesWhole(b, fenced));
-    if (blocks.length <= LOG_DAILY_KEEP_MIN) break;
-    const first = blocks[0];
-    moved.push(first.text);
-    const drop = new Set(first.idx);
-    const after = first.idx[first.idx.length - 1] + 1; // 顺带吃掉条目后的空行，免得留下空洞
+    let pick = null;
+    for (const { re, key } of LOG_TRIM_SECTIONS) {
+      const sec = sectionBounds(lines, re, fenced);
+      if (!sec) continue;
+      const blocks = itemBlocks(lines, sec.start, sec.end, fenced).filter(b => blockMovesWhole(b, fenced));
+      if (blocks.length <= LOG_DAILY_KEEP_MIN) continue;
+      pick = { key, first: blocks[0] };
+      break;
+    }
+    if (!pick) break;
+    moved.push(pick.first.text);
+    counts[pick.key]++;
+    const drop = new Set(pick.first.idx);
+    const after = pick.first.idx[pick.first.idx.length - 1] + 1; // 顺带吃掉条目后的空行，免得留下空洞
     if (after < lines.length && !lines[after].trim()) drop.add(after);
     lines = lines.filter((_, i) => !drop.has(i));
   }
   if (!moved.length) return null;
   const date = name.slice(0, 10);
-  if (opts.dryRun) return { date, moved: moved.length };
+  const summary = { moved: moved.length, ...counts };
+  if (opts.dryRun) return { date, ...summary };
   // 先归档后改主日志：归档写失败时主日志未动，重跑无重复；
   // 与 relay/decisions 同一幂等标记：归档成功、主日志没写成（崩溃/rename 失败）时，
   // 重跑只清主日志，不再追加第二份。
   const arcDir = path.join(dir, LOG_ARCHIVE_DIR);
   const arcFile = path.join(arcDir, name);
-  const banner = `# ${date} 工作日志归档（完成分区早期条目，由 kom tidy 搬出）${eol}${eol}`
+  const banner = `# ${date} 工作日志归档（换防 / 完成分区早期条目，由 kom tidy 搬出）${eol}${eol}`
     + `> 只搬不删：search 仍可命中；这些条目按时间早于主日志保留的条目。${eol}${eol}`;
   const archiveBody = moved.join(eol + eol);
   const id = archiveTransferId(file, arcFile, archiveBody);
   const body = collapseBlankOutsideFences(lines.join(eol), eol);
   const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;
+  const detail = LOG_TRIM_SECTIONS.map(({ key, label }) => (counts[key] ? `「${label}」${counts[key]}` : '')).filter(Boolean).join(' · ');
   appendArchiveBlock({
     sourcePath: file, archivePath: arcFile, archiveBody, pendingPath, sourceAfter, banner,
-    header: `## ${nowTime()} kom tidy 转出（${moved.length} 条）`,
+    header: `## ${nowTime()} kom tidy 转出（${moved.length} 条：${detail}）`,
   });
   faultPoint('tidy-source');
   writeText(file, sourceAfter);
   faultPoint('tidy-after-source');
   clearArchivePending(pendingPath, id);
-  return { date, moved: moved.length };
+  return { date, ...summary };
 }
 
 // 月度合并标记记录来源日期；删除前另核对全文。相同内容重跑只补删，
@@ -258,7 +276,7 @@ export function monthlyHasDay(prev, raw) {
   return !!body && prev.includes(body);
 }
 
-// 日志双阈值：① 单日超 16KB → 完成分区旧条目转存 log/archive/；
+// 日志双阈值：① 单日超 16KB → 换防 / 完成分区最早条目转存 log/archive/；
 // ② 单日 >90 天或日报总量 >512KB → 按月合并（字节触发只选 30 天以上，近期日报永不合并）。
 // 逐行原文保留 = search 命中集不变（行号随位置漂移属预期）；recall/status 的 logSortKey
 // 本就识别 YYYY-MM 月度文件；.gitattributes union 合并同样盖 log/*.md
@@ -567,7 +585,11 @@ export function cmdTidy(args) {
     info('决策无 [已废弃] 条目待轮转');
   }
   for (const x of lg.trimmed || []) {
-    ok(`日志单日超限${dry ? '（预演）' : ''}：${x.date} 「完成」分区早期 ${x.moved} 条 → ${dry ? '（预演，未写盘）' : `log/${LOG_ARCHIVE_DIR}/${x.date}.md`}`);
+    // 只收了「完成」时沿用原措辞；收过「换防」就两区并报，条数各记各的
+    const parts = [];
+    if (x.handover) parts.push(`「换防」早期 ${x.handover} 条`);
+    if (x.done) parts.push(`${x.handover ? '「完成」' : '「完成」分区'}早期 ${x.done} 条`);
+    ok(`日志单日超限${dry ? '（预演）' : ''}：${x.date} ${parts.join(' · ')} → ${dry ? '（预演，未写盘）' : `log/${LOG_ARCHIVE_DIR}/${x.date}.md`}`);
   }
   if (lg.merged) ok(`日志月度合并${dry ? '预演' : ''}：${lg.merged} 个日报 → log/YYYY-MM.md（>${logMergeDays(proj)} 天或总量超 ${(logTotalBytes(proj) / 1024) | 0}KB；search 命中不变）`);
   if (tb.moved) ok(`棒硬预算${dry ? '（预演）' : ''}：超 ${(loopsHardBytes(proj) / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条${dry ? '' : ` → ${ARCHIVE_FILE}`}（只搬不删，归档可捞回）`);

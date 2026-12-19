@@ -1,5 +1,5 @@
 // groups-bd.mjs — 组 231：状态输出分层（UG-08）
-// 1) 缺省只输出 ≤10 行健康摘要，含「下一步：真待办 N / 历史快照 M」；
+// 1) 缺省只输出 ≤10 行健康摘要，含「真待办 N / 历史快照 M」；
 // 2) --metrics 保留全部原有仪表行，逐行口径不变；
 // 3) 退出码不变；doctor 输出不受影响。
 import path from 'node:path';
@@ -29,7 +29,8 @@ function G231() {
   const lines = st.out.replace(/\r?\n$/, '').split(/\r?\n/);
   assert('231 缺省 status 退出码 0', st.code === 0, `${st.code} ${st.out}${st.err}`);
   assert('231 缺省输出不超过十行', lines.length <= 10, `${lines.length} 行：\n${st.out}`);
-  assertIncludes('231 含真待办与历史快照拆分', st.out, '下一步：真待办 1 / 历史快照 1');
+  assertIncludes('231 含真待办与历史快照拆分', st.out, '「下一步」2 条（真待办 1 / 历史快照 1）');
+  assert('231 标签不重复（行首点过名，括号里不再写「下一步：」）', !st.out.includes('（下一步：'), st.out);
   assertIncludes('231 含接力棒体积', st.out, '接力棒 ');
   assertIncludes('231 含 MEMVER', st.out, 'MEMVER ');
   assertIncludes('231 含最近日志', st.out, '最近日志：');
@@ -53,7 +54,7 @@ function G231() {
     /复用信号（近 30 天）：展示 recall \d+ 次 \/ search \d+ 次（\d+ 条目） · 提及 \d+\/\d+ 条 log · 显式 \d+\/\d+ · 引擎 \d+ 次/.test(mt.out), mt.out);
   assert('231 --metrics 观测健康口径不变',
     /观测健康（近 7 天）：跳写 \d+ · 写失败 \d+ · 连续失败最大 \d+ · 当前坏行 \d+ · 不可读 \d+/.test(mt.out), mt.out);
-  assert('231 --metrics 不出现摘要专用行', !mt.out.includes('下一步：真待办') && !mt.out.includes('完整仪表：kom status --metrics'), mt.out);
+  assert('231 --metrics 不出现摘要专用行', !/真待办 \d+ \/ 历史快照 \d+/.test(mt.out) && !mt.out.includes('完整仪表：kom status --metrics'), mt.out);
 
   // ③ 退出码契约：无项目层时缺省与 --metrics 保持同一退出码
   const empty = sandbox({ git: false });

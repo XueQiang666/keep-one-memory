@@ -79,8 +79,11 @@ export function blockMovesWhole(b, fenced) {
 // 扫描接力棒行，产出转存计划（不写盘）。
 // opts.writeTime=true：只走快照轴（过期换防快照 + 待跟进桩）与完成态轴；
 // 意图到期、现场条目、桩降级一律不碰（仍归显式 tidy）。
+// opts.protect：本次写入刚留下的快照行（原样字符串）——不算过期，不转；tidy.days=0 时当天快照
+// 本会当场命中截止日，--keep-old 刚挪进「下一步」就会被同一次写入转走、两条回显互相矛盾。
 export function planLoopsRotation(proj, lines, fenced, opts = {}) {
   const writeTime = !!opts.writeTime;
+  const protect = Array.isArray(opts.protect) && opts.protect.length ? new Set(opts.protect) : null;
   const days = opts.days ?? tidyDays(proj);
   const cutoff = todayStr(new Date(Date.now() - days * DAY_MS)); // ISO 日期可直接字典序比较
   const stubCutoff = todayStr(new Date(Date.now() - tidyStubDays(proj) * DAY_MS));
@@ -113,6 +116,7 @@ export function planLoopsRotation(proj, lines, fenced, opts = {}) {
       else {
         const snapDate = itemSnapshotDate(t);
         if (snapDate && snapDate <= cutoff) {
+          if (protect && protect.has(line)) { out.push(line); continue; }
           rot = 'snapshot'; snapshotCount++;
           if (TIDY_PENDING_RE.test(t)) { stub = tidyStub(t, snapDate); stubbed++; }
         } else if (!writeTime) {
@@ -163,7 +167,12 @@ export function planLoopsRotation(proj, lines, fenced, opts = {}) {
     i = j - 1;
     if (stub) out.push(stub);
   }
-  return { out, rotated, expiredLines, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive };
+  // rotated 是行（含缩进子行），对外一律报「条」：完成态 / 快照 / 现场各数各的条目，加起来就是条数。
+  // 早先回显拿行数当条数，括号里又按条分类，带子行的转存会对不上账（「转出 7 条」实为 5 条）。
+  return {
+    out, rotated, expiredLines, doneCount, snapshotCount, sceneCount, stubbed, degraded, intentCount, intentLive,
+    entryCount: doneCount + snapshotCount + sceneCount,
+  };
 }
 
 // 落盘一次转存：先归档后改棒（归档写失败时棒未动，重跑无重复）；空 rotated 只写主文件。
@@ -176,12 +185,13 @@ export function commitLoopsRotation(proj, file, out, rotated, meta, opts = {}) {
     const archivePath = path.join(proj.memDir, ARCHIVE_FILE);
     const archiveBody = rotated.join(eol);
     id = archiveTransferId(file, archivePath, archiveBody);
+    const entries = meta.doneCount + meta.snapshotCount + (meta.sceneCount || 0);
     const detail = `完成态 ${meta.doneCount} · 焦点快照 ${meta.snapshotCount}`
       + (meta.sceneCount !== undefined ? ` · 现场 ${meta.sceneCount}` : '');
     appendArchiveBlock({
       sourcePath: file, archivePath, archiveBody, pendingPath, sourceAfter,
       banner: ARCHIVE_BANNER.split('\n').join(eol),
-      header: `## ${todayStr()} ${nowTime()} ${label}（转出 ${rotated.length} 条：${detail}）`,
+      header: `## ${todayStr()} ${nowTime()} ${label}（转出 ${entries} 条：${detail}）`,
     });
   }
   faultPoint('tidy-loops-source');
@@ -195,6 +205,7 @@ export function commitLoopsRotation(proj, file, out, rotated, meta, opts = {}) {
 
 // 写入时转存（UG-03）：focus / log --focus 成功写入接力棒后，在已持有的写锁内执行；
 // 只搬过期换防快照（活环留桩）与完成态勾行，不取锁、不做并行检查、不写回显。
+// opts.protect：本次写入刚留下的快照行，不转（见 planLoopsRotation）。
 export function rotateLoopsOnWrite(proj, opts = {}) {
   const file = path.join(proj.memDir, 'open-loops.md');
   const pendingPath = path.join(proj.memDir, 'local', 'tidy-pending.json');
@@ -204,9 +215,9 @@ export function rotateLoopsOnWrite(proj, opts = {}) {
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md);
   const fenced = fenceStates(lines);
-  const plan = planLoopsRotation(proj, lines, fenced, { writeTime: true });
+  const plan = planLoopsRotation(proj, lines, fenced, { writeTime: true, protect: opts.protect });
   const result = {
-    moved: plan.rotated.length,
+    moved: plan.entryCount,
     doneCount: plan.doneCount,
     snapshotCount: plan.snapshotCount,
     stubbed: plan.stubbed,

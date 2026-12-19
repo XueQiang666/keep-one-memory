@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+（暂无）
+
+## 0.1.2 — 2026-12-19
+
 ### 新增
 
 - **偏好审批加固：撤销、代批可见行、代批门槛（卡 21–23）**：对话内确认通道让代理能替用户按「同意」，补上记账、撤销、可见与门槛四件。
@@ -79,6 +83,23 @@
 
 ### 修复
 
+- **单日日志超限先收「换防」（卡 25）**：`kom tidy` 单日日志超过 `budget.logDailyCapKB` 时先搬「换防」分区最早条目，收到只剩 3 条（`LOG_DAILY_KEEP_MIN` 保底）后仍超限再按原口径搬「完成」；回显与归档块头两区并报、各记各的条数，归档头注明来源分区；两区都只剩保底条数时不搬不报、文件原样。只认「完成」时一天换 150 次焦点的日志收不动（完成分区搬空仍超限，换防区一条没少）。
+  - `scripts/lib/tidy.mjs` 的 `trimDailyLog` 改走 `LOG_TRIM_SECTIONS`（换防 → 完成）；`references/command-reference.md`、`scripts/lib/usage.mjs`、`config.defaults.json` 的 `budget.logDailyCapKB.why` 同步。
+- **接力棒转存计数按条不按行（卡 30）**：转存回显与归档块头的「转出 N 条」改按条计（完成态 + 焦点快照 + 现场），缩进子行不另计——带子行的转存不再出现「转出 7 条」而括号里分类只有 5 条的对不上账；写入时转存与显式 `tidy` 同一把尺。
+  - `scripts/lib/loops-rotate.mjs` 的 `planLoopsRotation` 增 `entryCount`，`commitLoopsRotation` 归档块头同源；`tidy.mjs` 与 `rotateLoopsOnWrite` 的 `moved` 改用 `entryCount`。
+- **`tidy.days=0` 不转走刚留下的快照（卡 26）**：`kom focus --keep-old` 刚挪进「下一步」的换防快照不再被同一次写入的转存当场转走（此前两条回显互相矛盾）；`tidy.days=0` 时另回显一行说明去向，下次换焦点或显式 `kom tidy` 再按 0 天口径转出。
+  - `planLoopsRotation` 增 `opts.protect`（本次写入刚留下的快照行）；`setFocus` 传 `justKept`；`references/command-reference.md`、`references/recall-protocol.md` 同步。
+- **围栏旧焦点换防不留 `- [ ]` 残标（卡 27）**：当前焦点是多行条目（含代码围栏）时，首行与单行路径同尺剥列表标记 / 勾选框 / 快照前缀与尾部日期，其余行以开栏行缩进（无围栏时取非空行最小缩进）为基准整体平移到两格挂在首行下，随父转存不被拆散；落盘与回显都不再出现 `- [ ]` 残标，回显只带首行并注明「另 N 行随附」；删除恒假的 `old.raw` 分支。
+  - `scripts/lib/loops.mjs` 新增 `indentSubLines` / `brief`；`references/command-reference.md` 的 `focus` 行同步。
+- **旧模板日志首次换防不再误报手工改动（卡 28）**：升级前模板的日志没有「换防」分区，首次换焦点补回该分区时按版本差异给提示（「日志是旧模板……升级后的正常现象」），不再说「标题可能被手工改动过」；其余骨架分区也缺时仍按手工改动提示。
+  - `scripts/lib/loops.mjs` 的 `appendLog` 在 `## 换防` 且其余 `LOG_HEADINGS` 全在位时改口。
+- **`status` 摘要标签去重（卡 29）**：`kom status` 摘要行「接力棒 XKB · 「下一步」N 条（真待办 a / 历史快照 b）」，括号里不再重复「下一步：」；接力棒缺失行同形为「接力棒：缺失（真待办 0 / 历史快照 0）」。更新组 231 的旧断言并加不重复断言。
+  - `scripts/lib/recall.mjs` 的 `statusSummary` 两处标签改写。
+- **注入预算保护名单补全（卡 31）**：开场载荷超预算压缩提醒行时，`# kom 命令：` 行、折叠计数行（`# 观测/教学类 N 行已折叠`）与两条偏好提示行（`! 待审全局偏好` / `! 近 N 天对话确认代批`）不再被删——前者是唯一照抄可运行的命令声明，折叠计数行没了被折叠行就成了静默消失，偏好提示行指针块要求必须原样转给用户；未受保护的提醒行照删。
+  - `scripts/lib/injection.mjs` 的 `PROTECTED_REMINDER_RE` 补四类匹配。
+- **跨工作区在场改为默认可见（卡 32）**：另一工作区刚写过焦点的「跨工作区在场」两行从观测 / 教学类折叠移入行动层（与并行提示同口径——动手前先确认分工），缺省 `recall` / `boot` 直接输出，不再要 `--verbose`；`--verbose` 展开口径不变。
+  - `scripts/lib/recall.mjs` 两行改 `console.log`；`references/command-reference.md`、`references/recall-protocol.md` 行动层 / 折叠清单同步。
+  - 验证：`npm run check` 171/171；新增组 243–245 共 81/0；全量 `npm test` 4982/0（197.7 s，6 worker）；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）；未升版本。
 - **钩子状态汇总行口径（卡 18）**：`kom hook status` 汇总行里，散场钩子失效计入「失效」（非零时才追加「/ 失效 N」），不再混进「未装」；「已装但命令里解析不出脚本路径」单列「/ 解析不出 N」，只报不计失效、不改退出码（沿用改动前的退出码契约）。退出码只由「失效」决定，单一来源（不再与分类并行维护一份 `bad` 标志）；健康态与全未装的汇总行逐字不变。妙手分支经复核口径一致，未改。
   - 新增组 240 覆盖散场失效、解析不出、健康态与全未装逐字不变。
   - 验证：`npm run check` 170/170；新增组 240 7/0；全量 `npm test` 4900/0（190.1 s，6 worker）。

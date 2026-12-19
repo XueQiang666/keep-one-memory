@@ -15,7 +15,7 @@ import { headShort } from './git.mjs';
 import { appendMetric, lastMetric } from './metrics.mjs';
 import { readPresented, usedFilesFromText } from './presented.mjs';
 import { lessonGap } from './wrapup.mjs';
-import { rotateLoopsOnWrite } from './loops-rotate.mjs';
+import { rotateLoopsOnWrite, tidyDays } from './loops-rotate.mjs';
 
 // ---------- 焦点（open-loops 当前焦点）----------
 
@@ -46,6 +46,24 @@ function itemBody(text) {
     body = next;
   }
   return body.trim();
+}
+
+// 多行旧焦点（焦点区带围栏）的子行：整体平移到至少两格缩进，挂在首行下——子行随父转存，
+// 围栏不被块边界拆散。整体平移、不逐行补齐：逐行补齐会改变围栏内代码的相对缩进。平移基准取
+// 开栏行的缩进（块以围栏开头时），否则取非空行的最小缩进；基准已够两格就原样保留。
+function indentSubLines(rest, want = 2) {
+  const lead = rest.find(l => l.trim()) || '';
+  const base = /^ {0,3}(?:`{3,}|~{3,})/.test(lead)
+    ? lead.match(/^\s*/)[0].length
+    : Math.min(...rest.filter(l => l.trim()).map(l => l.match(/^\s*/)[0].length));
+  const shift = Math.max(0, want - base);
+  return rest.map(l => (shift && l.trim() ? `${' '.repeat(shift)}${l}` : l));
+}
+
+// 回显只带首行：多行旧焦点的子行（围栏 / 缩进附文）照常落盘随附，不把整段代码打进命令输出。
+function brief(text) {
+  const [first, ...rest] = String(text).split(/\r?\n/).filter(l => l.trim());
+  return rest.length ? `${first}（另 ${rest.length} 行随附）` : first;
 }
 
 // 完成态判定单点（B77）在 markdown.mjs（结构契约层）定义，此处 re-export 保持旧调用点不变：
@@ -110,6 +128,8 @@ export function setFocus(proj, text, opts = {}) {
   // --done 或旧焦点本身是完成态勾行 → 当日 log「完成」区。批次内部流转（quiet）不归档、不改道。
   const guides = [];
   const archived = [];
+  // --keep-old 本次写进「下一步」的快照行：写入时转存不动它们——刚留下的东西不算过期（tidy.days=0 时尤其）
+  let justKept = [];
   const focusLines = lines.slice(headIdx + 1, nextIdx);
   const hasFence = focusLines.some((_, i) => fenced[headIdx + 1 + i]);
   if (hasFence && !opts.quiet) {
@@ -122,7 +142,15 @@ export function setFocus(proj, text, opts = {}) {
       if (!t) return false;
       return !QUOTE_LINE_RE.test(t) && !isPlaceholderLine(t);
     });
-    if (raw.length) archived.push({ text: raw.join(eol), done: !!opts.oldDone, raw: true });
+    if (raw.length) {
+      // 多行旧焦点（含围栏）整块走：首行与单行路径同尺——剥列表标记 / 勾选框 / 快照前缀与尾部日期，
+      // 回显与落盘不留「- [ ]」残标；其余行平移到首行之下（子行随父转存，围栏不被拆散）
+      const [first, ...rest] = raw;
+      archived.push({
+        text: [itemBody(first), ...indentSubLines(rest)].join(eol),
+        done: doneState(first) || !!opts.oldDone,
+      });
+    }
   } else {
     for (let i = headIdx + 1; i < nextIdx; i++) {
       const t = lines[i].trim();
@@ -161,30 +189,33 @@ export function setFocus(proj, text, opts = {}) {
       }
       const kept = [];
       const skipped = [];
+      // 快照统一加前缀：多行旧焦点的子行已平移到首行之下，仍是一条可整体转存的快照
       const moved = openTexts
         .filter(old => {
           if (nextBodies.has(itemBody(old))) { skipped.push(old); return false; }
           kept.push(old);
           return true;
         })
-        .map(old => old.raw ? old.text : `- ${snapshotPrefix(todayStr())}${old}`);
-      if (skipped.length) info(`旧焦点已在「下一步」，跳过重复归档：${skipped.join('；')}`);
+        .map(old => `- ${snapshotPrefix(todayStr())}${old}`);
+      if (skipped.length) info(`旧焦点已在「下一步」，跳过重复归档：${skipped.map(brief).join('；')}`);
       if (moved.length && nextHead !== -1) {
         lines.splice(nextHead + 1, 0, ...moved);
-        info(`旧焦点已挪进「下一步」：${kept.join('；')}`);
+        justKept = moved;
+        info(`旧焦点已挪进「下一步」：${kept.map(brief).join('；')}`);
       } else if (moved.length) {
         // 缺「下一步」分区：归档项留在焦点区末尾（entry 之后），绝不静默丢（审计 D2）
         lines.splice(headIdx + guides.length + 2, 0, ...moved);
-        warn(`open-loops 缺「## 下一步」分区，旧焦点暂留「当前焦点」区末尾：${kept.join('；')}`);
+        justKept = moved;
+        warn(`open-loops 缺「## 下一步」分区，旧焦点暂留「当前焦点」区末尾：${kept.map(brief).join('；')}`);
       }
     } else if (openArc.length && !opts.quiet) {
       // 默认换防：旧焦点被新焦点取代，带时间进当日 log「换防」区（不堆进「下一步」）
       for (const a of openArc) appendLog(proj, '## 换防', `- ${nowTime()} （被新焦点取代）${a.text}`, writer);
-      info(`旧焦点已转入今日 log「换防」：${openArc.map(a => a.text).join('；')}`);
+      info(`旧焦点已转入今日 log「换防」：${openArc.map(a => brief(a.text)).join('；')}`);
     }
     if (doneArc.length) {
       for (const a of doneArc) appendLog(proj, '## 完成', `- ${nowTime()} （接自焦点·已完成）${a.text}`, writer);
-      info(`已完成态旧焦点 ${doneArc.length} 条转入今日 log「完成」：${doneArc.map(a => a.text).join('；')}`);
+      info(`已完成态旧焦点 ${doneArc.length} 条转入今日 log「完成」：${doneArc.map(a => brief(a.text)).join('；')}`);
     }
   }
   // 机械维护「最后更新」日期（模板自带该行；接力棒什么时候维护过必须可查）
@@ -201,12 +232,15 @@ export function setFocus(proj, text, opts = {}) {
   let rot = null;
   let rotErr = null;
   if (!opts.quiet) {
-    try { rot = rotateLoopsOnWrite(proj); } catch (e) { rotErr = e; }
+    try { rot = rotateLoopsOnWrite(proj, { protect: justKept }); } catch (e) { rotErr = e; }
   }
   if (!opts.quiet) ok(`已刷新 open-loops 当前焦点 → ${trimmed}${freshVerNote(proj)}`);
   if (guidesMigrated) info(`接力棒引导行已更新为现行默认（${guidesMigrated} 行）：换焦点时旧焦点进当日 log「换防」，没做完加 --keep-old`);
   if (rotErr) warn(`写入时转存失败：${rotErr?.message || rotErr}（主写入已落盘、未回滚；下次写入或 kom tidy 会重试）`);
   else if (rot && rot.moved) ok(`写入时转存：转出 ${rot.moved} 条（完成态 ${rot.doneCount} · 焦点快照 ${rot.snapshotCount}${rot.stubbed ? `，其中 ${rot.stubbed} 条留「待跟进」桩` : ''}）→ ${rot.dest}`);
+  if (justKept.length && tidyDays(proj) === 0) {
+    info('tidy.days=0：刚留下的换防快照不随本次写入转存，下次换焦点或 kom tidy 时转出——要它久留把 tidy.days 调大');
+  }
   if (sus && sus.strong) {
     warn(`并行告警：${sus.text}（${sus.mins} 分钟内）疑似并行会话在途——已按指令替换`);
     info('若非预期：先 kom status 对 MEMVER，git log -p -- .keep-memory 回放对方改动，再向用户确认');
@@ -283,7 +317,14 @@ export function appendLog(proj, heading, entry, writerCmd = null) {
     }
     const atEnd = insertAt >= lines.length;
     lines.splice(insertAt, 0, heading, '');
-    warn(`日志缺分区 ${heading}，已补回${atEnd ? '（文末）' : ''}——标题可能被手工改动过`);
+    // 旧模板日志没有「换防」分区（UG-02 才加）：升级后首次换防补回是版本差异，不是有人改坏标题。
+    // 只在其余骨架分区都在位时才这么判；别的分区缺失仍按手工改动提示。
+    const othersInPlace = LOG_HEADINGS.every(h => h === heading || lines.some(l => l.trim() === h));
+    if (heading === '## 换防' && othersInPlace) {
+      info('日志是旧模板（没有「换防」分区），已按现行骨架补回——升级后的正常现象，无需处理');
+    } else {
+      warn(`日志缺分区 ${heading}，已补回${atEnd ? '（文末）' : ''}——标题可能被手工改动过`);
+    }
     headIdx = insertAt;
   }
   let nextIdx = lines.length;

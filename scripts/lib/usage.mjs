@@ -134,8 +134,8 @@ export function usage() {
                              机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，
                              桩 14 天未处理自动降级为纯索引行）
                              决策轮转：[已废弃] 条目整节搬 decisions-archive.md（只搬不删）
-                             日志瘦身：单日 >${u.logDailyCapKB}KB 时「完成」分区早期条目转存 log/archive/
-                             （结论/未竟不动）；>90 天或日报总量 >${u.logTotalKB}KB 时并入 log/YYYY-MM.md
+                             日志瘦身：单日 >${u.logDailyCapKB}KB 时先「换防」、再「完成」分区早期条目转存 log/archive/
+                             （每区剩 3 条保底；结论/未竟不动）；>90 天或日报总量 >${u.logTotalKB}KB 时并入 log/YYYY-MM.md
                              （月度触发只选 30 天以上日报，search 命中不变）
                              棒超 ${u.loopsHardKB}KB 硬预算时按字节转存：最旧的「下一步」（分区 8KB）
                              与旧现场条目（2KB 预算）；焦点/悬而未决不机械搬

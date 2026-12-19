@@ -18,7 +18,10 @@ export function memoryData(value) {
   return `<kom-memory-data>{"text":${json}}</kom-memory-data>`;
 }
 
-const PROTECTED_REMINDER_RE = /^(?:# kom (?:boot|recall)|# (?:global_home|project_root|memory_dir|project):|# (?:hook 模式|只读模式|日志注入上限|按需：kom search|收尾要写：|以上为摘要|注入预算：))/;
+// 预算超限时也不删的提醒行。缺一行就破一个契约：`# kom 命令：` 是唯一照抄即可运行的命令声明
+// （其余提示行只写 `kom` 简写）；折叠计数行没了，被折叠的行就成了静默消失；两条偏好提示行
+// 指针块要求「必须原样转给用户」，删了代理无从转述。
+const PROTECTED_REMINDER_RE = /^(?:# kom (?:boot|recall|命令：)|# 观测\/教学类 \d+ 行已折叠|# (?:global_home|project_root|memory_dir|project):|# (?:hook 模式|只读模式|日志注入上限|按需：kom search|收尾要写：|以上为摘要|注入预算：)|! (?:待审全局偏好|近 \d+ 天对话确认代批))/;
 const SCENE_RE = /^(?:SCENE\s|MEMVER\s|SIBLING\s|# (?:现场|分支并发|以上是那边记忆轨|跨工作区在场|另一个工作区|跨机器声明|现场干净))/;
 
 function linePart(line, digest) {
