@@ -22,7 +22,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { SKILL_DIR, TOOLS_HOME, agentsSkillTarget, realOrResolve } from './lib/base.mjs';
-import { copyDeliverablesAtomically } from './lib/deliverable.mjs';
+import { compareSkillCopies, copyDeliverablesAtomically, sameVersionNotice } from './lib/deliverable.mjs';
 import { shouldAutoConsole } from './lib/args.mjs';
 
 const argv = process.argv.slice(2);
@@ -92,8 +92,11 @@ const readOnly = process.env.KOM_READ_ONLY === '1';
 // 首装判据要在自举前取：npx 每次都在缓存目录里跑，alreadyStable 恒为 false，不能用来判断“首次”。
 const firstInstall = !dry && !readOnly && !fs.existsSync(path.join(stable, 'scripts', 'kom.mjs'));
 if (!alreadyStable && !dry && !readOnly) {
+  // 稳定副本与当前来源同版本但内容不同：先说清差异，再覆盖（版本分不出先后，差异要摆到明处）
+  const notice = sameVersionNotice(stable, compareSkillCopies(SKILL_DIR, stable));
+  if (notice) console.log(`  ${notice}`);
   try {
-    copyDeliverablesAtomically(SKILL_DIR, stable);
+    copyDeliverablesAtomically(SKILL_DIR, stable, { force: installArgs.includes('--force') });
     console.log(`✓ 已自举到稳定位置：${stable}（v${version()}）`);
   } catch (err) {
     console.error(`✗ 自举失败：${err && (err.message || err.code) || err}`);

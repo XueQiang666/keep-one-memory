@@ -21,7 +21,9 @@ import { exists } from './io.mjs';
 export const EDITOR_REGISTRY = [
   { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md', skillSub: 'skills' },
   { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
-  { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  // ZCode 同时扫描 ~/.zcode/skills 与 ~/.agents/skills（本机实测两处同指一份时技能列表出现两条）；
+  // 技能只落通用根，宿主目录不再建链接，历史遗留链接由 install --link / install --repair 清理。
+  { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillsViaAgents: true },
   { name: 'Gemini CLI', dir: '.gemini', file: '.gemini/GEMINI.md', header: '# GEMINI.md' },
   { name: 'opencode', dir: '.config/opencode', file: '.config/opencode/AGENTS.md', header: '# AGENTS.md' },
   // gemini-cli 同源目录结构（commands/file-history/shell-snapshots），沿用 QWEN.md 惯例

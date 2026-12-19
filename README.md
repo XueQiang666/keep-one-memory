@@ -63,6 +63,7 @@ npx skills@latest add XueQiang666/keep-one-memory@v0.1.0 -g -a claude-code -y   
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
 它会先把本体自举到 `~/.agents/skills/keep-one-memory`（项目级安装也不会把全局钩子指向项目目录），
 再执行 `install --link --hook`（幂等；agent 首次加载时也会按 SKILL.md 的自检提示补这一步）。
+自举或安装发现目标位置已有更高版本时会拒绝覆盖并点名两边版本（防降级），确需回退到旧版请显式加 `--force`。
 更新用 `npx skills@latest update`，然后重跑一次 `setup`（单项安装的自举副本需要刷新）。多 Agent 同时安装时
 它自己就用 `~/.agents/skills` 作真实目录、各宿主建链接，与 kom 的 canonical 布局一致。
 
@@ -156,9 +157,9 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `editors register <目录>` / `editors list` | 登记装了技能副本但没登记的编辑器目录（只写全局 `editors.json`，不移动任何文件）；`list` 列登记册与未登记目录 |
 | `wire [--rewrite]` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据；指针块脚本路径指向别的副本时 `wire` 报错不改写，`--rewrite` 才改 |
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
-| `boot [--format=plain\|json] [--cwd <目录>] [--entry <宿主入口>]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属 |
+| `boot [--format=plain\|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属；默认同样折叠观测/教学类行，`--verbose` 全量展开 |
 | `hook install\|status\|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
-| `recall` | 开场清单、git 现场、MEMVER 指纹、指针自检；不执行瘦身、不改共享记忆 |
+| `recall [--verbose]` | 开场清单、git 现场、MEMVER 指纹、指针自检；默认只输出数据层与行动层，观测/教学类行折叠为一行计数（`--verbose` 全量展开）；不执行瘦身、不改共享记忆 |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生；`--fix` 按白名单修复部署（默认只预演）；`--fix-credentials` 脱敏存量 remote 凭据并提示轮换 token（只读模式拒收） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |
 | `sync [--json]` | 全局层同步体检（**只读，不写任何文件**）：git 未提交 / 领先落后（不 fetch）、个人层与本机状态是否已入库、`.gitignore` 是否覆盖 `local/` 与 `run/`、云盘冲突副本；有阻断项退出 1，未提交 / 未推 / 缺 ignore 只提示 |
@@ -166,8 +167,8 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `reflect [--apply] [--words] [--eval]` | 确定性反思：重复结论 / 待确认老化 / 缺词 / 查询集回归，判噪留痕 |
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |
 | `config [list\|<参数名>]` / `config set\|unset <参数名> <值> --basis "<依据>"` / `config log` | 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）；只覆盖项目参数并记账，`unset` 回默认值，`config log` 回看调参记录 |
-| `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点 |
-| `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒）；默认进入待审队列，`pref --approve <编号>` 仅交互终端 |
+| `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点；旧焦点默认进当日 log「换防」，没做完加 `--keep-old` 留在「下一步」 |
+| `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒）；默认进入待审队列，交互终端 `pref --approve <编号>` 或向用户复述取得确认原话后 `--approve <编号> --confirm "<原话>"` 才写入；代批正文不超过 200 字且不含 URL / 命令片段；`pref --revoke <编号>`（仅交互终端）撤销已批准条目 |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位，start 幂等补水位（崩溃窗口自愈） |
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |
 | `drift [<文档>]` | 卡片勾选态 vs git 提交对账 |
@@ -184,7 +185,8 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 完整参数、边界行为与恢复路径见 [references/command-reference.md](references/command-reference.md)。
 
 写记忆命令缺省开启 last-read 对账：读命令落指纹，写前比对，记忆层被外部改过时拒写并给出
-`recall` 重读 / `--if-ver` 强写两条恢复路径。本机并发由临时目录写锁串行化；跨机器与双活靠
+`recall` 重读 / `--if-ver` 强写两条恢复路径（`focus` 与 `log --focus` 只比对接力棒分片，不带 `--focus` 的 `log` 只比对当日日志分片，其余写命令与
+显式 `--if-ver` 仍整层）。本机并发由临时目录写锁串行化；跨机器与双活靠
 MEMVER + `git log -p` + 人工合并兜底（best-effort，见 [references/recall-protocol.md](references/recall-protocol.md)）。
 
 CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹写入与 `batch list` 自动认领，
@@ -216,7 +218,7 @@ CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹�
 
 - [SKILL.md](SKILL.md) — 技能入口、三条工作流与铁律
 - [SKILL.en.md](SKILL.en.md) — 英文技能入口
-- [CHANGELOG.md](CHANGELOG.md) — 逐版本变更（技能版本以 SKILL.md frontmatter 的 `metadata.version` 为准）
+- [CHANGELOG.md](CHANGELOG.md) — 变更日志：未发布改动与逐版本记录（技能版本以 SKILL.md frontmatter 的 `metadata.version` 为准）
 - [references/command-reference.md](references/command-reference.md) — 命令与参数全表
 - [references/recall-protocol.md](references/recall-protocol.md) — 开场回忆与现场判读
 - [references/capture-rules.md](references/capture-rules.md) — 记忆采集、分层与进度保温规则

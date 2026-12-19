@@ -12,7 +12,7 @@ import { collectAnchorDrift, formatAnchorReport } from './drift.mjs';
 import { gitRun } from './git.mjs';
 import { lockForCommand, tryAcquireLock } from './lock.mjs';
 import { appendLog, setFocus, setFocusReady } from './loops.mjs';
-import { QUOTE_LINE_RE, sectionBounds } from './markdown.mjs';
+import { QUOTE_LINE_RE, sectionBounds, stripSnapshotPrefix } from './markdown.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, runRegistryPath } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -220,8 +220,9 @@ function firstNextAction(proj) {
     const t = lines[i].trim();
     if (!t || QUOTE_LINE_RE.test(t) || isPlaceholderLine(t)) continue;
     if (/^-\s*\[x\]/i.test(t)) continue;
-    const text = t.replace(/^(?:-|\d+\.)\s*\[( |x|~)\]\s*/, '').replace(/^(?:-|\d+\.)\s+/, '')
-      .replace(/^（接自焦点 \d{4}-\d{2}-\d{2}）\s*/, '').replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '').trim();
+    const text = stripSnapshotPrefix(
+      t.replace(/^(?:-|\d+\.)\s*\[( |x|~)\]\s*/, '').replace(/^(?:-|\d+\.)\s+/, '')
+    ).replace(/（\d{4}-\d{2}-\d{2}）\s*$/, '').trim();
     if (text) return text;
   }
   return null;

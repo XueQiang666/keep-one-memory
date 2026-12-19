@@ -21,8 +21,8 @@ import {
   EDITOR_REGISTRY, GLOBAL_HOME, TOOLS_HOME, editorInstalled, exists, info, ok, realOrNull,
   realOrResolve, nowStamp, userError, warn,
 } from './base.mjs';
-import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
-import { discoverUnregisteredEditors, skillMode, skillSourceInfo, skillTargets } from './deploy-inspect.mjs';
+import { compareSkillCopies, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { discoverUnregisteredEditors, redundantHostSkillLinks, skillMode, skillSourceInfo, skillTargets } from './deploy-inspect.mjs';
 import { samePath } from './project.mjs';
 import { loadEditorEntries, wireGlobal } from './wire.mjs';
 
@@ -96,12 +96,19 @@ export function analyzePoint(point, mode, target, force) {
     if (samePath(real, target.real)) return { kind: 'none', reason: '已指向目标' };
     const explicit = forceSet.has(normPath(point));
     const bulk = forceAll && isKomCopyDir(real);
+    // 改指 / 改拷贝也是一次换版本：链接现指的那份比来源新，就是降级
+    const cmp = isKomCopyDir(real) ? compareSkillCopies(target.dir, real) : null;
     return {
       kind: mode === 'copy' ? 'unlink-copy' : 'relink',
-      reason: `链接指向其他目录（${real}）`,
+      reason: cmp?.downgrade
+        ? `链接指向其他目录（${real}），现指 v${cmp.tgtVer} 比来源 v${cmp.srcVer} 新，改指即降级`
+        : `链接指向其他目录（${real}）`,
       linkTarget: real,
       needsForce: !explicit && !bulk,
       forceKind: explicit ? 'explicit' : (bulk ? 'bulk' : null),
+      downgrade: !!cmp?.downgrade,
+      srcVer: cmp?.srcVer ?? null,
+      pointVer: cmp?.tgtVer ?? null,
     };
   }
   if (!lst.isDirectory()) return { kind: 'skip', reason: '路径被普通文件占用', permanent: true };
@@ -114,7 +121,18 @@ export function analyzePoint(point, mode, target, force) {
     return { kind: 'skip', reason: '存在不可读内容，拒绝覆盖', permanent: true };
   }
   if (manifestsEqual(a, b)) return { kind: 'none', reason: '拷贝与目标一致' };
-  return { kind: 'recopy', reason: '拷贝过期（与目标有差异）' };
+  // 差异说明带上双方版本：同版本只说内容不同（版本分不出先后），跨版本写明升降
+  const cmp = compareSkillCopies(target.dir, point);
+  const detail = cmp.downgrade
+    ? `安装点 v${cmp.tgtVer} 比来源 v${cmp.srcVer} 新，重拷即降级`
+    : cmp.sameVersionDiff
+      ? `同版本 v${cmp.tgtVer}，内容不同 ${cmp.sameVersionDiff.count} 处`
+      : cmp.srcVer && cmp.tgtVer ? `v${cmp.tgtVer} → v${cmp.srcVer}，内容不同` : '';
+  return {
+    kind: 'recopy',
+    reason: detail ? `拷贝过期（与目标有差异；${detail}）` : '拷贝过期（与目标有差异）',
+    downgrade: !!cmp.downgrade, srcVer: cmp.srcVer, pointVer: cmp.tgtVer,
+  };
 }
 
 // ---------- 计划 ----------
@@ -131,14 +149,25 @@ export function planRepair(args = {}) {
     const verdict = analyzePoint(point.path, point.mode, target, force);
     items.push({ ...point, ...verdict });
   }
+  for (const dup of redundantHostSkillLinks()) {
+    items.push({
+      name: dup.name, mode: 'link', path: dup.path, registered: true, kind: 'prune',
+      reason: '宿主根链接与通用根指向同一本体（冗余，仅移除链接，本体不动）',
+      linkTarget: dup.real,
+    });
+  }
   const unregistered = unregisteredPoints();
+  // 降级覆盖是另一道确认门：安装点比来源新时，预演标出来，--force 才动。
+  const downgradeForce = !!args.flags?.force;
+  const needsConfirm = i => !!i.needsForce || (!!i.downgrade && !downgradeForce);
   return {
     target,
     force,
+    downgradeForce,
     items,
     unregistered,
     actions: items.filter(i => i.kind !== 'none' && i.kind !== 'skip'),
-    blocked: items.filter(i => i.needsForce),
+    blocked: items.filter(needsConfirm),
     skipped: items.filter(i => i.kind === 'skip'),
   };
 }
@@ -180,6 +209,11 @@ function applyLink(target, point) {
 // 执行一个动作。返回 { ok, detail }。
 function applyOne(item, target, stamp, record) {
   try {
+    if (item.kind === 'prune') {
+      removeLinkAt(item.path);
+      record.push({ path: item.path, kind: 'prune', linkTarget: item.linkTarget || null });
+      return { ok: true, detail: '已移除冗余链接（本体未动）' };
+    }
     if (item.kind === 'link' || item.kind === 'relink') {
       if (item.kind === 'relink') removeLinkAt(item.path);
       applyLink(target.real, item.path);
@@ -188,13 +222,13 @@ function applyOne(item, target, stamp, record) {
     }
     if (item.kind === 'copy' || item.kind === 'unlink-copy') {
       if (item.kind === 'unlink-copy') removeLinkAt(item.path);
-      copyDeliverablesAtomically(target.dir, item.path);
+      copyDeliverablesAtomically(target.dir, item.path, { force: item.downgrade === true });
       record.push({ path: item.path, kind: item.kind, linkTarget: item.linkTarget || null });
       return { ok: true, detail: item.kind === 'copy' ? '已拷贝' : '已由链接改为真实目录拷贝' };
     }
     if (item.kind === 'recopy') {
       const backup = backupDirCopy(item.path, stamp, item.name);
-      copyDeliverablesAtomically(target.dir, item.path);
+      copyDeliverablesAtomically(target.dir, item.path, { force: item.downgrade === true });
       record.push({ path: item.path, kind: item.kind, backup });
       return { ok: true, detail: `已重拷（旧副本备份：${backup}）` };
     }
@@ -210,8 +244,8 @@ export function applyRepair(plan) {
   const record = [];
   const results = [];
   for (const item of plan.actions) {
-    if (item.needsForce) {
-      results.push({ item, ok: false, skipped: true, detail: '需显式确认（--force-own）' });
+    if (item.needsForce || (item.downgrade && !plan.downgradeForce)) {
+      results.push({ item, ok: false, skipped: true, detail: item.needsForce ? '需显式确认（--force-own）' : '降级覆盖需显式确认（--force）' });
       continue;
     }
     const r = applyOne(item, plan.target, stamp, record);
@@ -230,7 +264,7 @@ export function applyRepair(plan) {
 // ---------- 命令层 ----------
 
 const KIND_LABEL = {
-  link: '建链接', copy: '拷贝', relink: '改链接', recopy: '重拷', 'unlink-copy': '改为拷贝',
+  link: '建链接', copy: '拷贝', relink: '改链接', recopy: '重拷', 'unlink-copy': '改为拷贝', prune: '移除冗余链接',
 };
 
 export function cmdInstallRepair(args = {}, opts = {}) {
@@ -241,6 +275,7 @@ export function cmdInstallRepair(args = {}, opts = {}) {
   if (plan.force.set.size || plan.force.all) {
     info(`已授权强制处理：${plan.force.all ? '全部「另一份 keep-one-memory 拷贝」指向项' : `${plan.force.set.size} 条指定路径`}`);
   }
+  if (plan.downgradeForce) info('已授权降级覆盖（--force）：安装点比来源新的项会被回退到当前来源的版本');
   if (!plan.items.length) {
     info('没有已登记宿主的安装点需要处理');
   }
@@ -248,8 +283,13 @@ export function cmdInstallRepair(args = {}, opts = {}) {
     if (item.kind === 'none') { info(`${item.name}：无需处理（${item.reason}）→ ${item.path}`); continue; }
     if (item.kind === 'skip') { warn(`${item.name}：跳过（${item.reason}）→ ${item.path}`); continue; }
     if (item.needsForce) {
-      warn(`${item.name}：${KIND_LABEL[item.kind]}需显式确认（${item.reason}）→ ${item.path}`);
-      info(`  确认后可执行：kom install --repair --yes --force-own "${item.path}"`);
+      warn(`${item.name}：${KIND_LABEL[item.kind]}需显式确认${item.downgrade ? '，且会降级' : ''}（${item.reason}）→ ${item.path}`);
+      info(`  确认后可执行：kom install --repair --yes --force-own "${item.path}"${item.downgrade ? ' --force' : ''}`);
+      continue;
+    }
+    if (item.downgrade && !plan.downgradeForce) {
+      warn(`${item.name}：${KIND_LABEL[item.kind]}会降级（${item.reason}）→ ${item.path}`);
+      info('  确认回退旧版可执行：kom install --repair --yes --force');
       continue;
     }
     info(`${item.name}：将${KIND_LABEL[item.kind]}（${item.reason}）→ ${item.path}`);

@@ -224,7 +224,7 @@ export function applyHostChange(change) {
   } else if (change.type === 'dir-move') fs.renameSync(change.target, change.backup);
   else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
   else if (change.type === 'dir-copy') {
-    copyDeliverablesAtomically(change.source || SKILL_DIR, change.target, { expectedIdentity: change.beforeStat || null });
+    copyDeliverablesAtomically(change.source || SKILL_DIR, change.target, { expectedIdentity: change.beforeStat || null, force: true });
   } else throw userError(`未知变更类型：${change.type}`);
 }
 

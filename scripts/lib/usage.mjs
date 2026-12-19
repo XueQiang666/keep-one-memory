@@ -30,13 +30,17 @@ export function usage() {
                              --link 技能目录链接（继承型宿主只落 ~/.agents/skills，不重复铺宿主目录）
                              --hook 同时给已检测到的宿主装 SessionStart / SessionEnd 钩子
                              幂等；不建项目层；--dry-run 只报告不写；--force 越过临时目录护栏（防死链）
-  kom setup [--dry-run] [--no-hook]  首次加载自检：通用安装器（npx skills add / 手工拷贝）
+                             目标已有更高版本时拒绝覆盖（防降级）并说明双方版本，需 --force 才回退
+  kom setup [--dry-run] [--no-hook] [--force]  首次加载自检：通用安装器（npx skills add / 手工拷贝）
                              只复制文件、不执行脚本，装完跑一次。当前副本不在 ~/.agents/skills 时
                              先自举到该稳定落点，再 install --link --hook（幂等）
-  kom install --repair [--target <目录>] [--yes] [--force-own <路径>] [--force-own-all] [--no-wire]
+                             稳定落点已有更高版本时拒绝覆盖并说明双方版本，需 --force 才回退
+  kom install --repair [--target <目录>] [--yes] [--force] [--force-own <路径>] [--force-own-all] [--no-wire]
                              部署修复：把技能安装点收敛到同一目标（缺省＝当前运行这份本体）
                              默认只预演不动盘，--yes 才落盘；「指向其他目录」默认不碰，
                              需 --force-own <路径>（可重复）或 --force-own-all 显式确认
+                             安装点版本比来源新（目录重拷 / 链接改指都算）时预演标「会降级」并跳过，--force 才回退；
+                             同版本但内容不同的重拷，预演写明差异处数
                              旧拷贝重拷前备份到 <全局层>/local/console-backup/；落盘后默认带 wire
   kom editors register <目录> | list
                              登记装了技能副本但没登记的编辑器目录（写全局 editors.json；不移动任何文件）
@@ -53,12 +57,14 @@ export function usage() {
                              --dry-run 同时预览块内/块外匹配行与生命周期状态，不写盘
                              --dir 指项目根路径（也可直接给记忆层目录，自动回退到其项目根）
                              块外同名行（旧格式残留/手工）需 --force 确认；只退册不删数据，彻底退出配合 unwire --project
-  kom recall                 开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
+  kom recall [--verbose]     开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >${u.batonDigestKB}KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
-                             另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）
-  kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>]  hook 专用开场：与 recall 同一份只读清单
-                              （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根
+                             另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）；
+                             默认折叠观测/教学类行为一行计数，--verbose 全量展开
+  kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]  hook 专用开场：与 recall 同一份只读清单
+                              （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根；
+                              --verbose 与 recall 同源全量展开观测/教学类行
   kom hook install|status|uninstall [--target=workbuddy|workbuddy-ai|codebuddy|qoder|qoder-cn|trae|trae-cn|kimi-code|miaoshou|dsh]
                               装 SessionStart + SessionEnd 钩子：开场读记忆由宿主执行，散场落取证（capture --hook）
                               WorkBuddy 两版 / Qoder 两版 / Trae 两版 / Kimi Code 写 json 格式，CodeBuddy 写 plain；
@@ -66,7 +72,7 @@ export function usage() {
                               Trae 的全局配置是 hooks.json，且六类事件里没有 SessionEnd（只装开场）；
                               Kimi Code 是唯一的 TOML 宿主：写 ~/.kimi-code/config.toml 的 [[hooks]] 块，
                               字段只认 event/matcher/command/timeout；装完需重启编辑器生效
-  kom status [--cross] [--wrapup-ok]  两层记忆健康度与新鲜度（含全局最后更新 / 开场注入量仪表 / 决策体积 / 全局条目标记统计）
+  kom status [--cross] [--wrapup-ok] [--metrics]  两层记忆健康度摘要（缺省 ≤10 行）；--metrics 展开全部仪表（全局最后更新 / 开场注入量 / 复用信号 / 决策体积等，口径不变）
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
@@ -112,32 +118,44 @@ export function usage() {
                              不改写任何记忆；KOM_READ_ONLY=1 拒收（与 --eval 同类）
   kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
                              全局层沉淀跨项目偏好/习惯/工具约定：默认进入 local 待审队列，
-                             返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 后才写入
+                             返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 并输入口令，
+                             或向用户复述条目、用户明确表示同意后带确认原话（非交互可用）：
+                             kom pref --approve <编号> --confirm "<用户确认原话>"
+                             代批门槛：正文不超过 200 字，且不含 URL / 命令片段 / 管道执行
+                             （这类只能终端口令）；近 7 天的代批在 recall / status 各提示一行，须原样转给用户
                              --style 落 coding-style、--tool 落 toolchain、缺省 profile；
                              --sec 可选，省略时落「其他偏好」节并回显现有节名；同文条目拒绝重复
                              全局层 14 天未进新条目时 recall/status 提醒（批准写入自灭；
                              --stale-ok 不落条目，消音 30 天）
+  kom pref --revoke <编号>   撤销一条已批准的全局偏好：按批准回执定位并删除该行，留撤销回执；仅交互终端
+  kom pref --approvals      列出已批准记录（方式 / 确认原话 / 时间 / 来源项目）；只读
   kom tidy [--days <N>] [--dry-run]
                              接力棒机械瘦身：完成态勾行 / 过期「接自焦点」快照 / 过期现场条目
                              机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，
                              桩 14 天未处理自动降级为纯索引行）
                              决策轮转：[已废弃] 条目整节搬 decisions-archive.md（只搬不删）
-                             日志瘦身：单日 >${u.logDailyCapKB}KB 时「完成」分区早期条目转存 log/archive/
-                             （结论/未竟不动）；>90 天或日报总量 >${u.logTotalKB}KB 时并入 log/YYYY-MM.md
+                             日志瘦身：单日 >${u.logDailyCapKB}KB 时先「换防」、再「完成」分区早期条目转存 log/archive/
+                             （每区剩 3 条保底；结论/未竟不动）；>90 天或日报总量 >${u.logTotalKB}KB 时并入 log/YYYY-MM.md
                              （月度触发只选 30 天以上日报，search 命中不变）
                              棒超 ${u.loopsHardKB}KB 硬预算时按字节转存：最旧的「下一步」（分区 8KB）
                              与旧现场条目（2KB 预算）；焦点/悬而未决不机械搬
-                             仅显式 kom tidy 执行（--days 默认 3）；--dry-run 预演不写盘
+                             写入时转存已由 focus / log --focus 顺手处理过期「接自焦点」快照与
+                             完成态勾行；其余轴与 --days 全量瘦身仍靠显式 kom tidy（--days 默认 3）；
+                             --dry-run 预演不写盘
                              并行对撞：仅当另一 kom 进程仍在跑时才拒写；本会话自己的
                              batch 流转不拦自己（写者登记能解释那次刷新）
   kom tidy --global [--dry-run]
                              全局层瘦身（不依赖项目层）：[已废弃] 超 8 条轮转到 <文件>-archive.md
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
-  kom focus "一句话" [--if-ver <指纹>]   只刷新 open-loops 当前焦点；旧焦点自动挪进「下一步」
+  kom focus "一句话" [--keep-old|--done] [--if-ver <指纹>]
+                             只刷新 open-loops 当前焦点；旧焦点默认以「被新焦点取代」进当日 log「换防」；
+                             --keep-old 以换防快照留在「下一步」，--done（或旧焦点已完成态）进 log「完成」；
+                             写入成功后顺手转存超 tidy.days 的换防快照与完成态勾行（活环留桩，零转存不输出）
   kom log "摘要"             追加今日轨迹（默认进"完成"）；正文写 hit: <文件>[:<指纹>] 记一次记忆命中（旧行号写法仍认）
            [--note]          进"结论 / 踩坑"（知识类，不催焦点；与 --open 互斥）
            [--open]          进"未竟"（并提醒更新 open-loops）
-           [--focus "…"]     顺带刷新 open-loops 当前焦点
+           [--focus "…"]     顺带刷新 open-loops 当前焦点（旧焦点去向前上，同样支持 --keep-old|--done，带 --focus 才可用）；
+                             写入接力棒后同样顺手转存过期快照与完成态勾行
            [--if-ver <指纹>] 写前校验 MEMVER，不符则拒写（防并行覆盖）；
                              缺省用读侧落盘的 last-read 指纹（recall/memver 刷新，写后自续）
   kom batch new <名>         轻量执行批次（--doc <权威文档>）；一次一卡、完成推水位

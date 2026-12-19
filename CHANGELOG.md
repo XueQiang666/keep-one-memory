@@ -1,7 +1,125 @@
 # 更新日志
 
-技能版本以 `SKILL.md` frontmatter 的 `metadata.version` 为唯一来源；本文件按版本倒序记录每批实际变更（最新在上）。
+技能版本以 `SKILL.md` frontmatter 的 `metadata.version` 为唯一来源；本文件按版本倒序记录实际变更（最新在上）。
+日常改动不升版本，同批写进 `## [未发布]`；归类固定 Keep a Changelog 三类，顺序 新增 → 变更 → 修复；发版时才并入版本段，已发布版本只读。
 `SKILL.md` 只留版本规则与指向本文件的指针——它每次加载都进模型上下文，不承载历史。
+
+## [未发布]
+
+（暂无）
+
+## 0.1.2 — 2026-12-19
+
+### 新增
+
+- **偏好审批加固：撤销、代批可见行、代批门槛（卡 21–23）**：对话内确认通道让代理能替用户按「同意」，补上记账、撤销、可见与门槛四件。
+  - `kom pref --revoke <编号>`：撤销一条已批准的全局偏好。仅交互终端（非交互 / agent 调用被拒，不开代撤通道）；条目写进全局文件时不带编号，按批准回执里的整行哈希在目标文件定位并删除该行，同时追加撤销回执（全局层 `pref-revocations.jsonl`）。没有回执（旧版本批准的条目）、已撤销过、条目已被手工改动三种情况各给明确报错且不动盘。
+  - 近 7 天的对话确认代批在 `recall` 与 `status` 各提示一行（条数、编号、首行、时间、来源项目），不进默认折叠；已撤销、超期或条目已不在文件里的不提示；状态摘要仍 ≤10 行。全局指针块写明：recall / status 里的「待审全局偏好」「对话确认代批」两行必须原样转给用户。
+  - 代批门槛（只卡 `--confirm` 这条路，终端口令不受限）：正文不超过 200 字，且不含 URL / 管道执行 / 反引号里的命令片段（以已知命令开头、带 shell 连接符或脚本路径才算命令，`isXxx`、`feat(scope): 说明` 这类命名与格式约定照常代批）。指针块与采集规则写明什么算确认：用户对复述的条目明确同意才算，没问过或只回「嗯」不算。
+  - 批准回执新增 `claim`（条目正文）；对已批准过的编号重复 `--approve` 时说明「已批准过」并给撤销命令，不再报成「待审队列不存在编号」。
+  - 同步 `references/capture-rules.md`、`references/command-reference.md`、`README*`、`kom --help`；新增组 242（`scripts/selftests/groups-bj.mjs`），更新组 232 的指针块断言。
+  - 记账：`.keep-memory/decisions.md` 把 2026-11-25 S1「全局偏好批准不由 agent 自证」标为部分废弃并回引。
+  - 验证：`npm run check` 170/170；新增组 237–242 共 142/0（其中组 242 37/0）；全量 `npm test` 4900/0（190.1 s，6 worker）；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **提示面三小项（UG-12）**：`recall` 与 `boot` 开场头部声明完整可执行命令 `# kom 命令：node "<当前入口真实路径>"`（真实路径经 `realpath` 归一化，其余提示行仍用 `kom` 简写），照抄即可运行；新增行计入注入预算计量，压缩规则不变。
+  - `kom hook status` 末尾固定输出汇总行：发现的宿主数、开场已装 / 未装 / 失效、散场已装 / 未装；数字与逐事件行同源，退出码契约不变（任一失效仍退出 1）。
+  - 当前项目有记忆层但未登记到全局 `projects.md` 时，`recall` 与 `status` 摘要各点名一行并给 `kom init` 补登记出口；已登记项目不输出。
+  - `scripts/lib/registry-read.mjs` 新增 `projectRegistered()`；同步依赖白名单（recall → registry-read）、`references/command-reference.md`；新增组 235（`scripts/selftests/groups-bh.mjs`）覆盖命令声明、三种钩子状态汇总与未登记/已登记正反例。
+  - 验证：`npm run check` 168/168；定向组 117 / 122 / 235 共 31/0；全量 `npm test` 4723/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **体检重复发现与 ZCode 去重（UG-11）**：ZCode 登记为原生读通用技能根（`skillsViaAgents`），`install --link` 不再往 `~/.zcode/skills` 建链接，技能只落 `~/.agents/skills`；非原生宿主行为不变。
+  - `scripts/lib/deploy-inspect.mjs` 新增 `redundantHostSkillLinks()` 单点：原生读通用根宿主的宿主根链接与通用根解析到同一本体即判冗余；`doctor` 报「冗余技能链接」并给修复命令 `kom install --repair --yes`。
+  - `install --repair` / `doctor --fix` 计划加入 `prune` 动作：预演只报告「将移除冗余链接」，`--yes` 后仅拆链接、通用根本体不动，走既有确认门不自动删。
+  - 更新既有组 203（未接入点改用非原生宿主 `.qoder`）；新增组 234（`scripts/selftests/groups-bg.mjs`）覆盖 ZCode 无宿主根链接、Claude 行为不变、doctor 报冗余与 repair 预演/确认门；同步 `references/host-support.md`（ZCode 节）与 `references/command-reference.md`。
+  - 真机 ZCode 新会话技能列表只出现一条待用户点头验收；沙箱断言与全量自测已覆盖。
+  - 验证：`npm run check` 167/167；定向组 203 / 234 共 33/0；全量 `npm test` 4705/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **安装防降级（UG-10）**：自举（`npx` 引导器 `scripts/cli.mjs` / `kom setup` 写稳定落点）与安装（`install --link` 的拷贝型宿主）覆盖目标前比较双方版本（`SKILL.md` frontmatter `metadata.version` 优先，回退 `package.json`）：目标版本高于当前来源时拒绝覆盖、退出码非 0 并点名两边版本，目标逐字节不变；显式 `--force` 才继续回退。目标为低版本或同版本照常覆盖，行为不变。
+  - `scripts/lib/deliverable.mjs` 新增 `skillVersionOf` / `parseSemver` / `compareSemver`，`copyDeliverablesAtomically` 在所有权检查后加防降级守卫；`setup` / `install --link` / `cli.mjs` 透传 `--force`，构建、控制台应用与部署修复（已带确认门）保持原覆盖行为不受影响。
+  - `doctor` 从开发仓入口运行时比对稳定副本与当前入口版本，稳定副本落后即列为问题并指明两边版本（同版本或更高不报）。
+  - 同步 `references/host-support.md`（新增「安装版本防降级」）、`references/command-reference.md`、`README*`、`kom --help`；新增组 233（`scripts/selftests/groups-bf.mjs`）。
+  - 验证：`npm run check` 166/166；定向组 220 / 233 共 54/0；全量 `npm test` 4688/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **全局偏好对话内确认通道（UG-09）**：`kom pref --approve <编号> --confirm "<用户确认原话>"` 可在非交互终端代为批准待审偏好——代理向用户复述待审条目并取得明确确认后带原话代批；确认原话为空或短于 2 个字拒收，`--confirm` 未配合 `--approve` 拒收；不带 `--confirm` 的非交互调用仍按原提示拒绝，交互终端输入口令批准路径行为不变。
+  - 批准回执新增 `method`（`terminal` / `chat-confirm`）与 `confirmQuote`（确认原话），连同既有 `approvedAt` / `sourceProject` / `host` / `hash` 一并留痕；新增只读 `kom pref --approvals` 列出已批准记录及确认原话（旧回执显示「（无）」）。
+  - `recall` / `boot` 与 `kom status` 缺省摘要显示待审队列条数、编号与首行（超过 5 条折叠，空队列不输出）；状态摘要仍保持 ≤10 行。
+  - 全局指针块（`scripts/lib/wire.mjs`）补流程句：识别到跨项目偏好 → `kom pref` 入待审队列 → 向用户复述条目并请求确认 → 确认后带原话代批；重跑 `kom wire` 幂等。同步 `SKILL.md` / `SKILL.en.md`（各 ≤8KB）、`references/capture-rules.md`、`references/command-reference.md`、`README*`、`kom --help`。
+  - 新增组 232（`scripts/selftests/groups-be.mjs`）；更新组 151 旧断言以反映新通道与交互回执方式。
+  - 验证：`npm run check` 165/165；定向组 229 / 230 / 232 共 77/0、组 151 / 180 / 232 共 61/0；全量 `npm test` 4666/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **写入时转存过期快照与完成态勾行（UG-03）**：`kom focus`、`kom log --focus` 成功写入接力棒后，在同一次已持有的写锁内把超过 `tidy.days` 的换防快照与完成态勾行转进 `open-loops-archive.md`（只搬不删）；含待验收 / 待拍板的活环留单行「待跟进」桩；回显一行转存结果（转出条数、分类、去向），零转存时不输出。
+  - 复用接力棒机械转存引擎（新增 `scripts/lib/loops-rotate.mjs`，显式 `kom tidy` 与写入时共用同一扫描/归档逻辑）；写入时只走快照轴与完成态轴，意图到期、现场条目、桩降级、头部叙事、硬预算、决策轮转、日志裁剪与合并仍只由显式 `kom tidy` 执行；`recall` / `boot` 保持只读不写任何文件。
+  - 不重复取锁、不做并行对撞阻断；转存失败只告警（主写入已落盘不回滚），下次写入或 `kom tidy` 按归档待定标记重试不重复（即使源文件在重试前已再次刷新）；回显的 MEMVER 是转存后的最终态。
+  - 验证：`npm run check` 159/159；定向 16 组 370/0；全量 `npm test` 4549/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+
+### 变更
+
+- **防降级护栏补口：修复通道不绕过、同版覆盖先说明（卡 19）**：`install --repair` 不再硬编码强制覆盖——安装点版本比来源新时（目录重拷、链接改指 / 改拷贝都算）预演标「会降级」，`--yes` 落盘时跳过该项，加 `--force` 才回退；差异说明带双方版本。同版本但内容不同的覆盖（`kom setup` / `npx` 引导自举 / `install --link` 拷贝型宿主 / `repair` 重拷）在覆盖前打印一行差异说明，`--dry-run` 同样显示：版本号分不出先后（未发布修复不升版），把差异摆到明处、不拦。控制台修复计划的 `dir-copy` 预览显示来源与目标版本（降级覆盖、同版本内容不同都标出）；`kom build` 重建 dist 仍强制。安装回执按用户决定不做。
+  - `scripts/lib/deliverable.mjs` 新增 `manifestDiff` / `compareSkillCopies` / `sameVersionNotice`（护栏、修复预演与同版提示共用一份口径），`copyDeliverablesAtomically` 改用 `compareSkillCopies`；`scripts/lib/repair.mjs` 的 `analyzePoint` 判定降级、`planRepair` 记 `downgradeForce`、`applyRepair` 跳过未授权的降级项；`scripts/lib/install.mjs`、`scripts/cli.mjs`、`scripts/lib/console.mjs` 接入提示。
+  - 同步 `references/command-reference.md`、`README*`、`kom --help`；新增组 241 覆盖同版提示（`setup` 预演 / 实做、`cli` 自举、`install --link` 预演 / 实做）、低版本不打同版说明、repair 的目录重拷与链接改指两类降级（预演 / 跳过 / `--force`）、控制台预览版本行。
+  - 验证：`npm run check` 170/170；新增组 241 37/0；全量 `npm test` 4900/0（190.1 s，6 worker）。
+- **普通 log 写前对账收窄到当日日志（卡 24）**：不带 `--focus` 的 `log`（含 `--note` / `--open`）只往当日日志追加、不碰接力棒，缺省对账改为只比对当日日志分片——收尾前直接编辑决策文件后 `log --note` 不再被拒；当日日志读后被改过仍拒写。读时当日日志还不存在的「当天第一条」放行；跨午夜后读侧记录里没有新一天的分片，那一条回退整层对账。写后只续写本次改写的分片，没碰的文件沿用读时的记录——接力棒读后被改过时，先 `log --note` 放行不会把紧接着的 `log --focus` 一并放行。拒写文案补一条出路：自己直接编辑过记忆文件（没有别的会话在写）跑 `kom memver` 认下现状即可，一行输出、不必重读。
+  - `noteVer` 的分片目标增出当日日志 `log/<今天>.md`，读时不存在记 `absent`；`focus` / `log` 带 `wrote` 按改写范围续写，批次 / 发布 / 瘦身 / 参数写入仍整层；`assertVersionForTarget` 识别 `absent`。
+  - 同步 `references/recall-protocol.md`、`references/command-reference.md`、`references/memory-architecture.md`、`SKILL.md` / `SKILL.en.md`、`README*`；新增组 237；更新组 228 的两处旧断言（分片键含当日日志、不带 `--focus` 的 `log` 移出整层清单），以及组 17 / 200 的三处——原先用「直改接力棒后纯 `log` 被拒」表达对账，现改为改写接力棒的写入（`--focus`）或当日日志过期时才拒。
+  - 验证：`npm run check` 170/170；新增组 237 23/0；全量 `npm test` 4900/0（190.1 s，6 worker）。
+- **开场输出分层（UG-13）**：`kom recall`（`kom boot` 同源）缺省只输出数据层（全局偏好路径、导航文件、接力棒或摘要、近 1 日志、七日摘要、现场、指纹、注入量）与行动层（指针死链、内联偏好过期、写保护 / 并行 / 分支提示、未收尾点名、批次半状态、现场纪律）；观测 / 教学类行（反思摘要与提醒、LESSON 分母说明、检索与收尾教学行、关联层 RELATED 与越界声明、跨工作区在场、规模画像）折叠成一行 `# 观测/教学类 N 行已折叠（--verbose 展开）`。新增 `recall --verbose` / `boot --verbose` 全量展开，展开输出与分层前逐字一致；焦点、当前日志有效尾部与代码围栏不截断，注入预算压缩顺序与不变量不变。
+  - `scripts/lib/recall.mjs` 在渲染输出上标记观测/教学类行，`cmdRecall` 按 `--verbose` 决定展开或折叠计数；`scripts/lib/args.mjs` 为 `recall` / `boot` 注册 `--verbose`，`scripts/kom.mjs` 把解析参数交给 `cmdRecall`，`scripts/lib/boot.mjs` 透传开关；`references/recall-protocol.md`、`references/command-reference.md`、`scripts/lib/usage.mjs`、`SKILL.md` / `SKILL.en.md`（各 ≤8KB）与 `README.md` / `README.en.md` 同步口径；按仓库版本规则记入 `[未发布]`，不升版本。
+  - 既有自测中检查观测 / 教学类行的 `recall` 断言改为 `--verbose`（原 `RT-1` 超预算保留关联层用例同改 `boot --verbose`）；新增组 236（`scripts/selftests/groups-bi.mjs`）覆盖默认折叠与行动层可见、`--verbose` 展开与计数一致、boot 同源、焦点保留与开关适用性。
+  - 验证：`npm run check` 169/169；定向组 236 32/0；全量 `npm test` 4755/0（168.5 s，6 worker）；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **状态输出分层（UG-08）**：`kom status` 缺省只输出 ≤10 行健康摘要——全局与项目两层位置 / 文件齐备 / MEMVER、接力棒体积与「下一步」拆分（`下一步：真待办 N / 历史快照 M`）、最近日志，再按优先级取前几条待处理项（最多补到 10 行）并附 `完整仪表：kom status --metrics`；`--metrics` 输出原有全部仪表行（开场注入量、复用信号四层、观测健康、会话收尾率、eval、别名覆盖、规模观测等，逐行口径不变），`--cross` 仍输出全量并附跨项目段；退出码契约不变，`doctor` 不受影响。
+  - `scripts/lib/memory-stats.mjs` 的 `loopsStats` 增出 `nextReal` / `nextSnapshots`（复用 `markdown.mjs` 的 `isSnapshotLine` 单点）；`scripts/lib/args.mjs` 为 `status` 注册 `--metrics`；`scripts/lib/recall.mjs` 保留 `renderStatus` 全量渲染并在命令层按开关分流，摘要解析复用同一份渲染文本，避免两套统计口径。
+  - 同步 `references/command-reference.md`、`scripts/lib/usage.mjs` 帮助、`SKILL.md` / `SKILL.en.md`（各 ≤8KB）；既有自测里断言原仪表行的 `status` 调用改为 `status --metrics`，新增组 231（`scripts/selftests/groups-bd.mjs`）覆盖 ≤10 行、真待办/快照拆分、`--metrics` 全部仪表与口径、退出码一致与 `doctor` 不受影响。
+  - 验证：`npm run check` 164/164；定向组 229 / 231 共 72/0；全量 `npm test` 4633/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **技能入口瘦身 + 项目指令块按需检索（UG-07）**：`SKILL.md`（7.7KB）与 `SKILL.en.md`（8.0KB）压到 8KB 以内，保留首次加载自检、触发时机、按需加载表、三个时刻、输出标准、铁律、参数指针等章节；整段命令清单归 `references/command-reference.md`，入口脚本节只留 `recall` / `search` / `focus` / `log` / `init` 五个高频命令，中英章节与代码块保持对齐。
+  - 项目指针块（`scripts/lib/wire.mjs`）改为「涉及代码风格或架构取舍时先检索，再按需读对应条目（conventions / decisions）」，不再点名通读；重跑 `kom init` 可更新旧块并幂等，块外用户内容保留；本仓 `AGENTS.md` 指针行同步。
+  - 更新既有组 70 / 104 的命令面断言（入口只校五个高频命令，全量命令仍由 README / command-reference 对账）、组 102 体积预算改 ≤8KB；新增组 230（`scripts/selftests/groups-bc.mjs`）覆盖体积、脚本节、指针块更新与幂等。
+  - 验证：`npm run check` 163/163；定向 7 组 131/0；全量 `npm test` 4594/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **换防三态：手工换焦点时旧焦点默认进当日日志「换防」区（UG-02）**：`kom focus`、`kom log --focus` 取代旧焦点时，默认把旧焦点带时间与「被新焦点取代」标记写进当日 log 新增的「换防」区，不再堆进「下一步」；连续换焦点十次「下一步」条数不增长。
+  - 旧焦点确实没做完用 `--keep-old`：以换防快照形态（`（接自焦点 日期）`）留在「下一步」，沿用既有判重与 `tidy` 到期语义；旧焦点已完成用 `--done`（或把旧焦点勾成完成态）转入当日 log「完成」区，不进「下一步」。两开关互斥，且只作用于被取代的旧焦点（`log --focus` 没带 `--focus` 时拒收）。批次 `start` / `done` / `close` 内部流转不变。
+  - 日志骨架与分区顺序改为 完成 → 换防 → 结论 / 踩坑 → 未竟；开场七日摘要只摘「完成」「结论 / 踩坑」，不摘「换防」。
+  - 同步模板（`open-loops.md`、`log/_template.md`）、技能入口（`SKILL.md` / `SKILL.en.md`）、采集规则、命令参考、瘦身说明与 `kom --help`；按仓库版本规则记入 `[未发布]`，不升版本号。
+  - 验证：`npm run check` 157/157；定向 8 组 513/0；全量 `npm test` 4510/0；`kom build` + `build --check` 通过；Lovebird 接力棒副本按新默认连写三次，`下一步` 50 行 / 接自焦点 40 条前后不变，旧焦点全部进当日 log「换防」。
+- **换防快照判定收敛为单点（预重构）**：`（接自焦点 YYYY-MM-DD）` 的识别、取换防日期、剥前缀原先在 `loops` / `tidy` / `batch` / `drift` 各有一份正则副本；后续写入时自动转存、摘要排序与换防三态都要改这套判定，先收敛到单点，避免四处口径分叉。
+  - 单点落在 `scripts/lib/markdown.mjs` 结构契约层：`isSnapshot` / `snapshotDate` / `stripSnapshotPrefix` / `snapshotPrefix`（与 `doneState` 同层，读侧 `drift` 不必反向依赖写侧）；接力棒写侧（`loops`）、机械瘦身（`tidy`）、批次水位解析（`batch`）、漂移检查（`drift`）全部改为引用，分散的 `SNAPSHOT_PREFIX_RE` / `SNAPSHOT_DATE_RE` 等副本删除。
+  - 兼容性：`setFocus` 写入的规范快照上命令输出、落盘文件、退出码逐字节不变，快照写入形制不变；原四处副本对非规范手写前缀的接受面本就不一，现统一按 `loops` 的宽松口径（可叠多层、括号内任意备注）。依赖白名单无新增边（四个消费方本就依赖 `markdown.mjs`，组 117 / 222 通过）。
+  - 验证：`npm run check` 156/156；定向 9 组 322/0；全量自测 4455/0（与开工前基线一致）。
+- **版本流程改为 Keep a Changelog 未发布段**：不再每次改动都升 patch；每条改动在同批写进 `[未发布]`，按 `新增` → `变更` → `修复` 固定顺序归类，发版时才并入版本段；已发布版本只读，未获用户许可不升版本。原 `0.1.2` 改动收回为未发布，版本号维持 `0.1.1`。
+- **版本升级规则从 `SKILL.md` 迁到仓库 `AGENTS.md`**：该规则只约束本仓库的开发与发版，不随技能发布；`SKILL.md` / `SKILL.en.md` 删除对应段，自测组 102 改校 `AGENTS.md`、组 104 不再要求英文入口保留该分区。
+
+### 修复
+
+- **单日日志超限先收「换防」（卡 25）**：`kom tidy` 单日日志超过 `budget.logDailyCapKB` 时先搬「换防」分区最早条目，收到只剩 3 条（`LOG_DAILY_KEEP_MIN` 保底）后仍超限再按原口径搬「完成」；回显与归档块头两区并报、各记各的条数，归档头注明来源分区；两区都只剩保底条数时不搬不报、文件原样。只认「完成」时一天换 150 次焦点的日志收不动（完成分区搬空仍超限，换防区一条没少）。
+  - `scripts/lib/tidy.mjs` 的 `trimDailyLog` 改走 `LOG_TRIM_SECTIONS`（换防 → 完成）；`references/command-reference.md`、`scripts/lib/usage.mjs`、`config.defaults.json` 的 `budget.logDailyCapKB.why` 同步。
+- **接力棒转存计数按条不按行（卡 30）**：转存回显与归档块头的「转出 N 条」改按条计（完成态 + 焦点快照 + 现场），缩进子行不另计——带子行的转存不再出现「转出 7 条」而括号里分类只有 5 条的对不上账；写入时转存与显式 `tidy` 同一把尺。
+  - `scripts/lib/loops-rotate.mjs` 的 `planLoopsRotation` 增 `entryCount`，`commitLoopsRotation` 归档块头同源；`tidy.mjs` 与 `rotateLoopsOnWrite` 的 `moved` 改用 `entryCount`。
+- **`tidy.days=0` 不转走刚留下的快照（卡 26）**：`kom focus --keep-old` 刚挪进「下一步」的换防快照不再被同一次写入的转存当场转走（此前两条回显互相矛盾）；`tidy.days=0` 时另回显一行说明去向，下次换焦点或显式 `kom tidy` 再按 0 天口径转出。
+  - `planLoopsRotation` 增 `opts.protect`（本次写入刚留下的快照行）；`setFocus` 传 `justKept`；`references/command-reference.md`、`references/recall-protocol.md` 同步。
+- **围栏旧焦点换防不留 `- [ ]` 残标（卡 27）**：当前焦点是多行条目（含代码围栏）时，首行与单行路径同尺剥列表标记 / 勾选框 / 快照前缀与尾部日期，其余行以开栏行缩进（无围栏时取非空行最小缩进）为基准整体平移到两格挂在首行下，随父转存不被拆散；落盘与回显都不再出现 `- [ ]` 残标，回显只带首行并注明「另 N 行随附」；删除恒假的 `old.raw` 分支。
+  - `scripts/lib/loops.mjs` 新增 `indentSubLines` / `brief`；`references/command-reference.md` 的 `focus` 行同步。
+- **旧模板日志首次换防不再误报手工改动（卡 28）**：升级前模板的日志没有「换防」分区，首次换焦点补回该分区时按版本差异给提示（「日志是旧模板……升级后的正常现象」），不再说「标题可能被手工改动过」；其余骨架分区也缺时仍按手工改动提示。
+  - `scripts/lib/loops.mjs` 的 `appendLog` 在 `## 换防` 且其余 `LOG_HEADINGS` 全在位时改口。
+- **`status` 摘要标签去重（卡 29）**：`kom status` 摘要行「接力棒 XKB · 「下一步」N 条（真待办 a / 历史快照 b）」，括号里不再重复「下一步：」；接力棒缺失行同形为「接力棒：缺失（真待办 0 / 历史快照 0）」。更新组 231 的旧断言并加不重复断言。
+  - `scripts/lib/recall.mjs` 的 `statusSummary` 两处标签改写。
+- **注入预算保护名单补全（卡 31）**：开场载荷超预算压缩提醒行时，`# kom 命令：` 行、折叠计数行（`# 观测/教学类 N 行已折叠`）与两条偏好提示行（`! 待审全局偏好` / `! 近 N 天对话确认代批`）不再被删——前者是唯一照抄可运行的命令声明，折叠计数行没了被折叠行就成了静默消失，偏好提示行指针块要求必须原样转给用户；未受保护的提醒行照删。
+  - `scripts/lib/injection.mjs` 的 `PROTECTED_REMINDER_RE` 补四类匹配。
+- **跨工作区在场改为默认可见（卡 32）**：另一工作区刚写过焦点的「跨工作区在场」两行从观测 / 教学类折叠移入行动层（与并行提示同口径——动手前先确认分工），缺省 `recall` / `boot` 直接输出，不再要 `--verbose`；`--verbose` 展开口径不变。
+  - `scripts/lib/recall.mjs` 两行改 `console.log`；`references/command-reference.md`、`references/recall-protocol.md` 行动层 / 折叠清单同步。
+  - 验证：`npm run check` 171/171；新增组 243–245 共 81/0；全量 `npm test` 4982/0（197.7 s，6 worker）；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）；未升版本。
+- **钩子状态汇总行口径（卡 18）**：`kom hook status` 汇总行里，散场钩子失效计入「失效」（非零时才追加「/ 失效 N」），不再混进「未装」；「已装但命令里解析不出脚本路径」单列「/ 解析不出 N」，只报不计失效、不改退出码（沿用改动前的退出码契约）。退出码只由「失效」决定，单一来源（不再与分类并行维护一份 `bad` 标志）；健康态与全未装的汇总行逐字不变。妙手分支经复核口径一致，未改。
+  - 新增组 240 覆盖散场失效、解析不出、健康态与全未装逐字不变。
+  - 验证：`npm run check` 170/170；新增组 240 7/0；全量 `npm test` 4900/0（190.1 s，6 worker）。
+- **存量项目的接力棒引导行迁移（卡 16）**：旧模板留下的两句引导行（「换焦点时把未完成的旧焦点挪到「下一步」」）与换防新默认相反，却随接力棒每次开场注入。`kom focus` / `kom log --focus` 写入时按整行精确匹配换成现行模板的对应行并提示一次；批次内部流转不改，用户改写过的引导行不动，其余行逐字节不变。本仓 `.keep-memory/open-loops.md` 的引导行同步修正。
+  - 映射单点 `scripts/lib/loops.mjs` 的 `GUIDE_LINE_MIGRATION`；新增组 238（含「替换行必须逐字出现在现行模板」的守卫）。
+  - 验证：`npm run check` 170/170；新增组 238 16/0；全量 `npm test` 4900/0（190.1 s，6 worker）。
+- **技能入口与指针块补回 `--keep-old`（卡 17）**：UG-07 瘦身把 UG-02 写进技能入口的换防新默认一并删掉了，入口不再教「旧焦点没做完加 `--keep-old`」。`SKILL.md` / `SKILL.en.md` / `README*` 与全局指针块补回（指针块的 `focus` 句加半句）；两份入口仍 ≤8KB（8163B / 8184B）。
+  - 新增组 239 守卫：入口（中英）、README 与指针块再丢掉 `--keep-old` 即红；同步 `references/command-reference.md` 的 `focus` 行。
+  - 验证：`npm run check` 170/170；新增组 239 22/0；全量 `npm test` 4900/0（190.1 s，6 worker）。
+- **文档摘要阈值不再写死并加守卫（UG-06）**：技能入口（中英）、回忆协议、命令参考与读侧注释里的摘要阈值改为引用配置项（`budget.batonDigestKB` / `budget.nextInjectItems` / `budget.logInjectKB` / `budget.logTailLines`），修正命令参考里「默认 6KB」的陈旧表述；配置默认值仍是单点。
+  - 新增组 229（`scripts/selftests/groups-bb.mjs`）守卫：扫描 `SKILL.md` / `SKILL.en.md` / `README*` 与 `references/*.md`，点名配置键的「默认 N」标注与常见硬编码阈值表述都必须等于 `config.defaults.json` 的默认值；实测向 `SKILL.md` 注入「接力棒 >9KB」即红（4 条失败），改回即绿（34/0）；命令帮助仍从配置插值。
+  - 验证：`npm run check` 162/162；定向组 229 共 34/0；全量 `npm test` 4629/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **写前对账按改写范围（UG-05）**：`kom focus` 与 `kom log --focus` 的缺省写前对账只比对本次要改写的接力棒 `open-loops.md` 分片，读取后直接编辑决策或日志不再误拒收尾；接力棒本身被改过仍拒写并给 recall 重读路径。批次 / 发布 / 瘦身 / 参数写入仍整层对账（不带 `--focus` 的 `log` 自卡 24 起按当日日志分片对账，见「变更」）；显式 `--if-ver` 语义与文案不变；非本机 lastver 仍先拒写；无分片旧读侧记录回退整层；仅行尾 / BOM 变化不误报。
+  - `memVersion` 遍历时顺带产出单文件内容哈希分片（与整层同尺 `normalizeForHash` + md5，不引入第二套哈希），`noteVer` 随 lastver 落盘、`readLastVerInfo` 解析；`assertVersionForWrite` 按 `opts.target` 分流，目标文件不可读直接拒写；`loops.mjs` 仅 `focus` 与 `log --focus` 传目标。
+  - 同步 `references/recall-protocol.md`、`references/command-reference.md`、`references/memory-architecture.md`、`SKILL.md` / `SKILL.en.md`、`README.md` / `README.en.md` 口径；按仓库版本规则记入 `[未发布]`，不升版本。新增组 228（`scripts/selftests/groups-ba.mjs`）。
+  - 验证：`npm run check` 161/161；定向组 228 共 34/0（组 34 / 44 回归通过）；全量 `npm test` 4595/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
+- **开场摘要先排真待办（UG-04）**：接力棒走摘要注入时，「下一步」的非快照条目优先占用前 `budget.nextInjectItems` 个位置，换防快照排在其后（两组内部保持文件顺序），总数仍按全部条目统计——超上限时被挤掉的是历史而不是待办；不新增统计行，不改摘要阈值与注入预算口径。
+  - 快照判定复用 `scripts/lib/markdown.mjs` 新增的 `isSnapshotLine`（剥列表标记/勾选框后走 `isSnapshot` 单点，`- ` 与 `1. ` 写法都认）；无快照的接力棒输出与改前逐字节一致。
+  - 同步 `references/command-reference.md`、`references/recall-protocol.md`；新增组 227（`scripts/selftests/groups-az.mjs`）。
+  - 验证：`npm run check` 160/160；全量 `npm test` 4561/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）；本仓接力棒副本（7.2KB 摘要注入）前 7/7 条以「提交 P2 审计修复」「排期文档第六节未覆盖项」两条真待办开头。
 
 ## 0.1.1 — 2026-12-15
 

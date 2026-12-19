@@ -4,17 +4,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn, writeText } from './base.mjs';
 import { readOnlyMode, safeCommandToken } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, searchUnits, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
-import { PREF_STALE_DAYS, scanGlobalEntries } from './prefs.mjs';
+import { PREF_STALE_DAYS, chatApprovalMessage, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
 import { MEM_DIR_RELS, findProject, samePath } from './project.mjs';
 import { SEARCH_STATS_FILE, relatedLayerProblems, relatedLayers } from './search.mjs';
 import { lastMetric, readMetrics } from './metrics.mjs';
@@ -34,6 +34,7 @@ import { coldFiles } from './hits.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
+import { projectRegistered } from './registry-read.mjs';
 import { inlinePrefProblems, pointerPathProblems } from './wire.mjs';
 import { faultPoint } from './io.mjs';
 
@@ -95,11 +96,11 @@ export function sceneDeclaration(proj) {
 }
 
 
-// 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。>6KB 时 recall 只输出
-// 焦点 / 下一步前 N 条 / 现场，全文按需读——摘要省的是每会话全量注入的固定成本，
-// 不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
+// 摘要注入阈值：必读集里的接力棒是唯一没有天然上限的工作内存。超过 budget.batonDigestKB 时
+// recall 只输出焦点 / 下一步前 budget.nextInjectItems 条 / 现场，全文按需读——摘要省的是每会话
+// 全量注入的固定成本，不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
 // 阈值与条数单点：config.defaults.json · budget.batonDigestKB / budget.nextInjectItems
-// （条数曾硬编码 12 与 config 双源，调参不生效——F-14 接回参数单点）
+// （条数曾硬编码与 config 双源，调参不生效——F-14 接回参数单点）
 export const BATON_DIGEST_CLIP = 120;
 
 // 摘要截断（RC-03 C）：切在语义边界，并标注丢掉多少字。
@@ -120,7 +121,7 @@ export function clipLine(s, n) {
   return `${t.slice(0, cut)}…（+${t.length - cut} 字）`;
 }
 
-// 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 12 条、现场；其余计数与路径提示。
+// 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 budget.nextInjectItems 条、现场；其余计数与路径提示。
 // 返回 null = 棒不存在/未超阈值（调用方沿用原 PROJECT 路径行）。
 export function batonDigest(proj) {
   const file = path.join(proj.memDir, 'open-loops.md');
@@ -146,8 +147,14 @@ export function batonDigest(proj) {
     : [];
   if (nextAll.length) {
     const digestNext = cfgInt(proj, 'budget.nextInjectItems');
+    // 真待办优先：非快照条目先占前 N 位，换防快照排在其后（各组内部保持文件顺序），
+    // 总数仍按 nextAll 统计——被挤掉的应是历史而不是待办；无快照时顺序与旧输出逐字节一致。
+    const nextOrdered = [
+      ...nextAll.filter(l => !isSnapshotLine(l)),
+      ...nextAll.filter(l => isSnapshotLine(l)),
+    ];
     out.push(`  下一步（前 ${Math.min(nextAll.length, digestNext)}/${nextAll.length} 条）：`);
-    for (const l of nextAll.slice(0, digestNext)) out.push(`    ${memoryData(clipLine(l, BATON_DIGEST_CLIP))}`);
+    for (const l of nextOrdered.slice(0, digestNext)) out.push(`    ${memoryData(clipLine(l, BATON_DIGEST_CLIP))}`);
     if (nextAll.length > digestNext) out.push(`    …其余 ${nextAll.length - digestNext} 条与全文见同路径`);
   } else {
     out.push('  下一步：（空）');
@@ -202,8 +209,33 @@ function batchHalfState(proj) {
   return `批次半状态：卡 ${gap.id} 已在途，但焦点还停在「${gap.prev} ✅ → 下一步 ${gap.id}」——start 的卡态已落盘、水位没跟上；跑 kom batch start ${gap.id} 幂等补水位`;
 }
 
+// 观测 / 教学类行的折叠标记：默认输出只保留数据层与行动层，这些行折叠为一行计数；
+// --verbose 原样展开（与折叠前的全量输出逐字一致）。标记只在本模块内部流转，写 stdout 前剥离。
+const FOLD_MARK = String.fromCharCode(0xE000) + 'KOMFOLD' + String.fromCharCode(0xE000);
+const NL = String.fromCharCode(10);
+const foldLog = (line) => console.log(`${FOLD_MARK}${line}`);
+
+function foldObservational(raw, verbose) {
+  const lines = String(raw || '').split(NL);
+  if (verbose) return lines.map(l => (l.startsWith(FOLD_MARK) ? l.slice(FOLD_MARK.length) : l)).join(NL);
+  let count = 0;
+  let at = -1;
+  const out = [];
+  for (const line of lines) {
+    if (line.startsWith(FOLD_MARK)) {
+      count++;
+      if (at === -1) at = out.length;
+      continue;
+    }
+    out.push(line);
+  }
+  if (count) out.splice(at, 0, `# 观测/教学类 ${count} 行已折叠（--verbose 展开）`);
+  return out.join(NL);
+}
+
 export function cmdRecall(opts = {}) {
   const proj = findProject(opts.cwd || CWD);
+  const verbose = !!(opts.verbose || opts.flags?.verbose);
   const ro = readOnlyMode();
   const par = proj ? parallelSessionSuspected(proj) : null;
   const captured = captureStdout(() => {
@@ -224,13 +256,25 @@ export function cmdRecall(opts = {}) {
       opts.boot ? { session: opts.session, entry: opts.entry } : {});
     return meta;
   });
-  const fitted = proj ? fitInjectionBudget(captured.text, proj) : { text: captured.text, report: null };
+  const layered = foldObservational(captured.text, verbose);
+  const fitted = proj ? fitInjectionBudget(layered, proj) : { text: layered, report: null };
   process.stdout.write(fitted.text);
   return fitted.report;
 }
 
 export function recallInjectionSnapshot(proj) {
   return captureStdout(() => cmdRecall({ cwd: proj.root, renderOnly: true })).value;
+}
+
+function unregisteredProjectNotice(proj) {
+  if (!proj || !exists(GLOBAL_HOME) || projectRegistered(proj.root)) return null;
+  return `当前项目记忆层未登记到全局 projects.md：${proj.root} → 跑 kom init 补登记（或 kom log 写记忆后自动补登记）`;
+}
+
+function recallExecutableLine() {
+  let entry = path.join(SKILL_DIR, 'scripts', 'kom.mjs');
+  try { entry = fs.realpathSync(entry); } catch { /* 保持解析路径 */ }
+  return `# kom 命令：node "${entry.replace(/\\/g, '/')}"（下文 kom 均指此命令，可直接照抄）`;
 }
 
 function renderRecall(opts) {
@@ -248,6 +292,7 @@ function renderRecall(opts) {
   console.log(opts.boot
     ? '# kom boot — hook 注入清单（与 recall 同源；宿主已在开场读取）'
     : '# kom recall — 开场清单（GLOBAL / PROJECT / LOG 按序读，缺失即跳过；NAV 是导航目录，按需再读）');
+  console.log(recallExecutableLine());
   console.log(`# global_home: ${GLOBAL_HOME}${exists(GLOBAL_HOME) ? '' : '  [未初始化，先跑 kom init --global]'}`);
   // 并行疑似只判一次，文末提示使用同一份渲染前快照。
   const par = opts.parallel || null;
@@ -264,6 +309,9 @@ function renderRecall(opts) {
   } else {
     console.log('# project: 未找到项目记忆（向上未发现 .keep-memory/INDEX.md）');
   }
+
+  const unregNotice = unregisteredProjectNotice(proj);
+  if (unregNotice) console.log(`! ${unregNotice}`);
 
   // 展示账（M2）：只记「真的进了输出」的文件；全局两件恒定注入，只计字节不单列条目
   const shown = [];
@@ -306,6 +354,11 @@ function renderRecall(opts) {
       console.log(`# 全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：近期若有跨项目复现的偏好/环境知识，kom pref "<结论>" 进入待审队列；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
     }
   }
+  const prefPending = exists(GLOBAL_HOME) ? pendingPrefMessage() : null;
+  if (prefPending) console.log(`! ${prefPending}`);
+  // 对话确认代批是代理替用户按下的「同意」：近几天的每场开场都摆出来，由代理原样转给用户
+  const chatApproved = exists(GLOBAL_HOME) ? chatApprovalMessage() : null;
+  if (chatApproved) console.log(`! ${chatApproved}`);
   if (proj) {
     // 开场注入瘦身：必读集只留每会话都必需的（全局偏好 2 + 接力棒 + 近 1 日志）。
     // INDEX 是导航目录（项目定位 + 记忆文件清单），开场只需知道有哪些文件可查，不必通读 5KB；
@@ -336,7 +389,7 @@ function renderRecall(opts) {
       shown.push({ f: `log/${path.basename(l)}`, b: sz });
       const logCap = logInjectCapBytes(proj);
       if (sz > logCap) {
-        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(logCap / 1024) | 0}KB——开场只读文末最近 ${cfgInt(proj, 'budget.logTailLines')} 行，全文按需再读（kom tidy 会把「完成」早期条目转存 log/archive/）`);
+        console.log(`# 日志注入上限：该日志 ${(sz / 1024).toFixed(1)}KB 超过 ${(logCap / 1024) | 0}KB——开场只读文末最近 ${cfgInt(proj, 'budget.logTailLines')} 行，全文按需再读（kom tidy 会把「换防」「完成」的早期条目转存 log/archive/）`);
       }
     }
     // 近 7 天摘要：只注入最近 1 篇是稳态，但隔几天回来会漏掉中间结论——补 7 天窗口内
@@ -390,9 +443,9 @@ function renderRecall(opts) {
     if (scanned) {
       if (lessonTotal) {
         const injected = weekRows.filter(r => r.startsWith('LESSON ')).length;
-        console.log(`# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${lessonTotal - injected} 条未注入，全文按需读原文）`);
+        foldLog(`# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${lessonTotal - injected} 条未注入，全文按需读原文）`);
       } else {
-        console.log(`# LESSON 0 条：近 7 天 ${scanned} 篇日志，结论段空 ${emptyLesson} 篇——结论/踩坑是下一场唯一的过程信号；补写用 kom log "<结论>" --note`);
+        foldLog(`# LESSON 0 条：近 7 天 ${scanned} 篇日志，结论段空 ${emptyLesson} 篇——结论/踩坑是下一场唯一的过程信号；补写用 kom log "<结论>" --note`);
       }
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
@@ -409,22 +462,22 @@ function renderRecall(opts) {
       console.log(`# 「下一步」${ns.next} 条超开场上限 ${nextCap} 条：开场只按文件顺序处理前 ${nextCap} 条，其余留待收尾用 kom tidy 收口`);
     }
     for (const problem of relatedLayerProblems(proj)) {
-      console.log(`# 关联层声明越界已忽略：${memoryData(problem.raw)}（${problem.reason}）`);
+      foldLog(`# 关联层声明越界已忽略：${memoryData(problem.raw)}（${problem.reason}）`);
     }
     for (const d of relatedLayers(proj)) {
       const lp = path.join(d, 'open-loops.md');
-      if (exists(lp)) console.log(`RELATED ${memoryData(lp)}`);
+      if (exists(lp)) foldLog(`RELATED ${memoryData(lp)}`);
     }
     // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次。
     // 先给「上次跑成什么样」（M0-c），再按新信号决定要不要催（M0-d）——只看日期会催空跑。
     const rsLine = formatReflectSummary(reflectLastSummary(proj));
-    if (rsLine) console.log(`# ${memoryData(rsLine)}`);
+    if (rsLine) foldLog(`# ${memoryData(rsLine)}`);
     const rr = reflectReminder(proj);
-    if (rr) console.log(`# ${memoryData(rr)}`);
+    if (rr) foldLog(`# ${memoryData(rr)}`);
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
     // boot 压缩：指针块每场常驻注入，已详述 search / log 的用法与参数，hook 载荷不必再教一遍。
-    if (opts.boot) console.log('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');
-    else console.log('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
+    if (opts.boot) foldLog('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');
+    else foldLog('# 按需：kom search <关键词>（条目级检索、结果带 id、支持 --scope/--since）或直接读 glossary.md / conventions.md / decisions.md / toolchain.md');
     // 会话标记落账（M2）：10 分钟内重复 recall 只记一次；只读模式不写；失败不阻塞开场
     // boot 不落展示账：hook 每次开新会话都触发，记进去会让「展示次数」这个分母虚高，
     // 把 search 的命中率整体拉低——而 boot 本来就不是用户发起的检索行为。
@@ -477,6 +530,7 @@ function renderRecall(opts) {
         for (const w of sibs) console.log(`SIBLING ${memoryData(`${w.dir} branch=${w.branch} · ${w.text}`)}`);
         console.log('# 以上是那边记忆轨的现状（只读）：焦点/MEMVER 不同 = 两边分开推进；合并前按 sync-guide「分支并发」收口');
       }
+      // 跨工作区在场是行动层（动手前先确认分工），与下面的并行提示同口径：默认必须可见，不进折叠
       for (const e of crossWorktreeActivity(proj)) {
         const mins = Math.max(1, Math.round((Date.now() - e.ts) / 60000));
         console.log(`# 跨工作区在场：${memoryData(`${e.worktree}（分支 ${e.branch || '未知'}）${mins} 分钟前 ${e.cmd || 'kom'} 写过焦点${e.focus ? `——「${susShort(e.focus)}」` : ''}`)}`);
@@ -497,7 +551,7 @@ function renderRecall(opts) {
     if (half) console.log(`# ${memoryData(half)}`);
     // 读写闭环：只教开场读、不教收尾写，水位会一直停在旧位置。每次 recall 都把这句带到眼前。
     // boot 模式这句已并进上面的压缩行（指针块常驻也有完整版），不重复占 hook 载荷。
-    if (!opts.boot) console.log('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
+    if (!opts.boot) foldLog('# 收尾要写：结束前 kom log "<摘要>" --focus "<下一步>"（知识类加 --note；纯换焦点 kom focus）——读写都做才算一次完整会话');
   }
   return { shown, globalB, weekRows, weekDays };
 }
@@ -558,7 +612,8 @@ function aliasCoverage(md, { adr = false, exp = false } = {}) {
   return { total: units.length, withAlias };
 }
 
-export function cmdStatus(args = {}) {
+// 状态分层（UG-08）：缺省只输出十行内健康摘要；--metrics（或 --cross）保持原有全量仪表口径。
+function renderStatus(args = {}) {
   console.log('keep-one-memory 状态');
   // CR-019：分节之间原先靠「就地往同一个 ctx 上挂字段」传值（statusGlobal 挂 today、
   // statusProject 挂 mv/terms/...），谁给谁供数只能靠读函数体反推，改顺序就静默拿到
@@ -571,10 +626,105 @@ export function cmdStatus(args = {}) {
   if (!proj) {
     warn('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
     process.exitCode = exists(GLOBAL_HOME) ? 0 : 1;
-    return;
+    return null;
   }
   ctx.proj = proj;
   runSections([statusProject, statusSignals, statusQueues], ctx);
+  return proj;
+}
+
+// 摘要告警优先级：越靠前越先在缺省输出里露面（完整清单始终在 --metrics）
+const STATUS_WARN_PRIORITY = [
+  /文件缺失|冲突/,
+  /批次|待认领|自称/,
+  /收尾提醒/,
+  /待确认/,
+  /全局记忆未初始化|全局偏好层|未进新条目/,
+  /漂移/,
+  /提升队列/,
+  /harvest|候选区/,
+  /决策库|决策有/,
+  /冷记忆/,
+  /实际注入载荷超软预算/,
+];
+function statusWarnRank(msg) {
+  const i = STATUS_WARN_PRIORITY.findIndex(re => re.test(msg));
+  return i === -1 ? STATUS_WARN_PRIORITY.length : i;
+}
+
+function statusSummary(capturedText, proj) {
+  const lines = String(capturedText || '').replace(/\r?\n$/, '').split(/\r?\n/);
+  const strip = (l) => l.replace(/^(?:✓ |! |  )/, '');
+  const infoLine = (re) => lines.find(l => l.startsWith('  ') && re.test(strip(l)));
+  const out = ['keep-one-memory 状态'];
+
+  const globalDir = infoLine(/^全局目录：/);
+  const globalOk = lines.find(l => l.startsWith('✓ 全局记忆就位'));
+  const globalInitWarn = lines.find(l => l.startsWith('! 全局记忆未初始化'));
+  if (globalDir || globalOk || globalInitWarn) {
+    const parts = [];
+    if (globalDir) parts.push(strip(globalDir));
+    if (globalOk) parts.push(strip(globalOk));
+    else if (globalInitWarn) parts.push(strip(globalInitWarn));
+    out.push(`  ${parts.join(' · ')}`);
+  }
+
+  const projDir = infoLine(/^项目记忆：/);
+  const projOk = lines.find(l => l.startsWith('✓ 项目文件齐全'));
+  const projMissing = lines.find(l => l.startsWith('! 文件缺失：'));
+  const memver = infoLine(/^MEMVER /);
+  if (projDir || projOk || projMissing) {
+    const parts = [];
+    if (projDir) parts.push(strip(projDir));
+    if (projOk) parts.push(strip(projOk));
+    else if (projMissing) parts.push(strip(projMissing));
+    if (memver) parts.push(strip(memver));
+    out.push(`  ${parts.join(' · ')}`);
+  }
+
+  if (proj) {
+    const st = loopsStats(proj);
+    if (st) {
+      // 「下一步」已在行首点过名，括号里不再重复一遍标签
+      out.push(`  接力棒 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（真待办 ${st.nextReal} / 历史快照 ${st.nextSnapshots}）`);
+    } else {
+      out.push('  接力棒：缺失（真待办 0 / 历史快照 0）');
+    }
+    const recent = infoLine(/^最近日志：/);
+    out.push(`  ${recent ? strip(recent) : '最近日志：无'}`);
+  }
+
+  const unregLine = lines.find(l => l.startsWith('! 当前项目记忆层未登记'));
+  if (unregLine) out.push(`! ${strip(unregLine)}`);
+  const prefPending = lines.find(l => l.startsWith('! 待审全局偏好'));
+  if (prefPending) out.push(`! ${strip(prefPending)}`);
+  // 代批可见行必须进缺省摘要：它存在的意义就是让用户有机会看见「不是本人同意的」那一条
+  const chatLine = lines.find(l => l.startsWith(`! 近 `) && l.includes('天对话确认代批'));
+  if (chatLine) out.push(`! ${strip(chatLine)}`);
+
+  for (const l of lines) {
+    if (!l.startsWith('✓ ') || l.startsWith('✓ 全局记忆就位') || l.startsWith('✓ 项目文件齐全')) continue;
+    out.push(`  ${strip(l)}`);
+  }
+
+  const skip = new Set([globalInitWarn, projMissing, prefPending, unregLine, chatLine].filter(Boolean));
+  const warns = lines
+    .filter(l => l.startsWith('! ') && !skip.has(l))
+    .map((l, i) => ({ msg: strip(l), i, rank: statusWarnRank(strip(l)) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const room = Math.max(0, 10 - out.length - 1);
+  for (const w of warns.slice(0, Math.min(4, room))) out.push(`! ${w.msg}`);
+  out.push('  完整仪表：kom status --metrics');
+  return out;
+}
+
+export function cmdStatus(args = {}) {
+  const cap = captureStdout(() => renderStatus(args));
+  if (args.flags?.metrics || args.flags?.cross) {
+    process.stdout.write(cap.text);
+    return;
+  }
+  process.stdout.write(`${statusSummary(cap.text, cap.value).join('\n')}\n`);
 }
 
 function statusGlobal(ctx) {
@@ -605,6 +755,10 @@ function statusGlobal(ctx) {
         warn(`全局偏好层 ${gap} 天未进新条目（最新 ${fresh.date}，${fresh.f}）：跨项目复现的偏好/环境知识用 kom pref 进入待审队列；确无新增 kom pref --stale-ok 消音 ${STALE_DISMISS_DAYS} 天`);
       }
     }
+    const prefPending = pendingPrefMessage();
+    if (prefPending) warn(prefPending);
+    const chatApproved = chatApprovalMessage();
+    if (chatApproved) warn(chatApproved);
     const projects = countTableRows(readText(path.join(GLOBAL_HOME, 'projects.md')));
     info(`已登记项目：${projects} 个`);
     // 全局条目时效（G1）：只增不减的全局层靠标记 + 机械统计防「记忆腐烂」
@@ -676,6 +830,8 @@ function statusProject(ctx) {
   const missing = PROJECT_FILES.filter(f => !exists(path.join(proj.memDir, f)));
   if (missing.length) warn(`文件缺失：${missing.join(', ')}`);
   else ok('项目文件齐全');
+  const unregNotice = unregisteredProjectNotice(proj);
+  if (unregNotice) warn(unregNotice);
   // 未裁决冲突块（RC-06）：`<<<<<<<` 还在说明 fork 没合完。检索会跳过冲突段（那两侧
   // 都不是「记忆」，是两个人的说法），但跳过必须能在这里被看见，否则用户只会觉得「记忆少了」
   const conflicted = [...PROJECT_FILES, OWNERS_FILE].filter(f => {

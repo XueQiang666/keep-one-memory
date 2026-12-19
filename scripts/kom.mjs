@@ -145,7 +145,7 @@ try {
     case 'editors': (await import('./lib/editors-cmd.mjs')).cmdEditors(args); break;
     case 'unwire': (await import('./lib/wire.mjs')).cmdUnwire(args); break;
     case 'forget': (await import('./lib/registry.mjs')).cmdForget(args); break;
-    case 'recall': (await import('./lib/recall.mjs')).cmdRecall(); break;
+    case 'recall': (await import('./lib/recall.mjs')).cmdRecall(args); break;
     case 'boot': (await import('./lib/boot.mjs')).cmdBoot(args); break;
     case 'hook': (await import('./lib/hooks.mjs')).cmdHook(args); break;
     case 'status': (await import('./lib/recall.mjs')).cmdStatus(args); break;

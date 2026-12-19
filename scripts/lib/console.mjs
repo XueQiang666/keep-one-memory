@@ -20,6 +20,7 @@ import {
   inspectSkillInstall, skillCopyPlan, skillLinkPlan, skillUnlinkPlan, skillMode,
 } from './install.mjs';
 import { skillSourceDir } from './build-skill.mjs';
+import { compareSkillCopies } from './deliverable.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { applyHostChanges, hostConflict, pathIdentity } from './host-write.mjs';
@@ -302,6 +303,24 @@ function buildUninstallPlan(host) {
   });
 }
 
+// dir-copy 的预览行：把来源与目标的版本摆出来。应用时走的是「计划已确认」的强制覆盖，
+// 版本高低就是用户判断「这一步是不是降级」的唯一依据，所以必须出现在确认之前。
+function copyDiffLines(c) {
+  const source = c.source || SKILL_DIR;
+  const lines = [
+    { type: 'ctx', text: `target: ${c.target}` },
+    { type: 'add', text: `+ keep-one-memory 真实目录拷贝 ← ${source}（SKILL.md / config.defaults.json / scripts / references / templates）` },
+  ];
+  const cmp = compareSkillCopies(source, c.target);
+  if (cmp.exists && cmp.srcVer && cmp.tgtVer) {
+    const note = cmp.downgrade
+      ? '（降级覆盖：目标版本更新）'
+      : cmp.sameVersionDiff ? `（同版本，内容不同 ${cmp.sameVersionDiff.count} 处）` : '';
+    lines.push({ type: 'ctx', text: `版本：来源 v${cmp.srcVer} → 目标 v${cmp.tgtVer}${note}` });
+  }
+  return lines;
+}
+
 function publicPlan(plan) {
   return {
     id: plan.id, hostId: plan.hostId, hostName: plan.hostName, kind: plan.kind,
@@ -323,10 +342,7 @@ function publicPlan(plan) {
             { type: 'add', text: `+ 备份位置：${c.backup}` },
           ]
           : c.type === 'dir-copy'
-        ? [
-          { type: 'ctx', text: `target: ${c.target}` },
-          { type: 'add', text: `+ keep-one-memory 真实目录拷贝 ← ${c.source || SKILL_DIR}（SKILL.md / config.defaults.json / scripts / references / templates）` },
-        ]
+        ? copyDiffLines(c)
         : c.type.startsWith('link') || c.type === 'dir-delete'
           ? [
             { type: 'ctx', text: `target: ${c.target}` },

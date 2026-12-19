@@ -101,8 +101,12 @@ run 登记中心抢不到锁只跳过（尽力而为），不会让主命令失�
 `local/`、归档（`open-loops-archive.md` / `decisions-archive.md` / `log/archive/`）。
 读取失败的文件编入指纹（`路径|UNREADABLE`）并阻断写前校验——不可读文件不能从指纹里静默消失。
 
-**last-read 点文件** `.kom-lastver.json`（不入 git、不入指纹）：`{ ver, ts, pid, kind, cmd, branch, host, fmt, readTs, readCmd }`。
+**last-read 点文件** `.kom-lastver.json`（不入 git、不入指纹）：`{ ver, slices, ts, pid, kind, cmd, branch, host, fmt, readTs, readCmd }`。
 读命令（recall / status / memver / search）落当前指纹；写命令成功后自续新指纹——链式写不再互相拒。
+`slices` 只记会被改写范围对账的目标文件（当前 `open-loops.md` 与当日日志 `log/<今天>.md`）的单文件内容哈希（与整层指纹同一
+归一化与哈希函数，不另起一套），供改写范围对账使用；旧档没有该字段时回退整层。读时还不存在的文件记 `absent`：
+「读后仍不存在」等于当天第一条写入、放行，「读后被别处建出来」按读后被改过拒写。带 `wrote` 的写命令（`focus` / `log`）
+只续写自己改写的分片，其余分片沿用读时的记录——没碰的文件被别处改过，下一次要改它的命令仍对得出来。
 
 `readTs` / `readCmd` 是**读侧独立时间**：lastver 是单槽，写命令会把 `kind` 覆盖成 `write`，
 若读侧活跃度只从 `kind` 推断，一条 `log` 就能把「读侧从没跑过」洗成没跑过，也会把断电信号刷掉。
@@ -114,11 +118,16 @@ run 登记中心抢不到锁只跳过（尽力而为），不会让主命令失�
 **写侧契约**（所有写命令统一）：写锁 → `assertVersionForWrite` → 写 → `noteVer('write')`。
 `assertVersionForWrite` 两分支：
 
-- 显式 `--if-ver <指纹>`：纯指纹比对，显式意图优先（不做 host 判断）。
+- 显式 `--if-ver <指纹>`：纯指纹比对，显式意图优先（不做 host 判断），始终整层语义。
 - 缺省（last-read）：先过 **host 闸**——lastver 由另一台机器落盘（`host ≠ 本机 hostname`）直接拒写。
   动机：云盘同步回灌时，他机的「写后自续」会把 lastver 指纹喂平（expected == current），
   单靠指纹比对是 fail-open（审计 F-03）。重读即自愈（recall 落本机 host）。
   host 字段缺失（旧版本点文件）按本机处理，保持向后兼容。
+  host 闸之后，若调用方声明了本次改写目标（`focus` 与 `log --focus` 传 `target: 'open-loops.md'`，
+  不带 `--focus` 的 `log` 传当日日志），且读侧记录带有覆盖目标的 `slices`，则只比对目标文件分片：读后被改过才拒写
+  （文案给 recall 重读、当前整层指纹强写，以及「自己直接编辑过可用 `memver` 认下现状」的出路），
+  目标文件不可读或不存在直接拒写（当日日志「读时不在、现在也不在」除外）；其余情况（未声明目标、旧档无分片、
+  跨午夜后没有当天的日志分片）走整层比对。
 
 指纹不符且分支也变了 → 按「git 检出」分流文案（重读即可，不按并行写入排障）；分支没变 → 并行写入路径。
 

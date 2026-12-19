@@ -28,6 +28,43 @@ export function doneState(line) {
   return DONE_CHECKBOX_RE.test(String(line).trim());
 }
 
+// 换防快照单点：focus --keep-old 把旧焦点留在「下一步」时在行首加的前缀 `（接自焦点 YYYY-MM-DD）`。
+// 识别 / 取换防日期 / 剥前缀三件事只在此定义——接力棒写侧（loops）、机械瘦身（tidy）、
+// 批次水位解析（batch）与漂移检查（drift）一律引用；与 doneState 同处结构契约层，
+// 读侧（drift）不必反向依赖写侧。
+//   识别：剥掉列表标记/勾选框后行首是 `（接自焦点…）`（只看前缀，日期另取）；
+//   取日期：行内首个带日期的「接自焦点」前缀（intentDueOf 用它兼容行中段的旧写法）；
+//   剥前缀：行首可叠多层，每层括号内任意备注一并剥掉（沿用 loops 旧口径）。
+const SNAPSHOT_START_RE = /^（接自焦点/;
+const SNAPSHOT_DATE_RE = /（接自焦点\s*(\d{4}-\d{2}-\d{2})/;
+const SNAPSHOT_STRIP_RE = /^(?:（接自焦点[^）]*）\s*)+/;
+
+// 行首是不是换防快照（调用方先剥掉列表标记/勾选框，或用 isSnapshotLine 处理整行）
+export function isSnapshot(text) {
+  return SNAPSHOT_START_RE.test(String(text));
+}
+
+// 整行判定：剥掉列表标记/勾选框（`- ` / `1. ` / `- [ ] `）后走 isSnapshot（摘要按行识别用）
+export function isSnapshotLine(line) {
+  return isSnapshot(String(line).trim().replace(/^(?:-|\d+\.)\s*(?:\[[ x~]\]\s*)?/, ''));
+}
+
+// 取换防日期（YYYY-MM-DD）；不是快照或无日期返回 null
+export function snapshotDate(text) {
+  const m = String(text).match(SNAPSHOT_DATE_RE);
+  return m ? m[1] : null;
+}
+
+// 剥掉行首的「（接自焦点 …）」快照前缀（可叠多层），返回剩余正文
+export function stripSnapshotPrefix(text) {
+  return String(text).replace(SNAPSHOT_STRIP_RE, '');
+}
+
+// 写侧生成快照前缀（形制与上面的识别/取日期/剥前缀同源）
+export function snapshotPrefix(date) {
+  return `（接自焦点 ${date}）`;
+}
+
 // 分区标题文本（`## 下一步` → `下一步`）；非分区行返回 null
 export function sectionTitle(line) {
   const m = String(line).match(SECTION_TITLE_RE);

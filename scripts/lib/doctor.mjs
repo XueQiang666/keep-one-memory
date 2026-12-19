@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, daysBetween, editorInstalled, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
+import { CWD, DAY_MS, EDITOR_REGISTRY, GLOBAL_FILES, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, daysBetween, editorInstalled, escapeRe, exists, info, ok, readText, realOrNull, realOrResolve, sanitizeGitRemote, todayStr, userError, warn } from './base.mjs';
 import { batchFileInFlight } from './batch-state.mjs';
 import { conflictRanges, fenceStates } from './markdown.mjs';
 import { findOrphanMemDir, findProject, samePath, shadowedMemDirs } from './project.mjs';
@@ -22,9 +22,9 @@ import { gitRun } from './git.mjs';
 import { inspectRegistry, isTempPath, projectPitch } from './registry-read.mjs';
 import { scanGlobalEntries } from './prefs.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
-import { dirManifest } from './deliverable.mjs';
+import { compareSemver, dirManifest, skillVersionOf } from './deliverable.mjs';
 import { distState, skillSourceDir } from './build-skill.mjs';
-import { deployFix, discoverUnregisteredEditors, inspectDeploymentRows, inspectSkillPath } from './deploy-inspect.mjs';
+import { deployFix, discoverUnregisteredEditors, inspectDeploymentRows, inspectSkillPath, redundantHostSkillLinks } from './deploy-inspect.mjs';
 import { cmdInstallRepair } from './repair.mjs';
 import { createReport, runSections } from './report.mjs';
 
@@ -133,6 +133,14 @@ function deploymentSection(r) {
   } else {
     r.caution(`安装基准：仓库整目录（dist/skill 已过期：${dist.detail}）`);
   }
+  const stableCopy = agentsSkillTarget();
+  if (!samePath(SKILL_DIR, stableCopy) && exists(path.join(stableCopy, 'SKILL.md'))) {
+    const curVer = skillVersionOf(SKILL_DIR);
+    const stVer = skillVersionOf(stableCopy);
+    if (curVer && stVer && compareSemver(stVer, curVer) === -1) {
+      r.bad(`稳定副本版本落后：${stableCopy} 为 v${stVer}，当前入口 ${SKILL_DIR} 为 v${curVer} → 运行 kom setup 重新自举（旧版覆盖稳定副本不再静默）`);
+    }
+  }
   const selfScan = dirManifest(baseDir);
   if (selfScan.unreadable.length) {
     r.bad(`安装基准（${baseDir}）有 ${selfScan.unreadable.length} 个交付物无法校验（读取失败）：${selfScan.unreadable.slice(0, 4).join('、')}`);
@@ -219,6 +227,11 @@ function deploymentSection(r) {
     }
   }
 
+  // 宿主原生读通用根时，宿主自己的技能根链接与通用根指向同一本体 = 冗余（同一技能会被扫两次）。
+  // 只报告并给修复命令；不自动删，确认门在 kom install --repair --yes。
+  for (const it of redundantHostSkillLinks()) {
+    r.bad(`${it.name}：冗余技能链接——宿主根链接与通用根指向同一本体：${it.path} → ${it.real}；修复：kom install --repair --yes（默认只预演，确认后才移除链接，本体不动）`);
+  }
   // 无全局指令入口的编辑器：技能装了也只能按需加载，点名以免误会「已全量接入」
   for (const e of EDITOR_REGISTRY) {
     if (e.file || !e.skillSub) continue;

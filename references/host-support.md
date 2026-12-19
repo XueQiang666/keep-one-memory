@@ -30,6 +30,22 @@
 `~/.agents/skills`，因此技能只落通用根，宿主自己的 `skills/` 目录不再铺第二份（旧落点链接由
 `install --link` 摘除，真实目录拷贝只报告、不自动删除）。
 
+## 安装版本防降级
+
+自举（`npx` 引导器 / `kom setup` 写稳定落点）与安装（`install --link` 的拷贝型宿主）在覆盖目标前
+比较双方版本（以 `SKILL.md` frontmatter 的 `metadata.version` 为准，回退 `package.json`）：
+目标版本高于当前来源时拒绝覆盖、退出码非 0，并点名两边版本；确需回退到旧版时显式加 `--force`。
+目标为低版本或同版本照常覆盖。`doctor` 从开发仓入口运行时若发现稳定副本版本落后，会把它列为问题
+并指明稳定副本与当前入口各自的版本（通用安装器把稳定副本回退到旧版不再静默）。
+
+## ZCode
+
+ZCode 同时扫描 `~/.zcode/skills` 与 `~/.agents/skills`；两处同指一份本体时技能列表会出现两条同名技能。
+它已登记为原生读通用技能根（`skillsViaAgents`）：`install --link` 不再往 `~/.zcode/skills` 建链接，
+技能只落 `~/.agents/skills`；宿主自己的 `~/.zcode/AGENTS.md` 全局指令指针保留。
+旧安装遗留的宿主根链接若与通用根指向同一本体，`doctor` 会报「冗余技能链接」并给出修复命令
+`kom install --repair --yes`——默认只预演，确认后才移除链接，通用根本体不动。
+
 ## 华为码道（CodeArts 0.2.9 桌面版）
 
 配置根是 `~/.codearts`，技能配置在 `~/.codearts/skills-config.json` 的 `extraPaths` 指向

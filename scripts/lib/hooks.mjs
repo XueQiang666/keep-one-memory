@@ -589,19 +589,20 @@ function statusOne(t) {
     const state = inspectMiaoshouHook(true);
     if (state.tone === 'ok') ok(`${t.name}：App Extension 已装（${state.detail}）`);
     else warn(`${t.name}：${state.label}（${state.detail}）→ kom hook install --target=miaoshou`);
-    return { bad: state.tone === 'bad' };
+    const cls = (st) => st?.state === 'ok' ? 'ok' : (st?.state === 'stale' ? 'bad' : (st?.state === 'na' ? 'na' : 'none'));
+    return { start: cls(state.start), end: cls(state.end) };
   }
   if (t.dsh) {
     const problem = hookInstallProblem(t);
     if (problem) {
       warn(`— ${t.name}：${problem}`);
-      return { bad: true };
+      return { start: 'bad', end: 'na' };
     }
   }
   const p = settingsPath(t);
   if (!exists(p)) {
     info(`— ${t.name}：未安装（无 ${p}）`);
-    return { bad: false };
+    return { start: 'none', end: t.sessionEnd === false ? 'na' : 'none' };
   }
   const loaded = loadSettings(t);
   const startEntry = t.toml
@@ -610,21 +611,27 @@ function statusOne(t) {
   const endEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
     : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionEnd) ? jsonHookMap(loaded.json, t).SessionEnd : []).find(isCaptureEntry);
-  let bad = false;
+  // 事件分类四值（汇总行与退出码都从这两个字段来，不另设一份 bad 标志）：
+  //   ok = 已装且路径可用；none = 未装；bad = 已装但路径失效（退出码非 0）；
+  //   unparsed = 已装但命令里解析不出脚本路径（多为手工改写），判不了死活，只报不计失效。
+  let startCls = 'none';
   if (!startEntry) {
     info(`— ${t.name}：SessionStart 未装 → kom hook install --target=${t.id}`);
   } else {
     const r = inspectEntry(startEntry);
     if (r.state === 'unparsed') {
       info(`— ${t.name}：SessionStart 已装但命令里解析不出脚本路径（多为手工改写）→ 重跑 kom hook install --target=${t.id}`);
+      startCls = 'unparsed';
     } else if (r.state === 'stale') {
       const why = r.volatile ? '指向 npx 缓存（会被清理）' : '路径已失效';
       console.log(`✗ ${t.name}：SessionStart 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
-      bad = true;
+      startCls = 'bad';
     } else {
       ok(`${t.name}：SessionStart 已装（startup，--format=${t.format}）`);
+      startCls = 'ok';
     }
   }
+  let endCls = t.sessionEnd === false ? 'na' : 'none';
   if (t.sessionEnd === false) {
     info(`— ${t.name}：SessionEnd 不适用（无此事件，散场取证不可用）`);
   } else if (!endEntry) {
@@ -633,15 +640,17 @@ function statusOne(t) {
     const r = inspectEntry(endEntry, CAPTURE_CMD_RE);
     if (r.state === 'unparsed') {
       info(`— ${t.name}：SessionEnd 已装但命令里解析不出脚本路径 → 重跑 kom hook install --target=${t.id}`);
+      endCls = 'unparsed';
     } else if (r.state === 'stale') {
       const why = r.volatile ? '指向 npx 缓存（会被清理）' : '路径已失效';
       console.log(`✗ ${t.name}：SessionEnd 命令${why}（${r.missing.join('、')}）→ 重跑 kom hook install --target=${t.id}`);
-      bad = true;
+      endCls = 'bad';
     } else {
       ok(`${t.name}：SessionEnd 已装（capture --hook）`);
+      endCls = 'ok';
     }
   }
-  return { bad };
+  return { start: startCls, end: endCls };
 }
 
 // install/uninstall 只处理「配置目录已存在」的目标：没装这个编辑器就不该凭空造一个配置根
@@ -693,11 +702,24 @@ export function cmdHook(args = {}) {
   }
   if (sub === 'status' || sub === '') {
     let bad = 0;
+    let discovered = 0;
+    const start = { ok: 0, none: 0, bad: 0, unparsed: 0 };
+    const end = { ok: 0, none: 0, bad: 0, unparsed: 0 };
     const installed = new Set(presentTargets().map(x => x.id));
     for (const t of targets) {
       if (!installed.has(t.id)) { info(`— ${t.name}：未安装（无配置目录）`); continue; }
-      if (statusOne(t).bad) bad++;
+      discovered++;
+      const res = statusOne(t);
+      // 退出码只认失效：解析不出是「判不了」不是「已坏」，沿用改动前的退出码契约
+      if (res.start === 'bad' || res.end === 'bad') bad++;
+      if (res.start !== 'na') start[res.start]++;
+      if (res.end !== 'na') end[res.end]++;
     }
+    // 汇总与逐事件行同一套口径。散场的失效 / 解析不出、开场的解析不出只在非零时追加：
+    // 健康态那一行保持原样，不给没出问题的宿主添噪声。
+    console.log(`钩子状态汇总：发现 ${discovered} 个宿主 · 开场已装 ${start.ok} / 未装 ${start.none} / 失效 ${start.bad}`
+      + `${start.unparsed ? ` / 解析不出 ${start.unparsed}` : ''}`
+      + ` · 散场已装 ${end.ok} / 未装 ${end.none}${end.bad ? ` / 失效 ${end.bad}` : ''}${end.unparsed ? ` / 解析不出 ${end.unparsed}` : ''}`);
     if (bad) process.exitCode = 1;
     return;
   }

@@ -102,7 +102,7 @@ export function cmdBoot(args = {}) {
   let text = '';
   let injection = null;
   try {
-    const captured = captureStdout(() => { injection = cmdRecall({ boot: true, cwd: cwd || undefined, session, entry }); });
+    const captured = captureStdout(() => { injection = cmdRecall({ boot: true, cwd: cwd || undefined, session, entry, verbose: !!args.flags?.verbose }); });
     text = captured.text;
   } catch (e) {
     // fail-open：hook 失败不该阻断会话，也不该在编辑器里弹红。

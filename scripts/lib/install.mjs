@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { EDITOR_REGISTRY, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, agentsSkillTarget, assertEditorWriteSafe, editorInstalled, editorWriteSafeProblem, editorSkillTargets, exists, invariantError, info, legacySkillTargets, ok, realOrNull, warn } from './base.mjs';
 import { cmdInit } from './init.mjs';
-import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
+import { assertReadableDeliverables, compareSkillCopies, copyDeliverablesAtomically, dirManifest, manifestsEqual, sameVersionNotice } from './deliverable.mjs';
 import { skillSourceDir, distState } from './build-skill.mjs';
 import { samePath } from './project.mjs';
 import { skillMode, skillTarget, skillTargets, skillSourceInfo, inspectSkillPath, inspectSkillInstall, deployFix, inspectDeploymentRows } from './deploy-inspect.mjs';
@@ -97,9 +97,9 @@ export function applySkillLink(e, target = skillTarget(e)) {
 
 // 拷贝型宿主：目标可以是三种形态——不存在（新建）、指向本仓库的 junction（摘链接后重建）、
 // 旧版本拷贝（整目录重铺）。只认这三种，用户自己的目录/其他链接一律拒绝覆盖。
-export function applySkillCopy(e, target = skillTarget(e)) {
+export function applySkillCopy(e, target = skillTarget(e), opts = {}) {
   if (!target) throw invariantError('未发现可接入的技能目录');
-  return copyDeliverablesAtomically(skillSourceInfo().dir, target);
+  return copyDeliverablesAtomically(skillSourceInfo().dir, target, { force: opts.force === true });
 }
 
 function skillUnlinkAt(e, target) {
@@ -163,10 +163,16 @@ function linkSkillDirs(args) {
         continue;
       }
       const verb = mode === 'copy' ? 'copied-now' : 'linked-now';
-      if (dry) { rows.push({ name: e.name, state: mode === 'copy' ? 'would-copy' : 'would-link', target: target.file }); continue; }
+      // 同版本、内容不同的覆盖先说清楚：版本分不出先后，差异要摆到明处（只提示，不拦）
+      const notice = mode === 'copy' && target.before === '拷贝过期'
+        ? sameVersionNotice(target.file, compareSkillCopies(skillSourceInfo().dir, target.file))
+        : '';
+      if (dry) { rows.push({ name: e.name, state: mode === 'copy' ? 'would-copy' : 'would-link', target: target.file, notice }); continue; }
       try {
-        if (mode === 'copy') applySkillCopy(e, target.file);
-        else applySkillLink(e, target.file);
+        if (mode === 'copy') {
+          if (notice) info(notice);
+          applySkillCopy(e, target.file, { force: !!args.flags.force });
+        } else applySkillLink(e, target.file);
         rows.push({ name: e.name, state: verb, target: target.file });
       } catch (err) {
         rows.push({ name: e.name, state: 'failed', target: target.file, reason: err && (err.code || err.message) });
@@ -241,7 +247,10 @@ function printLinkRows(rows, dry) {
     else if (r.state === 'linked-now') ok(`${r.name}：技能链接已建立 → ${r.target}`);
     else if (r.state === 'copied-now') ok(`${r.name}：技能目录已拷贝 → ${r.target}（该宿主只认真实目录）`);
     else if (r.state === 'would-link') info(`${r.name}：将建立技能链接 → ${r.target}（--dry-run 未执行）`);
-    else if (r.state === 'would-copy') info(`${r.name}：将拷贝技能目录 → ${r.target}（--dry-run 未执行）`);
+    else if (r.state === 'would-copy') {
+      info(`${r.name}：将拷贝技能目录 → ${r.target}（--dry-run 未执行）`);
+      if (r.notice) info(`  ${r.notice}`);
+    }
     else if (r.state === 'inherited') ok(`${r.name}：技能经通用入口提供 → ${r.target}`);
     else if (r.state === 'inherited-missing') warn(`${r.name}：通用技能目录尚未接入 → ${r.target}（先修好通用 .agents 安装点）`);
     else if (r.state === 'occupied') warn(`${r.name}：${r.target} 已存在但不是本仓库的接入，未覆盖——可在 kom console 应用「接管旧接入」计划（改名备份后建链，不删目录），或先自行移走再重跑（kom doctor 会比对拷贝漂移）`);
@@ -259,12 +268,18 @@ export function cmdSetup(args = {}) {
   const stable = agentsSkillTarget();
   const dry = !!args.flags?.['dry-run'];
   const readOnly = process.env.KOM_READ_ONLY === '1';
+  if (!samePath(SKILL_DIR, stable)) {
+    // 预演与实做都要看到这一行：稳定副本与当前来源同版本但内容不同时，先说清差异
+    const notice = sameVersionNotice(stable, compareSkillCopies(SKILL_DIR, stable));
+    if (notice) info(notice);
+  }
   if (!samePath(SKILL_DIR, stable) && !dry && !readOnly) {
     info(`自举：${SKILL_DIR} → ${stable}`);
-    copyDeliverablesAtomically(SKILL_DIR, stable);
+    copyDeliverablesAtomically(SKILL_DIR, stable, { force: !!args.flags?.force });
     const child = spawnSync(process.execPath, [
       path.join(stable, 'scripts', 'kom.mjs'), 'install', '--link',
       ...(args.flags?.['no-hook'] ? [] : ['--hook']),
+      ...(args.flags?.force ? ['--force'] : []),
     ], { stdio: 'inherit', cwd: process.cwd(), env: { ...process.env, KOM_BOOTSTRAPPED: '1' } });
     if (child.error) throw invariantError(`自举后执行失败：${child.error.message}`);
     process.exitCode = child.status == null ? 1 : child.status;

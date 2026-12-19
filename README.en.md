@@ -70,6 +70,8 @@ It only copies files and **never runs scripts**, so run `node scripts/kom.mjs se
 installed skill directory: it first bootstraps the body to `~/.agents/skills/keep-one-memory` (so a
 project-level install never leaves global hooks pointing into a project), then runs
 `install --link --hook` (idempotent; the agent also runs it on first load following the SKILL.md check).
+Bootstrap and install refuse to overwrite a target that has a higher version (downgrade guard) and
+name both versions; pass `--force` explicitly only when you intend to roll back.
 Update with `npx skills@latest update`, then re-run `setup` (single-agent installs keep a bootstrapped
 copy that needs refreshing). When several agents are selected, the installer itself uses
 `~/.agents/skills` as the real directory and links each host, matching kom's canonical layout.
@@ -170,9 +172,9 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `editors register <dir>` / `editors list` | Register editor dirs that hold a skill copy but are not registered (writes global `editors.json` only); `list` shows registry and unregistered dirs |
 | `wire [--rewrite]` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept; `wire` refuses when the script path points to another copy unless `--rewrite` |
 | `forget [--dir <path>] [--dry-run] [--force]` | Unregister from the global registry; data is never deleted |
-| `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only |
+| `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>] [--verbose]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only; folds observation/teaching lines by default, `--verbose` expands |
 | `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (per-host formats; MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
-| `recall` | Read list, git scene, MEMVER fingerprint, pointer self-check; never tidies or edits shared memory |
+| `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default, observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `--fix` whitelisted deployment repair (dry-run by default) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
 | `sync [--json]` | Global-layer sync check (**read-only, writes nothing**): uncommitted / ahead-behind (no fetch), tracked personal layer and host state, `.gitignore` coverage for `local/` and `run/`, cloud conflict copies; exits 1 on blocking findings |
@@ -180,8 +182,8 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `reflect [--apply] [--words] [--eval]` | Deterministic reflection: duplicate conclusions / aging uncertain items / missing words / query-set regression |
 | `improve` | Read-only improvement proposals: evidence → suggestion → acceptance → rollback, each tied to an evidence key |
 | `config [list\|<param>]` / `config set\|unset <param> <value> --basis "<why>"` / `config log` | Current values and sources (default / project override / cross-project lock); overrides are logged and reversible |
-| `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus |
-| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactive terminal only) |
+| `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus; the old focus moves to today's log by default — add `--keep-old` to keep it under next steps |
+| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactively, or `--approve <id> --confirm "<quote>"` after user confirmation; chat-approved text must be ≤200 chars with no URLs / command snippets); `pref --revoke <id>` (interactive terminal only) revokes |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus, start idempotently repairs it (crash-window recovery) |
 | `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
 | `drift [<doc>]` | Reconcile card checkboxes against git commits |
@@ -199,7 +201,8 @@ Full parameters and edge behavior: [references/command-reference.md](references/
 
 Memory writes enable last-read reconciliation by default: read commands store a fingerprint,
 writes compare it, and refuse when memory changed externally, with two recovery paths
-(`recall` to re-read, or `--if-ver` to force). Local concurrency is serialized with a temp-dir
+(`recall` to re-read, or `--if-ver` to force). `focus` / `log --focus` compare only the baton
+slice; `log` without `--focus` compares only today's log slice; other writes and explicit `--if-ver` stay layer-wide. Local concurrency is serialized with a temp-dir
 write lock; cross-machine and dual-active cases rely on MEMVER + `git log -p` + manual merge
 (best-effort, see [references/recall-protocol.md](references/recall-protocol.md)).
 
@@ -240,7 +243,7 @@ template references the action instead of `npx`.
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
 - [SKILL.en.md](SKILL.en.md) — English skill entry 
-- [CHANGELOG.md](CHANGELOG.md) — per-version changes (version source of truth: `metadata.version` in SKILL.md frontmatter)
+- [CHANGELOG.md](CHANGELOG.md) — changelog: unreleased changes plus per-version history (version source of truth: `metadata.version` in SKILL.md frontmatter)
 - [references/command-reference.md](references/command-reference.md) — full command and option table
 - [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation
 - [references/capture-rules.md](references/capture-rules.md) — capture, layering and progress rules

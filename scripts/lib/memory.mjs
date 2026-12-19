@@ -85,6 +85,7 @@ export function memVersion(proj, { fresh = false } = {}) {
   // 处理：把「不可读」本身编进指纹（可读性变化 → 指纹变化），并把清单带出去供写前拒写与回显。
   const unreadable = [];
   const links = [];
+  const slices = {};
   let files = 0, bytes = 0;
   const skipRootFiles = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE]);
   const walk = (dir, rel) => {
@@ -124,6 +125,7 @@ export function memVersion(proj, { fresh = false } = {}) {
         }
         const ch = createHash('md5').update(normalizeForHash(content)).digest('hex').slice(0, 12);
         hash.update(`${r}|${ch}\n`);
+        slices[r] = ch;
         files++;
         bytes += Buffer.byteLength(content, 'utf8');
         let st;
@@ -133,12 +135,12 @@ export function memVersion(proj, { fresh = false } = {}) {
     }
   };
   walk(proj.memDir, '');
-  let value = { ver: '-', latest: '（空）', unreadable, links, files, bytes };
+  let value = { ver: '-', latest: '（空）', unreadable, links, files, bytes, slices };
   if (latestMs || unreadable.length || links.length) {
     const d = new Date(latestMs);
     const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const latest = latestMs ? (todayStr(d) === todayStr() ? hhmm : `${todayStr(d).slice(5)} ${hhmm}`) : '（不可读）';
-    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable, links, files, bytes };
+    value = { ver: hash.digest('hex').slice(0, 8), latest, unreadable, links, files, bytes, slices };
   }
   memCache.set(cacheKey, { epoch: WRITE_EPOCH, sig, value });
   return value;
@@ -183,6 +185,12 @@ export function readLastVerInfo(proj) {
     // readTs 为 null = 状态未知（旧档最后一次事件是写，读记录早被覆盖，不能断言没读过）。
     return {
       ver: w.ver,
+      // 分片哈希（相对路径 → 单文件内容哈希）：写前对账按改写范围比对时用；
+      // 旧档没有该字段返回 null，调用方回退整层对账。
+      slices: (w.slices && typeof w.slices === 'object' && !Array.isArray(w.slices))
+        ? Object.fromEntries(Object.entries(w.slices)
+          .filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v))
+        : null,
       branch: typeof w.branch === 'string' ? w.branch : null,
       host: typeof w.host === 'string' ? w.host : null,
       ts: Number(w.ts) || 0,
@@ -226,6 +234,16 @@ export const CHANNEL_READ_CMDS = ['recall', 'boot'];
 // 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障。
 // 带上主机名：云盘回灌后，非本机落盘的 lastver 在缺省对账里直接拒写（F-03）
 export const BOOTS_CAP = 8;
+// lastver 落盘的改写范围分片：接力棒（focus / log --focus）与当日日志（不带 --focus 的 log 只追加它）。
+// 当日日志按「今天」取：跨午夜后读侧记录里没有新一天的分片，那一条写入自动回退整层对账。
+export const LOOPS_SLICE = 'open-loops.md';
+export const logSliceTarget = () => `log/${todayStr()}.md`;
+const sliceTargets = () => [LOOPS_SLICE, logSliceTarget()];
+// 「读的时候这个文件还不存在」的记号：当天第一条日志写入前文件尚未创建，
+// 不记下来就分不清「读后不存在、现在也不存在」和「读后被别人建出来了」。
+const SLICE_ABSENT = 'absent';
+const isSliceAbsent = (v) => v === SLICE_ABSENT;
+
 export function noteVer(proj, kind, cmd, extra = {}) {
   try {
     const mv = memVersion(proj);
@@ -233,7 +251,17 @@ export function noteVer(proj, kind, cmd, extra = {}) {
     const ts = Date.now();
     withBestEffortLock(proj.memDir, 'lastver', () => {
       const prev = readLastVerInfo(proj);
-      const rec = { ver: mv.ver, ts, pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() };
+      // 写命令只续写自己改过的分片：没碰的文件沿用读时的记录。否则一次按范围的放行会把别处的改动
+      // 「喂平」——他机同步改了接力棒 → 本机 log --note 放行 → 紧接着的 log --focus 也放行，对方的焦点被静默盖掉。
+      // extra.wrote 没给（批次 / 发布 / 瘦身 / 参数写入走的是整层对账）时照旧全量取当前值。
+      const wrote = kind === 'write' && Array.isArray(extra.wrote) ? new Set(extra.wrote) : null;
+      const slices = {};
+      for (const f of sliceTargets()) {
+        const cur = typeof mv.slices?.[f] === 'string' ? mv.slices[f] : SLICE_ABSENT;
+        const kept = wrote && !wrote.has(f) && typeof prev?.slices?.[f] === 'string' ? prev.slices[f] : null;
+        slices[f] = kept ?? cur;
+      }
+      const rec = { ver: mv.ver, slices, ts, pid: process.pid, kind, cmd, branch: gitBranch(proj.root), host: os.hostname() };
       // 读侧时间单独记：写命令会覆盖整份 lastver（单槽），读侧活跃度不能跟着被刷掉。
       // 三种来源：新档直接带；旧档最后一次事件是开场读 → 用那次的 ts；其余旧档 → 未知（null）。
       // 「未知」必须原样传下去：把「不知道」当成「没读过」会当场冤枉老用户。
@@ -437,6 +465,17 @@ export function parallelSessionSuspected(proj) {
     strong: !explained,
   };
 }
+function changeForceHint(cur, canForce = true) {
+  return canForce
+    ? `确认要按当前内容强写，带指纹：--if-ver ${cur.ver}`
+    : `本条命令不接受 --if-ver 强写：按上面的 recall 路径重读后重跑即可`;
+}
+function branchSwitchOf(proj) {
+  const lastBranch = readLastBranch(proj);
+  const curBranch = proj ? gitBranch(proj.root) : null;
+  return lastBranch && curBranch && lastBranch !== curBranch ? { lastBranch, curBranch } : null;
+}
+
 // --if-ver 写前乐观校验：带上读侧拿到的 MEMVER，不一致 = 记忆层在读取后被改过，拒绝写入。
 // expected 缺席时由调用方兜底 last-read 指纹（readLastVer），所以这里的 expected 可能来自
 // 落盘的读侧记录。拒写文案按成因分流：分支变了 = 检出替换，重读即可（git log -p 回放不到——
@@ -455,27 +494,62 @@ export function assertVersion(proj, expected, { canForce = true } = {}) {
       + `先修复权限/占用后 kom recall 重读，再执行写入`);
   }
   if (cur.ver !== want) {
-    const lastBranch = readLastBranch(proj);
-    const curBranch = proj ? gitBranch(proj.root) : null;
-    const forceHint = canForce
-      ? `确认要按当前内容强写，带指纹：--if-ver ${cur.ver}`
-      : `本条命令不接受 --if-ver 强写：按上面的 recall 路径重读后重跑即可`;
-    if (lastBranch && curBranch && lastBranch !== curBranch) {
-      throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——分支从 ${lastBranch} 切到了 ${curBranch}，`
+    const forceHint = changeForceHint(cur, canForce);
+    const sw = branchSwitchOf(proj);
+    if (sw) {
+      throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——分支从 ${sw.lastBranch} 切到了 ${sw.curBranch}，`
         + `差异来自 git 检出而非并行写入：直接 kom recall 重读即可（缺省指纹随之刷新），无需回放提交；`
         + forceHint);
     }
     throw invariantError(`MEMVER 已从 ${want} 变为 ${cur.ver}——记忆层在你读取后被改过`
       + `（并行会话、另一台机器同步落地、或对记忆文件的直接编辑）：`
       + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
+      + `${SELF_EDIT_HINT}${forceHint}`);
+  }
+}
+
+// 拒写文案共用的出路：收尾清单允许直接编辑记忆文件，那种「读后被改过」只需要认下现状，不必重读。
+// 限定「没有别的会话在写」，免得被当成跳过重读的捷径。
+const SELF_EDIT_HINT = '若是自己刚直接编辑过记忆文件（没有别的会话在写）：跑 kom memver 认下现状即可（一行输出，不必重读）；';
+
+// 按改写范围对账（UG-05）：只看本次要改写的目标文件分片，读后被改过才拒写。
+// 读侧记录没有分片（旧档）或不覆盖目标文件时回退整层对账，升级无感。
+function assertVersionForTarget(proj, info, target, opts = {}) {
+  const recorded = info.slices;
+  if (!recorded || typeof recorded[target] !== 'string') {
+    return assertVersion(proj, info.ver, opts);
+  }
+  const cur = memVersion(proj, { fresh: true });
+  if (cur.unreadable && cur.unreadable.includes(target)) {
+    throw envError(`无法校验 MEMVER：目标文件读取失败（${target}）——`
+      + `先修复权限/占用后 kom recall 重读，再执行写入`);
+  }
+  const curSlice = typeof cur.slices[target] === 'string' ? cur.slices[target] : SLICE_ABSENT;
+  // 读时不在、现在也不在：当天第一条日志（文件由本次写入创建），没有可冲突的东西
+  if (recorded[target] === curSlice) return;
+  if (curSlice === SLICE_ABSENT && !isSliceAbsent(recorded[target])) {
+    throw envError(`无法校验 MEMVER：目标文件不存在（${target}）——`
+      + `先恢复该文件或 kom recall 重读，再执行写入`);
+  }
+  const forceHint = changeForceHint(cur, opts.canForce);
+  const sw = branchSwitchOf(proj);
+  if (sw) {
+    throw invariantError(`改写目标 \`${target}\` 已在你读取后被改过（MEMVER 已从 ${info.ver} 变为 ${cur.ver}）——`
+      + `分支从 ${sw.lastBranch} 切到了 ${sw.curBranch}，差异来自 git 检出而非并行写入：直接 kom recall 重读即可（缺省指纹随之刷新），无需回放提交；`
       + forceHint);
   }
+  throw invariantError(`改写目标 \`${target}\` 已在你读取后被改过（MEMVER 已从 ${info.ver} 变为 ${cur.ver}）——`
+    + `并行会话、另一台机器同步落地、或对目标文件的直接编辑：`
+    + `先 kom recall 重读（缺省指纹随之刷新）再重写；git log -p -- .keep-memory 可精确回放改了什么；`
+    + `${SELF_EDIT_HINT}${forceHint}`);
 }
 
 // 写侧统一入口：显式 --if-ver 走纯指纹比对（显式意图优先，不做 host 判断）；
 // 缺省（last-read）对账先过「非本机自续」闸（F-03）——lastver 由另一台机器落盘时直接拒写：
 // 云盘同步回灌后他机的「写后自续」会把指纹喂平（expected == current），单靠指纹比对是 fail-open。
 // host 缺失（旧版本点文件 / 首次落盘前）按本机处理，保持向后兼容。
+// opts.target：本次改写的目标文件（相对 memDir）；给了就按分片对账（UG-05），
+// 显式 --if-ver 与未给 target 的命令仍走整层。
 export function assertVersionForWrite(proj, explicitVer, opts = {}) {
   assertMemDirInsideRoot(proj.root, proj.memDir);
   const want = String(explicitVer || '').trim();
@@ -489,6 +563,9 @@ export function assertVersionForWrite(proj, explicitVer, opts = {}) {
         + `云盘同步回灌后他机的写后自续会把指纹喂平，指纹比对拦不住这类改动：`
         + `先 kom recall 重读本机记忆（缺省指纹随之刷新为本机落盘，自愈），`
         + forceHint);
+    }
+    if (info && typeof opts.target === 'string' && opts.target) {
+      return assertVersionForTarget(proj, info, opts.target, opts);
     }
     return assertVersion(proj, info ? info.ver : '', opts);
   }
