@@ -49,8 +49,8 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 - Run `node <skill-dir>/scripts/kom.mjs recall`, read the must-read set, then brief in three sentences: what the project is / last progress and next step / loaded preferences.
 - `recall` prints git scene, MEMVER, `INJECT` bytes; baton over `budget.batonDigestKB` summarizes (focus + first `budget.nextInjectItems` next steps + scene); latest log over `budget.logInjectKB` gives `budget.logTailLines` lines; folds observation/teaching lines by default, `--verbose` expands.
 - **Offer proactively**: when `doctor` reports no read-side record or on first use in a project, ask once about installing the SessionStart hook (`kom hook install`, edits editor `settings.json` and needs restart; do not ask again after a decline).
-- **Write-before check**: `focus` / `log` compare only what they rewrite (baton / today's log); other writes and explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.
-- **Two-tier tidy**: `focus` / `log --focus` rotate expired snapshots and done lines in the same write; other axes run only on explicit `kom tidy` (move, never delete; archives stay out of startup injection).
+- **Write-before check**: `focus` / `log` compare only what they rewrite (baton / today's log; skip baton tidy if baton changed); other writes, explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.
+- **Tidy on write**: `kom log` / `kom focus` run all mechanical tidy axes right after the write (move only, one-line echo); `recall/boot` stay read-only; `kom tidy --dry-run` previews.
 
 ### 2. Capture (CAPTURE)
 

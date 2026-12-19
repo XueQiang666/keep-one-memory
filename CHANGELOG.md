@@ -13,6 +13,13 @@
   - 导出时 `export-release.mjs` 的 README 变换再兜一层 tag 同步；新增发布仓工作流 `docs/release/release.yml`（导出到 `.github/workflows/release.yml`）：push `v*` tag 时读 `CHANGELOG.md` 对应版本段作 notes，创建或更新 GitHub Release 并设为 Latest，不再需要手动补 Releases 页。
   - 新增组 246 覆盖 release-prep 预演 / 实跑 / 拒收、`release.yml` 关键指令与导出接线；发版流程文档 `docs/release/README.md` 同步（128 文件）。
 
+### 变更
+
+- **收尾写入触发全量机械瘦身（kom-optimization 卡 05）**：`kom log`（含 `--note` / `--open`；带 `--focus` 时由焦点写入路径统一执行一次）/ `kom focus` 写入成功后，在已持有的写锁与写前对账内自动执行全部机械、只搬不删的瘦身轴——过期快照与完成态勾行、意图到期、现场条目、桩降级、头部叙事、`[已废弃]` 决策轮转、日志单日裁剪与按月合并、接力棒硬预算；零变化不输出，有变化回显一行汇总（条数 + 去向，快照/完成态部分沿既有措辞），连续第二次写入幂等；`--keep-old` 刚留下的快照不随同一次写入转存；失败不回滚主写入、错误可见。`recall` / `boot` 保持只读，`SessionEnd` 仍只做 `capture` 取证；显式 `kom tidy` 既有契约不变（缺省落盘、`--dry-run` 只预演）。此项取代 kom-usage-review spec「写入时只做快照/完成态两类，其余轴只在显式 `kom tidy` 触发」的旧口径。
+  - 抽离 `scripts/lib/log-append.mjs`（`appendLog` / `LOG_HEADINGS` / `LOG_SKELETON` 从 loops 迁出，loops 仍 re-export）避免 loops ↔ tidy 循环依赖；`scripts/lib/tidy.mjs` 新增 `tidyOnWrite` / `summarizeWriteTidy`，`tidyLoops` 增加 `protect` / `label` / `writer` 选项；普通 `log` 若机械瘦身实际改过接力棒，写后分片一并续写（未改不续写，不喂平对账分片）；普通 `log` 发现接力棒分片读后被外部改过时跳过全部棒轴（决策 / 日志轴照跑），不吞外部改动；`focus` / `log --focus` 回显的 MEMVER 为瘦身后最终态；收尾判据在瘦身前判定，不被头部叙事转存补出的条目掩盖。
+  - 同步 `SKILL.md` / `SKILL.en.md`（仍 ≤8KB）、`references/command-reference.md`、`references/recall-protocol.md`、`references/memory-hygiene.md`；新增组 247（`scripts/selftests/groups-bl.mjs`）并更新 `scripts/selftest-groups.mjs`。
+  - 验证：`npm run check` 174/174；新增组 247 79/0；全量 `npm test` 5087/0（214.3 s，6 worker）；`kom build` + `build --check` 通过（119 交付物 · v0.1.2 · 72d3b721cda0）。
+
 ## 0.1.2 — 2026-12-19
 
 ### 新增
