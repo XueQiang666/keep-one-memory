@@ -18,16 +18,16 @@
 | 路径 | 职责 |
 |---|---|
 | `scripts/kom.mjs` + `scripts/lib/` | 命令入口 + 各机制实现（每文件一职责） |
-| `lib/reflect-read.mjs`、`reflect-read-extra.mjs` / `reflect.mjs` | 反思只读面（组 117 守护）/ 92 行命令 facade（互斥路由与兼容导出） |
-| `lib/reflect-project.mjs` / `reflect-eval.mjs` / `reflect-governance.mjs` | 项目扫描与 apply / eval+replay 质量度量 / 判噪学习与全局治理 |
-| `lib/memory.mjs` | MEMVER / last-read / 写者登记（kind 必填）/ 并行检测 / 写前校验 |
-| `lib/pairwise.mjs` / `timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 两两相似度内核（bench --pairwise）/ 全局时效·跨项目提名·全局瘦身 |
-| `lib/hits.mjs`、`misses.mjs`、`engine.mjs` | 三本观测账：显式命中 / 漏检自动起账 / 引擎消费（local/ 不入库，判冷并入） |
-| `lib/team.mjs` | 团队最小面：冲突块 / owners / 协作卫生（只读不自动合并） |
-| `scripts/selftest.mjs` 等 | 自测体系（groups-a~x + harness + 注册表），npm test 多 worker |
-| `SKILL.md` / `SKILL.en.md` / `CHANGELOG.md` | 技能指令（frontmatter version 唯一版本源，中英同构）/ 逐版本历史 |
-| `action.yml`、`templates/`、`references/` | composite action / init 记忆模板 / 按需加载规则文档 |
-| `lib/deliverable.mjs`、`scripts/export-release.mjs`、`docs/release/` | 交付物白名单（`DEV_ONLY_PREFIXES` 排除开发设施，组 195 守护）/ 导出纯 SKILL 发布目录 / 发布流程文档与发布仓 CI 模板 |
+| `scripts/lib/reflect-read.mjs`、`reflect-read-extra.mjs` / `reflect.mjs` | 反思只读面（组 117 守护）/ 命令 facade（互斥路由与兼容导出） |
+| `scripts/lib/reflect-project.mjs` / `reflect-eval.mjs` / `reflect-governance.mjs` | 项目扫描与 apply / eval+replay 质量度量 / 判噪学习与全局治理 |
+| `scripts/lib/memory.mjs` / `memory-stats.mjs` / `loops.mjs` / `loops-rotate.mjs` | MEMVER·last-read·写者登记 / 体积统计 / 接力棒写侧 / 写入时机械转存 |
+| `scripts/lib/pairwise.mjs` / `timeliness.mjs`、`cross.mjs`、`global-tidy.mjs` | 两两相似度内核（bench --pairwise）/ 全局时效·跨项目提名·全局瘦身 |
+| `scripts/lib/hits.mjs`、`misses.mjs`、`engine.mjs` | 三本观测账：显式命中 / 漏检自动起账 / 引擎消费（local/ 不入库，判冷并入） |
+| `scripts/lib/team.mjs` / `sync.mjs` | 团队最小面（冲突块 / owners / 协作卫生，只读不自动合并）/ 全局层同步体检（只读） |
+| `scripts/selftest.mjs`、`scripts/selftest-harness.mjs`、`scripts/selftest-groups.mjs` / `scripts/selftests/` | 自测入口、夹具与注册表 / 分组用例（npm test 多 worker；开发仓专用，不随安装包） |
+| `SKILL.md` / `SKILL.en.md` / `CHANGELOG.md` | 技能指令（frontmatter `metadata.version` 唯一版本源，中英同构）/ 逐版本历史 |
+| `action.yml`、`templates/`、`references/`、`docs/agents/` | composite action / init 记忆模板 / 按需加载规则文档 / 仓库 issue 与领域约定 |
+| `scripts/lib/deliverable.mjs`、`scripts/export-release.mjs`、`docs/release/` | 交付物白名单（`DEV_ONLY_PREFIXES` 排除开发设施，组 195 守护）/ 导出纯 SKILL 发布目录 / 发布流程文档与发布仓 CI 模板 |
 
 ## 常用命令
 
@@ -67,7 +67,4 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；C1 作废改 M1/M2
 - [方案 A 前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — A 已 P6 出局；P5/P7 收口、P1 起账已通，重开冻结
 - [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案
-- [深度审计](../.scratch/archive/2026-11-15-00-deep-audit.md) — 已收口，遗留 0 项
-- [运行时可信度修复排期](../.scratch/archive/2026-11-24-00-runtime-trust-remediation-backlog.md) — RT-1–RT-6 纵向切片与依赖，待评审；先修散场证据与接力棒漂移
-- [0.0.84 复审缺陷修复排期](../.scratch/archive/2026-11-26-00-review-remediation-backlog.md) — R6 全部完成 0.0.89，T01 待 Ubuntu CI；reflect 拆分已落地 0.0.90
-- [0.0.92 实际使用缺陷修复排期](../.scratch/archive/2026-11-27-00-kom-defect-remediation.md) — K-D01 doctor 汇总漏计、K-D02 tidy 条数口径、K-D03 登记册漂移对账；已完成
+- 已收口排期与审计：[深度审计](../.scratch/archive/2026-11-15-00-deep-audit.md) · [运行时可信度修复排期](../.scratch/archive/2026-11-24-00-runtime-trust-remediation-backlog.md) · [0.0.84 复审缺陷修复排期](../.scratch/archive/2026-11-26-00-review-remediation-backlog.md) · [0.0.92 实际使用缺陷修复排期](../.scratch/archive/2026-11-27-00-kom-defect-remediation.md) · [过度设计整改排期](../docs/plan/2026-12-13-overdesign-remediation-roadmap.md) — 均已收口，细节见各归档原文/排期文档；历史见 CHANGELOG
