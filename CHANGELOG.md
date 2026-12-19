@@ -20,6 +20,8 @@
   - 核实 `pendingNote` / `unclosedNote` 只读 `local/pending/` 已有证据（未装钩子或无 SessionEnd 不会凭空产生 pending 证据），结论写入 `references/host-support.md`「无 SessionEnd 宿主与收尾兜底」；同步 `README*` 宿主表与 `references/command-reference.md`。
   - 新增组 250（`scripts/selftests/groups-bm.mjs`）覆盖有/无无 SessionEnd 宿主、手动 capture 指路、`hook status` 零回归与文档结论。
   - 验证：`npm run check` 175/175；新增组 248–250 共 60/0；全量 `npm test` 5148/0（222.1 s，6 worker）。
+- **首次走查文档（kom-optimization 卡 07）**：新增随安装包发布的 `references/quickstart.md`，覆盖安装 → `init --global` → 项目 `init` → `recall` → 记一条偏好（`pref` + 批准）→ `log --focus` 收尾 → `search` 验证，逐步给命令与预期输出要点；`SKILL.md` / `SKILL.en.md` 与 `README*` 按需文档区给出链接，`kom build` 收录（120 交付物）。
+- **召回质量外部可复现说明（kom-optimization 卡 09）**：`docs/quality/README.md` 新增「外部可复现验证（自有语料）」，给出克隆开发仓 → `scripts/bench-convert.mjs` 转语料 → `kom bench --from` 读 R@5 / MRR@5 / negFp 的完整步骤；写明 `bench` 不随安装包、paraphrase-28 是种子集、R@5 0/20 只表示语义缺口不单独构成向量立项依据；`README.md` / `README.en.md` 同步说明，不建公开 benchmark、不承诺持续维护、不改 bench 的 dev-only 策略。
 
 ### 变更
 
@@ -27,6 +29,8 @@
   - 抽离 `scripts/lib/log-append.mjs`（`appendLog` / `LOG_HEADINGS` / `LOG_SKELETON` 从 loops 迁出，loops 仍 re-export）避免 loops ↔ tidy 循环依赖；`scripts/lib/tidy.mjs` 新增 `tidyOnWrite` / `summarizeWriteTidy`，`tidyLoops` 增加 `protect` / `label` / `writer` 选项；普通 `log` 若机械瘦身实际改过接力棒，写后分片一并续写（未改不续写，不喂平对账分片）；普通 `log` 发现接力棒分片读后被外部改过时跳过全部棒轴（决策 / 日志轴照跑），不吞外部改动；`focus` / `log --focus` 回显的 MEMVER 为瘦身后最终态；收尾判据在瘦身前判定，不被头部叙事转存补出的条目掩盖。
   - 同步 `SKILL.md` / `SKILL.en.md`（仍 ≤8KB）、`references/command-reference.md`、`references/recall-protocol.md`、`references/memory-hygiene.md`；新增组 247（`scripts/selftests/groups-bl.mjs`）并更新 `scripts/selftest-groups.mjs`。
   - 验证：`npm run check` 174/174；新增组 247 79/0；全量 `npm test` 5087/0（214.3 s，6 worker）；`kom build` + `build --check` 通过（119 交付物 · v0.1.2 · 72d3b721cda0）。
+- **上手入口重排与渐进披露（kom-optimization 卡 08）**：`SKILL.md` / `SKILL.en.md` 主体收敛为首次加载自检 / 何时使用 / 按需加载表 / 三个时刻 / 输出标准 / 铁律 / 五个高频命令（仍 ≤8KB）；批次模式、双通道与分层、参数、harvest 压成「进阶（按需）」一行指针，正文留在对应 `references/` 文档；`README.md` / `README.en.md` 首屏重排为「为什么用它 → 最小默认路径（安装 + 三步启用）→ 首次走查 → 按需文档」，目录后移，完整命令速查与文档清单保留并补 quickstart；中英章节结构对齐。
+  - 更新组 104 主分区断言、组 251 覆盖入口/README 顺序与 quickstart 链接；验证 `npm run check` 175/175、组 251 86/0、全量 `npm test` 5234/0（253.1 s，6 worker）、`kom build` + `build --check` 通过（120 交付物 · v0.1.2 · 58dca3c9b1d9）。
 
 ## 0.1.2 — 2026-12-19
 

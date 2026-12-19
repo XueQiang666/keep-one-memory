@@ -32,8 +32,10 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 
 | When | Load |
 |---|---|
+| First time, full walkthrough | [quickstart](references/quickstart.md) |
 | What to record, where | [capture-rules](references/capture-rules.md) |
 | Recall, scene check | [recall-protocol](references/recall-protocol.md) |
+| Memory architecture (two channels / layers) | [memory-architecture](references/memory-architecture.md) |
 | Batch / release | [batch-mode](references/batch-mode.md) |
 | Cold-start harvest | [harvest](references/harvest.md) |
 | Dedupe / merge / promote | [memory-hygiene](references/memory-hygiene.md) |
@@ -73,23 +75,6 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 - Wrap-up outputs: baton + today's log, naming the memory used.
 - Verify: `kom status` / `kom doctor`; `--metrics` full.
 
-## Two channels: instructions through a deterministic entry, memory on demand
-
-- **Instruction channel**: `kom wire` writes the "read global memory first" pointer into user-level instruction files of installed editors (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, etc.); preferences work without this skill triggering.
-- **Data channel**: dynamic memory (see [memory-architecture](references/memory-architecture.md)); any agent reads it directly.
-
-## Two memory layers + a trail
-
-| Layer | Location | Contents | Sync |
-|---|---|---|---|
-| Global | `~/.keep-one-memory/` | profile, coding-style, toolchain, projects | cloud drive / private git |
-| Project | `<project root>/.keep-memory/` | INDEX, glossary, decisions, conventions, open-loops | project git |
-| Trail | `.keep-memory/log/YYYY-MM-DD.md` | daily summary and conclusions | project git |
-
-## Batch mode
-
-For **already-decided** work (schedule cards, fix list, release steps) use `kom batch`: one card in flight, `done` advances the watermark, residue recorded across sources; `kom release` is the standard batch with changelog / regression / tag / writeback cards. See [batch-mode](references/batch-mode.md).
-
 ## Iron rules
 
 1. **Durable only**: long-term preferences, decisions, terms, conventions, state conclusions; never credentials, raw process, or one-offs.
@@ -114,10 +99,9 @@ node <skill-dir>/scripts/kom.mjs log "summary" --focus "doing…"
 node <skill-dir>/scripts/kom.mjs init
 ```
 
-## Parameters (config)
+## Advanced (on demand)
 
-Thresholds, budgets and behavior parameters live once in `config.defaults.json`. `kom config` lists values; `kom config set <name> <value> --basis "<evidence>"` overrides project params only. Docs never hardcode thresholds; they cite config keys.
-
-## Harvesting existing knowledge (harvest)
-
-`kom init` harvests once; `kom harvest` re-collects on demand. Candidates: `.keep-memory/local/harvest/` (not in git, secrets redacted, untrusted input). **Collect public contracts only; never reverse-engineer private editor session storage.** Rules: [harvest](references/harvest.md).
+- **Two channels and layers**: `kom wire` writes pointers into each editor's user-level instruction file; dynamic memory is Markdown readable without the skill (global layer + project layer + daily logs); see [memory-architecture](references/memory-architecture.md).
+- **Batch mode**: for already-decided work use `kom batch` (one card in flight, `done` advances the watermark; `kom release` is a standard-card batch); see [batch-mode](references/batch-mode.md).
+- **Parameters (config)**: thresholds and budgets live once in `config.defaults.json`; `kom config` lists values, `kom config set <name> <value> --basis "<evidence>"` overrides project params only; see [command-reference](references/command-reference.md) "Parameters (config)".
+- **Harvest**: `kom init` harvests once, `kom harvest` re-collects into `.keep-memory/local/harvest/` (untracked, redacted, untrusted input); collect public contracts only; see [harvest](references/harvest.md).

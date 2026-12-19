@@ -135,10 +135,9 @@ function G104() {
   assert('D2 代码块数量一致', count(zh, /^```/gm) === count(en, /^```/gm), `${count(zh, /^```/gm)} vs ${count(en, /^```/gm)}`);
   // 数量对得上只说明「没删块」，不说明「还是那份文档」：主分区名字必须逐个点到。
   // （改标题词比删整节更难被发现，但同样会让英文用户找不到对应章节。）
-  // 0.0.61 起入口按技能标准骨架组织：何时使用 → 执行清单 → 输出标准 → 背景资料（版本升级规则 2026-12-19 起归仓库 AGENTS.md，不随技能发布）。
-  const REQUIRED = ['## When to use', '## Execution checklist', '## Output standards',
-    '## Two channels', '## Two memory layers', '## Batch mode', '## Iron rules', '## Scripts', '## Parameters',
-    '## Harvesting existing knowledge', '## Load on demand'];
+  // 0.0.61 起入口按技能标准骨架组织：何时使用 → 执行清单 → 输出标准 → 按需指针（进阶机制归 references）。
+  const REQUIRED = ['## When to use', '## Load on demand', '## Execution checklist', '## Output standards',
+    '## Iron rules', '## Scripts', '## Advanced (on demand)'];
   const missingSec = REQUIRED.filter(h => !new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm').test(en));
   assert('D2 英文入口保留全部主分区', missingSec.length === 0, `缺：${missingSec.join(' / ')}`);
 

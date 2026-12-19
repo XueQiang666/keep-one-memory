@@ -32,8 +32,10 @@ metadata:
 
 | 时机 | 加载文件 |
 |---|---|
+| 第一次用、完整走一遍 | [quickstart](references/quickstart.md) |
 | 记什么、记到哪层 | [capture-rules](references/capture-rules.md) |
 | 开场回忆、现场校验 | [recall-protocol](references/recall-protocol.md) |
+| 记忆架构（双通道 / 分层） | [memory-architecture](references/memory-architecture.md) |
 | 批次 / 发布执行 | [batch-mode](references/batch-mode.md) |
 | 冷启动采集 | [harvest](references/harvest.md) |
 | 去重 / 合并 / 提升 | [memory-hygiene](references/memory-hygiene.md) |
@@ -73,23 +75,6 @@ metadata:
 - 收尾两件产出：接力棒 + 当日日志，点名依据。
 - 落盘后 `kom status`（缺省 ≤10 行摘要，`--metrics` 看全部仪表）/ `kom doctor` 可验证。
 
-## 双通道：指令走确定性入口，记忆按需读
-
-- **指令通道**：`kom wire` 把「先读全局记忆」指针写进已安装编辑器的用户级指令文件（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等），偏好不依赖本 skill 是否触发。
-- **数据通道**：本 skill 维护的动态记忆（见 [memory-architecture](references/memory-architecture.md)），脱离 skill 也能被任何 agent 直接读。
-
-## 两层记忆 + 轨迹
-
-| 层 | 位置 | 内容 | 同步 |
-|---|---|---|---|
-| 全局长期层 | `~/.keep-one-memory/` | profile、coding-style、toolchain、projects 登记 | 云盘 / 私有 git |
-| 项目专有层 | `<项目根>/.keep-memory/` | INDEX、glossary、decisions、conventions、open-loops | 随项目 git |
-| 近期轨迹 | `.keep-memory/log/YYYY-MM-DD.md` | 当日摘要与关键结论 | 随项目 git |
-
-## 批次模式
-
-已定好要做什么的一批活（排期卡 / 修复清单 / 发布）用 `kom batch`：一次一卡在途、`done` 推水位；`kom release` 是带 changelog / regression / tag / writeback 标准卡的批次。见 [batch-mode](references/batch-mode.md)。
-
 ## 铁律
 
 1. **只记 durable**：长期偏好、决策、术语、约定、状态结论；不记密钥凭据、原始过程、一次性细节。
@@ -114,10 +99,9 @@ node <skill目录>/scripts/kom.mjs log "摘要" --focus "在做…"
 node <skill目录>/scripts/kom.mjs init
 ```
 
-## 参数（config）
+## 进阶（按需）
 
-阈值、预算与行为参数单点在 `config.defaults.json`；`kom config` 列表与现值，`kom config set <参数名> <值> --basis "<依据>"` 只覆盖项目参数。文档不写死阈值，一律指向配置项。
-
-## 现成知识采集（harvest）
-
-`kom init` 自动采集一次，`kom harvest` 手动补采；候选区 `.keep-memory/local/harvest/`（不入 git，疑似密钥机械脱敏，不可信输入）。**只收公开契约，不逆向编辑器私有会话存储**；规则见 [references/harvest.md](references/harvest.md)。
+- **双通道与分层**：`kom wire` 把指针写进各编辑器用户级指令文件，动态记忆是脱离技能也能读的 Markdown（全局层 + 项目层 + 当日日志）；详见 [memory-architecture](references/memory-architecture.md)。
+- **批次模式**：已定好要做的活用 `kom batch`（一次一卡在途、`done` 推水位；`kom release` 是标准卡批次），见 [batch-mode](references/batch-mode.md)。
+- **参数（config）**：阈值与预算单点在 `config.defaults.json`，`kom config` 看现值、`kom config set <参数名> <值> --basis "<依据>"` 只覆盖项目参数；见 [command-reference](references/command-reference.md)「参数（config）」。
+- **harvest**：`kom init` 自动采集、`kom harvest` 手动补采到 `.keep-memory/local/harvest/`（不入 git、机械脱敏、不可信输入）；只收公开契约，规则见 [harvest](references/harvest.md)。

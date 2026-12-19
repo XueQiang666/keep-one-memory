@@ -18,12 +18,6 @@ where the last one stopped. Organized per the Agent Skills layout (`SKILL.md` + 
 - **Two memory layers + a trail**: global long-term layer, project layer (synced with git), and daily logs — readable, reviewable, portable.
 - **Zero dependencies, controllable**: runs directly on Node ≥ 18 (no `npm install`); read-only mode, pre-write reconciliation, local console dry-runs and backups.
 
-## Contents
-
-- [Quick start](#quick-start) · [Other install paths](#other-install-paths) · [Host support and special cases](#host-support-and-special-cases)
-- [Memory layout](#memory-layout) · [Command quick reference](#command-quick-reference) · [CI integration (reusable action)](#ci-integration-reusable-action)
-- [Sync and privacy](#sync-and-privacy) · [Development](#development) · [Release](#release) · [Docs](#docs)
-
 ## Quick start
 
 One command (recommended, straight from GitHub; pin a tag — latest tags under
@@ -56,6 +50,22 @@ node <skill-dir>/scripts/kom.mjs recall          # 3. restore at session start: 
 `init` is idempotent: existing memory layers are reused, never overwritten. The project layer
 must be `.keep-memory/` or `--dir docs/memory`. A project layer that resolves outside the project
 root through a symlink/junction is rejected with a migration hint; in-project links still work.
+
+### First walkthrough
+
+First time? Follow the [quickstart walkthrough (references/quickstart.md)](references/quickstart.md) — install, initialize, `recall`, record a preference, wrap up with `log --focus`, and verify with `search`.
+
+### On-demand docs
+
+- First time: [references/quickstart.md](references/quickstart.md)
+- Full command and option table: [references/command-reference.md](references/command-reference.md)
+- Architecture / capture / recall / batch / hygiene / sync / hosts: [references/](references/) (full list under [Docs](#docs))
+
+## Contents
+
+- [Quick start](#quick-start) · [Other install paths](#other-install-paths) · [Host support and special cases](#host-support-and-special-cases)
+- [Memory layout](#memory-layout) · [Command quick reference](#command-quick-reference) · [CI integration (reusable action)](#ci-integration-reusable-action)
+- [Sync and privacy](#sync-and-privacy) · [Development](#development) · [Release](#release) · [Docs](#docs)
 
 ## Other install paths
 
@@ -239,6 +249,19 @@ template references the action instead of `npx`.
 - Machine changes, branch concurrency, worktrees, and merge reconciliation:
   [references/sync-guide.md](references/sync-guide.md).
 
+## External reproducibility (recall quality)
+
+`bench` is a development-repo command and **does not ship in the install package**; external users can validate recall quality with their own corpus without a public benchmark:
+
+```bash
+git clone https://github.com/XueQiang666/keep-one-memory.git && cd keep-one-memory
+node scripts/bench-convert.mjs --from my-corpus.jsonl --out /tmp/my-bench.jsonl --set my-corpus --date 2026-12-19
+node scripts/kom.mjs bench --from /tmp/my-bench.jsonl   # prints R@5 / MRR@5 / negFp; add --json for machine output
+```
+
+- `paraphrase-28` is a seed set (20 positive / 8 negative), not a public leaderboard; its current R@5 0/20 only shows the size of the semantic gap and is **not by itself a reason to unfreeze vectors** (all three reopening conditions must hold).
+- `seed-300` is self-referential; your own corpus is what reflects your scenario. Full notes and limits: [docs/quality/README.md](docs/quality/README.md).
+
 ## Development
 
 ```bash
@@ -278,6 +301,7 @@ counts come from the export log and `dist/skill.manifest.json`. Full flow:
 
 - [SKILL.md](SKILL.md) — skill entry, three workflows, iron rules
 - [SKILL.en.md](SKILL.en.md) — English skill entry (same version as SKILL.md, guarded by group 104)
+- [references/quickstart.md](references/quickstart.md) — first walkthrough: install to `search` verification
 - [CHANGELOG.md](CHANGELOG.md) — changelog: unreleased changes plus per-version history (version source of truth: `metadata.version` in SKILL.md frontmatter)
 - [references/command-reference.md](references/command-reference.md) — full command and option table
 - [references/recall-protocol.md](references/recall-protocol.md) — recall and scene interpretation

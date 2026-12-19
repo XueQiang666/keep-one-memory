@@ -203,8 +203,110 @@ function G250() {
   }
 }
 
+function G251() {
+  group('首次走查与入口/度量文档');
+
+  const dir = process.env.KOM_DIR_FOR_TEST || path.resolve('.');
+  const readDoc = (rel) => read(path.join(dir, rel)) || '';
+
+  // ① 首次走查：存在、覆盖全流程、沙箱按序可跑通、相对链接有效
+  {
+    const qs = readDoc('references/quickstart.md');
+    assert('251 quickstart 存在且非空', qs.length > 1200, `${qs.length}B`);
+    for (const kw of ['init --global', 'kom.mjs init', 'recall', 'pref ', 'log ', '--focus', 'search']) {
+      assert(`251 quickstart 覆盖步骤：${kw}`, qs.includes(kw), kw);
+    }
+    const dead = [];
+    for (const m of qs.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+      const target = m[1].split('#')[0];
+      if (!target || /^https?:/.test(target)) continue;
+      if (!fs.existsSync(path.resolve(path.dirname(path.join(dir, 'references', 'quickstart.md')), target))) dead.push(target);
+    }
+    assert('251 quickstart 相对链接无死链', dead.length === 0, dead.join('、'));
+
+    const s = setup();
+    const g = kom(['init', '--global'], s);
+    assert('251 走查 init --global 可跑', g.code === 0, g.out + g.err);
+    const p = kom(['init'], s);
+    assert('251 走查项目 init 可跑', p.code === 0, p.out + p.err);
+    const rec = kom(['recall'], s);
+    assert('251 走查 recall 可跑', rec.code === 0 && rec.out.includes('PROJECT') && rec.out.includes('MEMVER'), rec.out + rec.err);
+    const q = kom(['pref', '首次走查偏好：提交信息用中文', '--sec', '沟通与协作', '--src', '首次走查'], s);
+    const id = q.out.match(/待审队列：([a-f0-9]{12})/)?.[1];
+    assert('251 走查 pref 入队返回编号', q.code === 0 && !!id, q.out + q.err);
+    const ap = kom(['pref', '--approve', id, '--confirm', '同意这条偏好，写进去'], s);
+    assert('251 走查 pref 批准可跑', ap.code === 0, ap.out + ap.err);
+    assert('251 走查批准后偏好落盘', (read(path.join(s.home, 'profile.md')) || '').includes('首次走查偏好'), '');
+    const lr = kom(['log', '完成首次走查：确认开场恢复与偏好落盘可用', '--focus', '下一步：在真实项目记录第一条决策', '--note'], s);
+    assert('251 走查 log --focus 可跑', lr.code === 0 && lr.out.includes('已刷新 open-loops 当前焦点'), lr.out + lr.err);
+    assert('251 走查 log 落盘', (read(logPath(s)) || '').includes('完成首次走查'), '');
+    assert('251 走查焦点落盘', (read(loopsPath(s)) || '').includes('记录第一条决策'), '');
+    const sr = kom(['search', '首次走查'], s);
+    assert('251 走查 search 可检索到', sr.code === 0 && sr.out.includes('完成首次走查') && /id：/.test(sr.out), sr.out + sr.err);
+  }
+
+  // ② SKILL 入口重排：≤8KB、进阶压成指针、正文可在 references 查到、中英对齐
+  {
+    const zh = readDoc('SKILL.md');
+    const en = readDoc('SKILL.en.md');
+    assert('251 SKILL 中英均 ≤8KB', Buffer.byteLength(zh) <= 8 * 1024 && Buffer.byteLength(en) <= 8 * 1024, `${Buffer.byteLength(zh)}/${Buffer.byteLength(en)}`);
+    for (const [label, text, adv] of [['SKILL.md', zh, '## 进阶（按需）'], ['SKILL.en.md', en, '## Advanced (on demand)']]) {
+      assertIncludes(`251 ${label} 含首次走查链接`, text, 'references/quickstart.md');
+      assertIncludes(`251 ${label} 含进阶指针节`, text, adv);
+      for (const ref of ['references/memory-architecture.md', 'references/batch-mode.md', 'references/command-reference.md', 'references/harvest.md']) {
+        assertIncludes(`251 ${label} 进阶指针指向 ${ref}`, text, ref);
+      }
+      for (const old of ['## 双通道：指令走', '## 批次模式', '## 参数（config）', '## 现成知识采集（harvest）']) {
+        assert(`251 ${label} 已移除进阶独立章节 ${old}`, !text.includes(old), old);
+      }
+    }
+    assert('251 SKILL.en 移除进阶独立章节', !/^## (?:Two channels|Two memory layers|Batch mode|Parameters|Harvesting existing knowledge)/m.test(en), '');
+    const h2 = (t) => (t.match(/^## /gm) || []).length;
+    assert('251 SKILL 中英二级标题数量一致', h2(zh) === h2(en), `${h2(zh)} vs ${h2(en)}`);
+
+    assertIncludes('251 memory-architecture 承接双通道正文', readDoc('references/memory-architecture.md'), '通道分工');
+    assertIncludes('251 batch-mode 承接批次正文', readDoc('references/batch-mode.md'), '批次模式');
+    assertIncludes('251 command-reference 承接参数正文', readDoc('references/command-reference.md'), '## 参数（config）');
+    assertIncludes('251 harvest 承接采集正文', readDoc('references/harvest.md'), '采什么');
+  }
+
+  // ③ README 首屏重排：为什么 → 最小默认路径 → 首次走查 → 按需文档；命令速查保留；中英同步
+  {
+    for (const [label, file, markers] of [
+      ['README.md', 'README.md', ['## 为什么用它', '## 快速开始', '### 三步启用', '### 首次走查', '### 按需文档', '## 目录', '## 命令速查']],
+      ['README.en.md', 'README.en.md', ['## Why use it', '## Quick start', '### Three steps to start', '### First walkthrough', '### On-demand docs', '## Contents', '## Command quick reference']],
+    ]) {
+      const t = readDoc(file);
+      for (const m of markers) assertIncludes(`251 ${label} 含章节 ${m}`, t, m);
+      const order = markers.slice(0, 5).map(m => t.indexOf(m));
+      assert(`251 ${label} 首屏顺序 为什么→快速开始→三步→走查→按需文档`, order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), JSON.stringify(order));
+      assert(`251 ${label} 首次走查链接存在`, t.includes('references/quickstart.md'), '');
+      assertIncludes(`251 ${label} 保留命令速查/指针`, t, 'references/command-reference.md');
+    }
+    assertIncludes('251 README.md 文档清单含 quickstart', readDoc('README.md'), '- [references/quickstart.md]');
+    assertIncludes('251 README.en.md 文档清单含 quickstart', readDoc('README.en.md'), '- [references/quickstart.md]');
+  }
+
+  // ④ 卡 09：外部可复现验证文档（中英 README + docs/quality）
+  {
+    const q = readDoc('docs/quality/README.md');
+    for (const kw of ['外部可复现验证', 'bench-convert.mjs', 'bench --from', '不随安装包', '种子集', '不单独构成向量立项依据']) {
+      assertIncludes(`251 quality 文档含：${kw}`, q, kw);
+    }
+    for (const [label, file, kws] of [
+      ['README.md', 'README.md', ['## 外部可复现验证', 'bench-convert.mjs', 'bench --from', '种子集', '不单独构成向量立项依据']],
+      ['README.en.md', 'README.en.md', ['## External reproducibility', 'bench-convert.mjs', 'bench --from', 'seed set', 'not by itself a reason to unfreeze vectors']],
+    ]) {
+      const t = readDoc(file);
+      for (const kw of kws) assertIncludes(`251 ${label} 含：${kw}`, t, kw);
+      assertIncludes(`251 ${label} 指向 quality 文档`, t, 'docs/quality/README.md');
+    }
+  }
+}
+
 export const groups = [
   { n: 248, fn: G248 },
   { n: 249, fn: G249 },
   { n: 250, fn: G250 },
+  { n: 251, fn: G251 },
 ];

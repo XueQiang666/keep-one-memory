@@ -37,6 +37,31 @@ npm run quality:record -- --note "0.0.x 改了 XX，同套题分数不变/变化
 - 未发布阶段不追加 history 行（末行对应 `package.json` 的已发布版本）；未发布改动若改变检索分数，组 81 会先红，发版时再记新版本行并在 `[未发布]` 里写清原因
 - 连续版本的行累积起来就是「检索质量随版本演化」的 delta 记录
 
+## 外部可复现验证（自有语料）
+
+`bench` 是开发仓脚本，**不随安装包发布**。外部使用者可以用自有语料复现验证召回质量，不需要等维护者发布公开 benchmark：
+
+```bash
+# 1. 克隆开发仓
+git clone https://github.com/XueQiang666/keep-one-memory.git
+cd keep-one-memory
+
+# 2. 把自有语料转成 bench JSONL（每行一个对象：q / expect / sessions[{date,text}]；或用 ctx + date；负例给 neg:true）
+node scripts/bench-convert.mjs --from my-corpus.jsonl --out /tmp/my-bench.jsonl --set my-corpus --date 2026-12-19
+
+# 3. 跑评分（临时沙箱，不写真实记忆层；--json 机读）
+node scripts/kom.mjs bench --from /tmp/my-bench.jsonl
+```
+
+读 `R@5` / `MRR@5` / `negFp` 三项；负例占比不足 20% 会直接失败。已符合 `bench` JSONL 格式的语料可跳过转换，直接 `--from`。
+
+口径与限制：
+
+- `bench --from` 只在开发仓提供（安装副本只保留 `--scale` / `--pairwise`），不随安装包；本仓库不承诺维护公开 benchmark。
+- **paraphrase-28 是种子集**（28 题：20 正 / 8 负），不是自证集也不是排行榜；当前 R@5 0/20 是「字面 AND + 空 glossary」的预期读数，只表示语义缺口有多大，**不单独构成向量立项依据**（三条重开条件须同时满足，见 `.keep-memory/decisions.md`）。
+- seed-300 是自证语料（题面与装载内容同源），只保证检索管道没断；自有语料的结果才代表你的场景。控制跑（正例 `q` 换成 `anchor`）应得 R@5 1.000 / MRR@5 0.975，用于证明接线无误。
+- 一次运行只在当前项目 `local/reflect/metrics.jsonl` 追加一行 `cmd:"bench"`；`KOM_BENCH_KEEP=1` 可保留沙箱排查。
+
 ## 什么时候改 fixture
 
 - 想覆盖新的检索能力（新增匹配维度）→ 加用例 + `quality:record` 记账 + note 说明

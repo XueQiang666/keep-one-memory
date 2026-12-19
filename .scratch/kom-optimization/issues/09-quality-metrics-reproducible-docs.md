@@ -1,6 +1,6 @@
 # 09：召回质量外部可复现说明
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 无
 优先级：P2
@@ -13,12 +13,18 @@ Blocked by: 无
 
 验收标准：
 
-- [ ] 文档给出完整可照做的复现步骤：克隆开发仓 → `scripts/bench-convert.mjs` 转自有语料 → `kom bench --from ...` 读分数；
-- [ ] 写明 `bench` 不随安装包、paraphrase-28 是种子集、paraphrase-28 R@5 0/20 的解读与「不单独解冻」口径；
-- [ ] 中英 README 同步；不承诺维护公开 benchmark、不改 bench 随包策略、不新增命令；
-- [ ] 文档阈值/链接守卫不回归；`CHANGELOG.md` `[未发布]` 记账；不升版本。
+- [x] 文档给出完整可照做的复现步骤：克隆开发仓 → `scripts/bench-convert.mjs` 转自有语料 → `kom bench --from ...` 读分数；
+- [x] 写明 `bench` 不随安装包、paraphrase-28 是种子集、paraphrase-28 R@5 0/20 的解读与「不单独解冻」口径；
+- [x] 中英 README 同步；不承诺维护公开 benchmark、不改 bench 随包策略、不新增命令；
+- [x] 文档阈值/链接守卫不回归；`CHANGELOG.md` `[未发布]` 记账；不升版本。
 
 ## Answer
+
+2026-12-19 实现完成（未升版本）。
+
+- `docs/quality/README.md` 新增「外部可复现验证（自有语料）」：克隆开发仓 → `bench-convert.mjs` 转 JSONL → `kom bench --from` 读 R@5 / MRR@5 / negFp 的可照做步骤，并写清 `bench` 不随安装包、paraphrase-28 是种子集（20 正 / 8 负）、R@5 0/20 只表示语义缺口不单独构成向量立项依据、seed-300 自证语料与控制跑口径、不承诺公开 benchmark。
+- `README.md` / `README.en.md` 同步「外部可复现验证 / External reproducibility」短节并链接 `docs/quality/README.md`；未改 bench 随包策略、未新增命令。
+- 自测：组 251 校验 docs/quality 与中英 README 关键字与链接；验证 `npm run check` 175/175、全量 `npm test` 通过。
 
 ## Comments
 
