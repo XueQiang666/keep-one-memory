@@ -943,7 +943,8 @@ function G69() {
 }
 
 // ---------- 组 70：命令面文档派生对账（E2）----------
-// 覆盖 D-17：命令清单以 CMD_SWITCHES 为源，usage / SKILL / README / reference 四处不得缺命令。
+// 覆盖 D-17：命令清单以 CMD_SWITCHES 为源，usage / README / reference 全量不得缺命令；
+// SKILL 入口自 UG-07 起只留五个高频命令，整段命令清单归 command-reference。
 function G70() {
   group('命令面文档派生对账（E2）');
   const root = KOM_DIR_FOR_TEST;
@@ -957,11 +958,15 @@ function G70() {
     `缺：${missingInUsage.join(',') || '无'}；多：${extraInUsage.join(',') || '无'}`);
   assert('E2 usage 列出 release 的 --if-ver', /kom release[^\n]*--if-ver/.test(usage), '');
 
-  for (const f of ['SKILL.md', 'README.md', 'references/command-reference.md']) {
+  for (const f of ['README.md', 'references/command-reference.md']) {
     const words = new Set(doc(f).split(/[^A-Za-z0-9_-]+/));
     const missing = cmds.filter(c => !words.has(c));
     assert(`E2 ${f} 无缺命令`, missing.length === 0, `缺：${missing.join(',')}`);
   }
+  const skillWords = new Set(doc('SKILL.md').split(/[^A-Za-z0-9_-]+/));
+  const highFreq = ['recall', 'search', 'focus', 'log', 'init'];
+  const missingHigh = highFreq.filter(c => !skillWords.has(c));
+  assert('E2 SKILL.md 入口保留五个高频命令', missingHigh.length === 0, `缺：${missingHigh.join(',')}`);
 }
 
 // ---------- 组 71：收尾断链提醒（E3）----------

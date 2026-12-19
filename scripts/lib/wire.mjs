@@ -462,7 +462,7 @@ export function wireProjectAgents(root, memDir) {
   const rel = path.relative(root, memDir).split(path.sep).join('/') || '.';
   const lines = [
     `- 项目记忆（开工先读）：\`${rel}/INDEX.md\`（定位 / 常用命令 / 术语）与 \`${rel}/open-loops.md\`（进度接力棒，接着上次干）。`,
-    `- 本项目约定见 \`${rel}/conventions.md\`；历史决策见 \`${rel}/decisions.md\`。`,
+    `- 涉及代码风格或架构取舍时先检索，再按需读对应条目（\`${rel}/conventions.md\` / \`${rel}/decisions.md\`）。`,
     // 通用操作（recall / search / log 的完整用法、脚本路径）由全局指令块承担。
     // 项目块只留「项目入口 + 收尾」：同时加载全局与项目指令的宿主（DSH 0.3+）不会把同一段注入两次；
     // 项目文件随 git 走，对没读全局的宿主仍有入口与收尾提醒。

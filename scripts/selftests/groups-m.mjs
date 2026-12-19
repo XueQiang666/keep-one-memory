@@ -88,8 +88,8 @@ function G102() {
   assert('V5 SKILL.md 不再有「## 更新日志」分区', !/^##\s*更新日志\s*$/m.test(skill), '日志回流了');
   assert('V5 SKILL.md 不含版本小节标题', !/^#{2,3}\s+\d+\.\d+\.\d+/m.test(skill), '版本条目回流了');
   assertIncludes('V5 SKILL.md 指向 CHANGELOG.md', skill.slice(0, 2000), 'CHANGELOG.md');
-  // 预算：现约 17KB；给到 24KB 余量，超了说明又在往入口堆历史/细节
-  assert('V5 SKILL.md 体积在预算内（<24KB）', Buffer.byteLength(skill) < 24 * 1024,
+  // 预算：UG-07 起入口每次加载都进上下文，压到 8KB 以内；超了说明又在往入口堆历史/细节
+  assert('V5 SKILL.md 体积在预算内（≤8KB）', Buffer.byteLength(skill) <= 8 * 1024,
     `${(Buffer.byteLength(skill) / 1024).toFixed(1)}KB`);
 
   // V6 标准骨架：入口是「技能卡」而不是「能力说明书」——frontmatter 要有平台元数据，

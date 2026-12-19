@@ -5,7 +5,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, removeLink, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
-import { CMD_SWITCHES } from '../lib/args.mjs';
 import { nodeMajor } from '../lib/install.mjs';
 
 // 目录内容快照（相对路径 → 是否目录），用于证明 --dry-run 一个字节都没写
@@ -112,6 +111,7 @@ function G104() {
 
   // ① 英文入口存在且与中文同版本（两处分叉会让「英文用户看到的能力」悄悄落后）
   assert('D2 SKILL.en.md 存在且非空', en.length > 4096, `${en.length}B`);
+  assert('D2 SKILL.en.md 体积在预算内（≤8KB）', Buffer.byteLength(en) <= 8 * 1024, `${Buffer.byteLength(en)}B`);
   const verOf = (s) => {
     const fm = (s.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
     if (/^version:/m.test(fm)) return null; // 顶层 version 违反 Agent Skills 规范
@@ -142,10 +142,11 @@ function G104() {
   const missingSec = REQUIRED.filter(h => !new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'm').test(en));
   assert('D2 英文入口保留全部主分区', missingSec.length === 0, `缺：${missingSec.join(' / ')}`);
 
-  // ③ 命令面不缩水：CMD_SWITCHES 的每个命令都得在英文入口出现（与组 70 同一口径）
+  // ③ 入口只留五个高频命令（UG-07）：整段命令清单归 command-reference，入口不再逐命令铺开
   const words = new Set(en.split(/[^A-Za-z0-9_-]+/));
-  const missing = Object.keys(CMD_SWITCHES).filter(c => !words.has(c));
-  assert('D2 英文入口无缺命令', missing.length === 0, `缺：${missing.join(',')}`);
+  const highFreq = ['recall', 'search', 'focus', 'log', 'init'];
+  const missing = highFreq.filter(c => !words.has(c));
+  assert('D2 英文入口保留五个高频命令', missing.length === 0, `缺：${missing.join(',')}`);
 
   // ④ Action 本体：composite / 命令白名单 / 不把 input 直接拼进 shell
   const action = read(path.join(root, 'action.yml')) || '';
