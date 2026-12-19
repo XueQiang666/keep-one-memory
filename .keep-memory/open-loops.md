@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；旧焦点默认进当日 log「换防」（--keep-old 留下一步，--done 进完成）。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 卡 25–32 已全部落地（未提交，基线 b08671d，全量 4982/0）→ 下一步等用户点名提交本批（卡 16–32），另待定：稳定副本 0.1.0 是否 kom setup 自举（详见 .scratch/kom-usage-review/spec.md「复查后追加」）（2026-12-19）
+- [ ] 0.1.2 已发版并推送（开发仓 4157d62 / 发布仓 936c5f3 + tag v0.1.2，本机稳定副本 0.1.2）→ 下一步观察发布仓 CI（main + v0.1.2）与票 11 真机验收，或继续新任务（2026-12-19）
 
 ## 下一步
 - （接自焦点 2026-12-19）UG-01 ✅(0.1.2，未提交，全量 4455/0；稳定副本待自举) → 下一步等用户放行 UG-02（换防三态），或先提交 0.1.2（详见 .scratch/kom-usage-review/issues/01-snapshot-detection-single-point.md）
@@ -30,6 +30,6 @@
 
 ## 备注 / 现场状态
 
-- 2026-12-19 · 版本：0.1.0（稳定副本真实版本；`~/.agents/skills/keep-one-memory` 实际为 0.1.0，12-17 被通用安装器覆盖；仓库 `package.json` 为 0.1.1 含 `[未发布]` 段，稳定副本待用户决定是否 `kom setup` 自举；发布仓 tag v0.1.1 = c6a263f，本机指针指向稳定副本）
+- 2026-12-19 · 版本：0.1.2 已发布——开发仓 `4157d62` 已推送 gitee，发布仓导出提交 `936c5f3` / tag `v0.1.2` 已推送 GitHub；本机稳定副本 `~/.agents/skills/keep-one-memory` 已 `kom setup` 自举到 0.1.2；CHANGELOG 顶部保留空 `[未发布]` 段。
 - 2026-12-19 · 宿主 hook 现状：`kom hook status` 发现 6 个宿主 · 开场已装 6 / 未装 0 / 失效 0 · 散场已装 4 / 未装 0（Trae CN / DSH 无 SessionEnd）；`~/.keep-one-memory/run/boot.jsonl` 已生成真实回执（含 Qoder CN hit=true）；本机 Kimi 为桌面版，走 `~/.agents/AGENTS.md` + 技能 junction，不读 `~/.kimi-code`。
 - 2026-12-19 · 审计遗留：第三轮 0 项（F-14b / F-26 已修）；第四轮 20 卡已全部落地，批六 R1/ARCH-1/ARCH-2 于 0.0.81 收口；权威清单见 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`（深度审计见 `.scratch/archive/2026-11-15-00-deep-audit.md`）。
