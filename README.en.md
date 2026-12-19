@@ -199,7 +199,8 @@ Full parameters and edge behavior: [references/command-reference.md](references/
 
 Memory writes enable last-read reconciliation by default: read commands store a fingerprint,
 writes compare it, and refuse when memory changed externally, with two recovery paths
-(`recall` to re-read, or `--if-ver` to force). Local concurrency is serialized with a temp-dir
+(`recall` to re-read, or `--if-ver` to force). `focus` / `log --focus` compare only the baton
+slice; other writes and explicit `--if-ver` stay layer-wide. Local concurrency is serialized with a temp-dir
 write lock; cross-machine and dual-active cases rely on MEMVER + `git log -p` + manual merge
 (best-effort, see [references/recall-protocol.md](references/recall-protocol.md)).
 

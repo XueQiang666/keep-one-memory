@@ -208,7 +208,7 @@ export function cmdFocus(text, args) {
   const proj = requireProject();
   lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
   // 空指纹（--if-ver=）视为未提供：走写侧入口（非本机 lastver 先过 host 闸，F-03）
-  assertVersionForWrite(proj, args?.options?.['if-ver'], { canForce: args?.canForce });
+  assertVersionForWrite(proj, args?.options?.['if-ver'], { canForce: args?.canForce, target: 'open-loops.md' });
   if (!setFocus(proj, text, { keepOld: !!args?.flags?.['keep-old'], oldDone: !!args?.flags?.done })) {
     throw envError('焦点未写入：open-loops.md 缺失或缺少「## 当前焦点」分区；先恢复接力棒（或重跑 kom init）再试');
   }
@@ -302,7 +302,11 @@ export function cmdLog(text, args) {
     const notReady = setFocusReady(proj);
     if (notReady) throw envError(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
   }
-  assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
+  // 带 --focus 时本轮会改写接力棒，缺省对账只看它；不带 --focus 只写日志，仍走整层
+  assertVersionForWrite(proj, args.options['if-ver'], {
+    canForce: args.canForce,
+    target: args.options.focus !== undefined ? 'open-loops.md' : undefined,
+  });
   const heading = args.flags.note ? '## 结论 / 踩坑'
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';

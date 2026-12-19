@@ -184,7 +184,8 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 完整参数、边界行为与恢复路径见 [references/command-reference.md](references/command-reference.md)。
 
 写记忆命令缺省开启 last-read 对账：读命令落指纹，写前比对，记忆层被外部改过时拒写并给出
-`recall` 重读 / `--if-ver` 强写两条恢复路径。本机并发由临时目录写锁串行化；跨机器与双活靠
+`recall` 重读 / `--if-ver` 强写两条恢复路径（`focus` 与 `log --focus` 只比对接力棒分片，其余写命令与
+显式 `--if-ver` 仍整层）。本机并发由临时目录写锁串行化；跨机器与双活靠
 MEMVER + `git log -p` + 人工合并兜底（best-effort，见 [references/recall-protocol.md](references/recall-protocol.md)）。
 
 CI 或只读文件系统上设置 `KOM_READ_ONLY=1`：关闭读命令的指纹写入与 `batch list` 自动认领，

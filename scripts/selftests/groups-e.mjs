@@ -213,7 +213,8 @@ function G44() {
 
     // --if-ver= 空值 = 未提供：外部改过记忆后必须按 last-read 拒写，而不是静默跳过校验
     kom(['recall'], s);
-    fs.appendFileSync(path.join(MEM(s), 'INDEX.md'), '\n手改一行\n');
+    // focus 的缺省对账只看接力棒分片（UG-05）：改接力棒本身才会触发缺省拒写
+    fs.appendFileSync(path.join(MEM(s), 'open-loops.md'), '\n- 手改一行\n');
     const stale = kom(['focus', '空指纹写', '--if-ver='], s);
     assert('--if-ver= 走 last-read 兜底，过期即拒', stale.code === 1, stale.out + stale.err);
     assertIncludes('空指纹拒写仍给指纹文案', stale.out + stale.err, 'MEMVER 已从');

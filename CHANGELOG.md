@@ -29,6 +29,10 @@
 
 ### 修复
 
+- **写前对账按改写范围（UG-05）**：`kom focus` 与 `kom log --focus` 的缺省写前对账只比对本次要改写的接力棒 `open-loops.md` 分片，读取后直接编辑决策或日志不再误拒收尾；接力棒本身被改过仍拒写并给 recall 重读路径。批次 / 发布 / 瘦身 / 参数写入与不带 `--focus` 的 `log` 仍整层对账；显式 `--if-ver` 语义与文案不变；非本机 lastver 仍先拒写；无分片旧读侧记录回退整层；仅行尾 / BOM 变化不误报。
+  - `memVersion` 遍历时顺带产出单文件内容哈希分片（与整层同尺 `normalizeForHash` + md5，不引入第二套哈希），`noteVer` 随 lastver 落盘、`readLastVerInfo` 解析；`assertVersionForWrite` 按 `opts.files` 分流，目标文件不可读直接拒写；`loops.mjs` 仅 `focus` 与 `log --focus` 传目标。
+  - 同步 `references/recall-protocol.md`、`references/command-reference.md`、`references/memory-architecture.md`、`SKILL.md` / `SKILL.en.md`、`README.md` / `README.en.md` 口径；按仓库版本规则记入 `[未发布]`，不升版本。新增组 228（`scripts/selftests/groups-ba.mjs`）。
+  - 验证：`npm run check` 161/161；定向组 228 共 34/0（组 34 / 44 回归通过）；全量 `npm test` 4595/0；`kom build` + `build --check` 通过（118 交付物 · v0.1.1）。
 - **开场摘要先排真待办（UG-04）**：接力棒走摘要注入时，「下一步」的非快照条目优先占用前 `budget.nextInjectItems` 个位置，换防快照排在其后（两组内部保持文件顺序），总数仍按全部条目统计——超上限时被挤掉的是历史而不是待办；不新增统计行，不改摘要阈值与注入预算口径。
   - 快照判定复用 `scripts/lib/markdown.mjs` 新增的 `isSnapshotLine`（剥列表标记/勾选框后走 `isSnapshot` 单点，`- ` 与 `1. ` 写法都认）；无快照的接力棒输出与改前逐字节一致。
   - 同步 `references/command-reference.md`、`references/recall-protocol.md`；新增组 227（`scripts/selftests/groups-az.mjs`）。

@@ -33,11 +33,12 @@ function G34() {
     assertIncludes('分支切换提示说明非并行写入', r.out, '非并行写入');
     write(lvPath, JSON.stringify({ ver: lv.ver, ts: Date.now(), pid: 1, kind: 'read', cmd: 'recall' }));
     assert('旧版 lastver 无分支字段 → 无切换提示', !kom(['recall'], s).out.includes('分支切换'));
-    write(lvPath, JSON.stringify({ ...lv, branch: 'feat-x', ver: 'deadbeef' }));
+    // 不带分片 = 旧档回退整层，专门验证分支变化时的检出恢复路径（UG-05 起 focus 带分片走范围对账）
+    write(lvPath, JSON.stringify({ ver: 'deadbeef', branch: 'feat-x', ts: Date.now(), pid: 1, kind: 'read', cmd: 'recall' }));
     const rf = kom(['focus', '测试焦点'], s);
     assertIncludes('分支不同 → 拒写给检出恢复路径', rf.out + rf.err, '分支从 feat-x 切到了 master');
     assert('分支不同 → 不教 git log 回放', !(rf.out + rf.err).includes('git log -p'), rf.out + rf.err);
-    write(lvPath, JSON.stringify({ ...lv, branch: 'master', ver: 'deadbeef' }));
+    write(lvPath, JSON.stringify({ ver: 'deadbeef', branch: 'master', ts: Date.now(), pid: 1, kind: 'read', cmd: 'recall' }));
     const rf2 = kom(['focus', '测试焦点'], s);
     assertIncludes('分支相同 → 原并行写入文案', rf2.out + rf2.err, 'git log -p');
   }
