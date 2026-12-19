@@ -254,6 +254,15 @@
       "label": "日报总体积阈值（KB，触发月度合并）",
       "why": "按体积而非天数兜底：长期不开工的项目不该被天数催着合并"
     },
+    "budget.logEntryWarnKB": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 1024,
+      "label": "单条日志长度预警阈值（KB）",
+      "why": "超过只警告不拒写：提示拆分（过程留 log、结论/取舍进 decisions）"
+    },
     "budget.logMergeDays": {
       "value": 90,
       "type": "int",

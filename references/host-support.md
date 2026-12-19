@@ -116,6 +116,18 @@ cmd /c mklink /J "D:\KimiData\daimon-share\daimon\skills\keep-one-memory" "D:\pa
 
 判据与命令细节见 [command-reference.md](command-reference.md) 的「技能目录」段。
 
+## 无 SessionEnd 宿主与收尾兜底
+
+Trae / Trae CN / DSH 等宿主没有 `SessionEnd` 事件（`sessionEnd: false`）：散场取证不可用，
+收尾需手动执行 `kom capture`。发现这类宿主时，`kom doctor --hooks` 会点名
+「无 SessionEnd 宿主：… —— 散场取证不可用 → 收尾手动 kom capture」；没有此类宿主时零输出，
+`kom hook status` 的逐宿主与汇总口径不变。
+
+`pendingNote` / `unclosedNote` 只读已有证据：`local/pending/` 里的待补证据只由 SessionEnd 钩子
+或手动 `kom capture` 写入；未装钩子或宿主无 SessionEnd 时**不会凭空产生证据**，因此也不会出现
+「待补证据 / 上次会话未收尾」提示——这是如实反映「没有自动取证」，不是已覆盖兜底。需要下一场
+开场提醒未收尾时，收尾手动跑 `kom capture`（或直接写 `kom log ... --focus ...`）。
+
 ## DSH
 
 钩子通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件读取当前 profile 的 `kom-hooks.json`。安装或修复前

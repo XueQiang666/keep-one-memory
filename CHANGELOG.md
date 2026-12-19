@@ -12,6 +12,14 @@
   - `scripts/release-prep.mjs <version>`（`--dry-run` 预演 / `--note` / `--skip-quality`）：一次完成三处版本号（`package.json` / `SKILL.md` / `SKILL.en.md`）、`CHANGELOG` 的 `[未发布]` 并入新版本段并留新的空 `[未发布]`、`README.md` / `README.en.md` 里钉死的安装 tag 同步到 `vX.Y.Z`、质量闸记分（`quality-record --force`）；校验不通过（低版本、空 `[未发布]`、三处版本不一致）不写盘。开发仓下不进安装包（`DEV_ONLY_PREFIXES` 与组 195 同步）。
   - 导出时 `export-release.mjs` 的 README 变换再兜一层 tag 同步；新增发布仓工作流 `docs/release/release.yml`（导出到 `.github/workflows/release.yml`）：push `v*` tag 时读 `CHANGELOG.md` 对应版本段作 notes，创建或更新 GitHub Release 并设为 Latest，不再需要手动补 Releases 页。
   - 新增组 246 覆盖 release-prep 预演 / 实跑 / 拒收、`release.yml` 关键指令与导出接线；发版流程文档 `docs/release/README.md` 同步（128 文件）。
+- **开场治理提示与待反思可见（kom-optimization 卡 03）**：`recall` / `boot` 在任一超线项（接力棒超预算 / 决策库超预警 / 单日或总量日志超限 / 待反思）存在时默认输出一行 `# 治理：<优先级前 2 项> → kom tidy --dry-run`（总增量 ≤120B），未超线零输出；`reflectReminder` 命中时以 `# 待反思：…`（带 `kom reflect` 指路）进入默认可见层，只提示不自动执行或应用；读路径保持只读。
+  - 新增组 248（`scripts/selftests/groups-bm.mjs`）覆盖治理行优先级/字节上限/未超线零输出/日志总量轴/待反思默认可见/共享记忆逐字节不变；同步 `references/command-reference.md`、`references/recall-protocol.md`、`README*`，更新组 236 折叠清单断言。
+- **单条日志超长写入警告（kom-optimization 卡 04）**：新增项目配置 `budget.logEntryWarnKB`（默认 2KB）；`kom log`（含 `--note` / `--open` 与 `--focus` 路径）写入时单条正文 UTF-8 字节超阈值输出一条拆分警告（过程留 log、结论/取舍进 decisions），不拒写、退出码仍为 0；阈值由 `config.defaults.json` 单点提供、项目可覆盖。
+  - 新增组 249（`scripts/selftests/groups-bm.mjs`）覆盖配置项可见/默认值/四入口超限只警告不拒写/未超阈值与调高阈值不误报；同步 `references/command-reference.md`、组 78 参数数量断言。
+- **无 SessionEnd 宿主收尾兜底可见性（kom-optimization 卡 06）**：`kom doctor --hooks` 检测到配置了 `sessionEnd: false` 的宿主（Trae / Trae CN / DSH 等）时点名并提示「散场取证不可用 → 收尾手动 `kom capture`」，无此类宿主时零输出；`kom hook status` 既有逐宿主提示与汇总行不变。
+  - 核实 `pendingNote` / `unclosedNote` 只读 `local/pending/` 已有证据（未装钩子或无 SessionEnd 不会凭空产生 pending 证据），结论写入 `references/host-support.md`「无 SessionEnd 宿主与收尾兜底」；同步 `README*` 宿主表与 `references/command-reference.md`。
+  - 新增组 250（`scripts/selftests/groups-bm.mjs`）覆盖有/无无 SessionEnd 宿主、手动 capture 指路、`hook status` 零回归与文档结论。
+  - 验证：`npm run check` 175/175；新增组 248–250 共 60/0；全量 `npm test` 5148/0（222.1 s，6 worker）。
 
 ### 变更
 

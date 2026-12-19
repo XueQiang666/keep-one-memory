@@ -70,7 +70,8 @@ function G236() {
     assert('236 默认含折叠计数行', count !== null && count > 0, rec.out);
     assert('236 默认折叠 LESSON 分母说明', !rec.out.includes('LESSON 3 条'), rec.out);
     assert('236 默认折叠关联层 RELATED', !rec.out.includes('RELATED '), rec.out);
-    assert('236 默认折叠反思提醒', !rec.out.includes('还没跑过 kom reflect'), rec.out);
+    assertIncludes('236 默认可见待反思提示', rec.out, '# 待反思：');
+    assertIncludes('236 默认待反思带 kom reflect 指路', rec.out, 'kom reflect');
     assert('236 默认折叠检索教学行', !rec.out.includes('# 按需：kom search'), rec.out);
     assert('236 默认折叠收尾教学行', !rec.out.includes('# 收尾要写：'), rec.out);
 
@@ -88,7 +89,6 @@ function G236() {
       || l.startsWith('# 按需')
       || l.startsWith('# 收尾要写')
       || l.startsWith('# 关联层声明越界')
-      || l.includes('kom reflect')
       || l.includes('上次反思')
     ));
     assert('236 折叠计数与实际折叠行数一致', count === obsLines.length, `count=${count} obs=${obsLines.length}\n${obsLines.join('\n')}`);

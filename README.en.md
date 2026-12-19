@@ -131,9 +131,9 @@ node <skill-dir>/scripts/kom.mjs console --no-open    # default port 4765; --por
 
 | Host | Integration notes |
 |---|---|
-| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy (AI) / Trae CN / Gemini / OpenCode / Qwen etc. | `kom wire` writes each user-level instruction file; `install --link` links the skill; `hook install` adds SessionStart / SessionEnd where supported |
+| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy (AI) / Trae CN / Gemini / OpenCode / Qwen etc. | `kom wire` writes each user-level instruction file; `install --link` links the skill; `hook install` adds SessionStart / SessionEnd where supported (Trae / Trae CN / DSH have no SessionEnd: wrap-up evidence unavailable → run `kom capture` manually; `kom doctor --hooks` names them) |
 | Universal `.agents` | `~/.agents/AGENTS.md` + `~/.agents/skills`; Kimi / DSH / Step Code reuse it, no duplicate writes |
-| DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only) |
+| DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only); no SessionEnd, run `kom capture` manually at wrap-up |
 | CodeArts (Huawei desktop) | Real directories only: copy install, no global pointer |
 | Step Code | Reads `~/.stepcode/agent/AGENTS.md`, reuses `~/.agents/skills`; no file-based hooks |
 | PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; no file-based hooks |
@@ -174,8 +174,8 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `forget [--dir <path>] [--dry-run] [--force]` | Unregister from the global registry; data is never deleted |
 | `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>] [--verbose]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only; folds observation/teaching lines by default, `--verbose` expands |
 | `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (per-host formats; MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
-| `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default, observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
-| `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `--fix` whitelisted deployment repair (dry-run by default) |
+| `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default (including `# 治理：` over-limit hint and `# 待反思：`), observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
+| `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `doctor --hooks` names hosts without SessionEnd and points to manual `kom capture`; `--fix` whitelisted deployment repair (dry-run by default) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
 | `sync [--json]` | Global-layer sync check (**read-only, writes nothing**): uncommitted / ahead-behind (no fetch), tracked personal layer and host state, `.gitignore` coverage for `local/` and `run/`, cloud conflict copies; exits 1 on blocking findings |
 | `search <terms…> [--all] [--scope <kind>] [--since/--until <date>] [--as-of <date>]` | Search global, project, logs, archives, batch cards; supports `@from..to` validity windows |

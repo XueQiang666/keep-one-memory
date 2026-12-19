@@ -17,6 +17,7 @@ import { lessonGap } from './wrapup.mjs';
 import { tidyDays } from './loops-rotate.mjs';
 import { appendLog, LOG_HEADINGS, LOG_SKELETON } from './log-append.mjs';
 import { summarizeWriteTidy, tidyOnWrite } from './tidy.mjs';
+import { cfgInt } from './config.mjs';
 
 export { appendLog, LOG_HEADINGS, LOG_SKELETON };
 
@@ -342,6 +343,11 @@ export function cmdLog(text, args) {
     : args.flags.open ? '## 未竟（同步到 open-loops）'
       : '## 完成';
   const file = appendLog(proj, heading, `- ${nowTime()} ${summary}`, 'log');
+  const warnKB = cfgInt(proj, 'budget.logEntryWarnKB');
+  const entryBytes = Buffer.byteLength(summary, 'utf8');
+  if (entryBytes > warnKB * 1024) {
+    warn(`单条日志 ${(entryBytes / 1024).toFixed(1)}KB 超 ${warnKB}KB 预警（budget.logEntryWarnKB）：建议拆分——过程留 log，结论/取舍进 decisions.md（不拒写，写入照常完成）`);
+  }
   try { cleanupFlushedPending(proj); } catch { /* 证据清理失败不影响日志主契约 */ }
   // 命中反馈（L2）：正文里的 hit: <文件>[:指纹|行号] 记一次引用，供 status 区分活记忆/冷记忆。
   // 目标不存在或指纹失效的不入统计（避免死记忆被误判成活记忆）；记录失败不让已成功的日志写入报错。

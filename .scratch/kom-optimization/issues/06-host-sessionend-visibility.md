@@ -1,6 +1,6 @@
 # 06：无 SessionEnd 宿主收尾兜底可见性
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Blocked by: 无
 优先级：P2
@@ -13,14 +13,21 @@ Blocked by: 无
 
 验收标准：
 
-- [ ] 配置含 `sessionEnd: false` 的宿主时，`status` 或 `doctor --hooks` 出现点名行（宿主名 + 手动 `kom capture` 指路）；无此类宿主时零输出；
-- [ ] `kom hook status` 既有逐宿主提示与汇总行输出零回归；
-- [ ] `pendingNote` / `unclosedNote` 覆盖结论核实并写入文档（未装钩子不会产生 pending 证据，不制造「已覆盖」假象）；
-- [ ] `references/host-support.md` 与 README 中英宿主表口径与实现一致；
-- [ ] 不新造替代钩子、不改宿主安装/接入逻辑；
-- [ ] 新增自测；`CHANGELOG.md` `[未发布]` 记账；不升版本。
+- [x] 配置含 `sessionEnd: false` 的宿主时，`status` 或 `doctor --hooks` 出现点名行（宿主名 + 手动 `kom capture` 指路）；无此类宿主时零输出；
+- [x] `kom hook status` 既有逐宿主提示与汇总行输出零回归；
+- [x] `pendingNote` / `unclosedNote` 覆盖结论核实并写入文档（未装钩子不会产生 pending 证据，不制造「已覆盖」假象）；
+- [x] `references/host-support.md` 与 README 中英宿主表口径与实现一致；
+- [x] 不新造替代钩子、不改宿主安装/接入逻辑；
+- [x] 新增自测；`CHANGELOG.md` `[未发布]` 记账；不升版本。
 
 ## Answer
+
+2026-12-19 实现完成（未升版本）。
+
+- `scripts/lib/doctor.mjs` `cmdDoctorHooks` 在存在 `sessionEnd:false` 且已检测到的宿主时输出一行 `无 SessionEnd 宿主：<宿主名…> —— 散场取证不可用 → 收尾手动 kom capture`，无此类宿主零输出；未改 `kom hook status` 输出与宿主安装逻辑。
+- 核实 `pendingNote` / `unclosedNote`（`scripts/lib/capture.mjs`）只读 `local/pending/` 已有证据：证据只由 SessionEnd 钩子或手动 `kom capture` 写入，无钩子/无 SessionEnd 不凭空产生 pending，也不会出现「待补证据 / 上次会话未收尾」提示；结论写入 `references/host-support.md`「无 SessionEnd 宿主与收尾兜底」。
+- 文档：`references/host-support.md`、`README.md` / `README.en.md` 宿主表、`references/command-reference.md` doctor --hooks 行。
+- 自测：新增组 250（`scripts/selftests/groups-bm.mjs`）覆盖无此类宿主零输出、Trae/Trae CN 点名与手动 capture 指路、`kom hook status` 零回归、文档结论；验证 `npm run check` 175/175、全量 `npm test` 5148/0。
 
 ## Comments
 

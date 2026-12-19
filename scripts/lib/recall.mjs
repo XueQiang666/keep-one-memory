@@ -233,6 +233,35 @@ function foldObservational(raw, verbose) {
   return out.join(NL);
 }
 
+function logsBudgetOver(proj) {
+  const dir = path.join(proj.memDir, 'log');
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return false; }
+  const dailyCap = cfgInt(proj, 'budget.logDailyCapKB') * 1024;
+  const totalCap = cfgInt(proj, 'budget.logTotalKB') * 1024;
+  let total = 0;
+  for (const f of names) {
+    if (!/^\d{4}-\d{2}-\d{2}\.md$/.test(f)) continue;
+    let sz = 0;
+    try { sz = fs.statSync(path.join(dir, f)).size; } catch { continue; }
+    if (sz > dailyCap) return true;
+    total += sz;
+  }
+  return total > totalCap;
+}
+
+// 开场只读治理提示（卡 03）：按优先级取前 2 项，总增量 ≤120B；未超线返回空数组（零输出）。
+function governanceItems(proj, reflectHit) {
+  const items = [];
+  const st = loopsStats(proj);
+  if (st && st.bytes > loopsBudgetBytes(proj)) items.push('接力棒超预算');
+  const dec = readText(path.join(proj.memDir, 'decisions.md')) || '';
+  if (Buffer.byteLength(dec, 'utf8') > decisionsWarnBytes(proj)) items.push('决策库超预警');
+  if (logsBudgetOver(proj)) items.push('日志超限');
+  if (reflectHit) items.push('待反思');
+  return items;
+}
+
 export function cmdRecall(opts = {}) {
   const proj = findProject(opts.cwd || CWD);
   const verbose = !!(opts.verbose || opts.flags?.verbose);
@@ -470,10 +499,13 @@ function renderRecall(opts) {
     }
     // 反思时机（R3）：没有天然触发点，靠开场这个必经点轻推一次。
     // 先给「上次跑成什么样」（M0-c），再按新信号决定要不要催（M0-d）——只看日期会催空跑。
+    const rr = reflectReminder(proj);
+    const gov = governanceItems(proj, !!rr);
+    if (gov.length) console.log(`# 治理：${gov.slice(0, 2).join('、')} → kom tidy --dry-run`);
     const rsLine = formatReflectSummary(reflectLastSummary(proj));
     if (rsLine) foldLog(`# ${memoryData(rsLine)}`);
-    const rr = reflectReminder(proj);
-    if (rr) foldLog(`# ${memoryData(rr)}`);
+    // 待反思进入默认可见层（卡 03）：只是提示，不自动执行或应用 reflect
+    if (rr) console.log(`# 待反思：${memoryData(rr)}`);
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路
     // boot 压缩：指针块每场常驻注入，已详述 search / log 的用法与参数，hook 载荷不必再教一遍。
     if (opts.boot) foldLog('# 按需 kom search <关键词> · 收尾 kom log "<摘要>" --focus "<下一步>"（用法见指针块）');
