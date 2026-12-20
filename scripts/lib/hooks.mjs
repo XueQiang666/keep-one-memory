@@ -45,6 +45,9 @@ export const HOOK_TARGETS = [
   // MiniMax Code：用户 hooks 在 ~/.minimax/hooks.json，顶层 enabled:true 必填；event 组可带 matcher。
   // SessionStart 接 startup|resume；timeout 只能 1..10 秒，SessionEnd 事件总预算 3 秒。
   { id: 'minimax', name: 'MiniMax Code', dir: '.minimax', format: 'json', hooksFile: 'hooks.json', minimax: true, startMatcher: 'startup|resume', startTimeout: 10, endTimeout: 3 },
+  // Codex CLI：用户级 hooks 在 ~/.codex/hooks.json（顶层 hooks）；宿主接受 Claude 风格的 matcher/hooks 结构，
+  // 但处理器字段是 timeout（秒）且 schema 要求 async:false；SessionEnd 会被宿主夹到 3 秒。
+  { id: 'codex', name: 'Codex CLI', dir: '.codex', format: 'json', hooksFile: 'hooks.json', codex: true, startMatcher: 'startup|resume', startTimeout: 10, endTimeout: 3 },
   // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
   { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
 ];
@@ -212,7 +215,7 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax / .codex）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
   info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
@@ -446,7 +449,8 @@ function noteToml(t) {
 
 function commandHandler(t, command, timeout = 15) {
   const handler = { type: 'command', command, timeout };
-  if (t.minimax && process.platform === 'win32') handler.commandWindows = command;
+  if ((t.minimax || t.codex) && process.platform === 'win32') handler.commandWindows = command;
+  if (t.codex) handler.async = false;
   return handler;
 }
 
@@ -636,6 +640,9 @@ function installOne(t) {
   if (t.id === 'minimax') {
     info(`MiniMax Code 的 hooks 写在 ${plan.file}（顶层 enabled=true；改动从下一回合生效）`);
     info('SessionStart 注入记忆清单（startup|resume），SessionEnd 跑 capture --hook 落取证');
+  } else if (t.id === 'codex') {
+    info(`Codex CLI 的 hooks 写在 ${plan.file}（顶层 hooks；SessionStart startup|resume / timeout 10，SessionEnd timeout 3）`);
+    info('生效条件：在 Codex 设置 > Hooks 里信任这些 hooks 后才会执行；改动后点 Refreshed hooks 或重启 Codex');
   } else if (t.id === 'qoder-cn') {
     info('实测（2026-11-18）：Qoder CN 新开会话即生效，无需重启；若没注入再重启');
   } else {

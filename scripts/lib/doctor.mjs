@@ -526,7 +526,7 @@ function cmdDoctorHooks() {
   console.log('kom doctor --hooks — 宿主开场矩阵');
   console.log(`  开场账本：${bootLogPath()}${exists(bootLogPath()) ? '' : '（尚无记录，重开一个会话再看）'}`);
   if (!proj) console.log('  当前不在项目内：回执列不可用；在项目根重跑可看完整矩阵');
-  if (!present.size) { info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax）'); return; }
+  if (!present.size) { info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax / .codex）'); return; }
   if (present.has('minimax')) info(minimaxRootNotice());
   for (const item of minimaxRootResidues()) warn(item.message);
   const noEnd = HOOK_TARGETS.filter(t => present.has(t.id) && t.sessionEnd === false);

@@ -20,7 +20,7 @@ import { exists } from './io.mjs';
 // 新增编辑器只改这张表；特殊入口仍可走 editors.json。
 export const EDITOR_REGISTRY = [
   { name: 'Claude Code', dir: '.claude', file: '.claude/CLAUDE.md', header: '# CLAUDE.md', skillSub: 'skills' },
-  { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills' },
+  { name: 'Codex CLI', dir: '.codex', file: '.codex/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', hook: 'codex' },
   // ZCode 同时扫描 ~/.zcode/skills 与 ~/.agents/skills（本机实测两处同指一份时技能列表出现两条）；
   // 技能只落通用根，宿主目录不再建链接，历史遗留链接由 install --link / install --repair 清理。
   { name: 'ZCode', dir: '.zcode', file: '.zcode/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillsViaAgents: true },

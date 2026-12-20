@@ -24,7 +24,7 @@ One command (recommended, straight from GitHub; pin a tag — latest tags under
 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)):
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.5
+npx -y github:XueQiang666/keep-one-memory#v0.1.6
 ```
 
 It first **bootstraps** the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable
@@ -33,7 +33,7 @@ then runs `install --link --hook` from that copy: global layer, `~/.agents/AGENT
 links for detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run` (preview),
 `--no-hook` (skip hooks), `--no-console` (do not auto-open the console on first install);
 **on a first interactive install it automatically launches `kom console`** when done
-(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.5 doctor`
+(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.6 doctor`
 forwards any kom subcommand to the stable copy. Most hosts snapshot hooks at startup, so restart them.
 
 Requirements: Node.js ≥ 18 (no third-party dependencies, no `npm install` needed) and git
@@ -72,8 +72,8 @@ First time? Follow the [quickstart walkthrough (references/quickstart.md)](refer
 ### Generic Agent Skills installer (`npx skills`, Node ≥ 22.20)
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.5 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.5 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.6 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.6 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
 ```
 
 It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
@@ -148,6 +148,7 @@ node <skill-dir>/scripts/kom.mjs console --no-open    # default port 4765; --por
 | Step Code | Reads `~/.stepcode/agent/AGENTS.md`, reuses `~/.agents/skills`; no file-based hooks |
 | PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; no file-based hooks |
 | Meituan MiaoShou | `~/.catpaw/AGENTS.md` + per-account skill links; App Extension injects `chat.before` |
+| Codex CLI | User-level `~/.codex/hooks.json` (`SessionStart` `startup|resume` / `SessionEnd`, `timeout` seconds + `async: false`; trust them under Codex Settings > Hooks); `kom wire` writes `~/.codex/AGENTS.md` |
 | MiniMax Code | Data root defaults to `~/.minimax` but follows desktop `localRuntimeDataParentDir` / `MINIMAX_DATA_DIR`; under the active root: `skills/`, global instructions `AGENTS.md` (pointer written by `kom wire`), and `hooks.json` (SessionStart / SessionEnd, top-level `enabled: true`) |
 | Kimi desktop | Skill root lives in a product-private path; manual junction, effective in a new session |
 
@@ -184,7 +185,7 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `wire [--rewrite]` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept; `wire` refuses when the script path points to another copy unless `--rewrite` |
 | `forget [--dir <path>] [--dry-run] [--force]` | Unregister from the global registry; data is never deleted |
 | `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>] [--verbose]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only; folds observation/teaching lines by default, `--verbose` expands |
-| `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (WorkBuddy / Qoder / Trae / MiniMax Code write JSON, CodeBuddy writes plain, Kimi Code writes config.toml `[[hooks]]`, MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
+| `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (WorkBuddy / Qoder / Trae / MiniMax Code / Codex CLI write JSON, CodeBuddy writes plain, Kimi Code writes config.toml `[[hooks]]`, MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
 | `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default (including `# 治理：` over-limit hint and `# 待反思：`), observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `doctor --hooks` names hosts without SessionEnd and points to manual `kom capture`; `--fix` whitelisted deployment repair (dry-run by default) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |
