@@ -4,7 +4,7 @@ description: "跨编辑器/跨会话统一记忆。开始项目工作、切换�
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.6"
+  version: "0.1.7"
   openclaw:
     emoji: "🧠"
     requires:
@@ -64,8 +64,9 @@ metadata:
 
 1. 更新 `open-loops.md` 焦点、下一步、未决与现场；焦点行末尾带**依据指针**（权威文档 / 依据: log 或 commit）。模板见 `templates/`。
 2. 追加当日 `log`：写摘要与结论，**必须留路径**——非平凡探索记「试过什么 → 哪条死了 → 为什么改道」；有取舍的结论写进 `decisions.md`。
-3. 跨项目习惯标 `[待提升]`，第 3 个项目复现后走 `kom pref` 进全局待审。
-4. 项目记忆随 git 提交同步；全局层依赖云盘 / 私有仓库。
+3. 换场或本场有在途改动时问一次是否写交接：`kom handoff new` 建七要素模板（体积上限 `handoff.maxKB`，只写尚未沉淀的过程性上下文、durable 给指针），填完跑 `kom handoff check`；`boot`/`recall` 对 `handoff.ttlHours` 内的新鲜交接注入一行指针。
+4. 跨项目习惯标 `[待提升]`，第 3 个项目复现后走 `kom pref` 进全局待审。
+5. 项目记忆随 git 提交同步；全局层依赖云盘 / 私有仓库。
 
 ## 输出标准
 

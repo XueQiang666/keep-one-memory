@@ -12,6 +12,7 @@ import { batchFileInFlight, parseCards } from './batch-state.mjs';
 import { cfgList } from './config.mjs';
 import { gitRun } from './git.mjs';
 import { SECTION_CURRENT_FOCUS_RE, SECTION_DONE_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, doneState, fenceStates, isSnapshot, sectionBounds } from './markdown.mjs';
+import { parseDecisions } from './decisions-read.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 
 // 可单独关闭的检查项（drift.skip 的取值面）。新增检查项必须同时进这里与配置说明。
@@ -204,30 +205,9 @@ export function formatDriftHead(n) {
 // 决策条目可带一行 `- 锚点：path#symbol, path2`。检查三件事：代码/配置类决策缺锚点、
 // 锚点路径失效、锚点文件在条目日期后被提交改过。只提示——热文件会频繁报警，是否废弃由人判断；
 // 也不自动推断 diff 属于哪条决策（那需要语义判断，本卡刻意不碰）。
-const DECISION_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*(?:[·:：]\s*)?(.*)$/;
 const ANCHOR_LINE_RE = /^[-*]\s*锚点\s*[：:]\s*(.+)$/;
 const CODE_PATH_RE = /^[A-Za-z0-9_./-]+\.(?:mjs|js|json|ya?ml|ps1|sh|bat|cmd)$/;
 const CODE_INLINE_RE = /(?:^|[\s(（])(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.(?:mjs|js|json|ya?ml|ps1|sh|bat|cmd)\b/;
-const DEPRECATED_TAG_RE = /\[已废弃/;
-
-function parseDecisions(md) {
-  const lines = md.split(/\r?\n/);
-  const fenced = fenceStates(lines);
-  const out = [];
-  let cur = null;
-  lines.forEach((line, i) => {
-    if (fenced[i]) return;
-    const m = line.match(DECISION_HEAD_RE);
-    if (m) {
-      if (cur) out.push(cur);
-      cur = { date: m[1], title: m[2].trim(), body: [], line: i + 1 };
-      return;
-    }
-    if (cur) cur.body.push(line);
-  });
-  if (cur) out.push(cur);
-  return out;
-}
 
 function anchorPaths(body) {
   const paths = [];
@@ -276,8 +256,7 @@ export function collectAnchorDrift(proj) {
   };
   const md = readText(path.join(proj.memDir, out.file));
   if (!md) return out;
-  const live = parseDecisions(md).filter(d => !DEPRECATED_TAG_RE.test(d.title)
-    && !d.body.some(l => DEPRECATED_TAG_RE.test(l)));
+  const live = parseDecisions(md).filter(d => !d.deprecated);
   const withAnchors = [];
   for (const d of live) {
     const anchors = anchorPaths(d.body);

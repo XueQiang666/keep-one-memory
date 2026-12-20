@@ -8,6 +8,18 @@
 
 （暂无）
 
+## 0.1.7 — 2026-12-20
+
+### 新增
+
+- **会话交接阶段 1（handoff）**：`kom handoff new|check`——`new` 在 `.keep-memory/local/handoff/<YYYY-MM-DD-HHmm>.md` 建七要素模板（任务与目标 / 当前状态 / 在途改动 / 已排除的假设 / 下一步具体动作 / 待拍板 / 权威指针，≤`handoff.maxKB` 默认 2KB），并在接力棒「备注 / 现场状态」写一行指针（旧指针行被替换、旧文件保留；同分钟重复调用追加 `-2` 序号不覆盖）；走写锁 + 写前对账（`--if-ver`），不调模型；`check` 只读校验最新交接的体积 / 敏感词 / 有效期（`handoff.ttlHours` 默认 12h）/ 指针行与死链，通过 0、不通过 1，过期与已读不自动删除；`recall` / `boot` 对新鲜交接注入一行 `HANDOFF <路径>` 指针（不内联正文、计入必读注入，`--verbose` 多给绝对路径与剩余有效期），过期给清理提示；`check` 过期时同样校验指针行；新增配置项 `handoff.ttlHours` / `handoff.maxKB`；`SKILL.md` / `SKILL.en.md` 收尾节补换场询问协议，命令参考 / README / recall 协议 / 设计稿状态同步；新增组 259。
+- **recall 放宽「结论 / 踩坑」注入（卡 02）**：近 7 天日志摘要里最近 1 篇日志的「结论 / 踩坑」改为取前 `recall.latestLessonItems` 条（默认 6，单条仍 70 字截断），增量受 `recall.latestLessonKB`（默认 2KB）约束；更早日期每天仍 1 条；有未注入条目时默认可见一行 `# LESSON N 条（…已注入 a 条，另有 b 条未注入，全文按需读原文：log/<日期>.md 或 kom search --scope logs）`（无未注入时分母行仍折叠，`--verbose` 同源展开）；新增配置项 `recall.latestLessonItems` / `recall.latestLessonKB`；`injection` 把可见的 `# LESSON` 分母行归入摘要分区并在摘要全省略时一并收走；recall 协议 / 命令参考 / 帮助同步；更新组 125 / 210，新增组 260。
+- **decisions 的「为什么」进开场可见面（卡 03 A+B）**：新增只读解析 `scripts/lib/decisions-read.mjs`（`### 日期 · 标题` 整节、`[已废弃]` 排除、`别名：` 提取；drift 锚点检查复用同一解析）；`recall` / `boot` 在 7 天摘要后输出最近决策 `DECISION <日期> · <标题>` 行（最近 `recall.recentDecisionItems` 条，默认 3、0=关闭，单条标题截 36 字，总增量受 `recall.recentDecisionKB` 默认 1KB 约束；`--verbose` 全量活决策；默认被截断时给一行 `# 决策共 N 条（显示最近 K 条；--verbose 全量或 kom search <关键词>）`；无活决策零输出），`injection` 把 `DECISION` 行与计数行归摘要分区并在摘要全省略时收走；新增写侧 `scripts/lib/decisions-index.mjs`，`kom tidy`（含 `--dry-run` 预演）把 INDEX「按问题找决策」从 decisions 标题 / 别名自动派生刷新（`<!-- kom:decisions-index:start/end -->` 标记，幂等、只改该分区、首次替换手写入口、无决策且无该分区时不加空段）；新增配置项 `recall.recentDecisionItems` / `recall.recentDecisionKB`；recall 协议 / 命令参考 / 帮助 / CHANGELOG 同步；新增组 261，G117 归属表登记 `decisions-read`。
+
+### 修复
+
+- **会话交接 / recall / decisions 代码复审修复**：`decisions-read` 解析按 1–3 级标题收尾，末尾 `## 备注` 等非决策小节不再并进最后一条（避免误判 `[已废弃]` / 误挂别名）；LESSON 与 DECISION 的字节上限计入可见分母行 / 计数行（超限时少注入行而不是超预算）；`handoff check` 对过期交接也校验指针行是否存在；`handoff new` 先算指针行再落盘、接力棒写入失败时回滚交接文件；`HANDOFF` 默认只给相对路径，`--verbose` 才给绝对路径与剩余有效期；`recall` / `boot` 不再输出指针死链 / 已读未清提醒（归 `handoff check`），`handoffPointers` 围栏感知；`kom handoff check` 只加载只读面 `handoff-read.mjs`，校验逻辑从写侧模块拆出；文档阈值改引配置键（`handoff.maxKB` / `handoff.ttlHours` / `recall.latestLesson*` / `recall.recentDecision*`）并扩展组 229 守卫，帮助文本从配置插值；`.keep-memory/decisions.md` 补录本轮取舍、INDEX 设计稿状态同步；`injection` 摘要分类与悬空计数清理、`recall` 注入配额截断共用 helper。
+
 ## 0.1.6 — 2026-12-20
 
 ### 新增

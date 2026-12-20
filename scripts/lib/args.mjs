@@ -56,6 +56,7 @@ const LEGACY_CMD_SWITCHES = {
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
   pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
+  handoff: { options: ['if-ver'], flags: [] },
   release: { options: ['doc', 'if-ver'], flags: [] },
   drift:   { options: [], flags: ['anchors'] },
   harvest: { options: ['days'], flags: [] },

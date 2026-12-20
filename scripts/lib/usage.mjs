@@ -17,6 +17,12 @@ function usageNumbers() {
     logTotalKB: v('budget.logTotalKB'),
     nextInjectItems: v('budget.nextInjectItems'),
     batonDigestKB: v('budget.batonDigestKB'),
+    handoffMaxKB: v('handoff.maxKB'),
+    handoffTtlHours: v('handoff.ttlHours'),
+    latestLessonItems: v('recall.latestLessonItems'),
+    latestLessonKB: v('recall.latestLessonKB'),
+    recentDecisionItems: v('recall.recentDecisionItems'),
+    recentDecisionKB: v('recall.recentDecisionKB'),
   };
 }
 
@@ -64,7 +70,11 @@ export function usage() {
   kom recall [--verbose]     开场清单（必读集：全局偏好 2 + 接力棒 + 近 1 日志；INDEX 标 NAV 导航按需读，
                              glossary/conventions/decisions/toolchain 按需）+ git 现场证据
                              （接力棒 >${u.batonDigestKB}KB 时摘要注入：焦点 + 下一步前 ${u.nextInjectItems} 条 + 现场，全文按需读；
-                             另给近 7 天日志摘要：每篇「完成」前 2 条 +「结论/踩坑」前 1 条）；
+                             另给近 7 天日志摘要：每篇「完成」前 2 条；「结论/踩坑」最近 1 篇前
+                             recall.latestLessonItems 条（默认 ${u.latestLessonItems}，字节上限 recall.latestLessonKB 默认 ${u.latestLessonKB}KB）、
+                             更早每天 1 条；有未注入时给「另有 N 条未注入」与读取路径）；
+                             最近决策（DECISION 行）：给最近 recall.recentDecisionItems 条（默认 ${u.recentDecisionItems}，
+                             字节上限 recall.recentDecisionKB 默认 ${u.recentDecisionKB}KB）决策标题 + 日期，--verbose 全量；
                              默认折叠观测/教学类行为一行计数，--verbose 全量展开
   kom boot [--format=plain|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]  hook 专用开场：与 recall 同一份只读清单
                               （不改共享记忆，只写读侧指纹 cmd=boot；entry 供宿主运行回执归属）；cwd 缺省取 stdin 事件里的项目根；
@@ -138,6 +148,7 @@ export function usage() {
                              机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，
                              桩 14 天未处理自动降级为纯索引行）
                              决策轮转：[已废弃] 条目整节搬 decisions-archive.md（只搬不删）
+                             决策索引：INDEX「按问题找决策」从 decisions.md 标题 / 别名自动派生刷新（幂等）
                              日志瘦身：单日 >${u.logDailyCapKB}KB 时先「换防」、再「完成」分区早期条目转存 log/archive/
                              （每区剩 3 条保底；结论/未竟不动）；>90 天或日报总量 >${u.logTotalKB}KB 时并入 log/YYYY-MM.md
                              （月度触发只选 30 天以上日报，search 命中不变）
@@ -153,6 +164,10 @@ export function usage() {
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
 ${specUsage('focus')}
 ${specUsage('log')}
+  kom handoff new [--if-ver <指纹>]  建会话交接脚手架：.keep-memory/local/handoff/<日期-HHmm>.md（七要素，≤${u.handoffMaxKB}KB）
+                             并在接力棒「备注 / 现场状态」写一行指针（旧指针行替换，旧交接文件保留）；不调模型，正文由当前模型填
+  kom handoff check          校验最新交接：体积 / 敏感词 / 有效期（${u.handoffTtlHours}h）/ 接力棒指针与死链；通过 0，不通过 1
+                             过期 / 已读交接不自动删除（改名 .used 或删除）
   kom batch new <名>         轻量执行批次（--doc <权威文档>）；一次一卡、完成推水位
                              同名批次文件已存在且已关闭时，--force 覆盖重建；写类子命令均可带 --if-ver <指纹>
    kom batch add <卡号> <描述>

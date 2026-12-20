@@ -18,6 +18,7 @@ import { cfgInt } from './config.mjs';
 import { appendLog } from './log-append.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { ARCHIVE_BANNER, TIDY_PENDING_RE, commitLoopsRotation, intentDueDays, intentDueOf, itemSnapshotDate, planLoopsRotation, rotateLoopsOnWrite, tidyDays, tidyStub, tidyStubDays } from './loops-rotate.mjs';
+import { refreshDecisionIndex } from './decisions-index.mjs';
 
 export { ARCHIVE_BANNER, TIDY_PENDING_RE, intentDueDays, intentDueOf, tidyDays, tidyStub, tidyStubDays };
 
@@ -572,6 +573,8 @@ export function cmdTidy(args) {
   const d = tidyDecisions(proj, { dryRun: dry });
   const lg = tidyLogs(proj, { dryRun: dry });
   const tb = trimLoopsBudget(proj, { dryRun: dry, label: 'tidy' });
+  // 决策索引派生（卡 03 B）：INDEX「按问题找决策」从 decisions.md 标题 / 别名刷新（幂等，不动正文）
+  const ix = refreshDecisionIndex(proj, { dryRun: dry });
   if (!r) warn('open-loops.md 不存在，无棒可瘦');
   const st = loopsStats(proj);
   const nextCap = cfgInt(proj, 'budget.nextInjectItems');
@@ -633,11 +636,14 @@ export function cmdTidy(args) {
   }
   if (lg.merged) ok(`日志月度合并${dry ? '预演' : ''}：${lg.merged} 个日报 → log/YYYY-MM.md（>${logMergeDays(proj)} 天或总量超 ${(logTotalBytes(proj) / 1024) | 0}KB；search 命中不变）`);
   if (tb.moved) ok(`棒硬预算${dry ? '（预演）' : ''}：超 ${(loopsHardBytes(proj) / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条${dry ? '' : ` → ${ARCHIVE_FILE}`}（只搬不删，归档可捞回）`);
+  if (ix && ix.changed) {
+    ok(`决策索引刷新${dry ? '（预演）' : ''}：INDEX「按问题找决策」← decisions.md ${ix.count} 条活决策${dry ? '（未写盘）' : ''}`);
+  }
   if (!dry && r && (r.moved || r.degraded || tb.moved)) {
     const st = loopsStats(proj);
     if (st && st.bytes > loopsHardBytes(proj)) {
       warn(`瘦身后接力棒 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余大条目 / 焦点 / 悬而未决不被机械搬，收尾时做语义压缩`);
     }
   }
-  if (!dry && ((r && (r.moved || r.degraded || r.intentCount || r.headerMoved)) || (d && d.moved) || (lg.trimmed || []).length || lg.merged || tb.moved)) noteVer(proj, 'write', 'tidy');
+  if (!dry && ((r && (r.moved || r.degraded || r.intentCount || r.headerMoved)) || (d && d.moved) || (lg.trimmed || []).length || lg.merged || tb.moved || (ix && ix.changed))) noteVer(proj, 'write', 'tidy');
 }

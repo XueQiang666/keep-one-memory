@@ -21,7 +21,7 @@
 一条命令（推荐，GitHub 直装；版本用 tag 钉死，最新 tag 见 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)）：
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.6
+npx -y github:XueQiang666/keep-one-memory#v0.1.7
 ```
 
 它先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存随时会被清理，
@@ -29,7 +29,7 @@ npx -y github:XueQiang666/keep-one-memory#v0.1.6
 向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能，并装 SessionStart / SessionEnd 钩子。
 常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、`--no-console`（首装后不自动打开控制台）；
 **首次安装且终端可交互时，装完会自动拉起 `kom console`**（Ctrl+C 停止，不驻留后台）。
-`npx -y github:XueQiang666/keep-one-memory#v0.1.6 doctor` 可把任意 kom 子命令转交给稳定副本。
+`npx -y github:XueQiang666/keep-one-memory#v0.1.7 doctor` 可把任意 kom 子命令转交给稳定副本。
 装完多数宿主需重启（启动时快照 hooks 配置）。
 
 环境要求：Node.js ≥ 18（脚本零第三方依赖，不需要 `npm install`）与 git（可选；用于开场现场、批次变更预填与 drift 对账，没有时相关能力降级）。
@@ -66,8 +66,8 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 ### Agent Skills 通用安装器（`npx skills`，要求 Node ≥ 22.20）
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.6 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.6 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.7 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.7 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
 ```
 
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
@@ -180,6 +180,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |
 | `config [list\|<参数名>]` / `config set\|unset <参数名> <值> --basis "<依据>"` / `config log` | 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）；只覆盖项目参数并记账，`unset` 回默认值，`config log` 回看调参记录 |
 | `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点；旧焦点默认进当日 log「换防」，没做完加 `--keep-old` 留在「下一步」 |
+| `handoff new` / `handoff check` | 会话交接：建七要素脚手架并写接力棒指针（体积与有效期走 `handoff.maxKB` / `handoff.ttlHours`，不调模型）；校验体积 / 敏感词 / 过期 / 指针死链；`boot`/`recall` 对新鲜交接注入一行指针 |
 | `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒）；默认进入待审队列，交互终端 `pref --approve <编号>` 或向用户复述取得确认原话后 `--approve <编号> --confirm "<原话>"` 才写入；代批正文不超过 200 字且不含 URL / 命令片段；`pref --revoke <编号>`（仅交互终端）撤销已批准条目 |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位，start 幂等补水位（崩溃窗口自愈） |
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |

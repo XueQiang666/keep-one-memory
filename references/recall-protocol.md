@@ -36,11 +36,16 @@
    合计增量 ≤120B），`--verbose` 展开完整提醒；只提示不自动执行或应用 reflect。
    需要全量现场用 `kom recall --verbose`
    （`kom boot --verbose` 同源）——展开输出与分层前逐字一致；焦点、当前日志有效尾部与代码围栏
-   在任何模式下都不截断。
+   在任何模式下都不截断。**近 7 天日志摘要**：每篇「完成」前 2 条 +「结论 / 踩坑」最近 1 篇前
+   `recall.latestLessonItems` 条（单条 70 字截断，增量受 `recall.latestLessonKB` 约束）、
+   更早日期每天 1 条；有未注入条目时默认可见一行 `# LESSON N 条（…另有 M 条未注入，全文按需读原文：log/<日期>.md 或 kom search --scope logs）`，
+   无未注入时分母行仍折叠。
 3. **按序读取**（缺什么跳什么，不存在的文件不读）：
    - 全局：`profile.md` → `coding-style.md`（toolchain 按需，首读可略）
    - 项目：`INDEX.md` → `open-loops.md`（必读集已瘦身；glossary 移按需：遇生词/黑话再查）
    - 轨迹：最近 **1 个**有日志的日期（长时间未开工则最多回看 5 个日期找最近的）
+   - 交接（仅当 recall 输出 `HANDOFF` 行）：打开该文件读过程性上下文（体积上限 `handoff.maxKB`、`handoff.ttlHours` 内有效，不内联正文）；读完改名 `.used` 或删除，并清掉接力棒「备注 / 现场状态」里的指针行；过期按提示清理（指针死链 / 已读未清由 `kom handoff check` 报告）。
+   - 决策（仅当 recall 输出 `DECISION` 行）：最近 `recall.recentDecisionItems` 条决策标题 + 日期（0=关闭；字节上限 `recall.recentDecisionKB`；`--verbose` 全量）——据此判断该 `kom search <关键词>` 哪条；INDEX「按问题找决策」由 `kom tidy` 从 decisions 标题 / 别名自动派生。
    - conventions / decisions / toolchain 不全量读，仅在涉及代码风格、架构取舍、环境命令时按需检索。
 4. **现场校验**：未提交的 working tree 是"开发一半"的物理证据（`.keep-memory/` 自身
    不计入——记忆层是接力棒不是现场证据，其并行写入靠 MEMVER 对账）。SCENE 里的未提交改动若

@@ -362,6 +362,24 @@
       "label": "「下一步」意图默认到期天数",
       "why": "超过一周未推进的下一步大概率已失效；只认显式 (due:YYYY-MM-DD) 与「接自焦点」换防日推导，裸日期不算（可能来自参考资料/来源）；含待验收/待拍板的活环不移"
     },
+    "handoff.ttlHours": {
+      "value": 12,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 168,
+      "label": "交接摘要有效期（小时）",
+      "why": "超过即不注入开场、check 报过期；先按 12h 用一两周积累再调"
+    },
+    "handoff.maxKB": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 64,
+      "label": "交接摘要体积上限（KB）",
+      "why": "交接只带过程性上下文、durable 给指针；超限 check 报失败，防止把整段会话搬进来"
+    },
     "reflect.stopwords": {
       "value": [
         "the", "and", "for", "with", "this", "that", "from", "not", "are", "was", "have", "has", "had",
@@ -472,6 +490,42 @@
       "max": 3650,
       "label": "开场命中账本保留天数",
       "why": "与运行回执的 90 天窗口对齐；更老的记录对「最近 N 场」没有意义"
+    },
+    "recall.latestLessonItems": {
+      "value": 6,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 20,
+      "label": "近 7 天摘要最近一篇日志注入结论条数上限",
+      "why": "最近一篇的「结论 / 踩坑」是当前过程信号，全部注入但要有上限；6 条 ≈ 6×70 字，再多会挤占摘要预算，其余给「另有 N 条未注入」与读取路径"
+    },
+    "recall.latestLessonKB": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 16,
+      "label": "近 7 天摘要最近一篇日志结论注入字节上限",
+      "why": "单篇注入增量受字节上限约束（默认 2KB 可容 6 条 × 70 字），超限只给计数与读取路径，不挤占必读集"
+    },
+    "recall.recentDecisionItems": {
+      "value": 3,
+      "type": "int",
+      "scope": "project",
+      "min": 0,
+      "max": 20,
+      "label": "开场注入最近决策条数",
+      "why": "decisions 不在必读集；开场给最近 3 条标题 + 日期让下一场知道该搜什么，0 = 关闭（--verbose 仍全量）"
+    },
+    "recall.recentDecisionKB": {
+      "value": 1,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 16,
+      "label": "开场注入最近决策字节上限",
+      "why": "最近决策只给标题 + 日期（单条标题截 36 字）；默认 1KB 足以容 3 条且不挤占必读集，超限只少给标题不截断必读文件"
     }
   },
   "fixed": [

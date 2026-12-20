@@ -4,7 +4,7 @@ description: "Cross-editor, cross-session shared memory. Call when starting proj
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.6"
+  version: "0.1.7"
   openclaw:
     emoji: "🧠"
     requires:
@@ -64,8 +64,9 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 
 1. Update `open-loops.md` focus, next steps, open questions and scene; end the focus line with an **evidence pointer** (doc / log / commit). Templates: `templates/`.
 2. Append today's `log`: summary and conclusions, and **keep the path** — for non-trivial work write "tried → failed → changed course"; tradeoff decisions go into `decisions.md`.
-3. Mark cross-project habits `[待提升]`; after a third project, run `kom pref` into the global queue.
-4. Project memory syncs with git; the global layer uses cloud drive / a private repo.
+3. When switching sessions/editors or ending with work in flight, ask once about a handoff: `kom handoff new` scaffolds the seven-part template (size cap `handoff.maxKB`, only un-flushed process context, pointers for durable facts); fill it and run `kom handoff check`; `boot`/`recall` inject one pointer line for a fresh handoff within `handoff.ttlHours`.
+4. Mark cross-project habits `[待提升]`; after a third project, run `kom pref` into the global queue.
+5. Project memory syncs with git; the global layer uses cloud drive / a private repo.
 
 ## Output standards
 
