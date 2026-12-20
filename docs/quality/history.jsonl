@@ -106,3 +106,4 @@
 {"version":"0.1.3","date":"2026-12-19","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"复审缺陷 B1–B6 修复与 npm 打包白名单"}
 {"version":"0.1.4","date":"2026-12-19","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"架构整改 A1–A8 收口（A5 失败可见性分级 / A6 可注入平台层与跨平台基线）"}
 {"version":"0.1.5","date":"2026-12-19","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发版 0.1.5：MiniMax Code 适配器与防迁移加固"}
+{"version":"0.1.6","date":"2026-12-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发版 0.1.6：Codex CLI hook 适配器"}

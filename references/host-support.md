@@ -38,6 +38,24 @@
 目标为低版本或同版本照常覆盖。`doctor` 从开发仓入口运行时若发现稳定副本版本落后，会把它列为问题
 并指明稳定副本与当前入口各自的版本（通用安装器把稳定副本回退到旧版不再静默）。
 
+## Codex CLI
+
+按本机 Codex CLI 0.179.0-alpha.5.1 探测（`features list` 中 `hooks` 为 stable 且默认开启）：
+
+- **用户级钩子**：默认 `~/.codex/hooks.json`（Codex 支持 `CODEX_HOME/hooks.json`；kom 按注册表写入
+  `~/.codex/hooks.json`，自定义 `CODEX_HOME` 时需确认两边路径一致）。顶层结构为
+  `{ "hooks": { "SessionStart": [...], "SessionEnd": [...] } }`，不需要 MiniMax 式的顶层 `enabled`。
+  `kom hook install --target=codex` 写 `SessionStart`（`matcher: "startup|resume"`、处理器 `timeout: 10`）
+  与 `SessionEnd`（`timeout: 3`）；处理器为 `{ "type": "command", "command": "...", "async": false }`，
+  Windows 同时写 `commandWindows`。保留用户已有 hooks 与未知字段，重复安装幂等，卸载只删 kom 条目。
+  注意配置文件里的超时字段是 `timeout`（秒），不是清单 API 返回的 `timeoutSec`；`SessionEnd` 超时会被宿主夹到 3 秒。
+- **信任与刷新**：Codex 要求 hooks 被信任后才执行（`hooks/list` 的 `trustStatus`）；装完在
+  Codex 设置 > Hooks 里确认信任，点 Refreshed hooks 或重启 Codex。项目级 `<repo>/.codex/hooks.json`
+  只在项目被信任后加载；kom 只写用户级文件，不生成项目级配置。
+- **同层冲突**：同一层同时存在 `hooks.json` 与 `config.toml` 的 `[hooks]` 时 Codex 会都加载并告警；
+  kom 只维护 `hooks.json`，不把 `config.toml` 当作写入目标。
+- **指令与技能**：全局指令入口 `~/.codex/AGENTS.md`（`kom wire` 写指针），技能根 `~/.codex/skills/keep-one-memory`。
+
 ## ZCode
 
 ZCode 同时扫描 `~/.zcode/skills` 与 `~/.agents/skills`；两处同指一份本体时技能列表会出现两条同名技能。

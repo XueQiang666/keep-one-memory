@@ -8,6 +8,12 @@
 
 （暂无）
 
+## 0.1.6 — 2026-12-20
+
+### 新增
+
+- **Codex CLI hook 适配器**：`EDITOR_REGISTRY` 的 Codex CLI 行声明 `hook: 'codex'`，`HOOK_TARGETS` 新增 `codex`（写 `~/.codex/hooks.json`，顶层 `hooks`，无需 `enabled`；`SessionStart` 组 `matcher: "startup|resume"` / 处理器 `timeout: 10`，`SessionEnd` `timeout: 3`，处理器写 `type: "command"` 与 `async: false`，Windows 同时写 `commandWindows`）；保留用户已有 hooks 与未知字段，重复安装幂等，卸载只移除 kom 条目；`hook install` 提示需在 Codex 设置 > Hooks 信任并刷新/重启；`boot --entry=codex --format=json` 已纳入入口白名单；宿主支持、命令参考、README 与 `kom hook` 目标清单同步
+
 ## 0.1.5 — 2026-12-19
 
 ### 新增
