@@ -53,7 +53,47 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 
 ### 按问题找决策
 
-[decisions.md](decisions.md) 27 条，按主题搜比通读快：`kom search 冷记忆 CR-12`（判冷口径）· `kom search MCP 重开条件`（为何不接）· `kom search P6 出局`（A 为何不做）· `kom search searchStrict`（度量口径）· `kom search 自动起账`（漏检账本）。
+<!-- kom:decisions-index:start -->
+[decisions.md](decisions.md) 37 条活决策（自动派生；改 decisions 后 `kom tidy` 刷新，按主题搜比通读快）：
+
+- 2026-12-20 · 会话交接与过程上下文三卡：handoff 只给指针、最近一篇多给结论、决策可见性 A+B 同做 — `kom search 会话交接`（别名：会话交接、handoff 阶段 1、recall 结论放宽、最近决策注入、按问题找决策、决策索引派生、过程上下文）
+- 2026-12-19 · 语义召回离线对照结论：三条重开条件未同时满足，维持向量冻结与检索零变化 — `kom search 语义召回对照`（别名：语义召回对照、paraphrase-28 对照、三条重开条件、向量冻结维持、ngram 实验、embed 未运行、检索零变化）
+- 2026-12-19 · 缺口优化范围拍板：自用优先，A 召回实验 / B 自动整理 / F 上手与度量，其余冻结或观察 — `kom search 缺口优化`（别名：缺口优化、kom-optimization、派生缓存实验、自动整理触发、收尾写入触发机械瘦身、上手瘦身、度量外部可复现、Q1-Q9 拍板）
+- 2026-12-19 · 偏好审批加对话内确认通道并加固：代批可撤销、可见、有门槛 — `kom search 偏好代批`（别名：偏好代批、对话确认通道、pref --confirm、pref --revoke、代批可见行、代批门槛、S1 部分废弃）
+- 2026-12-19 · 版本流程改为 Keep a Changelog 未发布段：不再逐提交升 patch — `kom search 未发布段`（别名：未发布段、Keep a Changelog、发版才升版本、已发布只读、版本流程）
+- 2026-12-19 · 真实使用复审四项拍板：只出报告、快照写入时转存、写前对账按改写范围、偏好加对话内确认 — `kom search 使用复审`（别名：使用复审、kom-usage-review、快照写入时转存、写前对账收窄、按改写范围对账、偏好对话内确认、仅出报告）
+- 2026-12-13 · 外围命令与治理面全部保留；交付物只排除 bench / bloat — `kom search 外围命令保留`（别名：外围命令保留、console 保留、治理面不降级、bench/bloat 排除、scale/pairwise 不可排除、O-03 撤销、O-04 撤销）
+- 2026-12-03 · 发布走独立发布仓：交付物白名单收窄 + 导出脚本，开发设施不进安装包 — `kom search 发布仓`（别名：发布仓、export-release、交付物白名单、DEV_ONLY_PREFIXES、组 195、纯 SKILL、开发设施不进安装包）
+- 2026-12-03 · 发 GitHub 前选 MIT 并补齐仓库元数据，npm 发布仍暂缓 — `kom search MIT`（别名：MIT、LICENSE、.mailmap、署名归一、发 GitHub、push protection、@v1 改 @sha）
+- 2026-12-02 · 配置双文件提交用本地 journal 恢复，项目外记忆层 fail closed — `kom search 配置 journal`（别名：配置 journal、调参事务、CR-002、CR-005、CR-003、项目外记忆层、fail closed、realpath 边界）
+- 2026-12-02 · 技能拷贝用暂存换入保留旧副本，不用先删后铺 — `kom search 暂存换入`（别名：暂存换入、拷贝事务、旧副本保留、CR-001、CR-004、CR-007、assertSkillCopyTarget）
+- 2026-11-26 · P1/P2 修复先收敛共享写侧原语，reflect 巨模块拆分另立 — `kom search P1/P2 修复`（别名：P1/P2 修复、JSONL 单点、归档 pending、recall 纯读渲染、宿主事务、reflect 拆分另立、写者登记收敛）
+- 2026-11-25 · 架构守卫按族表驱动，完整 search id 直接往返 — `kom search R1`（别名：R1、ARCH-1、ARCH-2、表驱动源码守卫、非零采集、完整 search id、ADR 往返、appendTuning 函数级锁）
+- 2026-11-25 · 登记册生命周期按现场派生，跨项目分母只收标记块内活跃行 — `kom search RT-6`（别名：RT-6、登记册生命周期、活跃分母、路径缺失、存在未初始化、已归档标记、forget dry-run、块外行）
+- 2026-11-25 · 观测故障独立记健康账，坏行按当前快照、不可读单列 — `kom search RT-5`（别名：RT-5、观测健康、health.jsonl、跳写与写失败分流、当前坏行快照、不可读单列）
+- 2026-11-25 · 宿主运行回执从会话证据派生，健康态按最近一场对齐 — `kom search RT-3`（别名：RT-3、宿主运行回执、不另起回执账、按会话对齐、未知回执、DSH 只读、boot entry）
+- 2026-11-25 · 妙手采用稳定规则入口＋账号级技能＋App Extension 会话钩子 — `kom search 妙手接入`（别名：妙手接入、美团妙手、miaoshou、chat.before、chat.after、kom.keep-one-memory、账号级技能、App Extension 钩子）
+- 2026-11-24 · 注入预算按最终渲染载荷执行，超限只压摘要与提醒 — `kom search RT-1`（别名：RT-1、实际注入载荷、最终渲染计量、只压摘要与提醒、JSON 包装单列）
+- 2026-11-24 · 本地部署控制台采用回环服务 + 适配器投影，不设第二配置事实源 — `kom search kom console`（别名：kom console、回环控制台、不设第二事实源、适配器投影、计划哈希、console-backup）
+- 2026-11-24 · DSH 钩子采用安装＋挂载＋绝对路径门禁，技能根接受公共 Agent 回退 — `kom search DSH 钩子门禁`（别名：DSH 钩子门禁、DSH 插件挂载、KOM_DSH_PROFILE、kom-hooks.json、DSH 技能双根、公共 Agent 技能回退）
+- 2026-11-21 · P5 扩展耦合方案成文不实现：建议选项一，共同代价是扩展命中压过 A 部分命中 — `kom search P5 方案`（别名：P5 方案、扩展耦合、LOW_HIT_MIN、strictHits、扩展压过部分命中）
+- 2026-11-21 · P7 严格 AND 度量通道：searchStrict 单点三闸全关，修掉扩展轮漂移漏洞 — `kom search P7 通道`（别名：P7 通道、searchStrict、严格 AND 度量、扩展轮漂移、度量口径单点）
+- 2026-11-21 · P6 实测出局方案 A：候选面撞 BM25 尾部降级，代价是排序截断不是耗时 — `kom search P6 出局`（别名：P6 出局、候选膨胀、bench --bloat、尾部降级、minCovOverride、一放宽就撞降级）
+- 2026-11-21 · 漏检账本自动起账：search 零命中机械落账，期望留给裁决，不双计不冒充 — `kom search 自动起账`（别名：自动起账、misses.jsonl、漏检自动记账、待裁决、P1 起账、零命中落账）
+- 2026-11-20 · 过程靠 log 的「结论/踩坑」进开场摘要 + 焦点行依据指针，不新开轨迹层 — `kom search 过程进开场`（别名：过程进开场、LESSON 摘要、依据指针、不新开轨迹层、只交结果不算收尾）
+- 2026-11-20 · paraphrase 题集扩容到 28：新文件名 + 旧集冻结，未裁决的零命中不入集 — `kom search paraphrase 扩容`（别名：paraphrase 扩容、题集 28、旧集冻结、未裁决不入集、负例口径）
+- 2026-11-20 · decisions.md 的冷信号用 INDEX 检索入口化解，不改冷判据 — `kom search decisions 冷`（别名：decisions 冷、INDEX 检索入口、冷信号不改判据、并条、NON_KNOWLEDGE）
+- 2026-11-20 · 引擎侧消费单独立账（engine.jsonl），与显式命中分列 — `kom search 引擎消费`（别名：引擎消费、engine.jsonl、glossary-expand、usedAlts、冷记忆代理失真）
+- 2026-11-20 · 冷记忆排除归档/声明类，别名存量回填（例外于「不回填历史条目」） — `kom search 冷记忆误报`（别名：冷记忆误报、NON_KNOWLEDGE、别名回填、usedAuto 不进冷判定、CR-12）
+- 2026-11-20 · Kimi 接入三步：hook 走 TOML 块级增删 → 补跨工具通用入口 → 技能目录手工 junction — `kom search kimi-code hook`（别名：kimi-code hook、TOML 块级增删、config.toml hooks、~/.agents、通用入口、跨工具指令、agents 回退、Daimon 技能根、mklink 技能目录、skillDirs 短路）
+- 2026-11-18 · P2-1 先做「不依赖发布」的部分，npm 发布暂缓 — `kom search npm publish`（别名：npm publish、暂不发布、分发门槛、P2-1 发布）
+- 2026-11-18 · 不装每请求（Stop）钩子，先观察未收尾率再决定窄形态 — `kom search 每请求钩子`（别名：每请求钩子、Stop hook、未收尾率、窄形态提醒）
+- 2026-11-18 · F-21 启用指纹归一化，接受一次性 lastver 失效 — `kom search CRLF 指纹`（别名：CRLF 指纹、归一化哈希、lastver 失效、autocrlf）
+- 2026-11-18 · F-25 已收录口径＝术语名＋别名，定义正文不算 — `kom search 术语判重`（别名：术语判重、别名判重、缺词误抑制、glossary 子串）
+- 2026-11-15 · 深度反思采用"候选制"双层架构 — `kom search 反思双层`（别名：反思双层、候选制、reflect 候选、语义候选）
+- 2026-11-15 · MCP / 向量 / sqlite 维持不引入（2026-11-20 复议后重开条件改为 M1 / M2） — `kom search 三项基建`（别名：三项基建、重开条件、不引入向量、不引入 sqlite、MCP 复议、M1 M2、C1 作废、外接插件）
+- 2026-11-15 · reflect 补词只登记不撰写 — `kom search 待补定义`（别名：待补定义、补词登记、reflect --words）
+<!-- kom:decisions-index:end -->
 
 ## 排期与选型文档
 
@@ -63,7 +103,7 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [选型复议：MCP/向量/sqlite](../docs/plan/2026-11-15-memory-vision-vs-infra-review.md) — 维持不引入 + 重开条件
 - [全局记忆与自我反思进化](../docs/plan/2026-11-15-global-memory-self-improvement.md) / [设计层缺陷分析](../docs/plan/2026-11-15-design-gap-analysis.md) / [自我反省能力评审](../docs/plan/2026-11-15-self-reflection-capability-review.md) — 缺口、升级方向、M0–M10（§13 拍板）
 - [召回质量设计](../docs/plan/2026-11-18-recall-quality-design.md) — 别名纪律 + 零命中降级；向量重开判据 §二
-- [会话交接摘要设计](../docs/plan/2026-11-18-session-handoff-design.md) — 设计态，阶段 0 零代码
+- [会话交接摘要设计](../docs/plan/2026-11-18-session-handoff-design.md) — 阶段 1 已实现（`kom handoff new|check` + 开场指针）；阶段 2 未立项
 - [MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；C1 作废改 M1/M2
 - [方案 A 前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — A 已 P6 出局；P5/P7 收口、P1 起账已通，重开冻结
 - [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案

@@ -2,6 +2,7 @@
 
 - 日期：2026-11-18
 - 基线：HEAD `7a6b1c1`（0.0.47；本文档为设计态，未实现）
+- 落地状态（2026-12-20）：阶段 1 已实现——`kom handoff new|check` + `boot` / `recall` 注入一行 `HANDOFF` 指针（卡见 `.scratch/session-handoff/issues/01-handoff-scaffold.md`）；阶段 0 协议已写进 `SKILL.md` / `SKILL.en.md` 收尾节。`handoff.ttlHours`（默认 12）与 `handoff.maxKB`（默认 2）走 `config.defaults.json`。
 - 上游讨论：2026-11-18 会话（从召回触发面讨论延伸到换场上下文）
 - 范围：只定义协议、落点与验收；不含代码
 - 前置结论：记忆层铁律——脚本不调模型，语义判断归 agent
@@ -91,6 +92,7 @@
 - 阶段 0 不新增 `kom` 子命令。
 
 **阶段 1 候选**（需另立卡）：`kom handoff new|check`（只做脚手架、体积与过期校验，不调模型）；`boot` 对新鲜交接注入一行指针。
+→ 2026-12-20 已落地（`scripts/lib/handoff.mjs` / `handoff-read.mjs`）：`new` 建七要素模板 + 接力棒指针行（`--if-ver` 写前对账）；`check` 校验体积 / 敏感词 / 有效期 / 指针与死链；`recall` 与 `boot` 同源注入一行 `HANDOFF` 指针（不内联正文），过期给清理提示。
 
 ## 十、待决问题
 

@@ -3,6 +3,18 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-20 · 会话交接与过程上下文三卡：handoff 只给指针、最近一篇多给结论、决策可见性 A+B 同做
+
+- 背景：跨会话交接设计（`docs/plan/2026-11-18-session-handoff-design.md`）阶段 1 待落地；`recall` 近 7 天摘要每天只取 1 条「结论 / 踩坑」、单条截 70 字，导致上一场的过程信号大量丢失；`decisions.md` 不在必读集，下一场「知道该搜，但不知道搜什么」，INDEX「按问题找决策」只有 5 条手写入口。三张卡见 `.scratch/session-handoff/`。
+- 选项：卡 01 handoff 阶段 1 做/不做；卡 02 最近 1 篇结论注入 A 全量 / B 放宽带上限 / C 维持每天 1 条；卡 03 决策可见性 A 开场注入最近 N 条 / B INDEX 自动派生 / C A+B 都做。
+- 决定：卡 01 做最小阶段 1（`kom handoff new|check` + 开场一行 `HANDOFF` 指针，不内联正文、不调模型、不自动询问）；卡 02 选 B（最近 1 篇前 `recall.latestLessonItems` 条、字节上限 `recall.latestLessonKB`，更早每天 1 条，未注入给计数与读取路径）；卡 03 用户拍板 C（A+B 都做：开场最近 `recall.recentDecisionItems` 条 `DECISION` 行 + `kom tidy` 从 decisions 标题 / 别名派生 INDEX「按问题找决策」）。
+- 原因：交接只带尚未沉淀的过程性上下文，durable 一律给指针，避免与接力棒双份维护；最近一篇的结论是当前过程信号，全部注入但要有条数 / 字节上限，超限给差量而不是静默丢；决策标题 + 日期足够让下一场知道搜什么，INDEX 派生替代手写入口、新增决策自动出现。
+- 影响：新增 `scripts/lib/handoff.mjs`（写侧）、`handoff-read.mjs`（只读面与 check）、`decisions-read.mjs`（只读解析，drift 复用）、`decisions-index.mjs`（tidy 写侧）；`recall` / `boot` 注入 `HANDOFF` / `DECISION` 行，`injection` 归摘要分区并在摘要全省略时收走悬空计数行；新增 6 个配置项 `handoff.ttlHours` / `handoff.maxKB` / `recall.latestLessonItems` / `recall.latestLessonKB` / `recall.recentDecisionItems` / `recall.recentDecisionKB`（总参数 58）；`kom handoff check` 只加载只读面，`KOM_READ_ONLY=1` 放行；文档阈值改引配置键。复审修复：决策解析按节收尾、字节上限含分母 / 计数行、过期也校验指针、`handoff new` 失败回滚、`HANDOFF` 默认相对路径（`--verbose` 才给绝对路径与剩余有效期）、指针死链 / 已读未清归 `check`。
+- 验证：新增组 259（40 条）/ 260（22 条）/ 261（30 条）；全量 `npm test` 5693 通过 / 0 失败、`npm run check` 196/196、`kom build --check` 通过；复审后定向组复跑。
+- 锚点：scripts/lib/handoff.mjs, scripts/lib/handoff-read.mjs, scripts/lib/decisions-read.mjs, scripts/lib/decisions-index.mjs, scripts/lib/recall.mjs, scripts/lib/injection.mjs, scripts/lib/tidy.mjs, config.defaults.json, .scratch/session-handoff/spec.md
+- 出处：2026-12-20 会话交接三卡实现与代码复审（`@skill:pick-matt-pocock` → `/code-review`）。
+  别名：会话交接、handoff 阶段 1、recall 结论放宽、最近决策注入、按问题找决策、决策索引派生、过程上下文
+
 ### 2026-12-19 · 语义召回离线对照结论：三条重开条件未同时满足，维持向量冻结与检索零变化
 
 - 背景：`kom-optimization` 卡 01 已交付开发仓实验台 `scripts/semantic-bench.mjs`（base / 确定性 ngram / 可插拔 `--embed-cmd`，复用 `bench` 语料格式、隔离沙箱与 R@5 / MRR@5 / negFp 口径）。按卡 02 要求，用实验台对 paraphrase-28 与真实漏检账本跑对照，并逐条核对 2026-11-18 设计档 §二的三条向量重开条件（语义型漏检 ≥ 20 例、paraphrase R@5 < 70%、glossary 扩展补救率 < 30%）。

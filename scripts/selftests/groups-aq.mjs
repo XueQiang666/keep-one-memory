@@ -100,15 +100,16 @@ function G210() {
   }
 
   {
-    // B：一篇 11 条结论 → 注入 1 条，但分母给「另有 10 条」（旧输出只有 1 条，看不出被压掉）
+    // B：一篇 11 条结论 → 最近 1 篇取前 6 条（recall.latestLessonItems），分母给「另有 5 条」与读取路径
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
     kom(['init'], s);
     const items = Array.from({ length: 11 }, (_, i) => `- 结论第 ${i + 1} 条：判断与边界`).join('\n');
     write(path.join(MEM(s), 'log', `${TODAY}.md`), `# ${TODAY}\n\n## 完成\n- 做了一件事\n\n## 结论 / 踩坑\n${items}\n`);
     const out = kom(['recall', '--verbose'], s).out;
-    assertIncludes('RC-03 单篇 11 条给注入差量', out, '已注入 1 条，另有 10 条未注入');
-    assert('RC-03 单篇仍只注入 1 条结论', (out.match(/结论第 \d+ 条/g) || []).length === 1, out);
+    assertIncludes('RC-03 单篇 11 条给注入差量', out, '已注入 6 条，另有 5 条未注入');
+    assertIncludes('RC-03 未注入给读取路径', out, 'log/<日期>.md 或 kom search --scope logs');
+    assert('RC-03 单篇只注入前 6 条结论', (out.match(/结论第 \d+ 条/g) || []).length === 6, out);
   }
 
   {

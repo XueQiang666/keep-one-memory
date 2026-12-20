@@ -180,6 +180,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `improve` | 只读改进提案：汇总 metrics / 候选 / 判噪 / 漏检 / 部署，出「证据 → 建议 → 验收 → 回滚」，每条必须带证据键 |
 | `config [list\|<参数名>]` / `config set\|unset <参数名> <值> --basis "<依据>"` / `config log` | 参数现值与来源（默认 / 项目覆盖 / 跨项目锁定）；只覆盖项目参数并记账，`unset` 回默认值，`config log` 回看调参记录 |
 | `focus "一句话"` / `log "摘要" --focus "…"` | 刷新接力棒焦点 / 追加日志并刷新焦点；旧焦点默认进当日 log「换防」，没做完加 `--keep-old` 留在「下一步」 |
+| `handoff new` / `handoff check` | 会话交接：建七要素脚手架并写接力棒指针（体积与有效期走 `handoff.maxKB` / `handoff.ttlHours`，不调模型）；校验体积 / 敏感词 / 过期 / 指针死链；`boot`/`recall` 对新鲜交接注入一行指针 |
 | `pref "<结论>" [--sec <节名>] [--style\|--tool]` | 全局偏好沉淀（同文查重、停滞提醒）；默认进入待审队列，交互终端 `pref --approve <编号>` 或向用户复述取得确认原话后 `--approve <编号> --confirm "<原话>"` 才写入；代批正文不超过 200 字且不含 URL / 命令片段；`pref --revoke <编号>`（仅交互终端）撤销已批准条目 |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | 批次执行：一次一卡在途，done 自动推水位，start 幂等补水位（崩溃窗口自愈） |
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |

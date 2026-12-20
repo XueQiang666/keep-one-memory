@@ -10,10 +10,12 @@ import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, kom, read, sandbox } f
 const DEFAULTS = JSON.parse(read(path.join(KOM_DIR_FOR_TEST, 'config.defaults.json')) || '{}').params || {};
 const CONTRACT_DOCS = ['SKILL.md', 'SKILL.en.md', 'README.md', 'README.en.md'];
 const SUMMARY_DOC_KEYS = {
-  'SKILL.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines'],
-  'SKILL.en.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines'],
-  'references/recall-protocol.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines'],
-  'references/command-reference.md': ['budget.batonDigestKB', 'budget.nextInjectItems'],
+  'SKILL.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines', 'handoff.maxKB', 'handoff.ttlHours'],
+  'SKILL.en.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines', 'handoff.maxKB', 'handoff.ttlHours'],
+  'references/recall-protocol.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines',
+    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB'],
+  'references/command-reference.md': ['budget.batonDigestKB', 'budget.nextInjectItems',
+    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB'],
 };
 
 function loadDocs() {
@@ -50,6 +52,8 @@ const PHRASE_RULES = [
   ['现场分区硬预算', /旧现场条目（\s*(\d+)\s*KB\s*）/g, 'budget.loopsSceneHardKB'],
   ['桩降级天数', /桩\s*(\d+)\s*天(?:未处理|降级)/g, 'tidy.stubDays'],
   ['开场软预算', /软预算\s*~?(\d+)\s*KB/g, 'budget.loadKB'],
+  ['交接有效期', /(?:≤|超过|有效期[^。；\n]{0,8}?)\s*(\d+)\s*h\b/g, 'handoff.ttlHours'],
+  ['交接体积上限', /(?:交接|模板)[^。\n]{0,30}?≤\s*(\d+)\s*KB/g, 'handoff.maxKB'],
 ];
 
 function keyDefaultMatches(key, num, unit) {

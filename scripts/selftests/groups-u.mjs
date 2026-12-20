@@ -24,10 +24,14 @@ function G117() {
 
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
-    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'drift', 'git', 'hits', 'health', 'injection', 'io', 'learned', 'limits', 'logs',
+    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'decisions-read', 'drift', 'git', 'handoff-read', 'hits', 'health', 'injection', 'io', 'learned', 'limits', 'logs',
       'markdown', 'memory', 'memory-stats', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'registry-read', 'scale',
       'report', 'search', 'stale', 'timeliness', 'wire', 'wrapup'],
     injection: ['limits'],
+    // 会话交接只读面（阶段 1）：recall/boot 开场注入一行指针 + handoff check 只读校验；只读、不依赖写侧
+    'handoff-read': ['base', 'config', 'injection', 'markdown', 'project'],
+    // 决策条目只读解析（卡 03）：recall 最近决策注入 / drift 锚点共用；只依赖 markdown
+    'decisions-read': ['markdown'],
     health: ['base', 'config', 'jsonl', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
     'registry-read': ['base', 'markdown', 'platform'],
@@ -38,7 +42,7 @@ function G117() {
     bloat: ['base', 'jsonl', 'lock', 'project', 'scale', 'search'],
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize', 'state'],
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
-    drift: ['base', 'batch-state', 'config', 'git', 'markdown', 'reflect-read'],
+    drift: ['base', 'batch-state', 'config', 'decisions-read', 'git', 'markdown', 'reflect-read'],
     'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'normalize', 'reflect-read', 'term-noise'],
     // RC-02：缺词噪声判定。全部从环境事实派生（命令表 / 文件后缀 / git 子命令与引用名 / 项目名 / 记忆层文件名），
     // 派生失败只降级不报错；只读面，无写侧调用。
@@ -463,7 +467,7 @@ function G124() {
 
 // ---------- 组 125：过程进开场（结论/踩坑摘要 + 依据指针）----------
 // 只摘「完成」等于只交结果：下一场知道做了什么，不知道试过什么、哪条死了、为什么改道。
-// 这里钉住三件事：摘要带每日第一条结论、完成仍限 2 条、SKILL 双语与 conventions 同口径。
+// 这里钉住三件事：摘要带当日全部结论（上限内）、完成仍限 2 条、SKILL 双语与 conventions 同口径。
 function G125() {
   group('过程进开场：结论/踩坑摘要与依据指针');
   const s = sandbox({ git: true });
@@ -471,12 +475,12 @@ function G125() {
   kom(['init'], s);
   write(path.join(MEM(s), 'log', `${TODAY}.md`),
     `# ${TODAY} 工作日志\n\n## 完成\n- 09:00 DONEMARK 甲\n- 10:00 DONEMARK 乙\n- 11:00 DONEMARK 丙\n\n`
-    + '## 结论 / 踩坑\n- 12:00 LESSONMARK1 试过 A 失败改走 B\n- 13:00 LESSONMARK2 第二条不该进摘要\n\n'
+    + '## 结论 / 踩坑\n- 12:00 LESSONMARK1 试过 A 失败改走 B\n- 13:00 LESSONMARK2 第二条也进摘要（最近 1 篇上限内）\n\n'
     + '## 未竟（同步到 open-loops）\n- 待办\n');
   const r = kom(['recall'], s);
   assert('125 摘要标题写明结论/踩坑', /近 7 天日志摘要[^\n]*结论\/踩坑/.test(r.out), r.out);
   assertIncludes('125 结论进开场摘要', r.out, 'LESSONMARK1');
-  assert('125 每日只取第一条结论', !r.out.includes('LESSONMARK2'), r.out);
+  assertIncludes('125 当日结论上限内全部进摘要', r.out, 'LESSONMARK2');
   assertIncludes('125 LESSON 前缀可区分', r.out, 'LESSON ');
   assert('125 完成仍限 2 条', !r.out.includes('DONEMARK 丙'), r.out);
   const skill = read(path.join(KOM_DIR_FOR_TEST, 'SKILL.md'));

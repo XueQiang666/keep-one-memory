@@ -34,6 +34,8 @@ import { coldFiles } from './hits.mjs';
 import { formatHealthIssues, readHealth } from './health.mjs';
 import { decisionsWarnBytes, loopsBudgetBytes, loopsStats } from './memory-stats.mjs';
 import { PART_NAMES, fitInjectionBudget, memoryData } from './injection.mjs';
+import { handoffNotices } from './handoff-read.mjs';
+import { clipDecisionTitle, liveDecisions, sortDecisionsRecent } from './decisions-read.mjs';
 import { projectRegistered } from './registry-read.mjs';
 import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
 import { faultPoint } from './io.mjs';
@@ -216,6 +218,20 @@ const FOLD_MARK = String.fromCharCode(0xE000) + 'KOMFOLD' + String.fromCharCode(
 const NL = String.fromCharCode(10);
 const foldLog = (line) => console.log(`${FOLD_MARK}${line}`);
 
+// 注入预算截断：行 + 可选尾行（分母 / 计数）合计不超 capBytes；至少保留 1 行（首行必给）。
+// tailOf(k) 返回第 k 行时需要的尾行文本（不需要返回空串）。
+function fitRowsByBytes(rows, capBytes, tailOf) {
+  const bytes = (line) => Buffer.byteLength(line, 'utf8') + 1;
+  const total = (picked, tail) => picked.reduce((n, r) => n + bytes(r), 0) + (tail ? bytes(tail) : 0);
+  for (let k = rows.length; k >= 1; k--) {
+    const picked = rows.slice(0, k);
+    const tail = tailOf(k);
+    if (total(picked, tail) <= capBytes) return { picked, tail };
+  }
+  const picked = rows.slice(0, 1);
+  return { picked, tail: tailOf(picked.length) };
+}
+
 function foldObservational(raw, verbose) {
   const lines = String(raw || '').split(NL);
   if (verbose) return lines.map(l => (l.startsWith(FOLD_MARK) ? l.slice(FOLD_MARK.length) : l)).join(NL);
@@ -339,6 +355,7 @@ function recallExecutableLine() {
 
 function renderRecall(opts) {
   const cwd = opts.cwd || process.cwd();
+  const verbose = !!(opts.verbose || opts.flags?.verbose);
   const proj = findProject(cwd);
   // F2-b：项目配置损坏（坏 JSON / 结构非法）是环境读失败，按默认参数继续——降级提示放输出最前，
   // 宿主拿到的 additionalContext 首行就是它，不依赖 stderr（stderr 是否可见不可控）。
@@ -436,6 +453,9 @@ function renderRecall(opts) {
     } else if (emit('PROJECT', loopsPath)) {
       shown.push({ f: 'open-loops.md', b: sizeOf(loopsPath) });
     }
+    // 交接摘要（handoff，阶段 1）：新鲜交接只注入一行指针（不内联正文，--verbose 多给路径与剩余有效期）；
+    // 过期给清理提示。指针死链 / 已读未清由 kom handoff check 报告，不在开场注入里扩面。
+    for (const line of handoffNotices(proj, { verbose })) console.log(line);
     // 注入上限（不截内容，改道指令）：日志超限只读文末（结论多在末尾分区）；「下一步」超限
     // 只处理前 N 条。全文与余量按需——上限拦的是无意识全量注入，不是信息本身
     for (const l of recentLogs(proj.memDir, 1)) {
@@ -454,24 +474,35 @@ function renderRecall(opts) {
       }
     }
     // 近 7 天摘要：只注入最近 1 篇是稳态，但隔几天回来会漏掉中间结论——补 7 天窗口内
-    // 每篇「完成」前 2 条 + 「结论 / 踩坑」前 1 条（单条 60 字）。只认日报；月度合并文件是旧档，不参与。
+    // 每篇「完成」前 2 条；「结论 / 踩坑」最近 1 篇取前 N 条（recall.latestLessonItems，单条 70 字截断，
+    // 增量受 recall.latestLessonKB 字节上限约束），更早日期每天 1 条。只认日报；月度合并文件是旧档，不参与。
     // 为什么带结论/踩坑：只摘「完成」等于只交结果——下一场知道做了什么，不知道试过什么、哪里死了、
     // 为什么改道，于是重走一遍。结论/踩坑是过程的第一落点（死路与判断都写在这里），必须进开场。
     const today = todayStr();
     weekRows = [];
     weekDays = [];
+    const lessonItems = cfgInt(proj, 'recall.latestLessonItems');
+    const lessonBytes = cfgInt(proj, 'recall.latestLessonKB') * 1024;
     // 分母（RC-03 B）：只看「读到了几篇」和「结论段空几篇」，与注入条数分开记——
     // 45% 的日志结论段是空的，而注入取 1 条，两者在输出上都表现为「没有 LESSON」。
     let scanned = 0;
     let lessonTotal = 0;
     let emptyLesson = 0;
+    const daily = [];
     for (const f of recentLogs(proj.memDir, 7)) {
       const day = path.basename(f, '.md');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || daysBetween(day, today) > 7) continue;
       const md = readText(f);
       if (!md) continue;
-      scanned++;
-      let sec = '', taken = 0, lessons = 0, lessonCount = 0;
+      daily.push({ day, md });
+    }
+    const latestDay = daily.length ? daily.reduce((a, b) => (b.day > a.day ? b : a)).day : '';
+    // 先按天抽候选（完成前 2 条 / 全部结论），再统一分配注入配额：
+    // 更早日期每天 1 条；最近 1 篇按条数与字节上限截断（分母行也计入字节上限）。
+    const days = daily.map(({ day, md }) => {
+      const done = [];
+      const lessons = [];
+      let sec = '';
       for (const line of md.split(/\r?\n/)) {
         if (/^##\s/.test(line)) {
           const kind = logSectionOf(line);
@@ -480,37 +511,75 @@ function renderRecall(opts) {
         }
         const m = line.match(/^-\s+(.*\S)/);
         if (!m) continue;
-        if (sec === 'done' && taken < 2) {
+        if (sec === 'done' && done.length < 2) {
           const text = m[1].length > 60 ? `${m[1].slice(0, 60)}…` : m[1];
-          weekRows.push(`SUMMARY ${memoryData(`${day} · ${text}`)}`);
-          taken++;
+          done.push(`SUMMARY ${memoryData(`${day} · ${text}`)}`);
         } else if (sec === 'lesson') {
-          lessonCount++;
-          if (lessons < 1) {
-            const text = m[1].length > 70 ? `${m[1].slice(0, 70)}…` : m[1];
-            weekRows.push(`LESSON ${memoryData(`${day} · ${text}`)}`);
-            lessons++;
-          }
+          const text = m[1].length > 70 ? `${m[1].slice(0, 70)}…` : m[1];
+          lessons.push(`LESSON ${memoryData(`${day} · ${text}`)}`);
         }
       }
-      lessonTotal += lessonCount;
-      if (!lessonCount) emptyLesson++;
-      if (taken || lessons) weekDays.push(day);
+      return { day, done, lessons };
+    });
+    for (const d of days) {
+      scanned++;
+      lessonTotal += d.lessons.length;
+      if (!d.lessons.length) emptyLesson++;
+    }
+    const earlierInjected = days.reduce((n, d) => n + (d.day === latestDay ? 0 : Math.min(1, d.lessons.length)), 0);
+    const readPath = 'log/<日期>.md';
+    const lessonDenom = (injected) => `# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${Math.max(0, lessonTotal - injected)} 条未注入，全文按需读原文：${readPath} 或 kom search --scope logs）`;
+    const latest = days.find(d => d.day === latestDay);
+    const latestPick = latest && latest.lessons.length
+      ? fitRowsByBytes(latest.lessons.slice(0, lessonItems), lessonBytes, (k) => {
+        const injected = earlierInjected + k;
+        return lessonTotal - injected > 0 ? lessonDenom(injected) : '';
+      }).picked
+      : [];
+    for (const d of days) {
+      const picked = d.day === latestDay ? latestPick : d.lessons.slice(0, 1);
+      for (const r of d.done) weekRows.push(r);
+      for (const r of picked) weekRows.push(r);
+      if (d.done.length || picked.length) weekDays.push(d.day);
     }
     if (weekRows.length) {
-      console.log(`# 近 7 天日志摘要（${weekDays.length} 篇，每篇「完成」前 2 条 +「结论/踩坑」前 1 条；全文按需读）`);
+      console.log(`# 近 7 天日志摘要（${weekDays.length} 篇，每篇「完成」前 2 条；「结论/踩坑」最近 1 篇前 ${lessonItems} 条、更早每天 1 条；全文按需读）`);
       weekRows.forEach(r => console.log(r));
     }
     // LESSON 分母必须显式（RC-03 B）：0 条不等于「这几天没干活」，也不等于「检测器没跑」。
     // 近 7 天实测 4 篇全空时，旧输出里整段消失，看起来和「写了很多但都没被取到」一样。
-    // 有 LESSON 时给「注入几条 / 另有几条」——每篇只取 1 条，11 条的日志被压成 1 条，
-    // 不给差量的话，读者会以为这篇只写过一条结论。
+    // 有 LESSON 时给「注入几条 / 另有几条」——最近 1 篇有上限、更早每天 1 条，被压掉的条目
+    // 不给差量的话，读者会以为这篇只写过几条结论；有未注入时该行默认可见并给读取路径。
     if (scanned) {
       if (lessonTotal) {
         const injected = weekRows.filter(r => r.startsWith('LESSON ')).length;
-        foldLog(`# LESSON ${lessonTotal} 条（近 7 天 ${scanned} 篇日志，${emptyLesson} 篇结论段空；已注入 ${injected} 条，另有 ${lessonTotal - injected} 条未注入，全文按需读原文）`);
+        const denom = lessonDenom(injected);
+        if (lessonTotal - injected > 0) console.log(denom);
+        else foldLog(denom);
       } else {
         foldLog(`# LESSON 0 条：近 7 天 ${scanned} 篇日志，结论段空 ${emptyLesson} 篇——结论/踩坑是下一场唯一的过程信号；补写用 kom log "<结论>" --note`);
+      }
+    }
+    // 最近决策（卡 03 A）：decisions.md 不在必读集，下一场「知道该搜，但不知道搜什么」。
+    // 开场给最近 N 条决策标题 + 日期（一行一条，字节上限走 recall.recentDecisionKB；--verbose 全量）；
+    // 无活决策时零输出，不改 decisions.md 正文与既有必读集顺序。
+    {
+      const decMd = readText(path.join(proj.memDir, 'decisions.md')) || '';
+      const decs = sortDecisionsRecent(liveDecisions(decMd));
+      const decItems = cfgInt(proj, 'recall.recentDecisionItems');
+      if (decs.length && (verbose || decItems > 0)) {
+        const decBytes = cfgInt(proj, 'recall.recentDecisionKB') * 1024;
+        const fmt = (d) => `DECISION ${d.date} · ${clipDecisionTitle(d.title)}`;
+        if (verbose) {
+          for (const d of decs) console.log(fmt(d));
+        } else {
+          const countLine = (shown) => (shown > 0 && shown < decs.length
+            ? `# 决策共 ${decs.length} 条（显示最近 ${shown} 条；--verbose 全量或 kom search <关键词>）`
+            : '');
+          const { picked, tail } = fitRowsByBytes(decs.slice(0, decItems).map(fmt), decBytes, countLine);
+          for (const line of picked) console.log(line);
+          if (tail) console.log(tail);
+        }
       }
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上
@@ -543,7 +612,6 @@ function renderRecall(opts) {
     // 待反思进入默认可见层（卡 03）：短提示占预算（治理行 + 本行 ≤120B）；
     // 完整提醒仅在 --verbose 展开，只提示不自动执行或应用 reflect
     if (rr) {
-      const verbose = !!(opts.verbose || opts.flags?.verbose);
       console.log(verbose ? `# 待反思：${memoryData(rr)}` : '# 待反思：有信号或到期 · kom reflect');
     }
     // 默认动作从「翻文件」改成「先检索」：条目级结果带 id，才能形成展示→使用的可核对链路

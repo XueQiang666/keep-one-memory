@@ -27,6 +27,8 @@
 //   node <skill目录>/scripts/kom.mjs pref --fix-dates      把模板占位日期（`- <日期> ·`）补成真实日期，内容原样保留
 //   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
 //   node <skill目录>/scripts/kom.mjs log "摘要" [--note|--open] [--focus "一句话"] [--if-ver <指纹>]
+//   node <skill目录>/scripts/kom.mjs handoff new [--if-ver <指纹>]   建会话交接脚手架（local/handoff/<日期-HHmm>.md，七要素）+ 接力棒指针行
+//   node <skill目录>/scripts/kom.mjs handoff check                  校验最新交接（体积 / 敏感词 / 有效期 / 指针与死链；通过 0，不通过 1）
 //   node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …
 //   node <skill目录>/scripts/kom.mjs release <版本号>       发布批次（标准卡 + 预填变更）
 //   node <skill目录>/scripts/kom.mjs drift [<文档>]          卡片勾选态 vs git 提交对账
@@ -127,8 +129,9 @@ if (cmd && readOnlyMode()) {
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
   else if (cmd === 'forget' && args.flags['dry-run']) { /* 退册预演只读 */ }
+  else if (cmd === 'handoff' && args.positional[0] === 'check') { /* 读子命令：下面按只读加载 */ }
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / sync / config 查看 / batch list / tidy --dry-run / forget --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / sync / config 查看 / batch list / handoff check / tidy --dry-run / forget --dry-run；写命令已被拒收');
   }
 }
 
@@ -162,6 +165,12 @@ try {
     case 'tidy': (await import('./lib/tidy.mjs')).cmdTidy(args); break;
     case 'focus': (await import('./lib/loops.mjs')).cmdFocus(args.positional.join(' '), args); break;
     case 'log': (await import('./lib/loops.mjs')).cmdLog(args.positional.join(' '), args); break;
+    case 'handoff': {
+      // check 只加载只读面；new / 用法报错走写侧模块
+      if (args.positional[0] === 'check') (await import('./lib/handoff-read.mjs')).cmdHandoffCheck(args);
+      else (await import('./lib/handoff.mjs')).cmdHandoff(args);
+      break;
+    }
     case 'batch': (await import('./lib/batch.mjs')).cmdBatch(args); break;
     case 'release': (await import('./lib/batch.mjs')).cmdRelease(args); break;
     case 'drift': (await import('./lib/batch.mjs')).cmdDrift(args); break;
