@@ -6,6 +6,10 @@
 
 ## [未发布]
 
+（暂无）
+
+## 0.1.7 — 2026-12-20
+
 ### 新增
 
 - **会话交接阶段 1（handoff）**：`kom handoff new|check`——`new` 在 `.keep-memory/local/handoff/<YYYY-MM-DD-HHmm>.md` 建七要素模板（任务与目标 / 当前状态 / 在途改动 / 已排除的假设 / 下一步具体动作 / 待拍板 / 权威指针，≤`handoff.maxKB` 默认 2KB），并在接力棒「备注 / 现场状态」写一行指针（旧指针行被替换、旧文件保留；同分钟重复调用追加 `-2` 序号不覆盖）；走写锁 + 写前对账（`--if-ver`），不调模型；`check` 只读校验最新交接的体积 / 敏感词 / 有效期（`handoff.ttlHours` 默认 12h）/ 指针行与死链，通过 0、不通过 1，过期与已读不自动删除；`recall` / `boot` 对新鲜交接注入一行 `HANDOFF <路径>` 指针（不内联正文、计入必读注入，`--verbose` 多给绝对路径与剩余有效期），过期给清理提示；`check` 过期时同样校验指针行；新增配置项 `handoff.ttlHours` / `handoff.maxKB`；`SKILL.md` / `SKILL.en.md` 收尾节补换场询问协议，命令参考 / README / recall 协议 / 设计稿状态同步；新增组 259。
