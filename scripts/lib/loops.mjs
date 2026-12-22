@@ -399,7 +399,9 @@ export function cmdLog(text, args) {
   reportWriteTidy(tidyRes);
 
   if (hasFocus) {
-    setFocus(proj, args.options.focus, { keepOld: !!args.flags['keep-old'], oldDone: !!args.flags.done });
+    if (!setFocus(proj, args.options.focus, { keepOld: !!args.flags['keep-old'], oldDone: !!args.flags.done })) {
+      warn('日志已写入，但焦点未刷新：open-loops.md 缺失或缺少当前焦点分区（主写入已落盘、未回滚；修复接力棒后跑 kom focus 补刷）');
+    }
   } else if (!args.flags.note) {
     // 进度类日志（完成/未竟）该带焦点；知识类（--note）与焦点无关，不催——避免狼来了
     warn('本次 log 未刷新 open-loops 当前焦点：需要时加 --focus "当前在做…"，或跑 kom focus "…"');

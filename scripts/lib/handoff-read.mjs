@@ -11,7 +11,7 @@ import { memoryData } from './injection.mjs';
 import { requireProject } from './project.mjs';
 
 // 机械净度检查：只认明确的凭据字样，不做语义判断；模板的提示语刻意避开这些词
-export const SENSITIVE_RE = /(?:password|passwd|token|secret|api[_-]?key|credential|private\s*key|密码|密钥|凭据|令牌)/i;
+const SENSITIVE_RE = /(?:password|passwd|token|secret|api[_-]?key|credential|private\s*key|密码|密钥|凭据|令牌)/i;
 
 export const HANDOFF_DIR_REL = 'local/handoff';
 // 接力棒「备注 / 现场状态」里的指针行：`- 交接：local/handoff/<文件>.md（…）`
@@ -43,7 +43,7 @@ function stampOf(name, mtimeMs) {
 }
 
 // 全部未读交接（*.md；读完改名的 .md.used 不算），按时间戳新→旧
-export function listHandoffs(proj) {
+function listHandoffs(proj) {
   const dir = handoffDir(proj);
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return []; }
@@ -66,12 +66,12 @@ export function listHandoffs(proj) {
   return out.sort((a, b) => (b.ts - a.ts) || (b.name < a.name ? -1 : b.name > a.name ? 1 : 0));
 }
 
-export function latestHandoff(proj) {
+function latestHandoff(proj) {
   return listHandoffs(proj)[0] || null;
 }
 
 // 最新交接 + 新鲜度（按 handoff.ttlHours）；没有交接返回 null
-export function handoffState(proj, now = Date.now()) {
+function handoffState(proj, now = Date.now()) {
   const h = latestHandoff(proj);
   if (!h) return null;
   const ttlHours = handoffTtlHours(proj);
@@ -81,7 +81,7 @@ export function handoffState(proj, now = Date.now()) {
 }
 
 // 接力棒「备注 / 现场状态」里的交接指针行（含目标是否存在 / 是否已改名 .used）
-export function handoffPointers(proj) {
+function handoffPointers(proj) {
   const md = readText(path.join(proj.memDir, 'open-loops.md'));
   if (!md) return [];
   const lines = md.split(/\r?\n/);

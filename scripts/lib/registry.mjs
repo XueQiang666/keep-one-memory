@@ -17,8 +17,8 @@ import { inspectRegistry, isRow, isTempPath, sanitizeProjectsRegistry } from './
 const escPipe = (s) => String(s ?? '').replace(/\|/g, '¦');
 
 // 项目登记表标记块：机器只读写这对标记之间的数据行，块外（人手写的行）不碰
-export const REG_START = '<!-- keep-one-memory:projects:start -->';
-export const REG_END = '<!-- keep-one-memory:projects:end -->';
+const REG_START = '<!-- keep-one-memory:projects:start -->';
+const REG_END = '<!-- keep-one-memory:projects:end -->';
 
 // 写入侧拒脏（RC-10）：临时目录不进**真实**登记册。
 //
@@ -27,7 +27,7 @@ export const REG_END = '<!-- keep-one-memory:projects:end -->';
 // 就往真实 `~/.keep-one-memory/projects.md` 追加一行 `proj @ %TEMP%\kom-selftest-…`。
 // 隔离是测试的责任，但登记册的可信度不该由调用方的自觉担保：判据放在写入侧，谁都漏不过去。
 // 沙箱（显式 KOM_HOME，通常就指向临时目录）**不**拦——测试要在临时项目上自由登记。
-export function assertRegistrableSite(root) {
+function assertRegistrableSite(root) {
   if (KOM_HOME_EXPLICIT || !isTempPath(root)) return;
   throw userError(`拒绝登记临时目录：${root}（自测应使用沙箱 KOM_HOME；登记册已有残留行用 kom forget --path <该路径> 清理）`);
 }

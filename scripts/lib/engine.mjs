@@ -13,7 +13,7 @@ import { appendJsonlUnique, readJsonl } from './jsonl.mjs';
 
 export const ENGINE_FILE = 'local/reflect/engine.jsonl';
 
-export function enginePath(proj) {
+function enginePath(proj) {
   return path.join(proj.memDir, ENGINE_FILE);
 }
 

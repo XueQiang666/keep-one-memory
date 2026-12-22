@@ -7,7 +7,7 @@ import os from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 
-import { CWD, GLOBAL_HOME, eolOf, exists, info, ok, oneline, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
+import { CWD, GLOBAL_HOME, eolOf, exists, info, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { findProject } from './project.mjs';
 import { writeDismissTimestamp } from './state.mjs';
@@ -21,7 +21,7 @@ export const GLOBAL_CONTENT_FILES = ['profile.md', 'coding-style.md', 'toolchain
 export const PREF_STALE_DAYS = 14;
 
 // --style → coding-style.md，--tool → toolchain.md，缺省 profile.md；两者互斥
-export function prefTarget(args) {
+function prefTarget(args) {
   if (args.flags.style && args.flags.tool) throw userError('--style 与 --tool 互斥：一次只落一份文件');
   if (args.flags.style) return 'coding-style.md';
   if (args.flags.tool) return 'toolchain.md';
@@ -29,7 +29,7 @@ export function prefTarget(args) {
 }
 
 // 从条目行提取结论本体（去日期前缀与「· 出处：…」尾注）：同文查重的比对键
-export function prefClaimOf(line) {
+function prefClaimOf(line) {
   const m = line.match(/^- \d{4}-\d{2}-\d{2} · (.+)$/);
   return m ? m[1].replace(/\s*·\s*出处：.*$/, '').trim() : null;
 }
@@ -141,7 +141,7 @@ function clearStaleDismiss() {
   try { fs.rmSync(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), { force: true }); } catch { /* ignore */ }
 }
 
-export function pendingPrefQueue() {
+function pendingPrefQueue() {
   return readRecords(PREF_QUEUE_FILE()).filter(r => r && typeof r.id === 'string' && typeof r.claim === 'string');
 }
 
@@ -195,7 +195,7 @@ function queuePref(text, args) {
 
 // ---------- 代批门槛（只卡 --confirm 这条路）----------
 
-export const CONFIRM_CLAIM_MAX = 200;
+const CONFIRM_CLAIM_MAX = 200;
 // 可执行片段的三种形态。诚实的偏好几乎不会是这些，而注入载荷几乎必然是——
 // 对话确认通道挡不住「代理谎报用户同意」，至少挡住最坏的那类正文。
 const URL_RE = /\b(?:https?:\/\/|www\.)\S+/i;
@@ -308,7 +308,7 @@ function revokePref(id) {
 
 // 通道放宽的是「谁能批准」，代价是代理可能把一句含糊的回应当成同意，或被注入后谎报同意。
 // 谎报挡不住，就让每场开场都看得见：近 N 天的代批在 recall / status 各提示一次，由代理原样转给用户。
-export const CHAT_APPROVAL_VISIBLE_DAYS = 7;
+const CHAT_APPROVAL_VISIBLE_DAYS = 7;
 export const PENDING_PREF_PREFIX = '待审全局偏好';
 export const CHAT_APPROVAL_TAG = '天对话确认代批';
 
@@ -321,7 +321,7 @@ function receiptClaim(r) {
   return prefClaimOf(line) ?? line.replace(/^- \d{4}-\d{2}-\d{2} · /, '').trim();
 }
 
-export function recentChatApprovals(now = Date.now()) {
+function recentChatApprovals(now = Date.now()) {
   if (!exists(GLOBAL_HOME)) return [];
   const cutoff = now - CHAT_APPROVAL_VISIBLE_DAYS * 86400000;
   const revocations = readRecords(PREF_REVOCATIONS_FILE()).filter(v => v && v.file && v.hash);
@@ -545,7 +545,7 @@ export async function cmdPref(text, args) {
 // 未替换的日期占位（模板 `- <日期> ·` / `- {{DATE}} ·`）：这类行**带真实内容**
 // （如「沟通语言：中文」），所以 isPlaceholderLine 的 stripTags 判据认不出；但它没有 ISO 日期，
 // 按内容日期看待会让停滞铃永远拿不到基线。单点判据放这里，prefs / recall / doctor 共用。
-export const UNFILLED_DATE_RE = /^-\s*(?:<[^>]*>|\{\{[^}]*\}\})\s*·/;
+const UNFILLED_DATE_RE = /^-\s*(?:<[^>]*>|\{\{[^}]*\}\})\s*·/;
 
 // 全局内容层逐行扫描。三件事必须同时给出，否则输出分不清坏法：
 // entries=0 且 placeholder=0 → 模板态（新装机，正常）；entries=0 且 placeholder>0 → 占位没替换（坏）。
@@ -581,7 +581,7 @@ export function globalFreshness() {
 // 存量坏行修补：把未替换的日期占位补成真实日期（内容原样保留，只换日期字段）。
 // 日期取今天而非文件 mtime——KOM_HOME 常在云盘，同步会碰 mtime 不碰内容，mtime 比「今天」更不可信。
 // 每条改动都打印，用户想改回原日期可手改；只动日期字段，不删行、不动分区。
-export function repairUnfilledDates() {
+function repairUnfilledDates() {
   const scan = scanGlobalEntries();
   const changed = [];
   if (!scan.placeholder) return { fixed: 0, changed };

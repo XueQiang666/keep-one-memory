@@ -21,7 +21,7 @@ import { appendBootRecord } from './boot-log.mjs';
 import { findProject } from './project.mjs';
 import { cmdRecall } from './recall.mjs';
 
-export const BOOT_FORMATS = ['plain', 'json'];
+const BOOT_FORMATS = ['plain', 'json'];
 
 function isProjectRoot(dir) {
   return exists(path.join(dir, '.keep-memory', 'INDEX.md'))

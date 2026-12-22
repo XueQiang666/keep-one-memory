@@ -16,12 +16,12 @@ import { jsonlByteSize, readJsonl, readJsonlLines, trimJsonlLinesByBytes, writeJ
 
 export const MISSES_FILE = 'local/reflect/misses.jsonl';
 
-export function missesPath(proj) {
+function missesPath(proj) {
   return path.join(proj.memDir, MISSES_FILE);
 }
 
 // 读全部自动行（含超窗行——写侧去重要看全量，读侧按窗口过滤在消费端）；坏行跳过
-export function readMisses(proj) {
+function readMisses(proj) {
   return readJsonl(missesPath(proj), { valid: o => o && !!o.q && !!o.date }).rows;
 }
 

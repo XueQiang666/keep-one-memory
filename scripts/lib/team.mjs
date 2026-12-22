@@ -52,7 +52,7 @@ function entryKeys(lines) {
   return out;
 }
 
-export function classifyConflict(block) {
+function classifyConflict(block) {
   const o = nonEmpty(block.ours);
   const t = nonEmpty(block.theirs);
   if (!o.length && !t.length) return 'empty';
@@ -75,7 +75,7 @@ export function classifyConflict(block) {
 
 // 逐行状态机：ours / base（diff3）/ theirs 三段。未闭合的块也返回——截断文件里
 // 静默丢弃等于把「只有半个冲突」报成干净。
-export function parseConflicts(text) {
+function parseConflicts(text) {
   const lines = String(text || '').split(/\r?\n/);
   const blocks = [];
   let cur = null;
@@ -109,7 +109,7 @@ export function parseConflicts(text) {
 
 // 记忆层根目录的 .md 全扫：不依赖 git 的合并中间态（用户可能手改出标记，或在已解决后
 // 又粘贴了新块）。文件数是个位数，开销可忽略。
-export function scanConflicts(proj) {
+function scanConflicts(proj) {
   let names = [];
   try {
     names = fs.readdirSync(proj.memDir).filter(f => f.endsWith('.md')).sort();
@@ -127,7 +127,7 @@ export function scanConflicts(proj) {
 
 const RE_CACHE = new Map();
 
-export function globRe(glob) {
+function globRe(glob) {
   if (RE_CACHE.has(glob)) return RE_CACHE.get(glob);
   let re = '';
   for (let i = 0; i < glob.length; i++) {
@@ -148,7 +148,7 @@ export function globRe(glob) {
 
 // 两种写法都收：表格（`| glob | @a, @b |`）与列表（`- glob → @a`）。
 // 解析不出 @owner 的行记为 problem，不静默跳过——写错的归属表比没有更危险。
-export function readOwners(proj) {
+function readOwners(proj) {
   const text = readText(path.join(proj.memDir, OWNERS_FILE));
   if (!text) return { exists: false, entries: [], problems: [] };
   const entries = [];
@@ -178,7 +178,7 @@ export function readOwners(proj) {
   return { exists: true, entries, problems };
 }
 
-export function ownersFor(owners, relPath) {
+function ownersFor(owners, relPath) {
   if (!owners || !owners.exists) return [];
   const p = String(relPath || '').replace(/\\/g, '/');
   const out = [];
@@ -258,7 +258,7 @@ export function cmdMerge(args = {}) {
 
 // 只检「硬事实」：被 git 跟踪没有、记忆层在不在库里、还有没有冲突标记。
 // 忽略规则不靠读 .gitignore 文本猜（用户可能用全局 ignore），改为直接问 git。
-export function teamChecks(proj) {
+function teamChecks(proj) {
   const issues = [];
   const bad = (m) => issues.push({ level: 'bad', msg: m });
   const soft = (m) => issues.push({ level: 'warn', msg: m });

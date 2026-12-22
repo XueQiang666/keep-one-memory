@@ -31,7 +31,7 @@ import { loadEditorEntries, wireGlobal } from './wire.mjs';
 
 // 修复目标：--target 缺省取「当前运行这份本体」——开发仓就是仓库根，打包场景就是 dist/skill。
 // 不用 dist 是否新鲜来选源：dist/skill 是发布产物，本机安装源永远是本体。
-export function resolveRepairTarget(args = {}) {
+function resolveRepairTarget(args = {}) {
   const raw = String(args.options?.target || '').trim();
   const src = skillSourceInfo();
   const dir = raw ? path.resolve(raw) : src.self;
@@ -58,7 +58,7 @@ function normPath(p) {
 // ---------- 安装点枚举 ----------
 
 // 已登记宿主的安装点：link 型建 junction，copy 型铺真实目录。
-export function registeredPoints() {
+function registeredPoints() {
   const out = [];
   for (const e of Object.values(EDITOR_REGISTRY)) {
     if (!e.skillSub || !editorInstalled(e)) continue;
@@ -68,7 +68,7 @@ export function registeredPoints() {
 }
 
 // 未登记目录里的技能副本：只报告，不动盘——注册（editors.json）才让 kom 接管它。
-export function unregisteredPoints() {
+function unregisteredPoints() {
   const customDirs = loadEditorEntries().map(e => e.dir || path.dirname(e.file));
   return discoverUnregisteredEditors(TOOLS_HOME, customDirs)
     .filter(d => d.hasSkill)
@@ -79,7 +79,7 @@ export function unregisteredPoints() {
 
 // 判定一个安装点该做什么。只读，不动盘。
 // 返回 kind：link / copy / relink / recopy / unlink-copy / none / skip
-export function analyzePoint(point, mode, target, force) {
+function analyzePoint(point, mode, target, force) {
   const forceSet = force?.set || new Set();
   const forceAll = !!force?.all;
   let lst = null;
@@ -137,7 +137,7 @@ export function analyzePoint(point, mode, target, force) {
 
 // ---------- 计划 ----------
 
-export function planRepair(args = {}) {
+function planRepair(args = {}) {
   const target = resolveRepairTarget(args);
   const forceSet = new Set((Array.isArray(args.options?.['force-own'])
     ? args.options['force-own']
@@ -239,7 +239,7 @@ function applyOne(item, target, stamp, record) {
 }
 
 // 落盘执行。只做计划里已经判定好的动作，不重新判定（避免预演与执行之间口径漂移）。
-export function applyRepair(plan) {
+function applyRepair(plan) {
   const stamp = nowStamp().replace(/[:T]/g, '-');
   const record = [];
   const results = [];

@@ -14,7 +14,7 @@ import { projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
 import { normalize } from './normalize.mjs';
-import { SECTION_EXPERIENCE_RE, fenceStates, glossaryCollectedTerms, itemBlocks, logSectionOf, searchUnits, sectionBounds, supersedesTargets, unitFingerprint } from './markdown.mjs';
+import { SECTION_EXPERIENCE_RE, fenceStates, glossaryCollectedTerms, itemBlocks, logSectionOf, searchUnits, sectionBounds, stripDeprecatedTags, supersedesTargets, unitFingerprint } from './markdown.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
 import { buildNoiseRules, classifyNoise } from './term-noise.mjs';
 
@@ -494,10 +494,8 @@ export function findExperienceCandidates(proj, scan = null) {
 // 否则同一份文件会解析出两种指纹，粘贴的 id 对不上。
 // 目标一旦被标 [已废弃]，原指纹会变，所以再按「剥掉废弃标记后」的文本比一次——
 // 否则按建议标记反而把声明变成悬空。
-const DEPRECATED_TAG_RE = /\[已废弃[^\]\r\n]*\]/g;
 function looseFingerprint(text) {
-  const norm = String(text).split(/\r?\n/).map(l => l.replace(DEPRECATED_TAG_RE, '').trim()).join('\n');
-  return unitFingerprint({ text: norm });
+  return unitFingerprint({ text: stripDeprecatedTags(text) });
 }
 
 export function findSupersedeGaps(proj, scan = null, snapshot = null) {

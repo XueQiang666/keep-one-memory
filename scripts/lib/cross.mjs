@@ -28,7 +28,7 @@ export function crossPromotedMin() {
   return cfgNum(null, 'cross.promotedMin');
 }
 // 条目本体最短长度（去标点后）：太短的条目片段重合无意义
-export const CROSS_MIN_LEN = 12;
+const CROSS_MIN_LEN = 12;
 
 // 归一化 + 连续 2 字片段集合（中文无词边界，2-gram 是最朴素的近似）
 // 算法单点在 text-sim.mjs（global-tidy 的并条候选共用；避免 tidy 经 cross 依赖读侧）

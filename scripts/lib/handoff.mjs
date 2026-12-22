@@ -17,7 +17,7 @@ import {
   handoffTtlHours, pointerLine,
 } from './handoff-read.mjs';
 
-export function handoffTemplate({ date, time, maxKB, ttlHours }) {
+function handoffTemplate({ date, time, maxKB, ttlHours }) {
   return `# 会话交接（${date} ${time}）
 
 > 过程性上下文，≤${maxKB}KB；只写尚未沉淀的内容，durable 一律给指针（decisions.md / log / 文档路径），不复制正文。

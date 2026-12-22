@@ -29,9 +29,9 @@ import { searchStrict } from './search.mjs';
 import { SIMILARITY_TIERS, grams } from './text-sim.mjs';
 
 // 判定单点：bench 输出、status 画像、文档口径都读这里，禁止各写一份
-export const SCALE_THRESHOLDS = { n: 20000, hotP95Ms: 500, memverMs: 300 };
+const SCALE_THRESHOLDS = { n: 20000, hotP95Ms: 500, memverMs: 300 };
 export const SCALE_FILE = 'local/reflect/scale.jsonl';
-export const SCALE_KEYWORD = '规模词';
+const SCALE_KEYWORD = '规模词';
 // 夹具配比是口径的一部分（文档写死 30/30/40），集中在这里而不是散在函数里做算术
 const FIXTURE_SHARE = { list: 0.3, adr: 0.3 };
 const SCALE_LOG_FILES = 30;
@@ -39,7 +39,7 @@ const SCALE_LEDGER_RUNS = 50; // 保留最近 50 次运行：按「整次运行�
 const MAX_SIZE = 1000000;
 const MAX_ROUNDS = 20;
 
-export function scalePath(proj) {
+function scalePath(proj) {
   return path.join(proj.memDir, SCALE_FILE);
 }
 
@@ -48,7 +48,7 @@ export function scalePath(proj) {
 // 每个拒收都重复用法：报错只说「错在哪」而不说「怎么用」，用户还得回去翻 help
 const SCALE_USAGE = '用法：kom bench --scale <n[,n…]> [--rounds 1..20] [--json]（例如 --scale 1000,5000,20000）';
 
-export function parseScaleSizes(raw, roundsRaw) {
+function parseScaleSizes(raw, roundsRaw) {
   const parts = String(raw || '').split(',').map(s => s.trim()).filter(Boolean);
   if (!parts.length) throw userError(SCALE_USAGE);
   const sizes = [];
@@ -70,7 +70,7 @@ export function parseScaleSizes(raw, roundsRaw) {
 
 // 三类切分各占一份（列表 / ADR 节 / 日志列表）：只测一种切分等于只测一条代码路径。
 // 每条都含同一个词，命中数必须等于条目数——这是「规模下没漏读」的唯一硬证据。
-export function buildScaleFixture(memDir, n, today = todayStr()) {
+function buildScaleFixture(memDir, n, today = todayStr()) {
   const convN = Math.floor(n * FIXTURE_SHARE.list);
   const decN = Math.floor(n * FIXTURE_SHARE.adr);
   const logN = n - convN - decN;
@@ -134,7 +134,7 @@ function withSandbox(size, fn) {
   }
 }
 
-export function measureScale(size, rounds = 3) {
+function measureScale(size, rounds = 3) {
   // 写路径：写命令每次 assertVersion 都要付一次全量遍历，必须绕过进程内指纹缓存
   const write = withSandbox(size, (proj) => {
     const w0 = performance.now();
@@ -170,10 +170,10 @@ export function measureScale(size, rounds = 3) {
 // ---------- 多项目登记册压测档（CR-7 / F-26）----------
 // 只量两两内核（pairwise.mjs）：文件读取是 O(n)，斜率由比较面决定；
 // 夹具纯内存合成，不建沙箱、不碰真实记忆层，比单项目档隔离得更彻底。
-export const PAIRWISE_MAX_SIZE = 5000;
+const PAIRWISE_MAX_SIZE = 5000;
 const PAIRWISE_PROJECTS = 10;
 
-export function buildPairwiseFixture(n) {
+function buildPairwiseFixture(n) {
   const gramsList = [];
   const projects = [];
   for (let i = 0; i < n; i++) {
@@ -184,7 +184,7 @@ export function buildPairwiseFixture(n) {
   return { gramsList, projects };
 }
 
-export function measurePairwise(size, rounds = 3) {
+function measurePairwise(size, rounds = 3) {
   const { gramsList, projects } = buildPairwiseFixture(size);
   const time = (fn) => {
     const t = [];
@@ -202,7 +202,7 @@ export function measurePairwise(size, rounds = 3) {
 }
 
 // 斜率判定：末档/首档耗时比 ÷ (档位比)²。≈1 即 n²；判据只描述形状，不设通过线。
-export function judgePairwiseSlope(rows) {
+function judgePairwiseSlope(rows) {
   if (!rows || rows.length < 2) return { ok: false, growth: 0, crossRatio: 0, dupRatio: 0, verdict: '档位不足两档，无法判定斜率' };
   const a = rows[0];
   const b = rows[rows.length - 1];
@@ -244,7 +244,7 @@ export function cmdBenchPairwise(args) {
 // ---------- 判定 ----------
 
 // 只对 >= 20k 的记录下结论：拿 5k 的数字冒充 20k 的判定，比不判定更糟。
-export function judgeScale(rows) {
+function judgeScale(rows) {
   const covered = (rows || []).filter(r => r && Number(r.n) >= SCALE_THRESHOLDS.n);
   if (!covered.length) {
     return { threshold: SCALE_THRESHOLDS, covered: false, n: null, triggered: false, invalid: false, reasons: [] };
@@ -268,7 +268,7 @@ export function judgeScale(rows) {
 
 // ---------- 账本 ----------
 
-export function appendScaleRecords(proj, run, ts, rows) {
+function appendScaleRecords(proj, run, ts, rows) {
   withBestEffortLock(proj.memDir, 'scale', () => {
     const p = scalePath(proj);
     const prev = readJsonlLines(p);
@@ -279,12 +279,12 @@ export function appendScaleRecords(proj, run, ts, rows) {
   });
 }
 
-export function readScaleRecords(proj) {
+function readScaleRecords(proj) {
   return parseJsonl(readText(scalePath(proj)) || '').rows;
 }
 
 // 末次运行 = 文件里最后一条的 run；同一 run 的多档必须一起看，否则「最大档」会取到上一次的
-export function lastScaleRun(proj) {
+function lastScaleRun(proj) {
   const rows = readScaleRecords(proj);
   if (!rows.length) return [];
   const last = rows[rows.length - 1];

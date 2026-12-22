@@ -64,6 +64,14 @@ function omissionLine(omitted) {
   return `# 注入预算：已省略摘要 ${omitted.summary} 行 / 提醒 ${omitted.reminders} 行；全文用 kom search <关键词> 取回`;
 }
 
+// 收敛轮数（默认 8）：仅 KOM_SELFTEST=1 时可由 KOM_SELFTEST_INJECTION_ROUNDS 压低，
+// 供自测构造「轮数用尽仍未收敛」场景；生产环境恒为 8。
+function fitRounds() {
+  if (process.env.KOM_SELFTEST !== '1') return 8;
+  const n = Number(process.env.KOM_SELFTEST_INJECTION_ROUNDS);
+  return Number.isInteger(n) && n > 0 ? n : 8;
+}
+
 function finalize(lines, omitted, budget, warning) {
   const body = lines.filter(l => !l.startsWith('# 注入预算：'));
   const omit = omissionLine(omitted);
@@ -72,23 +80,26 @@ function finalize(lines, omitted, budget, warning) {
   const parts = measureLines(body);
   const baseBytes = Object.values(parts).reduce((n, b) => n + b, 0);
   let line = metricLine(parts, baseBytes, budget);
-  let report = null;
-  for (let i = 0; i < 8; i++) {
+  const rounds = fitRounds();
+  for (let i = 0; i < rounds; i++) {
     const lineBytes = Buffer.byteLength(line, 'utf8') + 1;
-    const total = baseBytes + lineBytes;
     const nextParts = { ...parts, reminders: parts.reminders + lineBytes };
-    const next = metricLine(nextParts, total, budget);
-    report = {
-      bytes: total,
-      budgetBytes: budget,
-      parts: nextParts,
-      top: Object.entries(nextParts).reduce((a, b) => (b[1] > a[1] ? b : a)),
-      omitted: { ...omitted },
-      over: total > budget,
-    };
+    const next = metricLine(nextParts, baseBytes + lineBytes, budget);
     if (next === line) break;
     line = next;
   }
+  // 以最终 line 重算 report：轮数用尽仍未收敛时 bytes / parts / over 与 text 一致（不再差一拍）
+  const lineBytes = Buffer.byteLength(line, 'utf8') + 1;
+  const total = baseBytes + lineBytes;
+  const finalParts = { ...parts, reminders: parts.reminders + lineBytes };
+  const report = {
+    bytes: total,
+    budgetBytes: budget,
+    parts: finalParts,
+    top: Object.entries(finalParts).reduce((a, b) => (b[1] > a[1] ? b : a)),
+    omitted: { ...omitted },
+    over: total > budget,
+  };
   return { text: `${body.join('\n')}\n${line}\n`, report };
 }
 

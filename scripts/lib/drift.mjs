@@ -16,7 +16,7 @@ import { parseDecisions } from './decisions-read.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 
 // 可单独关闭的检查项（drift.skip 的取值面）。新增检查项必须同时进这里与配置说明。
-export const DRIFT_CHECKS = ['version', 'misses', 'checked', 'logdone', 'batch', 'anchors'];
+const DRIFT_CHECKS = ['version', 'misses', 'checked', 'logdone', 'batch', 'anchors'];
 
 // 版本串的扫描面：接力棒里会写「当前水位」的三个分区。换防快照在「下一步」里，
 // 靠 isSnapshot 单独剔除（历史记录不是现值声明）。

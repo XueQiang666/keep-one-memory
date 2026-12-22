@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { DAY_MS, exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
+import { exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
+import { addLocalDays, daysAgoLocal } from './date.mjs';
 import { gitRun } from './git.mjs';
 import { SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, firstOpenItem, fenceStates, sectionBounds } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
@@ -33,9 +34,9 @@ import {
 import { requireProject } from './project.mjs';
 import { wrapupDismissed } from './wrapup.mjs';
 
-export const CAPTURE_COMMITS = 10;
-export const CAPTURE_NEXT_ITEMS = 12;
-export const PENDING_STALE_DAYS = 14;
+const CAPTURE_COMMITS = 10;
+const CAPTURE_NEXT_ITEMS = 12;
+const PENDING_STALE_DAYS = 14;
 
 const relOf = (proj) => path.relative(proj.root, proj.memDir).split(path.sep).join('/');
 
@@ -57,6 +58,22 @@ function mtimeOf(abs) {
     const st = fs.statSync(abs);
     return st.isFile() ? Math.round(st.mtimeMs) : null;
   } catch { return null; }
+}
+
+// stat 失败返回 null（供 exists 后取 mtime 的调用收口 TOCTOU，不因文件瞬失而抛）
+function mtimeMsOf(abs) {
+  try { return fs.statSync(abs).mtimeMs; } catch { return null; }
+}
+
+// 非 git walk 的单文件 stat 容错：ENOENT 表示 readdir 后被删，按 git 分支口径留 deleted 证据；
+// 其它错误（权限等）跳过该文件，不中断整次采集。
+function walkEntry(abs) {
+  try {
+    const st = fs.statSync(abs);
+    return st.isFile() ? { mtime: Math.round(st.mtimeMs) } : null;
+  } catch (err) {
+    return err?.code === 'ENOENT' ? { deleted: true } : null;
+  }
 }
 
 function dirtyFiles(proj, todayStart) {
@@ -109,8 +126,10 @@ function dirtyFiles(proj, todayStart) {
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) { walk(abs, inner); continue; }
       if (!e.isFile()) continue;
-      const st = fs.statSync(abs);
-      if (st.mtimeMs >= todayStart) rows.push({ path: inner, mtime: Math.round(st.mtimeMs) });
+      const entry = walkEntry(abs);
+      if (!entry) continue;
+      if (entry.deleted) { rows.push({ path: inner, deleted: true }); continue; }
+      if (entry.mtime >= todayStart) rows.push({ path: inner, mtime: entry.mtime });
     }
   };
   walk(proj.memDir, '');
@@ -166,8 +185,8 @@ function stalePending(proj, today) {
 }
 
 function legacyStaleCount(proj, today) {
-  const cutoff = new Date(`${today}T00:00:00`).getTime() - PENDING_STALE_DAYS * 86400000;
-  return legacyDays(proj).filter(day => new Date(`${day}T00:00:00`).getTime() < cutoff).length;
+  const cutoff = addLocalDays(today, -PENDING_STALE_DAYS);
+  return legacyDays(proj).filter(day => day < cutoff).length;
 }
 
 export function cmdCapture(args) {
@@ -246,7 +265,7 @@ export function cmdCapture(args) {
       info('本场没有共享记忆写入：不落散场证据');
       return;
     }
-    const logM = logExists ? fs.statSync(logPath).mtimeMs : 0;
+    const logM = mtimeMsOf(logPath) ?? 0;
     hookFields.sessionStart = sessionStart;
     hookFields.unflushed = !logM || (sessionStart != null && logM < sessionStart);
     // 归属字段：多入口并存时，下一次开场点名与排障都要能回答「谁、哪一场」。
@@ -312,11 +331,11 @@ export function pendingNote(proj) {
 export function unclosedNote(proj) {
   if (!proj || wrapupDismissed(proj)) return null;
   const today = todayStr();
-  const cutoff = todayStr(new Date(Date.now() - SESSION_WINDOW_DAYS * DAY_MS));
+  const cutoff = daysAgoLocal(SESSION_WINDOW_DAYS);
   const days = [...sessionDays(proj)].filter(day => day >= cutoff).sort().reverse();
   for (const day of days) {
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
-    const logM = exists(logPath) ? fs.statSync(logPath).mtimeMs : 0;
+    const logM = mtimeMsOf(logPath) ?? 0;
     // 逐场判：只有判成 unflushed 的场次才值得点名（unknown/ambiguous/flushed 都不念）
     const open = judgeDay(readDayRecords(proj, day), logM).filter(v => v.verdict === 'unflushed');
     if (!open.length) continue;
@@ -330,7 +349,7 @@ export function unclosedNote(proj) {
     const p = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
     if (!p || p.unflushed !== true) continue;
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
-    const logM = exists(logPath) ? fs.statSync(logPath).mtimeMs : 0;
+    const logM = mtimeMsOf(logPath) ?? 0;
     if (logM >= (Number(p.lastAt) || 0)) continue;
     if (day === today && !logM) continue;
     return `上次会话未收尾：${day} 的散场取证之后没有当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
@@ -342,8 +361,8 @@ export function unclosedNote(proj) {
 export function cleanupFlushedPending(proj) {
   for (const day of sessionDays(proj)) {
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
-    if (!exists(logPath)) continue;
-    const logM = fs.statSync(logPath).mtimeMs;
+    const logM = mtimeMsOf(logPath);
+    if (logM == null) continue;
     const records = readDayRecords(proj, day);
     const verdicts = judgeDay(records, logM);
     for (const verdict of verdicts) {
@@ -355,9 +374,10 @@ export function cleanupFlushedPending(proj) {
   }
   for (const day of legacyDays(proj)) {
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
-    if (!exists(logPath)) continue;
+    const logM = mtimeMsOf(logPath);
+    if (logM == null) continue;
     const p = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
-    if (p && p.unflushed === false && fs.statSync(logPath).mtimeMs >= (Number(p.lastAt) || 0)) {
+    if (p && p.unflushed === false && logM >= (Number(p.lastAt) || 0)) {
       try { fs.rmSync(legacyPath(proj, day), { force: true }); } catch { /* 清理失败不阻塞日志 */ }
     }
   }

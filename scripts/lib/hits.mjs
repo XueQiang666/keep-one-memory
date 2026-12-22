@@ -35,7 +35,7 @@ const HOT_ALWAYS = new Set(['INDEX.md', 'open-loops.md']);
 // 新建项目一 init 就会因为 owners.md 模板 618B 超过门槛而立刻报冷。
 const NON_KNOWLEDGE = new Set([ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, OWNERS_FILE]);
 
-export function hitsPath(proj) {
+function hitsPath(proj) {
   return path.join(proj.memDir, HITS_FILE);
 }
 
@@ -121,7 +121,7 @@ export function recordHits(proj, text) {
 }
 
 // 近 N 天命中统计：{ total, byFile: [{file,count,last}] }
-export function hitStats(proj, days = 30) {
+function hitStats(proj, days = 30) {
   const rows = readJsonl(hitsPath(proj), { valid: o => o && typeof o.file === 'string' }).rows;
   const map = new Map();
   let total = 0;

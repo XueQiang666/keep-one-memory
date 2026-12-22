@@ -7,9 +7,9 @@ import { eolOf, readText, writeText } from './base.mjs';
 import { fenceStates } from './markdown.mjs';
 import { liveDecisions, sortDecisionsRecent } from './decisions-read.mjs';
 
-export const DECISION_INDEX_START = '<!-- kom:decisions-index:start -->';
-export const DECISION_INDEX_END = '<!-- kom:decisions-index:end -->';
-export const DECISION_INDEX_HEADING = '按问题找决策';
+const DECISION_INDEX_START = '<!-- kom:decisions-index:start -->';
+const DECISION_INDEX_END = '<!-- kom:decisions-index:end -->';
+const DECISION_INDEX_HEADING = '按问题找决策';
 const HEADING_RE = new RegExp(`^###\\s*${DECISION_INDEX_HEADING}\\s*$`);
 
 function searchTerm(d) {
@@ -18,7 +18,7 @@ function searchTerm(d) {
   return t.length > 20 ? t.slice(0, 20) : t;
 }
 
-export function decisionIndexBlock(decs, eol = '\n') {
+function decisionIndexBlock(decs, eol = '\n') {
   const lines = [DECISION_INDEX_START];
   if (!decs.length) {
     lines.push('[decisions.md](decisions.md) 暂无活决策；新增后 `kom tidy` 自动刷新。');

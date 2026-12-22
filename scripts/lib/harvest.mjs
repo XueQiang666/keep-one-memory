@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, exists, info, nowTime, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
+import { exists, info, nowTime, ok, readForRewrite, readText, todayStr, userError, writeText } from './base.mjs';
+import { addLocalDays } from './date.mjs';
 import { gitRun } from './git.mjs';
 import { requireProject } from './project.mjs';
 import { cfgInt } from './config.mjs';
@@ -12,17 +13,17 @@ import { cfgInt } from './config.mjs';
 // ---------- 采集（harvest）—— 收割项目内公开契约的现成知识，作为记忆种子 ----------
 
 // 只读公开契约（指令/规则文件 + git 近史），不碰编辑器私有会话存储（无契约、噪声大、有隐私）
-export const HARVEST_FILES = [
+const HARVEST_FILES = [
   'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'QWEN.md',
   '.cursorrules', '.windsurfrules', '.github/copilot-instructions.md',
 ];
-export const HARVEST_DIRS = [['.cursor/rules', /\.mdc$/], ['.clinerules', /\.md$/]];
+const HARVEST_DIRS = [['.cursor/rules', /\.mdc$/], ['.clinerules', /\.md$/]];
 // 其他工具写进项目仓库的记忆目录（纯 Markdown、随 git 走，同属公开契约）
-export const HARVEST_MEM_DIRS = [['.workbuddy/memory', /\.md$/]];
+const HARVEST_MEM_DIRS = [['.workbuddy/memory', /\.md$/]];
 // 单文件输出上限是项目参数（budget.harvestLines）：交接材料是摘要，不是原文再抄一遍。
 
 // 剔除 kom 指针块后的正文；正文为空或只剩标题行（如 kom 自己创建的 "# AGENTS.md"）则不算可采集
-export function stripKomBlocks(md) {
+function stripKomBlocks(md) {
   const out = [];
   let skipping = false;
   for (const l of md.split(/\r?\n/)) {
@@ -39,12 +40,12 @@ export function stripKomBlocks(md) {
 }
 
 // 工具记忆文件名（YYYY-MM-DD.md）落在 --days 窗口内才采；文件名不带日期的不筛
-export function memFileInWindow(name, days) {
+function memFileInWindow(name, days) {
   const m = name.match(/^(\d{4}-\d{2}-\d{2})\.md$/);
   if (!m) return true;
-  const t = new Date(`${m[1]}T00:00:00`).getTime();
-  if (Number.isNaN(t)) return true;
-  return Date.now() - t <= days * DAY_MS;
+  // 窗口按本地日历日算（含今天共 days 天）：不按 24h 倍乘，跨 DST 不偏一天。
+  const cutoff = addLocalDays(todayStr(), -(days - 1));
+  return m[1] >= cutoff;
 }
 
 // 候选区机械脱敏（铁律 1 的落点，审计 D3）：私钥从 BEGIN 到匹配 END 逐行替换，
@@ -52,7 +53,7 @@ export function memFileInWindow(name, days) {
 // R7-03：凭据赋值改用 lookaround——`_` 是词字符，`\b` 在 MY_API_TOKEN / AWS_SECRET
 // 这类下划线连接名上失效整行漏检；lookaround 只排除字母数字邻接，放行下划线前缀
 // 与复数（KEYS/TOKENS）。Bearer 须含数字且 ≥12 位，避免误伤散文（R7-03 单元口径）。
-export const REDACT_RULES = [
+const REDACT_RULES = [
   ['私钥块', /-----BEGIN ([A-Z ]*PRIVATE KEY)-----/],
   ['sk类密钥', /sk-[A-Za-z0-9]{16,}/],
   ['GitHub令牌', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{10,}\b/],
@@ -90,7 +91,7 @@ export function redactLines(lines) {
   return { out, hits };
 }
 
-export function harvestCore(proj, days) {
+function harvestCore(proj, days) {
   const found = [];
   for (const rel of HARVEST_FILES) {
     const p = path.join(proj.root, rel);

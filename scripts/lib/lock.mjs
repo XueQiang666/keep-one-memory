@@ -247,7 +247,7 @@ export function holdsLock(keyPath) {
   return false;
 }
 
-export function lockBusyText(holder) {
+function lockBusyText(holder) {
   const info = (holder && holder.info) || {};
   const ts = typeof info.ts === 'number' ? info.ts : (holder && holder.mtime) || Date.now();
   const age = Math.max(0, Math.round((Date.now() - ts) / 1000));

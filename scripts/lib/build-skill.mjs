@@ -19,7 +19,7 @@ import { SKILL_DIR, fail, info, ok, readText, warn, writeText } from './base.mjs
 import { assertReadableDeliverables, copyDeliverablesAtomically, dirManifest, listDeliverables } from './deliverable.mjs';
 
 // 安装包根目录。KOM_DIST_DIR 只为自测/多副本场景留的口子（默认 <技能目录>/dist）。
-export function distPaths() {
+function distPaths() {
   const root = process.env.KOM_DIST_DIR
     ? path.resolve(process.env.KOM_DIST_DIR)
     : path.join(SKILL_DIR, 'dist');
@@ -41,7 +41,7 @@ function digestOf(man) {
   return h.digest('hex');
 }
 
-export function readDistManifest() {
+function readDistManifest() {
   const { manifest } = distPaths();
   try {
     const raw = JSON.parse(readText(manifest) || 'null');
@@ -91,7 +91,7 @@ function computeDistState() {
   return { status: 'fresh', detail: '', meta, dir: skill, version: want, counts: { missing: 0, extra: 0, differ: 0 } };
 }
 
-export function invalidateDistCache() {
+function invalidateDistCache() {
   distCache = null;
 }
 

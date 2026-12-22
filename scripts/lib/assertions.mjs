@@ -24,10 +24,10 @@ import { appendMetric } from './metrics.mjs';
 const VERIFY_RE = /\[verify\s*[:：]\s*([A-Za-z_]+)\s+([^\]\r\n]+?)\s*\]/gi;
 // 已失效标记：日期可选（约定带日期，手写可能漏）
 const ASSERT_FAILED_RE = /\[\s*断言失效\s*(\d{4}-\d{2}-\d{2})?\s*\]/;
-export const ASSERT_TYPES = ['file', 'cmd', 'config'];
+const ASSERT_TYPES = ['file', 'cmd', 'config'];
 
 // PATH 查找：不 spawn（沙箱与受限环境里子进程不可靠），只做文件系统存在性检查。
-export function cmdAvailable(name) {
+function cmdAvailable(name) {
   const nm = String(name || '').trim().replace(/^"(.*)"$/, '$1');
   if (!nm || /[\\/]/.test(nm)) return false; // 带路径的按字面找没有意义，交给 file 断言
   const exts = process.platform === 'win32'
@@ -56,7 +56,7 @@ function executableFile(p) {
 }
 
 // 单条断言验证。返回 true / false；未知类型返回 null（不冒充通过，也不算失败）。
-export function verifyAssertion(type, target, root) {
+function verifyAssertion(type, target, root) {
   const t = String(target || '').trim();
   if (!t) return false;
   if (type === 'file') return exists(path.resolve(root, t));
@@ -88,7 +88,7 @@ function scanFileAssertions(p, file, layer, root, out) {
 }
 
 // 全量扫描：全局层 + 项目层数据文件。返回 { items, files }，items 已带验证结果。
-export function scanAssertions(proj) {
+function scanAssertions(proj) {
   const items = [];
   let files = 0;
   for (const f of GLOBAL_CONTENT_FILES) {
@@ -117,7 +117,7 @@ export function scanAssertions(proj) {
 }
 
 // 报告。失败的处置建议写死第三态文案——agent 照抄改写即可，语义判断（改完标什么）留给人。
-export function formatAssertReport(res, today) {
+function formatAssertReport(res, today) {
   const typeSummary = Object.entries(res.byType).map(([k, v]) => `${k} ${v}`).join(' · ') || '无';
   const lines = [
     `# kom reflect --assert — 记忆断言冒烟（${today}）`,
