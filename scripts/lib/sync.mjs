@@ -56,7 +56,7 @@ function preview(list, n = 3) {
   return shown.join('、') + (list.length > n ? ` … 另 ${list.length - n} 个` : '');
 }
 
-export function scanConflictCopies(home) {
+function scanConflictCopies(home) {
   const out = [];
   const walk = (dir, rel) => {
     let entries = [];
@@ -88,7 +88,7 @@ export function scanConflictCopies(home) {
   return out;
 }
 
-export function gitFace(home) {
+function gitFace(home) {
   const face = {
     repo: false,
     unavailable: null,
@@ -166,7 +166,7 @@ function syncDirHint(home) {
   return SYNC_DIR_HINTS.find(h => low.includes(h)) || null;
 }
 
-export function syncChecks(home = GLOBAL_HOME) {
+function syncChecks(home = GLOBAL_HOME) {
   const issues = [];
   const add = (level, msg) => issues.push({ level, msg });
   const git = gitFace(home);

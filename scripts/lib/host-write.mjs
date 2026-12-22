@@ -123,7 +123,7 @@ export function assertHostChangesCurrent(changes) {
   }
 }
 
-export function createHostBackup(changes, plans, label = 'host') {
+function createHostBackup(changes, plans, label = 'host') {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const dir = path.join(GLOBAL_HOME, 'local', `${label}-backup`, `${stamp}-${randomBytes(4).toString('hex')}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -229,7 +229,7 @@ export function applyHostChange(change) {
   } else throw userError(`未知变更类型：${change.type}`);
 }
 
-export function verifyHostChange(change) {
+function verifyHostChange(change) {
   if (change.type === 'file-write') {
     if (readForRewrite(change.target) !== change.after) throw new Error(`写入复核失败：${change.target}`);
   } else if (change.type === 'file-delete') {

@@ -25,7 +25,7 @@ import { memRelPrefix } from './project.mjs';
 
 // 与 REFLECT_SCAN_FILES 的差异：多 glossary（表格词条也是可被检索展示的条目）。
 // 归档与 log 不在此列（见文件头 ③）。
-export const LIFECYCLE_SCAN_FILES = PROJECT_FILES;
+const LIFECYCLE_SCAN_FILES = PROJECT_FILES;
 
 // 展示过的条目：Map('文件名|指纹' → 最近展示 ts)。只认本项目层的展示记录——
 // search 行的 items.f 是带前缀的 label（全局/、关联层[..]、其他项目名），同名文件不能跨层互认。

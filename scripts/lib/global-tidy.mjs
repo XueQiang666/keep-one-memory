@@ -19,18 +19,18 @@ import { cfgInt, cfgNum } from './config.mjs';
 
 // 单文件软预算：全局层是每会话全量注入，不是档案柜。
 // 三个跨项目参数的单点都在 config.defaults.json（scope=global），项目配置不可覆盖。
-export function globalBudgetBytes() {
+function globalBudgetBytes() {
   return cfgInt(null, 'global.budgetKB') * 1024;
 }
 // [已废弃] 攒够这么多条才轮转：太少就搬会让归档文件碎成一堆，也增加写风险
-export function globalDeprecatedThreshold() {
+function globalDeprecatedThreshold() {
   return cfgInt(null, 'global.deprecatedThreshold');
 }
 // 同主题并条候选：相似度取 rewrite 档（同一句话的改写），最短长度防短片段巧合
 export function globalDupSim() {
   return cfgNum(null, 'global.dupSim');
 }
-export const GLOBAL_DUP_MIN_LEN = 20;
+const GLOBAL_DUP_MIN_LEN = 20;
 
 const ENTRY_RE = /^-\s+\d{4}-\d{2}-\d{2}\s·/;
 

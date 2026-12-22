@@ -1,10 +1,10 @@
 ---
 name: keep-one-memory
-description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文时调用。"
+description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文，或要检索/搜索记忆内容（按关键词查历史决策、术语、日志、进展）时调用。"
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.8"
+  version: "0.1.9"
   openclaw:
     emoji: "🧠"
     requires:
@@ -52,7 +52,7 @@ metadata:
 - `recall` 给 git 现场与 MEMVER；注入按 `INJECT` 字节计量，接力棒超 `budget.batonDigestKB` 摘要注入（焦点 + 下一步前 `budget.nextInjectItems` 条 + 现场），近 1 日志超 `budget.logInjectKB` 只读文末最近 `budget.logTailLines` 行；默认折叠观测/教学类行为一行计数，`--verbose` 全量展开。
 - **主动提议**：`doctor` 报读侧未记账或首次在某项目使用，问一次是否装 SessionStart 钩子（`kom hook install`，改编辑器 `settings.json` 并重启；拒绝后不再问）。
 - **写前对账**：`focus` / `log --focus` 比对接力棒分片，普通 `log` 只比对当日日志分片（棒读后被外部改则跳过棒瘦身），其余写与显式 `--if-ver` 整层；变了先 `git log -p -- .keep-memory` 回放。
-- **写入即瘦身**：`kom log` / `kom focus` 写入后自动跑全部机械瘦身轴（只搬不删、回显一行）；`recall/boot` 只读，`kom tidy --dry-run` 预演。
+- **写入即瘦身**：`kom log` / `kom focus` 写入后自动跑全部机械瘦身轴（只搬不删、回显一行）；`recall/boot` 只读，`kom tidy --dry-run` 预演；四套触发时机见命令参考「收尾与瘦身：何时触发」。
 
 ### 2. 工作中沉淀（CAPTURE）
 

@@ -8,6 +8,31 @@
 
 （暂无）
 
+## 0.1.9 — 2026-12-22
+
+### 变更
+
+- SKILL.md / SKILL.en.md 顶层 description：补充「检索/搜索记忆内容（按关键词查历史决策、术语、日志、进展）」触发词，让"搜记忆"类任务能路由进本技能、用 `kom search` 而非直接 grep `.keep-memory/`。
+- 废弃标记正则 `/\[已废弃[^\]\r\n]*\]/` 收敛到 `markdown.mjs` 单点：导出非全局 `DEPRECATED_TAG_RE` 与逐行多标记全剥的 `stripDeprecatedTags()`，`search.mjs` 标题判定、`markdown.mjs` `searchUnits` 与 `reflect-read-extra.mjs` `looseFingerprint` 三处改为引用单点（多标记剥离行为不变）；`args.mjs` / `cli-spec.mjs` 补 `LEGACY_CMD_SWITCHES` 与 `SPEC_SWITCHES` 浅覆盖关系及增量规则注释（全新命令走 cli-spec 并接入 `usage.mjs`；旧命令加开关须整命令迁入或先改按命令并集并补测试），修正 `cli-spec.mjs` 「usage 自动跟随」措辞；新增组 271（`scripts/selftests/groups-ce.mjs`）。
+- 收尾触发文档收口（O-01 / A4-文档，不删四套机制）：`references/command-reference.md` 新增「收尾与瘦身：何时触发」小表，说明 `kom log --focus` 换防、`kom focus` 换防、显式 `kom tidy` 与写入时 `tidyOnWrite` 五轴自动瘦身的触发时机与边界；`SKILL.md` / `SKILL.en.md` 各加一句指向该表并保持 ≤8KB；写入时回显「写入时转存：…」字样不改（已点明写入触发点，避免无谓改动归档分类标签与多处逐字锚定）；新增组 272（`scripts/selftests/groups-cf.mjs`）。
+- 导出面收敛 A3 批 1（行为零变化）：按现状重扫口径去掉 20 个文件中 64 个仅本文件内使用的 `export`（`args` / `assertions` / `batch` / `bloat` / `bm25` / `boot-log` / `boot` / `build-skill` / `capture` / `config` / `console` / `cross` / `decisions-index` / `decisions-read` / `deliverable` / `doctor` / `drift` / `engine` / `global-tidy` / `handoff-read`）；保留自测/入口引用与 `export *` 门面；重扫剩余 119（快照 197 核销 64，偏差见 ticket 13）。
+- 导出面收敛 A3 批 2（行为零变化）：去掉 18 个文件中 64 个仅本文件内使用的 `export`（`handoff` / `harvest` / `health` / `hits` / `host-write` / `install` / `learned` / `lifecycle` / `lock` / `markdown` / `memory` / `metrics` / `misses` / `paths` / `pending` / `prefs` / `presented` / `recall`；`hooks` 现状无仅本文件内使用导出）；保留自测/入口引用与 `export *` 门面；重扫剩余 55（累计核销 128）。
+- 导出面收敛 A3 批 3（行为零变化）：去掉 12 个文件中 55 个仅本文件内使用的 `export`（`receipts` / `registry` / `repair` / `scale` / `search` / `state` / `sync` / `team` / `tidy` / `ui` / `wire` / `wrapup`；`reflect-read` / `reflect-read-extra` 按 `export *` 门面整体保留）；重扫剩余仅本文件内使用导出 0、导出声明 615（A4 新增 4 个后 798→615）。197 口径三批汇总：去删 183、保留 14（`export *` 门面 11 + 现状已被其他 lib/自测引用 3）、偏差说明见 ticket 15。
+
+### 修复
+
+- `prefs.mjs` 补导入 `warn`（来自 `base.mjs` 再导出）：交互终端 `kom pref --revoke <编号>` 在部分回执命中、部分缺失时不再于「已删行、已写回执」之后抛 `ReferenceError: warn is not defined`，退出码 0、缺失行逐条告警；组 242 补定向断言。
+- `kom reflect` 子模式互斥改为表驱动单点（`reflect.mjs`）：`--eval` 补拒 `--dismiss/--undismiss/--list-dismissed/--learn/--unlearn/--list-learned`；`--stale-ok` 补拒 `--eval`、判噪/学习开关、`--cold`、`--assert`；`--global` 补拒 `--stale-ok/--cold/--assert`；互斥组合一律报中文错误并点名冲突开关，合法组合行为不变；新增组 262（`scripts/selftests/groups-bv.mjs`）覆盖互斥矩阵与合法组合。
+- `kom tidy` 的 `noteVer` 条件补 `lg.failed > 0`：月度合并后日报删除失败（`merged = 0 && failed > 0`）时也推进 lastver，与 `tidyLogs` 内部 `failed` 记变更口径对齐；零变化不刷 lastver 的语义不变；新增组 263（`scripts/selftests/groups-bw.mjs`）覆盖删除失败、零变化与成功/失败同轮三种场景。
+- `kom search` 把「超 20 条总上限」与「每文件超 5 条」两种省略拆开计数、分别点名：汇总行改为 `总上限省略 N 条；文件配额省略 N 条`，双条件同时命中先归总上限、不重复计数；明细行分两段，总上限单独说明，文件配额只在有文件级省略时按文件列出（不再输出「（无文件级明细）」）；`references/command-reference.md` 同步；新增组 264（`scripts/selftests/groups-bx.mjs`）覆盖总上限、文件配额、双条件三场景，同步组 216 / 组 49 的锚定断言。
+- `kom capture` 非 git 回退路径的目录遍历不再因单个文件 stat 失败中断整次采集：readdir 后消失（ENOENT）按 git 分支口径记 `deleted: true` 证据，其它错误跳过该文件且不丢已有采集；同时收口 5 处 `exists` 后裸 `statSync` 的 TOCTOU（`hook` 日志 mtime、`unclosedNote` 新/旧两代、`cleanupFlushedPending` 新/旧两代），瞬失按缺日志/跳过处理；新增组 265（`scripts/selftests/groups-by.mjs`）覆盖非 git 删除留证、其它错误跳过与 TOCTOU 不抛。
+- `kom log --focus` 接 `setFocus` 返回值：日志已写入但焦点未刷新（写锁内 TOCTOU 致接力棒缺失或缺分区）时输出明确警告「日志已写入，但焦点未刷新：open-loops.md 缺失或缺少当前焦点分区」，不再静默退出 0；预检路径与正常写入不变；新增组 266（`scripts/selftests/groups-bz.mjs`）。
+- 本地日历日加减统一收口：`date.mjs` 新增 `addLocalDays(day, n)` / `daysAgoLocal(n, base)`，按年月日字段平移而非 24h 毫秒倍乘，跨 DST 时区不再偏一天；替换 `loops-rotate.mjs`（意图到期/快照与桩阈值）、`capture.mjs`（旧形态待补过期与散场窗口）、`tidy.mjs`（月日志合并截止/最小年龄、下一步语义收敛候选）、`recall.mjs`（合并预算预判）、`pending.mjs`（窗口判定与过期天数）、`harvest.mjs`（工具记忆文件时间窗）共 13 处清单，并顺手收口复核发现的 `ui.mjs` 活跃日序列 1 处同类写法；纯 duration 比较不动；新增组 267（`scripts/selftests/groups-ca.mjs`）在 America/New_York 回拨日验证加减不偏一天与常规日期零回归。
+- `recall.mjs` 的 `siblingDigests` 局部变量 `info` 改名 `digest`，消除对导入的 `info()` 遮蔽（当前行为零变化）；新增组 268（`scripts/selftests/groups-cb.mjs`）防局部声明回归，worktree SIBLING 组 42 零回归。
+- `injection.mjs` 注入预算收敛循环结束后按最终 `line` 重算 `report`（`bytes` / `parts` / `top` / `over`），8 轮用尽仍未收敛时 `report.bytes` 与最终 `text` 字节数不再差一拍；`over` 判定口径与正常收敛输出不变；新增测试缝 `KOM_SELFTEST_INJECTION_ROUNDS`（仅 `KOM_SELFTEST=1` 生效）与组 269（`scripts/selftests/groups-cc.mjs`）。
+- `batch.mjs` `cmdBatch` 对 `kom batch list` 抢到的锁用 `try/finally` 包住全部早返回与 `loadBatch` 抛错路径，显式释放 `listLock`，不再只依赖 `process.on('exit')` 兜底；抢锁失败退化为只读、不动他人锁的既有行为不变；新增组 270（`scripts/selftests/groups-cd.mjs`）。
+- 两轴复审后续修正：`date.mjs` `addLocalDays` 增加严格日历校验（`2026-02-30` / `2026-13-01` 等形状合法但不存在的日期返回 null，组 267 补断言并覆盖 `ui.mjs` 同类收口）；`reflect.mjs` 子模式互斥改为公共集合 + 模式差集自动派生（报错文案不变，消除 6 份重复 forbid 列表）；`markdown.mjs` 废弃标记全局剥离正则提为模块常量；`injection.mjs` 收敛轮数移到循环外一次计算；`SKILL.en.md` 指针改为命令参考实际标题「收尾与瘦身：何时触发」；组 242 注释编号校正；`spec.md` 状态同步 resolved、tickets 07/09 补范围确认。
+
 ## 0.1.8 — 2026-12-22
 
 ### 变更

@@ -297,3 +297,10 @@
 <!-- kom-tidy:0035e8c442-4972fc51 -->
 - [x] Stop 钩子取舍观察（结案 2026-12-19）：观察期满未触发重开门槛（近 7 天有散场取证场次 0，未知 1 / 无法归属 3），不重开窄形态评估，原决策见 decisions.md 2026-11-18 · 提出于 2026-11-18
 - [x] B1 暴露量证伪复盘（结案 2026-12-19）：上线已满 14 天、日志 24 篇（≥20），显式 hit:/miss: 仍为 0，证伪门槛满足；结论见今日 log · 提出于 2026-11-20
+
+## 2026-12-22 14:46 写入时转存（转出 3 条：完成态 0 · 焦点快照 0 · 现场 3）
+
+<!-- kom-tidy:37a2de22fb-baa962a2 -->
+- 2026-12-19 · 版本：0.1.2 已发布——开发仓 `4157d62` 已推送 gitee，发布仓导出提交 `936c5f3` / tag `v0.1.2` 已推送 GitHub；本机稳定副本 `~/.agents/skills/keep-one-memory` 已 `kom setup` 自举到 0.1.2；CHANGELOG 顶部保留空 `[未发布]` 段。
+- 2026-12-19 · 宿主 hook 现状：`kom hook status` 发现 6 个宿主 · 开场已装 6 / 未装 0 / 失效 0 · 散场已装 4 / 未装 0（Trae CN / DSH 无 SessionEnd）；`~/.keep-one-memory/run/boot.jsonl` 已生成真实回执（含 Qoder CN hit=true）；本机 Kimi 为桌面版，走 `~/.agents/AGENTS.md` + 技能 junction，不读 `~/.kimi-code`。
+- 2026-12-19 · 审计遗留：第三轮 0 项（F-14b / F-26 已修）；第四轮 20 卡已全部落地，批六 R1/ARCH-1/ARCH-2 于 0.0.81 收口；权威清单见 `.scratch/archive/2026-11-21-00-bug-arch-backlog.md` 与 `research/kom-bug-arch-audit_final.md`（深度审计见 `.scratch/archive/2026-11-15-00-deep-audit.md`）。

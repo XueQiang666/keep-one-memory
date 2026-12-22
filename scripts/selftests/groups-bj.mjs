@@ -589,9 +589,30 @@ function G242() {
     write(file, edited);
     const r = ttyPref({ revoke: id }, s2);
     assert('242 条目被改动后撤销不动盘并说明', r.code !== 0 && r.out.includes('已不在文件里') && read(file) === edited, r.out);
+    assert('242 removed 为空时不进入缺失行告警分支', !r.out.includes('找不到与批准回执一致的条目'), r.out);
   }
 
-  // ⑧ 可见行只看近 7 天：8 天前的代批不再提示
+  // ⑧ 部分回执命中、部分缺失：删掉可定位的行并对缺失行告警，退出码 0（B1）
+  {
+    const s4 = setup();
+    const file = path.join(s4.home, 'profile.md');
+    const id = queue(s4, '部分回执命中的代批条目');
+    const approved = kom(['pref', '--approve', id, '--confirm', '同意'], s4);
+    assert('242 部分命中前置：代批成功', approved.code === 0, approved.out + approved.err);
+    const missingHash = createHash('sha256').update('- 2026-12-01 · 已手工移除的另一条', 'utf8').digest('hex');
+    fs.appendFileSync(path.join(s4.home, 'pref-approvals.jsonl'), `${JSON.stringify({
+      id, file: 'profile.md', hash: missingHash, host: 'h:u', approvedAt: new Date().toISOString(),
+      sourceProject: '-', method: 'chat-confirm',
+    })}\n`);
+    const r = ttyPref({ revoke: id }, s4);
+    assert('242 部分命中撤销退出码 0 且无 ReferenceError', r.code === 0 && !r.out.includes('ReferenceError'), `${r.code} ${r.out}`);
+    assert('242 部分命中仍删除可定位的行', !(read(file) || '').includes('部分回执命中的代批条目'), read(file) || '');
+    assertIncludes('242 部分命中输出已撤销行', r.out, '已撤销：profile.md 删除一行');
+    assertIncludes('242 部分命中逐条告警缺失行', r.out, '! profile.md 里找不到与批准回执一致的条目（已被手工改动或移除），未动');
+    assert('242 部分命中回执只记实际删除的一条', jsonl(path.join(s4.home, 'pref-revocations.jsonl')).filter(x => x.id === id).length === 1, '');
+  }
+
+  // ⑨ 可见行只看近 7 天：8 天前的代批不再提示
   {
     const s3 = setup();
     const file = path.join(s3.home, 'profile.md');

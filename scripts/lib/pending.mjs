@@ -18,12 +18,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAY_MS, SKILL_DIR, readText, writeText } from './base.mjs';
+import { SKILL_DIR, readText, writeText } from './base.mjs';
+import { addLocalDays } from './date.mjs';
 import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
 
 // 记录格式版本：字段增删改时递增，读侧据此决定兼容分支
-export const PENDING_RECORD_V = 2;
-export const VERDICTS = ['flushed', 'unflushed', 'unknown', 'ambiguous'];
+const PENDING_RECORD_V = 2;
+const VERDICTS = ['flushed', 'unflushed', 'unknown', 'ambiguous'];
 // 统计窗口：与 status 里其他「近 N 天」口径一致，避免同一屏出现两套时间尺度
 export const SESSION_WINDOW_DAYS = 7;
 
@@ -38,7 +39,7 @@ function pkgVersion() {
 
 // ---------- 路径 ----------
 
-export function pendingDir(proj) {
+function pendingDir(proj) {
   return path.join(proj.memDir, PENDING_DIR);
 }
 
@@ -47,7 +48,7 @@ export function legacyPath(proj, day) {
   return path.join(pendingDir(proj), `${day}.json`);
 }
 
-export function sessionsRoot(proj) {
+function sessionsRoot(proj) {
   return path.join(pendingDir(proj), PENDING_SESSIONS_SUBDIR);
 }
 
@@ -157,14 +158,11 @@ function logMtime(proj, day) {
 }
 
 // 窗口内的全部判定结果（逐日读日志 mtime）
-export function readVerdicts(proj, { days = SESSION_WINDOW_DAYS, today } = {}) {
-  const cutoff = today ? new Date(`${today}T00:00:00`).getTime() - days * DAY_MS : 0;
+function readVerdicts(proj, { days = SESSION_WINDOW_DAYS, today } = {}) {
+  const cutoff = today ? addLocalDays(today, -days) : null;
   const out = [];
   for (const day of sessionDays(proj)) {
-    if (cutoff) {
-      const t = new Date(`${day}T00:00:00`).getTime();
-      if (Number.isFinite(t) && t < cutoff) continue;
-    }
+    if (cutoff && day < cutoff) continue;
     out.push(...judgeDay(readDayRecords(proj, day), logMtime(proj, day)));
   }
   return out;
@@ -222,6 +220,6 @@ export function hasDayRecords(proj, day) {
 
 // 超过 staleDays 的会话记录天数（不自动删除，与旧 stalePending 同口径）
 export function staleDayCount(proj, today, staleDays) {
-  const cutoff = new Date(`${today}T00:00:00`).getTime() - staleDays * DAY_MS;
-  return sessionDays(proj).filter(day => new Date(`${day}T00:00:00`).getTime() < cutoff).length;
+  const cutoff = addLocalDays(today, -staleDays);
+  return sessionDays(proj).filter(day => day < cutoff).length;
 }

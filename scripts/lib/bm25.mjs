@@ -10,8 +10,8 @@
 
 import { tokenCounts } from './tokenize.mjs';
 
-export const BM25_K1 = 1.2;
-export const BM25_B = 0.75;
+const BM25_K1 = 1.2;
+const BM25_B = 0.75;
 
 // unit → { tf: Map, dl }：同一次检索内复用，不落盘、不跨进程
 const DOCS = new WeakMap();

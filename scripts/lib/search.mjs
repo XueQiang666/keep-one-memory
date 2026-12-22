@@ -11,7 +11,7 @@ import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
 import { recordMiss } from './misses.mjs';
 import { recordPresented } from './presented.mjs';
-import { fenceStates, glossaryTerms, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
+import { DEPRECATED_TAG_RE, fenceStates, glossaryTerms, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { normalize } from './normalize.mjs';
 import { tokenize } from './tokenize.mjs';
@@ -33,7 +33,7 @@ faultPoint('import:search');
 export const SEARCH_PER_FILE_SHOWN = 5;
 export const SEARCH_MAX_SHOWN = 20;
 // 低命中扩展门槛（D-14）：首轮命中少于此数时也做一次 glossary 扩展，与「零命中」共用同一条路径
-export const LOW_HIT_MIN = 3;
+const LOW_HIT_MIN = 3;
 // 零命中降级的生效门槛（RQ-2）：组数少于此值不放宽。n=2 时 ceil(n/2)=1 等于 OR，
 // 含任一常用词的条目会被整批捞回——冻结负例「离线凭据 灰度闸」正是这种形状（两词都在语料里，
 // 但没有一条同时含两词），放宽即假阳性、组 81 当场红。不是保守取舍，是实测结论：
@@ -239,7 +239,7 @@ export function relatedLayers(proj) {
 
 // 备选词生成：查询词与词条双向包含（kw ⊂ 词条 或 词条 ⊂ kw，大小写不敏感）即互为备选。
 // 每词最多 EXPAND_ALTS_PER_KW 个，不递归扩展；一个备选都没生成时返回 null（不触发扩展）。
-export const EXPAND_ALTS_PER_KW = 4;
+const EXPAND_ALTS_PER_KW = 4;
 export function expandKeywords(kws, terms) {
   if (!terms.length) return null;
   let changed = false;
@@ -513,7 +513,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       for (const { unit, cov, ph } of matching) {
         if (unit.type === 'heading' && covered.has(unit.start)) continue;
         const heading = unit.headings.map(h => h.title).join(' > ');
-        const deprecated = /\[已废弃[^\]\r\n]*\]/.test(heading) || unit.deprecated;
+        const deprecated = DEPRECATED_TAG_RE.test(heading) || unit.deprecated;
         // 标题覆盖数（几个查询组进了标题）：既有契约「标题词数优先、连续短语次之」的第一档，
         // 组 14 的 Top3 锁着它——exactTier 只能在覆盖数相同的条目之间再分高下。
         const title = normalize(heading);
@@ -650,7 +650,7 @@ export function cmdSearch(args) {
       : `! 原查询零命中，已放宽为部分匹配（入列阈值 ${degradation.minCov}/${degradation.total} 组）仍无命中——比严格 AND 更强的「记忆里没有」证据，可减词或换成 glossary 里已有的说法\n`;
   }
   const perFile = new Map();
-  let shown = 0, limitOmitted = 0, budgetOmitted = 0;
+  let shown = 0, totalLimitOmitted = 0, fileLimitOmitted = 0, budgetOmitted = 0;
   // 被每文件上限省掉的是「哪些文件」（RC-12）：只报总数等于告诉人「有东西没给你看」却不说是谁的
   const limitOmittedBy = new Map();
   // 展示账（M2）：只记真正进了输出的条目——被上限/预算省掉的没端到眼前，不能算「展示过」
@@ -662,11 +662,16 @@ export function cmdSearch(args) {
   const seenPaths = new Set();
   for (let rank = 0; rank < hits.length; rank++) {
     const hit = hits[rank];
-    if (shown >= SEARCH_MAX_SHOWN || (perFile.get(hit.t.p) || 0) >= SEARCH_PER_FILE_SHOWN) {
-      if ((perFile.get(hit.t.p) || 0) >= SEARCH_PER_FILE_SHOWN) {
+    const perFileCount = perFile.get(hit.t.p) || 0;
+    if (shown >= SEARCH_MAX_SHOWN || perFileCount >= SEARCH_PER_FILE_SHOWN) {
+      // 两种省略分别计数、不重复计：先判总上限（≥20 条后一律归总上限），
+      // 未触达总上限时再由每文件配额截下的才归文件配额并点名文件。
+      if (shown >= SEARCH_MAX_SHOWN) totalLimitOmitted++;
+      else {
+        fileLimitOmitted++;
         limitOmittedBy.set(hit.t.label, (limitOmittedBy.get(hit.t.label) || 0) + 1);
       }
-      limitOmitted++; continue;
+      continue;
     }
     const state = `${hit.deprecated ? '已废弃'
       : hit.expired ? `已过期（止于 ${hit.validity.to}）`
@@ -737,21 +742,24 @@ export function cmdSearch(args) {
         ? `as-of ${asOf}：未标注时间 ${asOfUnmarked} 条仍列出（无 @起..止 的条目视为全程有效，不代表当时成立）\n`
         : `as-of ${asOf}：所有命中都带有效期\n`;
   }
-  output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；上限省略 ${limitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
+  output += `共 ${hits.length} 处命中 / ${filesHit} 个文件；实际展示 ${shown} 条；总上限省略 ${totalLimitOmitted} 条；文件配额省略 ${fileLimitOmitted} 条；预算省略 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
   // 省略结果给继续入口（D-13）：至少点名最大来源，并给出不用改代码就能收窄的下一步
-  if (limitOmitted || budgetOmitted) {
+  if (totalLimitOmitted || fileLimitOmitted || budgetOmitted) {
     const byFile = new Map();
     for (const h of hits) byFile.set(h.t.label, (byFile.get(h.t.label) || 0) + 1);
     const top = [...byFile.entries()].sort((a, b) => b[1] - a[1])[0];
     output += `\n# 继续查看：用 --scope decisions|logs|batches|archive 收窄类别、增减关键词重试，或直接打开各条「路径」；本次最大来源 ${top ? `${top[0]}（${top[1]} 条）` : '无'}`;
   }
-  // 省略必须点名（RC-12）：两种省略混在一句里时，用户不知道是「文件配额」还是「输出预算」卡的，
-  // 也不知道下次少给点摘要能不能多看到一条。
-  if (limitOmitted) {
+  // 省略必须点名（RC-12）：总上限、文件配额、输出预算三种原因分别计数、分别说明，
+  // 用户才知道该收窄关键词还是放宽单文件配额，也知道下次少给点摘要能不能多看到一条。
+  if (totalLimitOmitted) {
+    output += `\n! 总上限省略 ${totalLimitOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条）：命中超全局展示上限，可用 --scope 或关键词收窄`;
+  }
+  if (fileLimitOmitted) {
     const rows = [...limitOmittedBy.entries()].sort((a, b) => b[1] - a[1]);
     const named = rows.slice(0, 5).map(([f, c]) => `${f} ${c} 条`).join(' · ');
     const restCount = rows.slice(5).reduce((s, row) => s + row[1], 0);
-    output += `\n! 上限省略 ${limitOmitted} 条（每文件上限 ${SEARCH_PER_FILE_SHOWN} 条）：${named || '（无文件级明细）'}${rows.length > 5 ? ` · 其余 ${rows.length - 5} 个文件 ${restCount} 条` : ''}`;
+    output += `\n! 文件配额省略 ${fileLimitOmitted} 条（每文件上限 ${SEARCH_PER_FILE_SHOWN} 条）：${named}${rows.length > 5 ? ` · 其余 ${rows.length - 5} 个文件 ${restCount} 条` : ''}`;
   }
   if (budgetOmitted) {
     output += `\n! 预算省略 ${budgetOmitted} 条（stdout ${SEARCH_STDOUT_LIMIT} 字节预算先于 ${SEARCH_MAX_SHOWN} 条上限生效：单条摘要越长，装得下的条数越少）`;

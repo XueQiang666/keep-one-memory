@@ -23,7 +23,7 @@ export const BOOL_FLAGS = [...new Set([
 
 // 可重复的值开关：--force-own <路径> 可以给多次（逐条确认「指向其他目录」的安装点）。
 // 其余值开关重复出现仍报错——多义重复值会静默改变行为。
-export const REPEATABLE_VALUE_OPTIONS = ['force-own'];
+const REPEATABLE_VALUE_OPTIONS = ['force-own'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，关闭 last-read 指纹与批次自动认领等写副作用。
 // 写命令在入口统一拒收。
@@ -39,6 +39,10 @@ export function shouldAutoConsole({ firstInstall, dry = false, readOnly = false,
 
 // 开关适用性按命令校验：parseArgs 只拒未知开关，而功能类开关指错了命令
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
+// LEGACY_CMD_SWITCHES 只放尚未迁入 cli-spec 的旧命令；CMD_SWITCHES 用浅覆盖合并
+// （{ ...LEGACY_CMD_SWITCHES, ...SPEC_SWITCHES }）：试点命令 focus/log 整条替换旧表项。
+// 增量规则见 cli-spec.mjs 顶部（全新命令走 cli-spec；给旧命令加开关须整命令迁入，
+// 或先把 CMD_SWITCHES 合并改成按命令并集并补「不丢旧开关」测试）。
 const LEGACY_CMD_SWITCHES = {
   init:    { options: ['dir'], flags: ['global', 'no-hook'] },
   install: { options: ['target', 'force-own'], flags: ['link', 'hook', 'dry-run', 'force', 'repair', 'yes', 'no-wire', 'force-own-all'] },

@@ -1,10 +1,10 @@
 ---
 name: keep-one-memory
-description: "Cross-editor, cross-session shared memory. Call when starting project work, switching editors or sessions, resuming progress, when the user says 'remember this', or when wrapping up a task and leaving context for next time."
+description: "Cross-editor, cross-session shared memory. Call when starting project work, switching editors or sessions, resuming progress, when the user says 'remember this', wrapping up a task and leaving context for next time, or when you need to search/retrieve memory contents (look up past decisions, terms, logs, progress by keyword)."
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.8"
+  version: "0.1.9"
   openclaw:
     emoji: "🧠"
     requires:
@@ -52,7 +52,7 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 - `recall` prints git scene, MEMVER, `INJECT` bytes; baton over `budget.batonDigestKB` summarizes (focus + first `budget.nextInjectItems` next steps + scene); latest log over `budget.logInjectKB` gives `budget.logTailLines` lines; folds observation/teaching lines by default, `--verbose` expands.
 - **Offer proactively**: when `doctor` reports no read-side record or on first use in a project, ask once about installing the SessionStart hook (`kom hook install`, edits editor `settings.json` and needs restart; do not ask again after a decline).
 - **Write-before check**: `focus` / `log` compare only what they rewrite (baton / today's log; skip baton tidy if baton changed); other writes, explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.
-- **Tidy on write**: `kom log` / `kom focus` run all mechanical tidy axes right after the write (move only, one-line echo); `recall/boot` stay read-only; `kom tidy --dry-run` previews.
+- **Tidy on write**: `kom log` / `kom focus` run all mechanical tidy axes right after the write (move only, one-line echo); `recall/boot` stay read-only; `kom tidy --dry-run` previews; see command-reference "收尾与瘦身：何时触发" (Wrap-up & tidy triggers) for all four trigger paths.
 
 ### 2. Capture (CAPTURE)
 

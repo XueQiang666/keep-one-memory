@@ -114,7 +114,7 @@ export function loadEditorEntries() {
 // 本身死链而全灭）。选条顺序：任意节带 [必达] 的条目优先，再补「沟通与协作」节条目；
 // 去重后总量受 INLINE_TOTAL_MAX 限制（内联是每会话固定注入成本，保持既有 5 条契约）。
 // 剥反引号与换行：指针块体检把反引号 span 当路径验存活，内联文本不得携带。
-export const INLINE_TOTAL_MAX = 5;
+const INLINE_TOTAL_MAX = 5;
 
 export function profileInlinePrefs() {
   const md = readText(path.join(GLOBAL_HOME, 'profile.md'));
@@ -150,7 +150,7 @@ export function profileInlinePrefs() {
 
 // 内联偏好派生版本：wire 写入块内 `kom-inline-ver`，doctor/recall 用它比对
 // 「块内复制品」与「当前 profile 派生值」。复制品不比对就一定会漂移（铁律 8 的唯一例外，必须有闸）。
-export function inlinePrefsVer(prefs) {
+function inlinePrefsVer(prefs) {
   return createHash('md5').update(prefs.join('\n'), 'utf8').digest('hex').slice(0, 10);
 }
 
@@ -192,7 +192,7 @@ function pointerHookStartInstalled(entry) {
   catch { return false; }
 }
 
-export function pointerBlockLines(entry, cliDir = SKILL_DIR) {
+function pointerBlockLines(entry, cliDir = SKILL_DIR) {
   const home = GLOBAL_HOME.split(path.sep).join('/');
   const komCli = path.join(cliDir, 'scripts', 'kom.mjs').split(path.sep).join('/');
   // 单引号避免 PowerShell/POSIX 对路径中的 $ 等字符求值；按本机 shell 转义单引号。
@@ -230,7 +230,7 @@ export function pointerWritePlan(entry, cliDir = SKILL_DIR) {
 
 // 指针块里记的脚本路径（`node <path> recall`）：doctor / wire 自检共用一份解析。
 // 指针块没有 recall 行或格式不可识别时返回 null——那属于「块不存在/旧版」，由正常写入路径处理。
-export function pointerScriptPath(content) {
+function pointerScriptPath(content) {
   const m = (content || '').match(new RegExp(`${escapeRe(KOM_START)}([\\s\\S]*?)${escapeRe(KOM_END)}`));
   const block = m ? m[1] : '';
   const pm = block.match(/`node (.+?) recall`/);
@@ -247,7 +247,7 @@ export function pointerScriptPath(content) {
 // 指针块脚本路径与「当前运行入口」不一致的入口清单。
 // 静默改写会让「指针指向哪份代码」不可审计——所以 wire 默认只报不改，要改必须显式 --rewrite。
 // 路径已失效（悬空/不存在）不算「指向别处」：那是死指针，由正常写入路径修。
-export function pointerScriptMismatches(cliDir = SKILL_DIR) {
+function pointerScriptMismatches(cliDir = SKILL_DIR) {
   const cliReal = realOrResolve(path.join(cliDir, 'scripts', 'kom.mjs'));
   const out = [];
   for (const e of loadEditorEntries()) {
@@ -541,7 +541,7 @@ export function ensureMemoryGitAttributes(root, memDir) {
 
 // 从 markdown 文件移除 kom 标记块（unwire 的核心）。若移除后只剩标题行/空白
 // （说明整个文件是 wire 自动创建的），直接删文件，恢复 wire 前状态
-export function removeBlockText(file, content) {
+function removeBlockText(file, content) {
   if (content == null) return { state: 'absent', text: null };
   if (blockState(content) === 'none') return { state: 'none', text: content };
   if (blockState(content) === 'broken') return { state: 'broken', text: content };

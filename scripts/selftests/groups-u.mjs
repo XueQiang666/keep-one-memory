@@ -24,7 +24,7 @@ function G117() {
 
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
-    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'decisions-read', 'drift', 'git', 'handoff-read', 'hits', 'health', 'injection', 'io', 'learned', 'limits', 'logs',
+    recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'date', 'decisions-read', 'drift', 'git', 'handoff-read', 'hits', 'health', 'injection', 'io', 'learned', 'limits', 'logs',
       'markdown', 'memory', 'memory-stats', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'registry-read', 'scale',
       'report', 'search', 'stale', 'timeliness', 'wire', 'wrapup'],
     injection: ['limits'],

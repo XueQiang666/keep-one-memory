@@ -137,7 +137,7 @@ function RC12ThresholdExplain() {
     assertIncludes('RC-12 已命中时降级不适用', r.out, '降级 不适用（已命中）');
   }
 
-  // ③ 上限省略点名到文件：只说「省略 N 条」等于告诉人有东西没给看、却不说是谁的
+  // ③ 文件配额省略点名到文件：只说「省略 N 条」等于告诉人有东西没给看、却不说是谁的
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
@@ -145,8 +145,9 @@ function RC12ThresholdExplain() {
     write(path.join(MEM(s), 'conventions.md'),
       Array.from({ length: 8 }, (_, i) => `- 配额词 第 ${i} 条`).join('\n') + '\n');
     const r = kom(['search', '配额词'], s);
-    assertIncludes('RC-12 上限省略点名文件', r.out, '上限省略 3 条（每文件上限 5 条）');
-    assertIncludes('RC-12 上限省略带文件名与条数', r.out, 'conventions.md 3 条');
+    assertIncludes('RC-12 汇总行拆分总上限与文件配额省略', r.out, '总上限省略 0 条；文件配额省略 3 条');
+    assertIncludes('RC-12 文件配额省略点名文件', r.out, '文件配额省略 3 条（每文件上限 5 条）');
+    assertIncludes('RC-12 文件配额省略带文件名与条数', r.out, 'conventions.md 3 条');
   }
 }
 

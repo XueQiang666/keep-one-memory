@@ -28,16 +28,16 @@ import { requireProject, scaffold } from './project.mjs';
 import { BM25_MAX_DOCS, DEGRADE_MIN_GROUPS, searchMemory, searchStrict } from './search.mjs';
 import { quantile, sizeText } from './scale.mjs';
 
-export const BLOAT_FILE = 'local/reflect/bloat.jsonl';
-export const BLOAT_KEYWORD = '燃料';
+const BLOAT_FILE = 'local/reflect/bloat.jsonl';
+const BLOAT_KEYWORD = '燃料';
 // 查询组词表是口径的一部分：第 2/3 词按档分布，第 4 词全语料不出现（生僻限定词）
-export const BLOAT_TERMS = ['燃料', '账户', '批次', '谐振腔'];
+const BLOAT_TERMS = ['燃料', '账户', '批次', '谐振腔'];
 const BLOAT_LEDGER_RUNS = 50;
 const MAX_DOCS = 100000;
 const MAX_ROUNDS = 20;
 const BLOAT_USAGE = '用法：kom bench --bloat <docs[,docs…]> [--rounds 1..20] [--json]（例如 --bloat 100,200,500,1000；每文档 1 条含高频词的条目）';
 
-export function bloatPath(proj) {
+function bloatPath(proj) {
   return path.join(proj.memDir, BLOAT_FILE);
 }
 
@@ -64,7 +64,7 @@ export function parseBloatSizes(raw, roundsRaw) {
 // 一日志一文档：N 个文档各 1 条含「燃料」的条目（「一词出现在 N 个文档」的字面形状）。
 // every：所有条目都含「账户」（cov≥2 恒成立）；half：前一半另含「批次」（cov=3 的一半）。
 // 两档合起来覆盖 A 的两种膨胀形态：全量翻倍（every）与部分捞回（half）。
-export function buildBloatFixture(memDir, docs, today = todayStr()) {
+function buildBloatFixture(memDir, docs, today = todayStr()) {
   fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
   const base = Date.parse(`${today}T00:00:00Z`);
   const half = Math.ceil(docs / 2);
@@ -129,7 +129,7 @@ function measureQuery(proj, home, kws, rounds) {
   return { and, a, inflation: and.hits ? Number((a.hits / and.hits).toFixed(2)) : null };
 }
 
-export function measureBloat(docs, rounds = 5) {
+function measureBloat(docs, rounds = 5) {
   return withSandbox(docs, (proj, home) => {
     const queries = [BLOAT_TERMS.slice(0, 3), BLOAT_TERMS.slice(0, 4)];
     return { n: docs, rounds, queries: queries.map(kws => ({ groups: kws.length, ...measureQuery(proj, home, kws, rounds) })) };
@@ -164,7 +164,7 @@ export function judgeBloat(rows) {
 
 // ---------- 账本 ----------
 
-export function appendBloatRecords(proj, run, ts, rows) {
+function appendBloatRecords(proj, run, ts, rows) {
   withBestEffortLock(proj.memDir, 'bloat', () => {
     const p = bloatPath(proj);
     const prev = readJsonlLines(p);

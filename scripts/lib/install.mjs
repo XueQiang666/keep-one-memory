@@ -87,7 +87,7 @@ export function skillCopyPlan(e, args = { flags: {} }) {
   };
 }
 
-export function applySkillLink(e, target = skillTarget(e)) {
+function applySkillLink(e, target = skillTarget(e)) {
   if (!target) throw invariantError('未发现可接入的技能目录');
   if (exists(target)) throw invariantError(`技能路径已存在，拒绝覆盖：${target}`);
   const src = skillSourceInfo();

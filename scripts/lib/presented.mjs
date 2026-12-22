@@ -13,14 +13,14 @@ import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { jsonlByteSize, parseJsonl, readJsonl, readJsonlLines, trimJsonlLinesByBytes, writeJsonlLines } from './jsonl.mjs';
 
-export const PRESENTED_FILE = 'local/reflect/presented.jsonl';
+const PRESENTED_FILE = 'local/reflect/presented.jsonl';
 // 双阈值（budget.presentedKeepDays / budget.presentedKB，项目参数）：
 // 单行 recall ≈300B、search ≤1KB，正常使用远达不到；local/ 没有别的轮转机制，必须自带裁剪。
 // 连续 recall 的落账间隔：开场可能被反复调用（压缩后重读、换焦点重看），
 // 10 分钟内只记一次，避免把会话数灌成调用数。
 export const RECALL_DEDUPE_MS = 10 * 60 * 1000;
 
-export function presentedPath(proj) {
+function presentedPath(proj) {
   return path.join(proj.memDir, PRESENTED_FILE);
 }
 
@@ -93,7 +93,7 @@ export function recordPresented(proj, row) {
 }
 
 // 从展示行里取「检索展示过的文件」：只认 search 行，recall 注入集不参与使用率
-export function searchPresented(rows) {
+function searchPresented(rows) {
   const files = new Set();
   let entries = 0;
   for (const r of rows) {

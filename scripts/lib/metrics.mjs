@@ -10,10 +10,10 @@ import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { readJsonl, readJsonlLines, trimJsonlLinesByCount, writeJsonlLines } from './jsonl.mjs';
 
-export const METRICS_FILE = 'local/reflect/metrics.jsonl';
+const METRICS_FILE = 'local/reflect/metrics.jsonl';
 // 保留行数是项目参数（budget.metricsLines）：每行 ≈120B，默认 5000 行 ≈600KB
 
-export function metricsPath(proj) {
+function metricsPath(proj) {
   return path.join(proj.memDir, METRICS_FILE);
 }
 

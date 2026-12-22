@@ -2,8 +2,8 @@
 // 只认 `### YYYY-MM-DD · 标题` 整节条目；[已废弃] 条目标记 deprecated；别名行 `别名：a、b、c`。
 import { fenceStates } from './markdown.mjs';
 
-export const DECISION_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*(?:[·:：]\s*)?(.*)$/;
-export const DECISION_DEPRECATED_RE = /\[已废弃/;
+const DECISION_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*(?:[·:：]\s*)?(.*)$/;
+const DECISION_DEPRECATED_RE = /\[已废弃/;
 const ALIAS_LINE_RE = /^\s*别名\s*[：:]\s*(.+)$/;
 
 export function parseDecisions(md) {

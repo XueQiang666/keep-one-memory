@@ -22,12 +22,12 @@ import { faultPoint } from './io.mjs';
 // O-01 导入守卫：入口按需加载时，启动路径不应加载本模块（io.faultPoint 双闸，生产环境完全惰性）
 faultPoint('import:config');
 
-export const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
-export const PROJECT_CONFIG_NAME = 'config.json';
-export const TUNING_FILE = 'local/reflect/tuning.jsonl';
-export const CONFIG_TXN_FILE = 'local/reflect/config-txn.json';
+const CONFIG_DEFAULTS_FILE = path.join(SKILL_DIR, 'config.defaults.json');
+const PROJECT_CONFIG_NAME = 'config.json';
+const TUNING_FILE = 'local/reflect/tuning.jsonl';
+const CONFIG_TXN_FILE = 'local/reflect/config-txn.json';
 // 每行 ≈200B；2000 行足够五年日常调参，且不会让账本本身变成需要治理的对象
-export const TUNING_MAX_LINES = 2000;
+const TUNING_MAX_LINES = 2000;
 const TYPES = new Set(['int', 'number', 'bool', 'string', 'string-list']);
 const SCOPES = new Set(['project', 'global']);
 
@@ -92,7 +92,7 @@ export function loadDefaults() {
 
 // ---------- 项目覆盖 ----------
 
-export function projectConfigPath(proj) {
+function projectConfigPath(proj) {
   return path.join(proj.memDir, PROJECT_CONFIG_NAME);
 }
 
@@ -262,7 +262,7 @@ function projectDocBody(doc) {
     : '{}\n';
 }
 
-export function configTxnPath(proj) {
+function configTxnPath(proj) {
   return path.join(proj.memDir, CONFIG_TXN_FILE);
 }
 
@@ -427,7 +427,7 @@ export function unsetParam(proj, key, basis) {
 
 // ---------- 调参账本 ----------
 
-export function tuningPath(proj) {
+function tuningPath(proj) {
   return path.join(proj.memDir, TUNING_FILE);
 }
 

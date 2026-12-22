@@ -5,7 +5,7 @@ import { cfgInt } from './config.mjs';
 import { withBestEffortLock } from './lock.mjs';
 import { readJsonl, readJsonlLines, trimJsonlLinesByBytes, writeJsonlLines } from './jsonl.mjs';
 
-export const HEALTH_FILE = 'local/reflect/health.jsonl';
+const HEALTH_FILE = 'local/reflect/health.jsonl';
 const LEDGER_FILES = {
   metrics: 'local/reflect/metrics.jsonl',
   presented: 'local/reflect/presented.jsonl',
@@ -21,7 +21,7 @@ const VALID = {
   engine: o => o && typeof o === 'object' && typeof o.file === 'string' && !!o.file,
 };
 
-export function healthPath(proj) {
+function healthPath(proj) {
   return path.join(proj.memDir, HEALTH_FILE);
 }
 

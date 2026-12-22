@@ -47,7 +47,7 @@ export function readBootRecords() {
   return rows;
 }
 
-export function pruneBootLog() {
+function pruneBootLog() {
   const file = bootLogPath();
   let st;
   try { st = fs.statSync(file); } catch { return; }

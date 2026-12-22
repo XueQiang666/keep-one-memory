@@ -19,9 +19,9 @@ import { touchActivity } from './registry.mjs';
 
 // ---------- 批次（batch）—— 轻量批量执行：一次一卡、完成推水位、残留记跨源状态 ----------
 
-export function batchesDir(proj) { return path.join(proj.memDir, 'batches'); }
+function batchesDir(proj) { return path.join(proj.memDir, 'batches'); }
 
-export function batchSkeleton(name, doc) {
+function batchSkeleton(name, doc) {
   const title = oneline(name) || 'batch';
   const docLine = oneline(doc || '');
   return `# 批次：${title}
@@ -57,12 +57,12 @@ function requireFocusReady(proj, action) {
   }
 }
 
-export function setCurrentBatch(proj, filename) {
+function setCurrentBatch(proj, filename) {
   assertBatchFilename(filename);
   writeText(path.join(batchesDir(proj), '.current'), `${filename}\n`);
 }
 
-export function batchCreate(proj, name, doc, force = false, writerCmd = 'batch') {
+function batchCreate(proj, name, doc, force = false, writerCmd = 'batch') {
   const safe = oneline(name).trim().replace(/[^\w\u4e00-\u9fa5.-]+/g, '-') || 'batch';
   const filename = `${todayStr()}-${safe}.md`;
   const file = path.join(batchesDir(proj), filename);
@@ -82,7 +82,7 @@ export function batchCreate(proj, name, doc, force = false, writerCmd = 'batch')
 // 跨机器接力：.current 是机械状态不入 git，clone/换机后缺失而批次文件随 git 还在。
 // 唯一自称在途的批次自动认领（幂等）；多个都自称在途 = 状态可疑，要求人工 adopt——
 // 不猜，认领错了批次会把两份在途状态搅在一起。
-export function adoptInFlightBatch(proj) {
+function adoptInFlightBatch(proj) {
   const dir = batchesDir(proj);
   let files = [];
   try { files = fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort(); } catch { return null; }
@@ -164,14 +164,14 @@ export function saveBatch(b) {
   writeText(b.file, out.endsWith('\n') ? out : `${out}${eol}`);
 }
 
-export function cardLineIndex(b, id) {
+function cardLineIndex(b, id) {
   return b.lines.findIndex(l => {
     const m = l.match(/^- \[( |x|~)\] (\S+)/);
     return m && m[2] === id;
   });
 }
 
-export function setCardMark(b, id, mark) {
+function setCardMark(b, id, mark) {
   const i = cardLineIndex(b, id);
   b.lines[i] = b.lines[i].replace(/^- \[( |x|~)\]/, `- [${mark}]`);
 }
@@ -185,13 +185,13 @@ export function residueSection(b) {
 }
 
 // 「闭环残留」分区内的条目行
-export function residueLines(b) {
+function residueLines(b) {
   const sec = residueSection(b);
   if (!sec) return [];
   return b.lines.slice(sec.start, sec.end).filter(l => l.trim().startsWith('- '));
 }
 
-export function addResidueLine(b, id, text) {
+function addResidueLine(b, id, text) {
   const sec = residueSection(b);
   if (!sec) {
     // 分区被手工删除时自愈重建（与 appendLog 缺分区补回同一哲学）：退化成插在第一个分区标题
@@ -466,34 +466,39 @@ export function cmdBatch(args) {
     const got = tryAcquireLock(proj.memDir, 'batch list');
     if (got.ok) listLock = got.handle;
   }
-  // 写前 CAS：缺省用 last-read 指纹（非本机落盘的 lastver 先过 host 闸），显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
-  if (sub !== 'list' && sub !== 'adopt') assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
+  // 显式释放 list 锁：所有早返回与 loadBatch 抛错路径都走 finally，不再只依赖 process.on('exit') 兜底
+  try {
+    // 写前 CAS：缺省用 last-read 指纹（非本机落盘的 lastver 先过 host 闸），显式 --if-ver 优先；list 只读不校验，adopt 只动点文件不校验
+    if (sub !== 'list' && sub !== 'adopt') assertVersionForWrite(proj, args.options['if-ver'], { canForce: args.canForce });
 
-  if (sub === 'new') return batchSubNew(proj, args);
-  if (sub === 'adopt') return batchSubAdopt(proj, args);
+    if (sub === 'new') return batchSubNew(proj, args);
+    if (sub === 'adopt') return batchSubAdopt(proj, args);
 
-  if (['add', 'start', 'done', 'residue'].includes(sub)) assertCardId(args.positional[0]);
+    if (['add', 'start', 'done', 'residue'].includes(sub)) assertCardId(args.positional[0]);
 
-  // list 抢到锁时保持既有自愈（含自动认领）；抢不到锁只读，不无锁写 .current
-  const b = loadBatch(proj, { readOnly: sub === 'list' && (readOnlyMode() || !listLock) });
-  if (!b) {
-    if (sub === 'list' && readOnlyMode()) {
-      info('只读模式：没有可列的当前批次（不自动认领 .current）');
-      return;
+    // list 抢到锁时保持既有自愈（含自动认领）；抢不到锁只读，不无锁写 .current
+    const b = loadBatch(proj, { readOnly: sub === 'list' && (readOnlyMode() || !listLock) });
+    if (!b) {
+      if (sub === 'list' && readOnlyMode()) {
+        info('只读模式：没有可列的当前批次（不自动认领 .current）');
+        return;
+      }
+      throw userError(sub === 'list'
+        ? '没有可列的当前批次（.current 缺失，或指向已关闭批次）：kom batch adopt <文件名> 认领在途批次'
+        : '没有进行中的批次，先 kom batch new <名称>');
     }
-    throw userError(sub === 'list'
-      ? '没有可列的当前批次（.current 缺失，或指向已关闭批次）：kom batch adopt <文件名> 认领在途批次'
-      : '没有进行中的批次，先 kom batch new <名称>');
+
+    if (sub === 'add') return batchSubAdd(proj, b, args);
+    if (sub === 'start') return batchSubStart(proj, b, args);
+    if (sub === 'done') return batchSubDone(proj, b, args);
+    if (sub === 'residue') return batchSubResidue(proj, b, args);
+    if (sub === 'list') return batchSubList(b);
+    if (sub === 'close') return batchSubClose(proj, b, args);
+
+    throw userError(`未知子命令：batch ${sub}`);
+  } finally {
+    if (listLock) { try { listLock.release(); } catch { /* 退出钩子兜底 */ } }
   }
-
-  if (sub === 'add') return batchSubAdd(proj, b, args);
-  if (sub === 'start') return batchSubStart(proj, b, args);
-  if (sub === 'done') return batchSubDone(proj, b, args);
-  if (sub === 'residue') return batchSubResidue(proj, b, args);
-  if (sub === 'list') return batchSubList(b);
-  if (sub === 'close') return batchSubClose(proj, b, args);
-
-  throw userError(`未知子命令：batch ${sub}`);
 }
 
 // ---------- 发布（release）—— 发布就是一个标准批次的实例 ----------
@@ -534,7 +539,7 @@ export function cmdRelease(args) {
 // 为什么不用全局下界（最后一次勾选态变化）：那会把「代码早于那次变化落地」的卡整片漏掉，
 // 落地越早的卡越先被漏，而它们恰恰是最该回写的长期欠账——漏检方向与工具目的相反。
 // 只认「- [ ] <卡号>」形态的引入行（未勾选的卡才需要下界）；已勾选的卡不参与 drift 对账。
-export function driftCardBaselines(root, docRel) {
+function driftCardBaselines(root, docRel) {
   const map = new Map();
   const out = gitRun(root, ['log', '--reverse', '--format=%x00%cs', '-p', '--', docRel]);
   if (!out) return map;

@@ -12,7 +12,7 @@ function iso(value) {
   return value ? new Date(value).toISOString() : '—';
 }
 
-export function collectRuntimeReceipts(proj) {
+function collectRuntimeReceipts(proj) {
   const sessions = new Map();
   if (!proj) return new Map();
   const sessionFor = (entry, session) => {

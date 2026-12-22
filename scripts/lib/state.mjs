@@ -3,7 +3,7 @@
 // 需要读改写的状态用 readJsonStrict——I/O 失败抛出，不把不可读文件当空表覆盖。
 import { readForRewrite, readText, writeText } from './io.mjs';
 
-export function parseJsonOr(raw, fallback = null) {
+function parseJsonOr(raw, fallback = null) {
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
   try { return JSON.parse(raw); } catch { return fallback; }
 }

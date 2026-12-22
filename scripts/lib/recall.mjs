@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, DAY_MS, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn } from './base.mjs';
+import { CWD, GLOBAL_FILES, GLOBAL_HOME, PROJECT_FILES, SKILL_DIR, captureStdout, daysBetween, exists, info, isPlaceholderLine, ok, readText, stripComments, todayStr, warn } from './base.mjs';
+import { daysAgoLocal } from './date.mjs';
 import { readOnlyMode, safeCommandToken } from './args.mjs';
 import { batchFileInFlight, parseBatchState, parseCards, watermarkGap } from './batch-state.mjs';
 import { gitScene, gitWorktrees, hasLinkedWorktrees } from './git.mjs';
@@ -52,15 +53,15 @@ export function siblingDigests(proj) {
   if (!hasLinkedWorktrees(proj.root)) return out;
   for (const w of (gitWorktrees(proj.root) || [])) {
     if (samePath(w.dir, proj.root)) continue;
-    const info = { dir: w.dir, branch: w.branch || '未知', text: '' };
+    const digest = { dir: w.dir, branch: w.branch || '未知', text: '' };
     let memDir = null;
     for (const rel of MEM_DIR_RELS) {
       const cand = path.join(w.dir, rel);
       if (exists(path.join(cand, 'INDEX.md'))) { memDir = cand; break; }
     }
     if (!memDir) {
-      info.text = '记忆层未初始化（那边还没跑 kom init）';
-      out.push(info);
+      digest.text = '记忆层未初始化（那边还没跑 kom init）';
+      out.push(digest);
       continue;
     }
     const mv = memVersion({ memDir });
@@ -69,8 +70,8 @@ export function siblingDigests(proj) {
     if (focus.length > 60) focus = `${focus.slice(0, 60)}…`;
     const parts = [`焦点 ${focus || '（空）'}`, `MEMVER ${mv.ver}`];
     if (mv.ver !== '-') parts.push(`最后修改 ${mv.latest}`);
-    info.text = parts.join(' · ');
-    out.push(info);
+    digest.text = parts.join(' · ');
+    out.push(digest);
   }
   return out;
 }
@@ -79,10 +80,10 @@ export function siblingDigests(proj) {
 // 现场干净 ≠ 没有在途工作：声明（未提交改动已推远程 / 仅在另一台机器）优先于本机 SCENE 的「干净」。
 // 触发词契约：只保证识别 capture-rules 两条黄金格式 + 否定形态（未推/没推）；
 // 偏离格式的兜底是 agent 通读接力棒（recall 协议），不是正则——不做自然语言打地鼠
-export const DECL_REMOTE_RE = /已推|已推送/;
-export const DECL_MACHINE_RE = /仅在|另一台|别的机器|勿动|未推|没推/;
+const DECL_REMOTE_RE = /已推|已推送/;
+const DECL_MACHINE_RE = /仅在|另一台|别的机器|勿动|未推|没推/;
 
-export function sceneDeclaration(proj) {
+function sceneDeclaration(proj) {
   if (!proj) return null;
   const md = readText(path.join(proj.memDir, 'open-loops.md'));
   if (!md) return null;
@@ -104,7 +105,7 @@ export function sceneDeclaration(proj) {
 // 全量注入的固定成本，不是把信息藏起来（路径与「全文按需」提示都在）。小棒保持原样：读全量更简单也更完整。
 // 阈值与条数单点：config.defaults.json · budget.batonDigestKB / budget.nextInjectItems
 // （条数曾硬编码与 config 双源，调参不生效——F-14 接回参数单点）
-export const BATON_DIGEST_CLIP = 120;
+const BATON_DIGEST_CLIP = 120;
 
 // 摘要截断（RC-03 C）：切在语义边界，并标注丢掉多少字。
 // 原实现直接 slice(n)+'…'，实测把「下一步」第 1 条切在 `…；前…`，丢掉尾部
@@ -126,7 +127,7 @@ export function clipLine(s, n) {
 
 // 大棒摘要：只给开场恢复必需的三样——焦点、下一步前 budget.nextInjectItems 条、现场；其余计数与路径提示。
 // 返回 null = 棒不存在/未超阈值（调用方沿用原 PROJECT 路径行）。
-export function batonDigest(proj) {
+function batonDigest(proj) {
   const file = path.join(proj.memDir, 'open-loops.md');
   const md = readText(file);
   if (!md) return null;
@@ -266,8 +267,8 @@ function logsBudgetOver(proj) {
     if (planDailyTrim(md, dailyCap)) return true;
   }
   const totalCap = cfgInt(proj, 'budget.logTotalKB') * 1024;
-  const cutoff = todayStr(new Date(Date.now() - cfgInt(proj, 'budget.logMergeDays') * DAY_MS));
-  const minAge = todayStr(new Date(Date.now() - cfgInt(proj, 'budget.logMergeMinAgeDays') * DAY_MS));
+  const cutoff = daysAgoLocal(cfgInt(proj, 'budget.logMergeDays'));
+  const minAge = daysAgoLocal(cfgInt(proj, 'budget.logMergeMinAgeDays'));
   const selected = new Set(dailies.filter(f => f.slice(0, 10) < cutoff));
   const sizeOf = (f) => { try { return fs.statSync(path.join(dir, f)).size; } catch { return 0; } };
   let total = dailies.reduce((n, f) => n + (selected.has(f) ? 0 : sizeOf(f)), 0);
@@ -323,7 +324,7 @@ export function cmdRecall(opts = {}) {
   return fitted.report;
 }
 
-export function recallInjectionSnapshot(proj) {
+function recallInjectionSnapshot(proj) {
   return captureStdout(() => cmdRecall({ cwd: proj.root, renderOnly: true })).value;
 }
 
@@ -698,14 +699,14 @@ function renderRecall(opts) {
 
 // 日志文件名的「最近一天」：日报原样；月度合并文件（YYYY-MM）取月末（超过今天则按今天）。
 // 月度解析收敛在 logs.mjs（logMonthEnd），避免排序与算龄各写一套月份算术。
-export function logEndDate(name, today) {
+function logEndDate(name, today) {
   const end = logMonthEnd(name);
   if (!end) return name;
   return end > today ? today : end;
 }
 
 // 并行提示里焦点文案截短
-export function susShort(text) {
+function susShort(text) {
   const t = text.replace(/^执行\s*/, '执行 ');
   return t.length > 30 ? `${t.slice(0, 30)}…` : t;
 }
@@ -715,7 +716,7 @@ export function susShort(text) {
 // 表格分隔行（`|---|:--:|`）：countTableRows 与别名覆盖共用一份，避免同一条口径两处各写正则
 const TABLE_SEPARATOR_RE = /^\s*\|[\s:|-]+\|\s*$/;
 
-export function countTableRows(md) {
+function countTableRows(md) {
   let n = 0;
   for (const line of stripComments(md).split(/\r?\n/)) {
     if (!/^\s*\|/.test(line)) continue;

@@ -4,7 +4,8 @@
 
 import path from 'node:path';
 
-import { DAY_MS, eolOf, faultPoint, nowTime, readText, todayStr, writeText } from './base.mjs';
+import { eolOf, faultPoint, nowTime, readText, todayStr, writeText } from './base.mjs';
+import { addLocalDays, daysAgoLocal } from './date.mjs';
 import { DONE_CHECKBOX_RE, SUBSECTION_LINE_RE, blockMovesWhole, fenceStates, isSnapshot, sectionTitle, snapshotDate, stripSnapshotPrefix } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { ARCHIVE_FILE } from './paths.mjs';
@@ -32,7 +33,7 @@ export function intentDueOf(line, days) {
   if (explicit) return explicit[1];
   const d = snapshotDate(t);
   if (!d) return null;
-  return todayStr(new Date(Date.parse(`${d}T00:00:00`) + days * DAY_MS));
+  return addLocalDays(d, days);
 }
 // 活环关键词：命中即留桩。收窄到停等节奏的固定词汇，宁可漏（INDEX/焦点该兜住活环）不误桩
 export const TIDY_PENDING_RE = /待(用户|真机)?验收|待拍板|待用户令|待令|待放行|待过目|待复验|等[^。；]{0,8}(放行|拍板|令)/;
@@ -80,8 +81,8 @@ export function planLoopsRotation(proj, lines, fenced, opts = {}) {
   const writeTime = !!opts.writeTime;
   const protect = Array.isArray(opts.protect) && opts.protect.length ? new Set(opts.protect) : null;
   const days = opts.days ?? tidyDays(proj);
-  const cutoff = todayStr(new Date(Date.now() - days * DAY_MS)); // ISO 日期可直接字典序比较
-  const stubCutoff = todayStr(new Date(Date.now() - tidyStubDays(proj) * DAY_MS));
+  const cutoff = daysAgoLocal(days); // ISO 日期可直接字典序比较
+  const stubCutoff = daysAgoLocal(tidyStubDays(proj));
   const today = todayStr();
   const dueDays = intentDueDays(proj);
   const out = [];

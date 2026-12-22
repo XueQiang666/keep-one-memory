@@ -163,9 +163,9 @@ export function freshVerNote(proj) {
 // 边界（如实声明）：同机双会话双活时后写者仍会被先写者的「自续」喂饱（同 host）——
 // 缺省对账主拦「读取与写入之间被人工直改 / 编辑器直接编辑 / 另一台机器同步落地插入改动」；
 // 同机并行在场另靠并行提示 + 显式 --if-ver。
-export const LASTVER_FILE = '.kom-lastver.json';
+const LASTVER_FILE = '.kom-lastver.json';
 
-export function readLastVer(proj) {
+function readLastVer(proj) {
   const raw = readText(path.join(proj.memDir, LASTVER_FILE));
   if (!raw) return null;
   try {
@@ -235,7 +235,7 @@ export const CHANNEL_READ_CMDS = ['recall', 'boot'];
 // 落指纹（读侧记录 / 写侧自续共用）。尽力而为：记不上就退化为「无缺省校验」，不阻塞主流程。
 // 带上当时分支：指纹变了先问「是不是切过分支」——检出导致的记忆层变化不该按并行写入排障。
 // 带上主机名：云盘回灌后，非本机落盘的 lastver 在缺省对账里直接拒写（F-03）
-export const BOOTS_CAP = 8;
+const BOOTS_CAP = 8;
 // lastver 落盘的改写范围分片：接力棒（focus / log --focus）与当日日志（不带 --focus 的 log 只追加它）。
 // 当日日志按「今天」取：跨午夜后读侧记录里没有新一天的分片，那一条写入自动回退整层对账。
 export const LOOPS_SLICE = 'open-loops.md';
@@ -319,14 +319,14 @@ export function noteVer(proj, kind, cmd, extra = {}) {
 // 并行会话疑似在跑：① 另一个 kom 进程 PARALLEL_WINDOW_MIN 分钟内写过焦点且仍存活（同机最强信号，
 // 比锁文件安全：会话猝死进程即死，不留死锁）；② 跨机器/写者不可判时，退回启发式——
 // 接力棒刚刷新 + 焦点是「执行 …」在途形态（batch start 的产物）。
-export const PARALLEL_WINDOW_MIN = 10;
+const PARALLEL_WINDOW_MIN = 10;
 export const WRITER_FILE = '.kom-writer.json';
 
 // ---------- 跨工作区在场（git worktree）----------
 // 每个 worktree 的 .kom-writer.json 是工作区局部的：B 刚在写焦点时 A 的 recall 探不到。
 // 仓库身份用 git common dir（同一仓库的所有 worktree 共享）的哈希，登记中心放全局层
 // run/<repoId>.json；只认同主机——全局层可能随云盘同步，别的机器上的 PID 判断在本机无意义。
-export const RUN_TTL_MIN = 24 * 60;
+const RUN_TTL_MIN = 24 * 60;
 
 // 常见仓库形态直接读文件系统得 common dir，省一个 git 子进程；非常见形态（环境变量改写、
 // submodule、无 .git 的父仓库等）返回 null 交回 git rev-parse，保证等价。
@@ -446,7 +446,7 @@ const WRITER_TOLERANCE_MS = 2000;
 // 刚跑的 batch 流转）写的，不是外部并发写者，既不必告警也不必阻断。
 // 判据：登记时刻不早于接力棒写入时刻（markWriter 在写盘之后跑），且在窗口内。
 // 跨机器同步落地时本地登记不会更新（写者登记是工作区局部、不随 git 走）→ 解释不了 → 照常告警。
-export function batonWriteExplainedLocally(proj, batonMtimeMs) {
+function batonWriteExplainedLocally(proj, batonMtimeMs) {
   const wf = readText(path.join(proj.memDir, WRITER_FILE));
   if (!wf) return false;
   try {

@@ -363,7 +363,7 @@ function publicPlan(plan) {
   };
 }
 
-export function collectConsoleUiState() {
+function collectConsoleUiState() {
   const proj = findProject(CWD);
   if (!proj) throw userError('当前位置向上未找到项目记忆 → 在项目根执行 kom init');
   return collectUiData(proj);
@@ -405,7 +405,7 @@ function allPlans() {
   ];
 }
 
-export function getConsolePlan(planId) {
+function getConsolePlan(planId) {
   const plan = allPlans().find(p => p.id === planId);
   if (!plan) throw userError(`未知或已失效的变更计划：${planId}`);
   return publicPlan(plan);

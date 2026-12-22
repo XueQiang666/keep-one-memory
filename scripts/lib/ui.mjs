@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { CWD, PROJECT_FILES, envError, exists, nowStamp, oneline, readText, todayStr, userError, writeText } from './base.mjs';
+import { daysAgoLocal } from './date.mjs';
 import { readOnlyMode } from './args.mjs';
 import { findProject } from './project.mjs';
 import { memVersion } from './memory.mjs';
@@ -121,7 +122,7 @@ function fileHealth(proj) {
 function activeSeries(proj) {
   const rows = readMetrics(proj, ACTIVE_DAYS);
   const days = [];
-  for (let i = ACTIVE_DAYS - 1; i >= 0; i--) days.push(todayStr(new Date(Date.now() - i * 86400000)));
+  for (let i = ACTIVE_DAYS - 1; i >= 0; i--) days.push(daysAgoLocal(i));
   const map = new Map(days.map(d => [d, { day: d, total: 0, search: 0 }]));
   for (const r of rows) {
     const d = String(r.ts || '').slice(0, 10);
@@ -225,7 +226,7 @@ function table(rows, cols) {
   return `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${cols.length}" class="muted">无记录</td></tr>`}</tbody></table>`;
 }
 
-export function renderHtml(d) {
+function renderHtml(d) {
   const m = d.meta;
   const h = d.health;
   const coldPct = d.life.entries ? Math.round((d.life.cold / d.life.entries) * 100) : 0;

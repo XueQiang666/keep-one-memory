@@ -18,20 +18,20 @@ import { tryAcquireLock } from './lock.mjs';
 import { lowerPath } from './platform.mjs';
 import { plainObject, readJsonSafe, writeJsonPretty } from './state.mjs';
 
-export const DISMISS_EXPORT_REL = 'local/reflect/dismiss-export.json';
-export const LEARNED_REL = 'local/reflect/learned-stopwords.json';
-export const LEARNED_SCHEMA = 1;
+const DISMISS_EXPORT_REL = 'local/reflect/dismiss-export.json';
+const LEARNED_REL = 'local/reflect/learned-stopwords.json';
+const LEARNED_SCHEMA = 1;
 // 进候选的门槛：1 个项目判噪只是「这个项目不要」，2 个项目才说明是跨项目噪声。
 // 单点在 config.defaults.json 的 learned.minProjects（scope=global，项目不可覆盖）。
 export function learnedMinProjects() {
   return cfgInt(null, 'learned.minProjects');
 }
 
-export function dismissExportPath() {
+function dismissExportPath() {
   return path.join(GLOBAL_HOME, DISMISS_EXPORT_REL);
 }
 
-export function learnedPath() {
+function learnedPath() {
   return path.join(GLOBAL_HOME, LEARNED_REL);
 }
 
@@ -58,7 +58,7 @@ function readObj(p) {
 
 // ---------- ① 项目侧导出 ----------
 
-export function readDismissExport() {
+function readDismissExport() {
   const o = readObj(dismissExportPath());
   return { schema: o.schema || LEARNED_SCHEMA, updated: o.updated || '', projects: plainObject(o.projects) };
 }

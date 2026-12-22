@@ -33,7 +33,7 @@ import { createReport, runSections } from './report.mjs';
 
 // 读侧断电阈值：超过这么多天没有 recall/boot 记账，就点名「hook 可能没装」。
 // 7 天不是拍脑袋：偏好层停滞提醒也是这个量级，且覆盖一个完整工作周。
-export const HOOK_STALE_DAYS = 7;
+const HOOK_STALE_DAYS = 7;
 
 // 「真在用」的最小证据：log/ 或 batches/ 里有日志/批次，或接力棒有真焦点、决策有真条目。
 // 刚 init 的项目只有模板（全是 <占位> 行），拿它报「hook 未装」只是噪音——

@@ -835,7 +835,11 @@ function G49() {
     const limited = kom(['search', 'BUDGETKEY'], s);
     const blocks = resultBlocks(limited.out);
     assert('全局最多20条且统计全部30处命中', blocks.length === 20 && limited.out.includes('共 30 处命中') && limited.out.includes('实际展示 20 条'), limited.out);
-    assertIncludes('上限省略数准确', limited.out, '上限省略 10 条；预算省略 0 条');
+    const om = limited.out.match(/总上限省略 (\d+) 条；文件配额省略 (\d+) 条；预算省略 0 条/);
+    assert('上限省略拆分为总上限与文件配额（合计 10 条，双条件不重复计数）',
+      !!om && Number(om[1]) + Number(om[2]) === 10 && Number(om[1]) > 0 && Number(om[2]) > 0, limited.out);
+    assertIncludes('双条件同时命中两段明细都点名', limited.out, '! 文件配额省略');
+    assertIncludes('双条件同时命中总上限段点名', limited.out, '! 总上限省略');
     const counts = new Map();
     for (const b of blocks) {
       const label = b.split(' · 行')[0].replace(/^\d+\. /, '');

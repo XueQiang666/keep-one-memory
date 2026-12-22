@@ -11,7 +11,7 @@ import { ITEM_LINE_RE, fenceStates, sectionTitle } from './markdown.mjs';
 import { WRITER_FILE } from './memory.mjs';
 import { readDismissTimestamp, writeDismissTimestamp } from './state.mjs';
 
-export const WRAPUP_DISMISS_FILE = 'local/reflect/wrapup-dismiss.json';
+const WRAPUP_DISMISS_FILE = 'local/reflect/wrapup-dismiss.json';
 export const WRAPUP_DISMISS_DAYS = 3;
 // 旧版登记（无 kind 字段）的兜底：按命令名前缀猜。
 // 新版登记一律带 kind，判据以 kind 为准（`recall-tidy` 因此不会再被误认成 tidy）。

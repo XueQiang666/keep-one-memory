@@ -152,7 +152,7 @@ export function firstOpenItem(lines, sectionRe) {
 // 围栏状态推进（search 与 tidy 共用同一套规则，避免两份解析器各认一种边界）：
 // ≤3 空格缩进、```/~~~ 至少 3 个；反引号围栏的 info 串不能再含反引号；
 // 关闭必须是同字符、长度不短于开启、行尾无其他内容（CommonMark 口径）。
-export function fenceStep(fence, text, indent = 0) {
+function fenceStep(fence, text, indent = 0) {
   const mark = String(text).match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
   if (fence) {
     if (mark && mark[1][0] === fence.char && mark[1].length >= fence.length && !mark[2].trim()) return null;
@@ -166,7 +166,7 @@ export function fenceStep(fence, text, indent = 0) {
 
 // HTML 注释剥离（逐行推进，comment 供下一行续用）：围栏内不调用——
 // 围栏里的注释是代码原文，不是 Markdown 注释。
-export function stripHtmlComments(raw, comment) {
+function stripHtmlComments(raw, comment) {
   let text = '';
   let pos = 0;
   while (pos < raw.length) {
@@ -249,7 +249,14 @@ export function conflictRanges(markdown) {
 //   而 AND 命中判定不跨 unit 累计——「导出目录」在适用段、「rmSync」在做法段，两词永远
 //   凑不到同一个 hay 里。四段式的意义就是四个面互相约束，拆开就只剩碎片。
 //   只在**分区标题**匹配时生效（判定复用既有的 `经验` 标题识别，不新造分区枚举）。
-export const EXP_SECTION_RE = /^经验(?:\s*\/|$)/;
+const EXP_SECTION_RE = /^经验(?:\s*\/|$)/;
+
+// 废弃标记 [已废弃 …] 单点定义：判定用非全局常量；剥离用 stripDeprecatedTags（逐行全剥）。
+export const DEPRECATED_TAG_RE = /\[已废弃[^\]\r\n]*\]/;
+const DEPRECATED_TAG_STRIP_RE = new RegExp(DEPRECATED_TAG_RE.source, 'g');
+export function stripDeprecatedTags(text) {
+  return String(text).split(/\r?\n/).map(l => l.replace(DEPRECATED_TAG_STRIP_RE, '').trim()).join('\n');
+}
 
 export function searchUnits(markdown, { adr = false, exp = false } = {}) {
   let comment = false, fence = null;
@@ -297,7 +304,7 @@ export function searchUnits(markdown, { adr = false, exp = false } = {}) {
       end: content.at(-1).no, lines: content.map(r => ({ no: r.no, text: r.text, code: r.code })),
       text: content.map(r => r.text).join('\n'),
       conflict: content.some(r => inConflict(r.no)),
-      deprecated: content.some(r => !r.code && /\[已废弃[^\]\r\n]*\]/.test(r.text)) });
+      deprecated: content.some(r => !r.code && DEPRECATED_TAG_RE.test(r.text)) });
   };
   for (let i = 0; i < rows.length;) {
     const row = rows[i];
@@ -357,7 +364,7 @@ export function unitFingerprint(unit) {
 // 语法只有一种：`@YYYY-MM-DD..YYYY-MM-DD`，任一端可省略（`@起..` / `@..止`），闭区间。
 // `@` 必须紧邻日期或 `..`，所以 `@someone`、单个 `@..` 不算——宁漏不误报。
 // 只认条目内第一处合法区间；代码围栏内不算（围栏里的示例不是记忆本身）。
-export const VALIDITY_RE = /@(?:(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})?|\.\.(\d{4}-\d{2}-\d{2}))/;
+const VALIDITY_RE = /@(?:(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})?|\.\.(\d{4}-\d{2}-\d{2}))/;
 
 // 真实日历校验：`2026-02-30` 形状合法但不存在，静默当成日期会让 as-of 说谎
 export function validDay(s) {
@@ -389,7 +396,7 @@ export function unitValidity(unit) {
 // ---------- supersedes 声明（P1-1 单点）----------
 // 条目内独立一行 `supersedes: <id> [<id>…]`；id = 文件名:指纹 或裸指纹。
 // 只认 10 位小写 hex（与 unitFingerprint 同长）：写错长度不算声明——宁漏不误报。
-export const SUPERSEDES_RE = /^ {0,3}(?:(?:[-+*]|\d+[.)])\s+)?supersedes\s*:\s*(.+)$/i;
+const SUPERSEDES_RE = /^ {0,3}(?:(?:[-+*]|\d+[.)])\s+)?supersedes\s*:\s*(.+)$/i;
 const SUPERSEDE_ID_RE = /^(?:([^\s:,]+\.md):)?([0-9a-f]{10})$/;
 
 export function supersedesTargets(unit) {

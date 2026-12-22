@@ -146,7 +146,7 @@ export function manifestsEqual(a, b) {
 }
 
 // 清单差异（来源 a 对目标 b）：新增 / 改动 / 多余三类相对路径，顺序稳定。
-export function manifestDiff(a, b) {
+function manifestDiff(a, b) {
   const changed = [], added = [], removed = [];
   for (const [rel, h] of a.man) {
     if (!b.man.has(rel)) added.push(rel);
@@ -192,7 +192,7 @@ export function listDeliverables(root) {
 }
 
 // 直接安装与控制台共用的目标保护：普通文件、用户目录和外站链接都不可覆盖。
-export function assertSkillCopyTarget(source, target, expectedIdentity = null, { allowIncomplete = false } = {}) {
+function assertSkillCopyTarget(source, target, expectedIdentity = null, { allowIncomplete = false } = {}) {
   let lst = null;
   try { lst = fs.lstatSync(target); }
   catch (err) { if (err.code !== 'ENOENT') throw err; }
@@ -268,7 +268,7 @@ export function copyDeliverablesAtomically(source, target, opts = {}) {
 
 // 只把交付物铺到目标目录：宿主技能目录里多出来的仓库文件（docs、.git、测试样例）
 // 既没用又会拖慢宿主扫描，148MB 的仓库更不能整目录复制。
-export function copyDeliverables(src, dest) {
+function copyDeliverables(src, dest) {
   const files = listDeliverables(src);
   for (const rel of files) {
     const from = path.join(src, ...rel.split('/'));

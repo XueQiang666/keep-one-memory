@@ -3,6 +3,18 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-22 · 缺陷排期拍板：阶段一二开工，A1 选 tidy 移出 action，A2/A5/O-05 不立项
+
+- 背景：2026-12-22 缺陷与架构审查落 `docs/plan/2026-12-22-defect-remediation-roadmap.md`（B1–B11 / A1–A5 / O-01–O-06），六项拍板项待定：阶段一二是否开工、A1 选「补快照集」还是「tidy 移出 action」、A2 双会话水位是否立项、A5 是否拆热点文件、O-01 收尾机制是否收口、O-05 是否全量迁移 cli-spec。
+- 选项：A1 A 补快照集 / B tidy 移出 action；A2 立项 / 不立项；A5 拆 / 不拆；O-01 只收口文档回显 / 删机制；O-05 全量迁移 / 增量规则。
+- 决定（用户 2026-12-22「按建议来」）：阶段一 B1–B6 与阶段二 B8–B11 批准开工（B7 挂账不动代码）；A1=B「tidy 移出 action」（成功路径先 `tidyOnWrite` 再 `noteVer`）；A2 不立项；A5 本轮不拆；O-01 只收口文档/回显（并入 A4 文档批）；O-05 不全量迁移，定增量规则「新命令/新开关先写 cli-spec，旧表不动」；O-03 不收缩、O-06 不裁测试。
+- 原因：B1–B6 是局部正确性修复、无 API/格式变更；A1 选 B 因与非批次写入「主写入落盘、tidy 失败不回滚」语义一致，快照集要覆盖动态归档文件且随 tidy 加轴易漏；A2 lastver 单槽是跨机 host 闸 + 分片放行设计，改格式与对账语义风险大于收益（同机并发写仍被写锁 + CAS 串行化）；A5 热点是功能聚合，拆文件无行为收益还扩大 import 面与 G117 白名单；O-01 四套触发是产品设计，删任一套改行为与自测；O-05 纯内部重构零收益却要同步五处。
+- 影响：排期文档状态改为「拍板完成（2026-12-22），阶段一、二已批准待实施」；A1 实施要点写进阶段三（`deferTidy` 开关、先 tidy 再 noteVer、退路补快照集）；本轮无代码改动。
+- 复审修订（2026-12-22 同日，两个只读子代理）：**A1 前提不成立、撤销**——四处 action 都经 `focusWatermark` 调 `setFocus({quiet:true})`（`batch.mjs:208`），`setFocus` 只在 `!opts.quiet` 时 `runWriteTidy`（`loops.mjs:269-273`），`appendLog` 不调 tidy；快照集 7 项已够，阶段三改为 A4 → A3（batch 成功路径若也要自动瘦身属新增行为，另立项）。**B2 降为 P2 防御项**并入阶段二（`cmdLog` 已有 `setFocusReady` 预检）。B3 扩为 reflect 互斥矩阵漏收（`--eval` / `--stale-ok` / `--global`）；B4 表达式改 `lg.failed > 0`（数字非数组，且位置在 `cmdTidy`）；A4 废弃正则实为三处、单点改 `markdown.mjs`（`looseFingerprint` 需 `/g` 工厂）；O-05 增量规则细化（`CMD_SWITCHES` 浅覆盖，旧命令加开关须整命令迁入）；其余行号/计数/锚点更正见排期文档「十一、复审补记」。
+- 锚点：docs/plan/2026-12-22-defect-remediation-roadmap.md, scripts/lib/prefs.mjs, scripts/lib/loops.mjs, scripts/lib/batch.mjs, scripts/lib/tidy.mjs
+- 出处：2026-12-22 对话「拍板项 给建议」→「按建议来，写回文档并更新状态，再排子代理复审一遍」。
+  别名：2026-12-22 缺陷排期拍板、A1 tidy 移出 action、A2 不立项、A5 不拆、O-01 收口文档、O-05 增量规则、cli-spec 增量
+
 ### 2026-12-20 · 工具流记忆：拆成 工具链/技能偏好/工具流 三概念，v1 走最小零代码落地
 
 - 背景：用户新需求"如何记忆用户常用的工具流（开发中喜欢的 skill 与常用工具）"。现状全局层已有 `toolchain.md`（工具 / 命令 / 环境），但没有"偏好用哪个 skill"和"任务步骤序列"的位置；现有条目是"一行结论"格式，装不下有序步骤；而 `kom pref --sec` 已能任意落节。
