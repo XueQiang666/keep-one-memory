@@ -108,3 +108,4 @@
 {"version":"0.1.5","date":"2026-12-19","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发版 0.1.5：MiniMax Code 适配器与防迁移加固"}
 {"version":"0.1.6","date":"2026-12-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发版 0.1.6：Codex CLI hook 适配器"}
 {"version":"0.1.7","date":"2026-12-20","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发版 0.1.7：会话交接阶段 1、recall 结论放宽与决策可见性"}
+{"version":"0.1.8","date":"2026-12-22","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"工具流记忆（技能偏好/工作流）最小落地 + 两轴复审修正；文档与参考改动，零新代码"}

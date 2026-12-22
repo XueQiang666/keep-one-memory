@@ -3,6 +3,18 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-20 · 工具流记忆：拆成 工具链/技能偏好/工具流 三概念，v1 走最小零代码落地
+
+- 背景：用户新需求"如何记忆用户常用的工具流（开发中喜欢的 skill 与常用工具）"。现状全局层已有 `toolchain.md`（工具 / 命令 / 环境），但没有"偏好用哪个 skill"和"任务步骤序列"的位置；现有条目是"一行结论"格式，装不下有序步骤；而 `kom pref --sec` 已能任意落节。
+- 选项：Q1 建模 A 三者混一处 / B 拆三概念（工具链留 toolchain、技能偏好与工具流新增）；Q2 交付 A 最小零代码（复用 `kom pref --tool --sec`，只改 capture-rules + recall 提示）/ B 新建 `workflows.md` + `kom workflow` 命令全链路；Q3 采集 A 纯显式 / B 半自动建议 + 确认才写 / C 全自动；Q4 条目 A 一行式 `→` 串 + `触发：` 标签 / B 结构化块；Q5 召回 / 作用域 / 阈值 A 任务关键词命中 + 全局 / 项目分层 + ≥3 次 + 一句话提示 / B 写指令通道每场注入 / C 仅 search 命中。
+- 决定（用户 2026-12-20 两轮均"按推荐"）：Q1=B 拆三概念，本次核心是"技能偏好 + 工具流"，工具 / 命令仍归 toolchain；Q2=A 最小零代码；Q3=B 半自动建议、确认才写；Q4=A 紧凑一行式；Q5=A 关键词匹配 + 全局 / 项目分层 + ≥3 次阈值 + 一句话提示。
+- 原因：三者"形状"不同（工具=用什么、技能偏好=选哪个、工具流=按什么顺序），混一张表会破坏现有"一行结论"的解析与查重；`--sec` 已能落任意节，A 近乎零代码即可验证"记了有没有用"，符合仓库"能机械守住再脚本化"的既有纪律；半自动 + 确认既满足"常用"须靠观察得出，又不违反"不臆造、偏好必须确认"铁律；关键词按需召回避开指令通道每场注入的上下文膨胀。
+- 影响：2026-12-20 已实施（v1 最小零代码，未改 scripts）：`references/capture-rules.md`（信号表加"技能偏好 / 工具流"两行 + 归属速查补一条）、`references/recall-protocol.md`（步骤 3 轻扫「工作流」节触发标签判定 + 步骤 5 简报一句话提示）、`references/memory-architecture.md`（toolchain 职责补"技能偏好 + 工具流序列"）、`CHANGELOG.md` `[未发布]→变更` 一条；写入统一走 `kom pref "<结论>" --tool --sec "技能偏好"`（工具流用 `--sec "工作流"`）。注：`kom pref` 会把条目压平为一行，别名需落盘后手工补 2 空格续行。若日后痛点出现再升级到 B（新文件 + 命令）。
+- 验证：已按 spec 实施三份参考 + CHANGELOG；`npm run check` 196/196、`kom search 工具流` 命中；未改 scripts/、未升版本、未提交。
+- 锚点：.keep-memory/glossary.md, .keep-memory/decisions.md, references/capture-rules.md, references/recall-protocol.md, references/memory-architecture.md
+- 出处：2026-12-20 对话「新需求 如何记忆用户常用的工具流？」→ `/grill-with-docs`（pick-matt-pocock 路由）第一、二轮 Q1–Q6 用户均"按推荐"。
+  别名：工具流记忆、技能偏好、workflow 记忆、常用 skill 记忆、常用工具记忆、三概念拆分、最小零代码、工具流最小落地
+
 ### 2026-12-20 · 会话交接与过程上下文三卡：handoff 只给指针、最近一篇多给结论、决策可见性 A+B 同做
 
 - 背景：跨会话交接设计（`docs/plan/2026-11-18-session-handoff-design.md`）阶段 1 待落地；`recall` 近 7 天摘要每天只取 1 条「结论 / 踩坑」、单条截 70 字，导致上一场的过程信号大量丢失；`decisions.md` 不在必读集，下一场「知道该搜，但不知道搜什么」，INDEX「按问题找决策」只有 5 条手写入口。三张卡见 `.scratch/session-handoff/`。

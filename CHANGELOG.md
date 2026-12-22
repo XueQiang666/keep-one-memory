@@ -8,6 +8,12 @@
 
 （暂无）
 
+## 0.1.8 — 2026-12-22
+
+### 变更
+
+- capture-rules / recall-protocol / memory-architecture：新增「技能偏好 / 工具流」记忆（走现成 `kom pref --tool --sec <节>`，零新代码）；recall 命中任务关键词时一句话提示工具流。
+
 ## 0.1.7 — 2026-12-20
 
 ### 新增

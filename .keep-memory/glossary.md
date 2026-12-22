@@ -12,3 +12,6 @@
 | 水位 | 焦点行里"最后完成单元 + 版本 + 残留"标记（如 `W9 ✅(0.0.204)`），会话死掉后靠一行水位接上进度 〔别名：进度水位、watermark、完成标记〕 | batch-mode.md / 2026-11-15 |
 | 反思 | 确定性反思周期（不调模型）：出重复结论 / `[待确认]` 老化 / glossary 缺词候选 / 漏检账本四类报告；`--dismiss` 判噪、`--learn` 跨项目学习停用词、`--replay` 漏检重放、`--eval` 反思质量度量 〔别名：reflect、反思周期、判噪、缺词候选、漏检重放〕 | references/memory-hygiene.md / 2026-11-20 |
 | 审计编号 | 审计档条目编号：F-xx 缺陷 / AF-xx 架构面 / CR-xx 变更请求 / Q-xx 质量问题 / D-xx 设计缺口 / O-xx 观察项；权威清单与逐条证据在 `.scratch/archive/2026-11-15-00-deep-audit.md`，检索用 `kom search F-26` 〔别名：缺陷编号、审计条目、F-编号、AF-编号〕 | .scratch/archive/2026-11-15-00-deep-audit.md / 2026-11-20 |
+| 工具链（toolchain） | 跨项目的工具 / 命令 / 环境选择偏好（包管理器、运行时、常用命令、编辑器与 AI 工具），回答"用什么工具"；与工具流（按什么顺序）、技能偏好（选哪个 skill）是三件不同的事 〔别名：工具偏好、常用工具、工具链偏好〕 | decisions.md / 2026-12-20 |
+| 工具流（tool-flow） | 针对某类任务的标准步骤序列（有序，用 `→` 串起要用的 skill / 工具 / 命令），回答"这类任务按什么顺序做"（如"新功能开发：grill-with-docs → to-spec → implement → code-review"）；区别于工具链（选什么工具）与技能偏好（选哪个 skill，无顺序） 〔别名：任务流、workflow、工作流、开发流程、步骤流〕 | decisions.md / 2026-12-20 |
+| 技能偏好（skill-preference） | 做某类任务时偏爱用哪个 skill 的一句话选择倾向（如"写小说→fanqie-pure-novel、做 UI→ui-styling"），没有先后顺序；与工具流（有顺序）分开记 〔别名：skill 偏好、常用 skill、偏爱技能〕 | decisions.md / 2026-12-20 |
