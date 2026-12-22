@@ -76,6 +76,8 @@
 | 术语/代号 | "这个东西叫 XX"、业务缩写、内部黑话 | glossary | 高 |
 | 项目事实 | 技术栈版本、模块布局、启动/构建命令、环境要求 | INDEX | 高（需有命令/文件佐证） |
 | 环境/机器级事实 | shell 路径坑（如 MSYS 误转）、多编辑器差异、全局 CLI 行为 | **全局 toolchain.md**（`kom pref --tool`）——机器级知识跨项目成立，不先落项目层 | 高 |
+| 技能偏好 | "做 X 我习惯用 Y 这个 skill"、"写小说先开 fanqie" | 全局 `toolchain.md`「技能偏好」节（`kom pref "<结论>" --tool --sec 技能偏好`）；仅本项目成立 → 项目 `conventions` | 高 |
+| 工具流 | 同一类任务反复走同一条 skill / 命令序列（≥3 次） | 全局 `toolchain.md`「工作流」节（`kom pref "<结论>" --tool --sec 工作流`）；项目专属 → 项目 `conventions` | 中，停顿点确认 |
 | 项目内约定 | "提交信息…"、"这个目录放…"、"别动 XX" | conventions | 高 |
 | 踩坑结论 | "原来是因为…"、排查后定位的根因 | log；可复用的进 conventions/decisions | 高（排查进行中先写 open-loops 调试现场，结论出来再进 log） |
 | 任务推进 | 完成一个任务、切换在途事项 | log + open-loops 更新 | 高（进度类：即时写，不等攒批） |
@@ -103,6 +105,7 @@
 - "在我们这个项目…" / 由现有代码和框架决定 → 项目层。
 - "我一般 / 所有项目 / 以后都" → 全局层。
 - 机器/环境级（shell 差异、路径坑、全局工具）→ 全局 toolchain.md，**不经过项目层**。
+- 通用技能偏好 / 工具流（跨项目）→ 全局 `toolchain.md` 对应节；只某项目成立 → 项目 `conventions`。
 - 分不清 → 先项目层，条目尾标 `[待提升]`；`kom status` 机械列出全部待提升行（只扫
   conventions / decisions / glossary 三份），跨会话可见、不靠记忆。
 
