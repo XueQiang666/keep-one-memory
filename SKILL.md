@@ -4,7 +4,7 @@ description: "跨编辑器/跨会话统一记忆。开始项目工作、切换�
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.10"
+  version: "0.1.11"
   openclaw:
     emoji: "🧠"
     requires:

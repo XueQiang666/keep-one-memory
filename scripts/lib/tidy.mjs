@@ -8,7 +8,7 @@ import { eolOf, exists, faultPoint, invariantError, info, nowTime, ok, readForRe
 import { daysAgoLocal } from './date.mjs';
 import { lockForCommand } from './lock.mjs';
 import { LOG_DAILY_KEEP_MIN, LOG_TRIM_SECTIONS, planDailyTrim, recentLogs } from './logs.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SECTION_EXPIRED_NEXT_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, SUBSECTION_LINE_RE, blockMovesWhole, collapseBlankOutsideFences, fenceStates, itemBlocks, sectionBounds } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, SECTION_BOUNDARY_RE, SECTION_EXPIRED_NEXT_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, SUBSECTION_LINE_RE, blockMovesWhole, collapseBlankOutsideFences, fenceStates, itemBlocks, lastUpdateIndex, sectionBounds } from './markdown.mjs';
 import { appendArchiveBlock, archiveTransferId, clearArchivePending, recoverArchivePending } from './archive.mjs';
 import { readOnlyMode } from './args.mjs';
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer, parallelSessionSuspected } from './memory.mjs';
@@ -42,7 +42,7 @@ const HEADER_NARRATIVE_MAX = 200;
 // 头部叙事收敛：只认「最后更新」这一行；超阈值整段转存当日 log，不裁剪、不改写措辞。
 // 返回 true 表示需要/发生了转存（调用方用于报账）；dry 只改内存副本、不写 log。
 function convergeHeaderNarrative(out, proj, dry = false) {
-  const i = out.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  const i = lastUpdateIndex(out);
   if (i === -1) return false;
   const narrative = String(out[i])
     .replace(/^>\s*最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, '')
@@ -113,7 +113,7 @@ export function tidyLoops(proj, opts = {}) {
   }
 
   // 机械维护「最后更新」（与 setFocus 同一契约）
-  const lu = out.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  const lu = lastUpdateIndex(out);
   if (lu !== -1) out[lu] = out[lu].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
 
   // 先归档后改棒：归档写失败时棒未动，重跑无重复（降级是原地重写、全文已在归档，不写归档）
@@ -438,7 +438,7 @@ export function trimLoopsBudget(proj, opts = {}) {
   const archiveBody = movedText.join(eol + eol).replace(/\s*$/, '');
   const id = archiveTransferId(file, archivePath, archiveBody);
   const keep = lines.filter((_, i) => !moveIdx.has(i));
-  const lu = keep.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  const lu = lastUpdateIndex(keep);
   if (lu !== -1) keep[lu] = keep[lu].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
   const body = collapseBlankOutsideFences(keep.join(eol), eol);
   const sourceAfter = body.endsWith(eol) ? body : `${body}${eol}`;

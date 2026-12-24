@@ -12,7 +12,7 @@ import { gitScene, gitWorktrees, hasLinkedWorktrees } from './git.mjs';
 import { logInjectCapBytes, nextInjectCap } from './limits.mjs';
 import { cfgInt, configDegradeNote, readOverrides } from './config.mjs';
 import { logMonthEnd, planDailyTrim, recentLogs } from './logs.mjs';
-import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, SECTION_PENDING_RE, conflictRanges, countPendingMarks, firstOpenItem, isSnapshotLine, logSectionOf, searchUnits, sectionBounds } from './markdown.mjs';
+import { ITEM_LINE_RE, OPEN_CHECKBOX_RE, QUOTE_LINE_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, SECTION_NOTES_RE, SECTION_PENDING_RE, conflictRanges, countPendingMarks, fenceStates, firstOpenItem, isSnapshotLine, logSectionOf, searchUnits, sectionBounds } from './markdown.mjs';
 import { memVersion, noteVer, crossWorktreeActivity, parallelSessionSuspected, readLastBranch } from './memory.mjs';
 import { DECISIONS_ARCHIVE_FILE, OWNERS_FILE, isNavFile } from './paths.mjs';
 import { CHAT_APPROVAL_TAG, PENDING_PREF_PREFIX, PREF_STALE_DAYS, chatApprovalMessage, pendingPrefMessage, scanGlobalEntries } from './prefs.mjs';
@@ -134,21 +134,23 @@ function batonDigest(proj) {
   const bytes = Buffer.byteLength(md, 'utf8');
   if (bytes <= cfgInt(proj, 'budget.batonDigestKB') * 1024) return null;
   const lines = md.split(/\r?\n/);
+  const fenced = fenceStates(lines);
   const kb = `${(bytes / 1024).toFixed(1)}KB`;
   const out = [`PROJECT ${file}（摘要注入：${kb} > ${cfgInt(proj, 'budget.batonDigestKB')}KB；全文按需读）`];
+  const sectionLines = (re) => {
+    const sec = sectionBounds(lines, re, fenced);
+    if (!sec) return [];
+    const picked = [];
+    for (let i = sec.start; i < sec.end; i++) if (!fenced[i]) picked.push(lines[i]);
+    return picked;
+  };
 
-  const focusSec = sectionBounds(lines, SECTION_CURRENT_FOCUS_RE);
-  const focus = focusSec
-    ? lines.slice(focusSec.start, focusSec.end).map(l => l.trim())
-      .filter(l => l && !QUOTE_LINE_RE.test(l) && ITEM_LINE_RE.test(l))
-      .map(l => clipLine(l.replace(/^(?:-|\d+\.)\s*\[(?: |x|~)\]\s*/, ''), 160))
-    : [];
+  const focus = sectionLines(SECTION_CURRENT_FOCUS_RE).map(l => l.trim())
+    .filter(l => l && !QUOTE_LINE_RE.test(l) && ITEM_LINE_RE.test(l))
+    .map(l => clipLine(l.replace(/^(?:-|\d+\.)\s*\[(?: |x|~)\]\s*/, ''), 160));
   out.push(`  焦点：${memoryData(focus.length ? focus.join(' / ') : '（空）')}`);
 
-  const nextSec = sectionBounds(lines, SECTION_NEXT_RE);
-  const nextAll = nextSec
-    ? lines.slice(nextSec.start, nextSec.end).filter(l => ITEM_LINE_RE.test(l))
-    : [];
+  const nextAll = sectionLines(SECTION_NEXT_RE).filter(l => ITEM_LINE_RE.test(l));
   if (nextAll.length) {
     const digestNext = cfgInt(proj, 'budget.nextInjectItems');
     // 真待办优先：非快照条目先占前 N 位，换防快照排在其后（各组内部保持文件顺序），
@@ -164,16 +166,10 @@ function batonDigest(proj) {
     out.push('  下一步：（空）');
   }
 
-  const pendingSec = sectionBounds(lines, SECTION_PENDING_RE);
-  const pending = pendingSec
-    ? lines.slice(pendingSec.start, pendingSec.end).filter(l => OPEN_CHECKBOX_RE.test(l.trim())).length
-    : 0;
-  const sceneSec = sectionBounds(lines, SECTION_NOTES_RE);
-  const scene = sceneSec
-    ? lines.slice(sceneSec.start, sceneSec.end).map(l => l.trim())
-      .filter(l => l && ITEM_LINE_RE.test(l)).slice(-1)[0]
-    : '';
-  const debug = lines.some(l => /^###\s*调试现场/.test(l.trim()));
+  const pending = sectionLines(SECTION_PENDING_RE).filter(l => OPEN_CHECKBOX_RE.test(l.trim())).length;
+  const scene = sectionLines(SECTION_NOTES_RE).map(l => l.trim())
+    .filter(l => l && ITEM_LINE_RE.test(l)).slice(-1)[0] || '';
+  const debug = lines.some((l, i) => !fenced[i] && /^###\s*调试现场/.test(l.trim()));
   out.push(`  其余：悬而未决 ${pending} 条${scene ? ` · 现场 ${memoryData(clipLine(scene, 160))}` : ''}${debug ? ' · 有调试现场块（按需读全文）' : ''}`);
   out.push('# 以上为摘要：细节与旧账读全文（同路径），通常开场不必读');
   return out.join('\n');

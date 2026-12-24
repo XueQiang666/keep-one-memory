@@ -28,6 +28,13 @@ export const DONE_CHECKBOX_RE = /^(?:-|\d+\.)\s*\[x\]/;
 export const QUOTE_LINE_RE = /^>/;
 export const LAST_UPDATE_RE = /^>\s*最后更新[：:]/;
 
+// 「最后更新」行定位单点（loops / handoff / tidy 共用）：围栏或 HTML 注释里的同名行是示例原文，
+// 不是机械维护目标；按当前行集现算围栏状态，splice 之后的调用点也安全。
+export function lastUpdateIndex(lines) {
+  const fenced = fenceStates(lines);
+  return lines.findIndex((l, i) => !fenced[i] && LAST_UPDATE_RE.test(l.trim()));
+}
+
 // 日志分区契约（单点）：写入骨架、单日裁剪、摘要注入与反思解析共用同一份标题与匹配规则。
 export const LOG_SECTION_RULES = {
   done: { heading: '## 完成', re: SECTION_DONE_RE, label: '完成' },

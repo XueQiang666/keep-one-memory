@@ -31,16 +31,34 @@ export function writeErrMsg(e, p) {
   return `写入失败：${p}\n  ${e.message}`;
 }
 
-// 解析重解析点（junction / symlink）到真实路径。两档语义必须分开，混用会把「悬空链接」
+// 解析重解析点（junction / symlink）到真实路径。三档语义必须分开，混用会把「悬空链接」
 // 当成「指向别处」或反过来（CR-019，原先 deliverable / deploy-inspect / doctor / host-write
 // 各自抄了一份 try-catch，且兜底值不一致：有的 resolve、有的原样返回）。
 //   realOrResolve —— 解析失败时退回 path.resolve(p)，用于「和谁比是不是同一个目录」；
-//   realOrNull    —— 解析失败返回 null，用于「这条链接到底能不能解析开」。
+//   realOrNull    —— 解析失败返回 null，用于「这条链接到底能不能解析开」；
+//   resolveRealPath —— 目标可能尚不存在：沿最近存在的祖先 realpath 再拼回剩余段，
+//                    避免父目录是链接时字面路径比较被绕过（导出目录护栏等）。
 export function realOrResolve(p) {
   try { return fs.realpathSync(p); } catch { return path.resolve(p); }
 }
 export function realOrNull(p) {
   try { return fs.realpathSync(p); } catch { return null; }
+}
+export function resolveRealPath(p) {
+  let cur = path.resolve(p);
+  const tail = [];
+  while (!fs.existsSync(cur)) {
+    const parent = path.dirname(cur);
+    if (parent === cur) return path.resolve(p);
+    tail.unshift(path.basename(cur));
+    cur = parent;
+  }
+  try { return path.join(fs.realpathSync(cur), ...tail); } catch { return path.resolve(p); }
+}
+// target 是否等于 root 或位于 root 之下（含 root 本身；调用方按需排除相等）。
+export function isWithinDir(root, target) {
+  const rel = path.relative(root, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 let writeSeq = 0;
@@ -104,6 +122,47 @@ export function writeTextQuiet(p, content, onError = null) {
 }
 export function exists(p) {
   try { fs.accessSync(p); return true; } catch { return false; }
+}
+// 只拆符号链接 / junction 本身（unlink 失败时用 rmdir 兜底），绝不进入链接目标；
+// 不存在算已拆完，其它错误抛出真实根因（不掩盖 rmdir 的失败原因）。
+export function removeLink(p) {
+  try { fs.unlinkSync(p); return; }
+  catch (e) {
+    if (e?.code === 'ENOENT') return;
+    try { fs.rmdirSync(p); return; }
+    catch (e2) {
+      if (e2?.code === 'ENOENT') return;
+      throw e2?.code === 'ENOTDIR' ? e : e2;
+    }
+  }
+}
+const REMOVE_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+// Windows 杀软/索引器/只读位会短暂挡住删除：退避重试并解除只读位，仍失败才抛错。
+function removeWithRetry(target, fn, chmodMode) {
+  for (let i = 0; ; i++) {
+    try { fn(); return; }
+    catch (e) {
+      if (e?.code === 'ENOENT') return;
+      if (!REMOVE_RETRY_CODES.has(e?.code) || i >= 4) throw e;
+      try { fs.chmodSync(target, chmodMode); } catch { /* 尽力 */ }
+      sleepMs(15 * (i + 1));
+    }
+  }
+}
+// Windows 上 fs.rmSync(recursive) 会穿透 junction 删除外部目标内容，非递归 rmSync 对 junction
+// 又直接抛 ERR_FS_EISDIR；所有可能含链接的目录清理统一走这里：lstat 判类型，遇链接只拆链接，
+// 目录逐项清空后 rmdir（带退避重试抗杀软/索引器瞬时占用），文件按 force 删除。
+export function removeTreeSafe(target) {
+  let st;
+  try { st = fs.lstatSync(target); } catch (e) { if (e?.code === 'ENOENT') return; throw e; }
+  if (st.isSymbolicLink()) { removeLink(target); return; }
+  if (!st.isDirectory()) {
+    // Windows 只读文件（如 .git 对象 0444）直接 unlink 会 EPERM，先解除只读位再重试
+    removeWithRetry(target, () => fs.rmSync(target, { force: true }), 0o666);
+    return;
+  }
+  for (const name of fs.readdirSync(target)) removeTreeSafe(path.join(target, name));
+  removeWithRetry(target, () => fs.rmdirSync(target), 0o777);
 }
 // 仅测试环境的故障点（CR-10）：KOM_SELFTEST=1 且 KOM_SELFTEST_FAULT=<点名> 才生效，
 // 命中即对自己发 SIGKILL——用来复现「两次写之间被强杀」的半状态。

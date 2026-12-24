@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 
-import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, realOrNull, userError, writeText } from './base.mjs';
+import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, realOrNull, removeLink, removeTreeSafe, userError, writeText } from './base.mjs';
 import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { linkType, lowerPath } from './platform.mjs';
 import { samePath } from './project.mjs';
@@ -203,7 +203,7 @@ function createHostBackup(changes, plans, label = 'host') {
     // R7-10：备份半途失败（悬空符号链接 / 备份盘写失败）——半成品目录没有 manifest，
     // 回滚审计链断裂且 GLOBAL_HOME/local/ 会积累孤儿目录；尽力清理（带重试：刚写入的
     // 文件会被杀软/索引器短暂占住，与 base.mjs 临时件清理同口径），失败不掩盖主错误。
-    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch { /* 尽力而为 */ }
+    try { removeTreeSafe(dir); } catch { /* 尽力而为 */ }
     err.message = `${err.message}\n备份创建失败，已清理半成品目录：${dir}`;
     throw err;
   }
@@ -217,13 +217,13 @@ export function applyHostChange(change) {
   else if (change.type === 'link-create') {
     fs.mkdirSync(path.dirname(change.target), { recursive: true });
     fs.symlinkSync(change.source, change.target, linkType());
-  } else if (change.type === 'link-delete') fs.rmSync(change.target, { force: true });
+  } else if (change.type === 'link-delete') removeLink(change.target);
   else if (change.type === 'link-repoint') {
-    fs.rmSync(change.target, { force: true });
+    removeLink(change.target);
     fs.mkdirSync(path.dirname(change.target), { recursive: true });
     fs.symlinkSync(change.source, change.target, linkType());
   } else if (change.type === 'dir-move') fs.renameSync(change.target, change.backup);
-  else if (change.type === 'dir-delete') fs.rmSync(change.target, { recursive: true, force: true });
+  else if (change.type === 'dir-delete') removeTreeSafe(change.target);
   else if (change.type === 'dir-copy') {
     copyDeliverablesAtomically(change.source || SKILL_DIR, change.target, { expectedIdentity: change.beforeStat || null, force: true });
   } else throw userError(`未知变更类型：${change.type}`);
@@ -267,14 +267,15 @@ function verifyHostChange(change) {
 }
 
 export function rollbackHostChanges(changes) {
+  const failures = [];
   for (const change of [...changes].reverse()) {
     try {
       if (change.type === 'file-write' || change.type === 'file-delete') {
         if (change.before === null) fs.rmSync(change.target, { force: true });
         else writeText(change.target, change.before);
-      } else if (change.type === 'link-create') fs.rmSync(change.target, { force: true });
+      } else if (change.type === 'link-create') removeLink(change.target);
       else if (change.type === 'link-repoint') {
-        fs.rmSync(change.target, { force: true });
+        removeLink(change.target);
         const back = change.beforeReal || change.beforeLink;
         if (back) {
           fs.mkdirSync(path.dirname(change.target), { recursive: true });
@@ -287,11 +288,7 @@ export function rollbackHostChanges(changes) {
         fs.mkdirSync(path.dirname(change.target), { recursive: true });
         fs.symlinkSync(change.source, change.target, linkType());
       } else if (change.type === 'dir-delete' || change.type === 'dir-copy') {
-        const cur = lstatOrNull(change.target);
-        if (cur) {
-          if (cur.isSymbolicLink()) fs.rmSync(change.target, { force: true });
-          else fs.rmSync(change.target, { recursive: true, force: true });
-        }
+        if (lstatOrNull(change.target)) removeTreeSafe(change.target);
         if (change.backupLink) {
           fs.mkdirSync(path.dirname(change.target), { recursive: true });
           fs.symlinkSync(change.backupLink.target, change.target, change.backupLink.type);
@@ -305,8 +302,12 @@ export function rollbackHostChanges(changes) {
           }
         }
       }
-    } catch { /* 外层保留备份路径 */ }
+    } catch (e) {
+      // 回滚失败不终止其余项回滚，但必须逐项上报（不再静默吞错让用户只看到「0/N」）
+      failures.push({ type: change.type, target: change.target, error: String(e && e.message || e) });
+    }
   }
+  return failures;
 }
 
 export function applyHostChanges(changes, opts = {}) {
@@ -326,8 +327,11 @@ export function applyHostChanges(changes, opts = {}) {
     for (const change of changes) verifyHostChange(change);
     return backup;
   } catch (err) {
-    rollbackHostChanges(applied);
-    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项；`
+    const failed = rollbackHostChanges(applied);
+    const failNote = failed.length
+      ? `（回滚失败 ${failed.length} 项：${failed.slice(0, 3).map(f => `${f.type} ${f.target}（${f.error}）`).join('；')}${failed.length > 3 ? ' …' : ''}）`
+      : '';
+    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项${failNote}；`
       + (backup.dir ? `备份保留在：${backup.dir}` : '本次只新建文件，回滚即删除，无旧内容需要备份');
     throw err;
   }

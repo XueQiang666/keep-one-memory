@@ -8,6 +8,23 @@
 
 （暂无）
 
+## 0.1.11 — 2026-12-25
+
+### 变更
+
+- 复审收敛：`io.mjs` 新增 `resolveRealPath` / `isWithinDir` 单点（`export-release.mjs` 改用，不再私有抄路径解析）、`removeLink` 去掉无人消费的布尔返回并抛真实根因、`removeTreeSafe` 重试循环抽取 `removeWithRetry`；`selftest-harness.mjs` 的 `removeLink` 改为再导出 `lib/io.mjs` 单点，统一测试与生产语义（组 103 清理真实非空目录改用 `removeTreeSafe`，不再依赖旧 harness 吞错）；`loops.mjs` / `log-append.mjs` 的围栏感知分区定位改用 `sectionBounds` 单点，去掉手写循环
+
+### 修复
+
+- 修复 Windows 下链接 / junction 删除与覆盖的穿透误删及 `ERR_FS_EISDIR` 失败（P0）：`io.mjs` 新增不跟随链接的 `removeTreeSafe`（`lstat` 判类型，链接只拆链接本身、目录逐项清空后带重试 `rmdir`）与 `removeLink`（`unlink` 失败回退 `rmdir`），经 `base.mjs` 再导出；`deliverable.mjs` `copyDeliverablesAtomically` 换入后清理 `stage` / `backup`（覆盖自有链接时 `backup` 是改名后的旧链接本身）改用 `removeTreeSafe`，不再穿透 junction 清空链接指向的源目录或安装目录；`host-write.mjs` 的 `link-delete`、`link-repoint` 与回滚链接清理改用 `removeLink`，`dir-delete`、回滚目录清理与备份半途清理改用 `removeTreeSafe`，修复控制台卸载/链接重定向/回滚报 `EISDIR`、回滚静默残留，以及递归删除目录时穿透内部 junction 误删外部目标文件；组 166 补全沙箱隔离的穿透/链接删除/自有链接覆盖/只读文件删除回归断言，组 146 夹具拆链接改用 `removeLink`；组 155（`install --force` 在仓库内建链接后的清理）与 `selftest.mjs` 全过时的沙箱根目录清理同步改用 `removeTreeSafe`，消除测试清理穿透 junction 误删仓库 `.git` 的隐患；组 254 的 base 导出冻结名单同步登记 `removeLink` / `removeTreeSafe`；回滚失败逐项上报（类型 / 路径 / 原因）不再被外层裸 catch 静默吞错；组 166 P0 回归夹具改用子进程沙箱 `KOM_HOME`，避免测试备份写入真实全局层；组 26 与组 164 夹具里指向仓库的链接清理改用 `removeLink`，不再留可能穿透仓库的递归删除
+- 修复日志 / 接力棒 / 交接 / 瘦身写侧不识别代码围栏（P1-3）：`log-append.mjs` `appendLog`、`loops.mjs` `setFocus`、`handoff.mjs`、`tidy.mjs` 的分区标题 / 边界 / 「最后更新」查找跳过 `fenceStates` 围栏内行（`markdown.mjs` 新增 `lastUpdateIndex` 单点），`appendLog` 分区重写保留围栏内空行，`setFocus` 的 quiet 分支也保留围栏行；`memory-stats.mjs` 与 `recall.mjs` 开场摘要的下一步 / 焦点 / 悬而未决 / 现场统计同样跳过围栏示例
+- 修复 hook 安装对宿主 JSON 配置根节点不校验（P1-4）：`hooks.mjs` `loadSettings` 对数组 / `null` / 标量根节点按中文错误契约拒收（此前 `settings.json=[]` 退出 0 且先警告又打印「已写入」但文件未变、`null` 抛英文 `TypeError`）；`jsonHookNested` 不再把数组当 hooks 对象；安装后回读校验未通过改为直接失败并回滚已写入配置（说明恢复结果），不再打印成功横幅
+- 修复自测器单组异常拖垮整个分片与父进程漏判 `crashed`（P1-5）：`selftest.mjs` 单组 try/catch 兜底（新增 `KOM_SELFTEST_THROW_ONCE` / `KOM_SELFTEST_THROW_ALWAYS` 注入），崩溃分片（无结果文件或带 `crashed:true`）补跑一次；`selftest-harness.mjs` 抽出 `crashedWorker` / `workerCoverage` / `aggregateWorkerResults` / `resolveWorkerRetries` 单点，崩溃组记「异常中断」而非误导性的「并行分片漏跑组」；补跑通过记入 flaky 保留现场，不再只打一行日志静默通过；组 174 注入前补 `NODE_OPTIONS` 预热探针，运行时忽略预加载（如打包版 Electron）时显式跳过而不产环境假红
+- 修复调参账本 `tuning.jsonl` 旧文件缺尾换行时新旧记录粘连（P2-6）：`config.mjs` `nextTuningText` 追加前先补换行，一条记录一行，不再被 `readTuning` 静默跳过导致新旧两条同丢
+- 修复 `export-release.mjs` 导出目录护栏与覆盖清理（P2-7）：按真实路径拒收仓库内部、仓库自身及其上级 / 祖先目录（含 out 为指向仓库的链接）；覆盖清理与自检临时目录清理改用 `removeTreeSafe`，不再穿透 junction 删外部数据
+- 修复 Kimi `config.toml` 增删钩子块把 CRLF 配置写成混合行尾（P3-8）：`hooks-toml.mjs` `tomlDropBlocks` / `tomlAppendBlocks` 沿用原文件行尾生成新增块、接缝空行与文件尾换行，删除文件末尾块时不再产生 `\r\r\n`
+- 新增组 273（`scripts/selftests/groups-cg.mjs`）集中回归 P1-3 / P1-4 / P1-5 / P2-6 / P2-7 / P3-8：围栏伪标题与空行保留、围栏伪最后更新、hooks 根节点拒收、单组抛错不拖垮分片与 crashed 覆盖口径、账本尾换行、导出祖先/链接护栏与 junction 安全清理、TOML CRLF 保留
+
 ## 0.1.10 — 2026-12-24
 
 ### 新增
