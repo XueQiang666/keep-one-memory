@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { ROOT, assert, elapsedSecs, restore, safeSelftestRoot, snapshot, stats, tailText } from './selftest-harness.mjs';
+import { ROOT, aggregateWorkerResults, assert, crashedWorker, elapsedSecs, resolveWorkerRetries, restore, safeSelftestRoot, snapshot, stats, tailText } from './selftest-harness.mjs';
 import { GROUPS } from './selftest-groups.mjs';
 import { removeTreeSafe } from './lib/io.mjs';
 
@@ -31,6 +31,24 @@ const FLAKY_ALWAYS = Number(process.env.KOM_SELFTEST_FLAKY_ALWAYS || 0);
 const injected = new Set();
 // 负向探针开关：关掉重试后，模拟 flake 必须照常红（验证重试不是装饰）
 const NO_RETRY = process.env.KOM_SELFTEST_NO_RETRY === '1';
+// 异常兜底回归注入：模拟组抛未捕获异常，验证同分片后续组照常执行（不是 flaky 断言，是真的抛错）
+const THROW_ONCE = Number(process.env.KOM_SELFTEST_THROW_ONCE || 0);
+const THROW_ALWAYS = Number(process.env.KOM_SELFTEST_THROW_ALWAYS || 0);
+const thrown = new Set();
+
+function runGroup(i, n) {
+  try {
+    if (THROW_ALWAYS === n || (THROW_ONCE === n && !thrown.has(n))) {
+      thrown.add(n);
+      throw new Error(`自测注入：模拟组 ${n} 未捕获异常`);
+    }
+    GROUP_FNS[i]();
+  } catch (e) {
+    // 单组抛错只记本组失败：不能拖垮整个 worker，同分片后续组必须照常执行
+    const stack = String(e && e.stack ? e.stack : e).split('\n').slice(0, 3).join(' | ');
+    assert('未捕获异常', false, stack);
+  }
+}
 
 function runOne(i) {
   const n = GROUPS[i].n;
@@ -40,12 +58,12 @@ function runOne(i) {
     injected.add(n);
     assert(`自测注入：模拟组 ${n} 一次性失败`, false);
   }
-  GROUP_FNS[i]();
+  runGroup(i, n);
   if (stats.fail === before.fail || NO_RETRY) { stats.groupN = null; return; }
   const firstTail = tailText();
   restore(before);
   if (FLAKY_ALWAYS === n) assert(`自测注入：组 ${n} 持续失败`, false);
-  GROUP_FNS[i]();
+  runGroup(i, n);
   if (stats.fail > before.fail) {
     // 重试仍红：把首跑尾巴附在失败明细后面，省得只剩一句结论
     stats.failures.push(`G${n} [重试仍红] 首跑现场尾巴：${firstTail.split('\n').slice(-3).join(' / ')}`);
@@ -120,8 +138,8 @@ if (SERIAL) {
     if (ns.length) plans.push({ w, groups: ns });
   }
   const WORKER_TIMEOUT_MS = Math.max(10000, Number(process.env.KOM_SELFTEST_WORKER_TIMEOUT_MS) || 600000);
-  const results = await Promise.all(plans.map(c => new Promise((resolve) => {
-    const res = path.join(ROOT, `result-w${c.w}.json`);
+  const spawnPlan = (c) => new Promise((resolve) => {
+    const res = path.join(ROOT, `result-w${c.w}${c.tag || ''}.json`);
     const ch = spawn(process.execPath, [childPath], {
       stdio: 'inherit',
       env: { ...process.env, KOM_SELFTEST_GROUPS: c.groups.join('||'), KOM_SELFTEST_ROOT: ROOT, KOM_SELFTEST_RESULT: res },
@@ -135,7 +153,7 @@ if (SERIAL) {
       clearTimeout(timer);
       let r = null;
       try { r = JSON.parse(fs.readFileSync(res, 'utf8')); } catch { /* 崩溃无结果文件 */ }
-      resolve({ w: c.w, groups: c.groups, code: ch.exitCode, r, reason });
+      resolve({ w: c.w, groups: c.groups, tag: c.tag || '', code: ch.exitCode, r, reason });
     };
     const timer = setTimeout(() => {
       try { ch.kill('SIGKILL'); } catch { /* 已退出 */ }
@@ -144,38 +162,15 @@ if (SERIAL) {
     ch.on('exit', () => finish(''));
     // spawn 本身失败时不会触发 exit：必须监听 error 并结算，否则 Promise.all 永久挂起
     ch.on('error', (e) => finish(`spawn 失败：${e.code || e.message}`));
-  })));
-  const skippedReasons = [];
-  for (const r of results) {
-    if (!r.r) {
-      stats.fail++;
-      stats.failures.push(`worker ${r.w}（组 ${r.groups.join(',')}）${r.reason || `崩溃：无结果文件（退出码 ${r.code}）`}`);
-      continue;
-    }
-    stats.pass += r.r.pass;
-    stats.fail += r.r.fail;
-    stats.skipped += r.r.skipped || 0;
-    for (const reason of r.r.skipReasons || []) skippedReasons.push(`[w${r.w}] ${reason}`);
-    stats.komCalls += r.r.komCalls || 0;
-    for (const f of r.r.failures) stats.failures.push(`[w${r.w}] ${f}`);
-    if (Array.isArray(r.r.flaky)) stats.flaky.push(...r.r.flaky.map(f => ({ ...f, worker: r.w })));
-    if (r.reason) {
-      stats.fail++;
-      stats.failures.push(`worker ${r.w} ${r.reason}（自报通过 ${r.r.pass} / 失败 ${r.r.fail}）`);
-    } else if (r.code !== 0 && !r.r.fail) {
-      stats.fail++;
-      stats.failures.push(`worker ${r.w} 退出码 ${r.code} 但自报失败 0——异常中断`);
-    }
-  }
-  // 覆盖校验：每个组都必须被某个 worker 实际执行。分片口径与认领口径一旦不一致，
-  // 漏掉的组既不报错也不计数（只表现为总数偏小）——这里把它变成显式失败。
-  // 已崩溃的 worker 不参与判定（崩溃已单独记一条，避免同一原因报两次）。
-  const crashed = new Set(results.filter(r => !r.r).flatMap(r => r.groups));
-  const ran = new Set(results.flatMap(r => (r.r && Array.isArray(r.r.ran) ? r.r.ran : [])));
-  const missing = GROUPS.map(g => g.n).filter(n => !ran.has(n) && !crashed.has(n));
-  if (missing.length) {
-    stats.fail++;
-    stats.failures.push(`并行分片漏跑组 ${missing.join(',')}（注册 ${GROUPS.length} 组，实际执行 ${ran.size} 组）——检查 selftest.mjs 的分片与认领口径是否一致`);
-  }
+  });
+  const first = await Promise.all(plans.map(spawnPlan));
+  // 分片级崩溃（无结果文件或 crashed:true）补跑一次；单组异常已由 runGroup 兜底，不再拖垮分片
+  const retried = await Promise.all(first.filter(crashedWorker).map(r => spawnPlan({ w: r.w, groups: r.groups, tag: '-retry' })));
+  const results = resolveWorkerRetries(first, retried, r => {
+    console.log(`  ↻ worker ${r.w} 崩溃后补跑通过（组 ${r.groups.join(',')}）`);
+    // 补跑通过不等于没出事：记 flaky 留现场（保留沙箱），不静默掩盖分片级崩溃
+    stats.flaky.push({ group: r.groups.join(','), sandbox: ROOT, tail: `worker ${r.w} 崩溃（${r.reason || 'crashed'}）后补跑通过`, worker: r.w });
+  });
+  const skippedReasons = aggregateWorkerResults(results, GROUPS.map(g => g.n));
   printSummary(` · ${WORKERS} worker 并行`, skippedReasons);
 }

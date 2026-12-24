@@ -22,7 +22,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { SKILL_DIR, fail, info, ok, readText, warn, writeText } from './lib/base.mjs';
+import { SKILL_DIR, fail, info, ok, readText, removeTreeSafe, warn, writeText } from './lib/base.mjs';
+import { isWithinDir, resolveRealPath } from './lib/io.mjs';
 import { isDevOnlyDeliverable, listDeliverables } from './lib/deliverable.mjs';
 
 const MARKER = '.kom-release.json';
@@ -147,15 +148,22 @@ function applyOwner(text, owner) {
   return out.split('<owner>').join(owner);
 }
 
+// 导出目录护栏与真实路径比较：目标可能尚不存在，沿最近存在的祖先解析真实路径后再比，
+// 否则 out 本身或父目录是链接时字面路径比较会被绕过。
 function main() {
   const o = parseArgs(process.argv.slice(2));
   const repoName = path.basename(SKILL_DIR);
   const out = path.resolve(o.out || path.join(path.dirname(SKILL_DIR), `${repoName}-release`));
 
-  // 发布目录不能落在仓库内部：那样它会被本仓 git 看见，也会被 doctor 当成安装点扫到。
-  const relInside = path.relative(SKILL_DIR, out);
-  if (relInside === '' || (!relInside.startsWith('..') && !path.isAbsolute(relInside))) {
+  // 发布目录不能落在仓库内部，也不能是仓库的祖先/本体：那样它会被本仓 git 看见、被体检扫到，
+  // 更糟的是覆盖清理（--force）会把仓库本体与同级目录一起删掉。两侧都按真实路径比较。
+  const realSkill = resolveRealPath(SKILL_DIR);
+  const realOut = resolveRealPath(out);
+  if (isWithinDir(realSkill, realOut)) {
     fail(`导出目录不能在仓库内部：${out}\n  发布目录只该放交付物，混进仓库树会被 git 与体检扫到；换个仓库外的路径`);
+  }
+  if (isWithinDir(realOut, realSkill)) {
+    fail(`导出目录不能是仓库的上级或本体：${out}\n  覆盖清理会连仓库本体与同级目录一起删掉；换一个与仓库平级的独立目录`);
   }
 
   // 覆盖保护：只覆盖「上一次导出的目录」（带标记）。手滑指到用户目录时不该删东西。
@@ -180,7 +188,7 @@ function main() {
   if (existed) {
     for (const name of fs.readdirSync(out)) {
       if (name === '.git') continue;
-      fs.rmSync(path.join(out, name), { recursive: true, force: true });
+      removeTreeSafe(path.join(out, name));
     }
   }
   fs.mkdirSync(out, { recursive: true });
@@ -270,10 +278,10 @@ function verify(out) {
     ok('自检通过：构建 / 安装包一致性 / 干净环境体检');
   } finally {
     for (const d of [env.KOM_HOME, env.KOM_TOOLS_HOME]) {
-      try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* 临时目录清不掉无妨 */ }
+      try { removeTreeSafe(d); } catch { /* 临时目录清不掉无妨 */ }
     }
     // 构建产物是本地缓存，不属于发布内容
-    try { fs.rmSync(path.join(out, 'dist'), { recursive: true, force: true }); } catch { /* 同上 */ }
+    try { removeTreeSafe(path.join(out, 'dist')); } catch { /* 同上 */ }
   }
 }
 

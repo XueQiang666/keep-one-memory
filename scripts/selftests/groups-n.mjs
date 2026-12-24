@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, removeLink, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
+import { removeTreeSafe } from '../lib/base.mjs';
 import { nodeMajor } from '../lib/install.mjs';
 
 // 目录内容快照（相对路径 → 是否目录），用于证明 --dry-run 一个字节都没写
@@ -76,7 +77,7 @@ function G103() {
     assert('D1 链接指向技能本体', hits(self) || hits(path.join(self, 'dist', 'skill')), `${real}（期望 ${self} 或 dist/skill）`);
     assert('D1 占用路径原样保留', read(path.join(xTarget, 'README-local.md')) === 'user copy\n', '用户拷贝被动过');
     removeLink(cTarget);
-    removeLink(xTarget);
+    removeTreeSafe(xTarget);
   }
 
   // ④ 只读模式：install 是写命令，必须拒收

@@ -67,7 +67,9 @@ export function tomlHookBlock(fields) {
 // R7-07：删除区间外用户原有格式逐字节保留——旧实现删完对全文做 `\n{3,}→\n\n`、`^\n+`、
 // `\s+$` 三处重写，Kimi 用户与 kom 无关的空行排版被顺手改掉，违反本函数自订契约。
 // 现在只把「删除缝」收敛到至多一个空行（缝 = 块及其前后紧邻的空行），缝外一字不动。
+// 行尾沿用文件原样：CRLF 文件补的空行与文件尾也必须带 \r，不能混出裸 \n。
 export function tomlDropBlocks(raw, keep) {
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
   const lines = raw.split('\n');
   const blocks = tomlHookBlocks(raw);
   const drop = blocks.filter(b => !keep(b));
@@ -94,19 +96,24 @@ export function tomlDropBlocks(raw, keep) {
     let next = it.end;
     while (next < lines.length && lines[next].trim() === '') next++;
     const hadBlank = it.start < it.firstBlock || next > it.end;
-    if (hadBlank && sawContent && next < lines.length) out.push('');
+    if (hadBlank && sawContent && next < lines.length) out.push(eol === '\r\n' ? '\r' : '');
     at = next;
   }
   for (; at < lines.length; at++) out.push(lines[at]);
   const text = out.join('\n');
   if (!text) return { text: '', removed: drop.length };
-  // 文件尾恰好一个换行；此前各行的原有空白（含行尾空行）按原样保留
-  return { text: `${text.replace(/\n$/, '')}\n`, removed: drop.length };
+  // 文件尾恰好一个换行；此前各行的原有空白（含行尾空行）按原样保留。
+  // out 的行保留各自 \r：输入可能以孤立 \r 收尾（删掉文件末尾块时尾空行被吃掉），
+  // 先剥掉末尾 \r?\n 与孤立 \r，再统一补一次文件原行尾，避免写出 \r\r\n。
+  let tail = text.replace(/\r?\n$/, '');
+  if (tail.endsWith('\r')) tail = tail.slice(0, -1);
+  return { text: `${tail}${eol}`, removed: drop.length };
 }
 
 export function tomlAppendBlocks(text, blocks) {
-  const add = blocks.map(b => b.join('\n')).join('\n\n');
-  if (!text.trim()) return add + '\n';
-  const sep = text.endsWith('\n') ? '' : '\n';
-  return text + sep + '\n' + add + '\n';
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const add = blocks.map(b => b.join(eol)).join(eol + eol);
+  if (!text.trim()) return add + eol;
+  const sep = text.endsWith('\n') ? '' : eol;
+  return text + sep + eol + add + eol;
 }

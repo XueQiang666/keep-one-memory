@@ -6,7 +6,7 @@ import path from 'node:path';
 import { eolOf, envError, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { debugDegraded } from './diagnostics.mjs';
 import { lockForCommand } from './lock.mjs';
-import { DONE_CHECKBOX_RE, LAST_UPDATE_RE, QUOTE_LINE_RE, SECTION_BOUNDARY_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, doneState, fenceStates, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
+import { DONE_CHECKBOX_RE, QUOTE_LINE_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, doneState, fenceStates, lastUpdateIndex, sectionBounds, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
 import { LOOPS_SLICE, assertVersionForWrite, freshVerNote, logSliceTarget, markWriter, memVersion, noteVer, parallelSessionSuspected, readLastVerInfo } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
@@ -148,15 +148,13 @@ export function setFocus(proj, text, opts = {}) {
   const fenced = fenceStates(lines);
   // 旧口径引导行趁这次写入顺手迁走；批次内部流转（quiet）只动焦点，不碰别的行
   const guidesMigrated = opts.quiet ? 0 : migrateGuideLines(lines, fenced);
-  const headIdx = lines.findIndex(l => SECTION_CURRENT_FOCUS_RE.test(l));
+  const focusSec = sectionBounds(lines, SECTION_CURRENT_FOCUS_RE, fenced);
+  const headIdx = focusSec ? focusSec.head : -1;
   if (headIdx === -1) {
     warn('open-loops.md 中找不到「## 当前焦点」分区，跳过焦点刷新');
     return false;
   }
-  let nextIdx = lines.length;
-  for (let i = headIdx + 1; i < lines.length; i++) {
-    if (!fenced[i] && SECTION_BOUNDARY_RE.test(lines[i])) { nextIdx = i; break; }
-  }
+  const nextIdx = focusSec ? focusSec.end : lines.length;
   // 旧焦点归档：手工换焦点时，焦点区内所有非空、非引导（>）行——不拘 checkbox/子条目/散文
   // 形态——都要有个去处，绝不静默蒸发（审计 D2）；模板占位行（<正在做的事项>）是脚手架不是内容，不归档。
   // 换防三态（UG-02）：默认被新焦点取代 → 当日 log「换防」区；--keep-old → 「下一步」换防快照；
@@ -188,6 +186,8 @@ export function setFocus(proj, text, opts = {}) {
     }
   } else {
     for (let i = headIdx + 1; i < nextIdx; i++) {
+      // 围栏行（含封口反引号与示例空行）原样保留：quiet 模式下焦点区若带代码块，不能按普通行丢弃
+      if (fenced[i]) { guides.push(lines[i]); continue; }
       const t = lines[i].trim();
       if (!t) continue;
       if (QUOTE_LINE_RE.test(t)) { guides.push(lines[i]); continue; } // 引导注释整行保留，不是焦点
@@ -210,12 +210,16 @@ export function setFocus(proj, text, opts = {}) {
     const writer = opts.quiet ? 'batch' : 'focus';
     if (openArc.length && opts.keepOld) {
       const openTexts = openArc.map(a => a.text);
-      const nextHead = lines.findIndex(l => SECTION_NEXT_RE.test(l));
+      // 焦点区刚被重写过，行号已变：按当前行集重算围栏状态再找「下一步」
+      const fencedNow = fenceStates(lines);
+      const nextSec = sectionBounds(lines, SECTION_NEXT_RE, fencedNow);
+      const nextHead = nextSec ? nextSec.head : -1;
       // 判重只看「下一步」分区内条目本体（精确相等）。裸 includes 会让「新焦点包含旧焦点」
       // 或现场分区的偶然子串把整条旧焦点的存档静默吞掉（CR-1）。
       const nextBodies = new Set();
-      if (nextHead !== -1) {
-        for (let i = nextHead + 1; i < lines.length && !SECTION_BOUNDARY_RE.test(lines[i]); i++) {
+      if (nextSec) {
+        for (let i = nextSec.start; i < nextSec.end; i++) {
+          if (fencedNow[i]) continue;
           // 完成态条目不算「同条仍未竟」：它不能替代待归档的旧焦点（doneState 单点，B77）
           if (doneState(lines[i])) continue;
           const body = itemBody(lines[i]);
@@ -254,7 +258,7 @@ export function setFocus(proj, text, opts = {}) {
     }
   }
   // 机械维护「最后更新」日期（模板自带该行；接力棒什么时候维护过必须可查）
-  const luIdx = lines.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  const luIdx = lastUpdateIndex(lines);
   if (luIdx !== -1) {
     lines[luIdx] = lines[luIdx].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
   }

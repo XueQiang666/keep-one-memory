@@ -53,6 +53,63 @@ export function restore(snap) {
   stats.failures.length = snap.failures;
 }
 
+// 并行分片覆盖口径（selftest.mjs 用；纯函数便于回归）：带 crashed:true 的结果与无结果文件
+// 同等按崩溃计，崩溃分片的组不再进 missing（崩溃已单独记账）；ran 只认未崩溃结果里的 ran 数组。
+export function crashedWorker(r) { return !r.r || r.r.crashed === true; }
+export function workerCoverage(results, allNums) {
+  const crashed = new Set(results.filter(crashedWorker).flatMap(r => r.groups));
+  const ran = new Set(results.flatMap(r => (r.r && !r.r.crashed && Array.isArray(r.r.ran) ? r.r.ran : [])));
+  return { crashed, ran, missing: allNums.filter(n => !ran.has(n) && !crashed.has(n)) };
+}
+
+// 崩溃分片补跑配对：补跑成功（未崩溃）才替换首跑结果并回调 onRecovered；补跑仍崩溃保留补跑结果。
+export function resolveWorkerRetries(first, retried, onRecovered = null) {
+  return first.map(r => {
+    if (!crashedWorker(r)) return r;
+    const again = retried.find(x => x.w === r.w);
+    if (!again) return r;
+    if (!crashedWorker(again)) onRecovered?.(r, again);
+    return again;
+  });
+}
+
+// 父进程聚合：把各 worker 结果并入 stats 并追加失败明细；崩溃分片只记一条崩溃、不重复报漏跑。
+export function aggregateWorkerResults(results, allNums) {
+  const skippedReasons = [];
+  for (const r of results) {
+    if (!r.r) {
+      stats.fail++;
+      stats.failures.push(`worker ${r.w}（组 ${r.groups.join(',')}）${r.reason || `崩溃：无结果文件（退出码 ${r.code}）`}`);
+      continue;
+    }
+    if (r.r.crashed) {
+      stats.fail++;
+      stats.failures.push(`worker ${r.w}（组 ${r.groups.join(',')}）异常中断${r.reason ? `：${r.reason}` : ''}（自报通过 ${r.r.pass || 0} / 失败 ${r.r.fail || 0}）`);
+      continue;
+    }
+    stats.pass += r.r.pass;
+    stats.fail += r.r.fail;
+    stats.skipped += r.r.skipped || 0;
+    for (const reason of r.r.skipReasons || []) skippedReasons.push(`[w${r.w}] ${reason}`);
+    stats.komCalls += r.r.komCalls || 0;
+    for (const f of r.r.failures) stats.failures.push(`[w${r.w}] ${f}`);
+    if (Array.isArray(r.r.flaky)) stats.flaky.push(...r.r.flaky.map(f => ({ ...f, worker: r.w })));
+    if (r.reason) {
+      stats.fail++;
+      stats.failures.push(`worker ${r.w} ${r.reason}（自报通过 ${r.r.pass} / 失败 ${r.r.fail}）`);
+    } else if (r.code !== 0 && !r.r.fail) {
+      stats.fail++;
+      stats.failures.push(`worker ${r.w} 退出码 ${r.code} 但自报失败 0——异常中断`);
+    }
+  }
+  const { ran, missing } = workerCoverage(results, allNums);
+  if (missing.length) {
+    stats.fail++;
+    stats.failures.push(`并行分片漏跑组 ${missing.join(',')}（注册 ${allNums.length} 组，实际执行 ${ran.size} 组）——检查 selftest.mjs 的分片与认领口径是否一致`);
+  }
+  return skippedReasons;
+}
+
 // 进度与健壮性：每组打标题、每条 spawn 打点、失败即时输出。
 // 未捕获异常（如某文件缺失后的空引用）也必须打出累计汇总：assert 只记录不中断，
 // 后续对 null 解引用不能让整套件无声吊死、沙箱残留
@@ -132,10 +189,8 @@ export function outsideTmpProbe(name) {
   return underTmpPath(beside) ? path.join(os.homedir(), name) : beside;
 }
 
-// Windows junction 用 rmdir，POSIX 目录符号链接用 unlink；只拆链接，不碰目标。
-export function removeLink(p) {
-  try { fs.unlinkSync(p); } catch { try { fs.rmdirSync(p); } catch { /* 不存在 */ } }
-}
+// 链接删除统一复用 lib/io 的单点实现（Windows junction：unlink 失败回退 rmdir，不碰链接目标）
+export { removeLink } from './lib/io.mjs';
 
 // 脚本源码全文：入口 kom.mjs + lib/ 子模块（拆分后的源码级契约断言要跟着实现走，
 // 不能钉死在某个文件上；没有 lib/ 目录时退化为只读入口）

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { assert, group, KOM, kom, MEM, read, sandbox, TODAY, write } from '../selftest-harness.mjs';
+import { assert, group, KOM, kom, MEM, read, sandbox, skip, TODAY, write } from '../selftest-harness.mjs';
 
 function jsonCommands(raw) {
   let json = null;
@@ -213,6 +213,16 @@ function G174() {
   const nodeOpts = `--require ${fixture}`;
 
   const decisions = path.join(MEM(s), 'decisions.md');
+  // 环境前置：打包版 Electron 等运行时可能忽略 NODE_OPTIONS，注入夹具没加载时会全红假象；
+  // 先探针确认 --require 真的生效，不生效就显式跳过而不是产出 6 条环境假红。
+  const probe = spawnSync(process.execPath, ['-e', `try { require('node:fs').readFileSync(${JSON.stringify(decisions)}); } catch { process.stdout.write('INJECTED'); }`], {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_OPTIONS: nodeOpts, KOM_TEST_UNREADABLE: decisions },
+  });
+  if (!String(probe.stdout).includes('INJECTED')) {
+    skip('G174 读取失败注入', '当前运行时未加载 NODE_OPTIONS 预加载夹具（如打包版 Electron），跳过环境相关用例');
+    return;
+  }
   const r1 = kom(['reflect'], s, {
     env: { NODE_OPTIONS: nodeOpts, KOM_TEST_UNREADABLE: decisions },
   });

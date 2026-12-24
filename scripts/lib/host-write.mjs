@@ -267,6 +267,7 @@ function verifyHostChange(change) {
 }
 
 export function rollbackHostChanges(changes) {
+  const failures = [];
   for (const change of [...changes].reverse()) {
     try {
       if (change.type === 'file-write' || change.type === 'file-delete') {
@@ -301,8 +302,12 @@ export function rollbackHostChanges(changes) {
           }
         }
       }
-    } catch { /* 外层保留备份路径 */ }
+    } catch (e) {
+      // 回滚失败不终止其余项回滚，但必须逐项上报（不再静默吞错让用户只看到「0/N」）
+      failures.push({ type: change.type, target: change.target, error: String(e && e.message || e) });
+    }
   }
+  return failures;
 }
 
 export function applyHostChanges(changes, opts = {}) {
@@ -322,8 +327,11 @@ export function applyHostChanges(changes, opts = {}) {
     for (const change of changes) verifyHostChange(change);
     return backup;
   } catch (err) {
-    rollbackHostChanges(applied);
-    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项；`
+    const failed = rollbackHostChanges(applied);
+    const failNote = failed.length
+      ? `（回滚失败 ${failed.length} 项：${failed.slice(0, 3).map(f => `${f.type} ${f.target}（${f.error}）`).join('；')}${failed.length > 3 ? ' …' : ''}）`
+      : '';
+    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项${failNote}；`
       + (backup.dir ? `备份保留在：${backup.dir}` : '本次只新建文件，回滚即删除，无旧内容需要备份');
     throw err;
   }

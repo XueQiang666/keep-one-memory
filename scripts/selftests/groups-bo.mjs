@@ -24,7 +24,7 @@ const BASE_EXPORTS = [
   'invariantError', 'isDegradable', 'isPlaceholderLine', 'keepOrCleanSandbox', 'legacySkillTargets',
   'miaoshouProfiles', 'nowStamp', 'nowTime', 'ok', 'oneline', 'pad2', 'pidAlive', 'readForRewrite',
   'readHookInput', 'readHookInputRaw', 'readText', 'readTextOrThrow', 'realOrNull', 'realOrResolve',
-  'remoteHasCredentials', 'safeCommandToken', 'sanitizeGitRemote', 'sanitizeTerminalText',
+  'remoteHasCredentials', 'removeLink', 'removeTreeSafe', 'safeCommandToken', 'sanitizeGitRemote', 'sanitizeTerminalText',
   'stripComments', 'todayStr', 'underTmp', 'userError', 'warn', 'writeErrMsg', 'writeText', 'writeTextQuiet',
 ];
 

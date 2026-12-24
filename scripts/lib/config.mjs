@@ -312,7 +312,9 @@ function makeTuningRow(proj, { key, from, to, basis, unset = false }) {
 }
 
 function nextTuningText(prev, row) {
-  let next = `${prev || ''}${JSON.stringify(row)}\n`;
+  // 旧账本缺尾换行时先补换行，避免新记录粘在旧行末尾导致两条都 parse 失败被静默跳过
+  const base = prev && !prev.endsWith('\n') ? `${prev}\n` : (prev || '');
+  let next = `${base}${JSON.stringify(row)}\n`;
   const lines = next.split('\n').filter(Boolean);
   if (lines.length > TUNING_MAX_LINES) next = `${lines.slice(-TUNING_MAX_LINES).join('\n')}\n`;
   return next;

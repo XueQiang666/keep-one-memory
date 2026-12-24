@@ -3,14 +3,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 import { assert, group, KOM, KOM_DIR_FOR_TEST, sandbox } from '../selftest-harness.mjs';
-import { SKILL_DIR } from '../lib/base.mjs';
+import { SKILL_DIR, removeTreeSafe } from '../lib/base.mjs';
 import { copyDeliverablesAtomically, dirManifest, listDeliverables, manifestsEqual } from '../lib/deliverable.mjs';
 import { buildSkillDist } from '../lib/build-skill.mjs';
 import { applySkillCopy, inspectSkillInstall, skillCopyPlan } from '../lib/install.mjs';
-import { assertHostChangesCurrent, applyHostChange, applyHostChanges } from '../lib/host-write.mjs';
-import { removeTreeSafe } from '../lib/io.mjs';
+import { assertHostChangesCurrent, applyHostChange } from '../lib/host-write.mjs';
+
+// 宿主事务会往 GLOBAL_HOME/local 写备份：用子进程 + 沙箱 KOM_HOME 跑，避免直接 import 时
+// GLOBAL_HOME 固定成真实用户目录而把测试备份写进真实全局层。
+function runHostChanges(homeDir, changes) {
+  const moduleUrl = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'host-write.mjs')).href;
+  const code = `const { applyHostChanges } = await import(${JSON.stringify(moduleUrl)});\n`
+    + `applyHostChanges(${JSON.stringify(changes)}, { plans: ['selftest'], label: 'selftest' });`;
+  return spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+    cwd: KOM_DIR_FOR_TEST, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: homeDir, KOM_TOOLS_HOME: homeDir },
+  });
+}
 
 function box(prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kom-${prefix}-`));
@@ -118,6 +130,8 @@ function G166() {
   // 所有链接目标均在本沙箱内，收尾用 removeTreeSafe 清理，防止测试清理代码自身触发穿透。
   {
     const j = box('p0-junction');
+    const home = path.join(j.dir, 'sandbox-home');
+    fs.mkdirSync(home, { recursive: true });
     const linkType = process.platform === 'win32' ? 'junction' : 'dir';
     const external = path.join(j.dir, 'external');
     fs.mkdirSync(path.join(external, 'sub'), { recursive: true });
@@ -133,8 +147,12 @@ function G166() {
       fs.symlinkSync(external, path.join(tree, 'LINK'), linkType);
       let threw = false;
       try {
-        if (rollback) applyHostChanges([{ type: 'dir-delete', target: tree }, { type: 'unknown', target: tree }]);
-        else applyHostChange({ type: 'dir-delete', target: tree });
+        if (rollback) {
+          const r = runHostChanges(home, [{ type: 'dir-delete', target: tree }, { type: 'unknown', target: tree }]);
+          threw = r.status !== 0;
+        } else {
+          applyHostChange({ type: 'dir-delete', target: tree });
+        }
       } catch { threw = true; }
       assert(`P0 ${rollback ? 'dir-delete 回滚触发拒收' : 'dir-delete 正常完成'}`, rollback ? threw : !threw);
       assert(`P0 ${rollback ? 'dir-delete 回滚' : 'dir-delete'} 不穿透树内 junction 删外部文件`, extIntact());
@@ -153,13 +171,12 @@ function G166() {
     fs.writeFileSync(path.join(oldTarget, 'OLD.txt'), 'old');
     const repointLink = path.join(j.dir, 'repoint-link');
     fs.symlinkSync(oldTarget, repointLink, linkType);
-    applyHostChanges([{ type: 'link-repoint', target: repointLink, source: newTarget, beforeLink: fs.readlinkSync(repointLink), beforeReal: oldTarget }]);
-    assert('P0 link-repoint 替换 junction 且不碰旧目标', fs.realpathSync(repointLink) === fs.realpathSync(newTarget)
-      && fs.readFileSync(path.join(oldTarget, 'OLD.txt'), 'utf8') === 'old');
+    const repoint = runHostChanges(home, [{ type: 'link-repoint', target: repointLink, source: newTarget, beforeLink: fs.readlinkSync(repointLink), beforeReal: oldTarget }]);
+    assert('P0 link-repoint 替换 junction 且不碰旧目标', repoint.status === 0 && fs.realpathSync(repointLink) === fs.realpathSync(newTarget)
+      && fs.readFileSync(path.join(oldTarget, 'OLD.txt'), 'utf8') === 'old', repoint.stderr);
 
     const createThenFail = path.join(j.dir, 'create-then-fail');
-    let createRolledBack = false;
-    try { applyHostChanges([{ type: 'link-create', target: createThenFail, source: external }, { type: 'unknown', target: j.dir }]); } catch { createRolledBack = true; }
+    const createRolledBack = runHostChanges(home, [{ type: 'link-create', target: createThenFail, source: external }, { type: 'unknown', target: j.dir }]).status !== 0;
     assert('P0 link-create 失败回滚拆掉新建 junction 不留残留', createRolledBack && !fs.existsSync(createThenFail) && extIntact());
 
     applyHostChange({ type: 'link-delete', target: repointLink });

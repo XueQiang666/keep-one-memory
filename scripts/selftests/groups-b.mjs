@@ -13,7 +13,7 @@ import { removeBlock, upsertBlock } from '../lib/wire.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
   sandbox, kom, approvedPref, MEM, read, write, scriptSource, claudeMd, declarationSandbox,
-  editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
+  editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs, removeLink,
 } from '../selftest-harness.mjs';
 
 import { groups as groupsB2 } from './groups-b2.mjs';
@@ -692,7 +692,7 @@ function G26() {
     if (fs.existsSync(path.join(jn, 'SKILL.md'))) {
       assertIncludes('doctor 识别 junction 即时生效', kom(['doctor'], s).out, 'junction/本体');
     } else {
-      fs.rmSync(jn, { force: true, recursive: true });
+      removeLink(jn);
     }
 
     // 旧单行指针块 → 报需重 wire

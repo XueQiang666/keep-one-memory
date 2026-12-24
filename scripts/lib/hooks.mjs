@@ -20,7 +20,7 @@ import path from 'node:path';
 
 import { EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME, assertEditorWriteSafe, envError, exists, info, invariantError, miaoshouProfiles, ok, readForRewrite, readText, realOrNull, userError, warn, writeText } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
-import { applyHostChanges } from './host-write.mjs';
+import { applyHostChanges, rollbackHostChanges } from './host-write.mjs';
 import { applyMiaoshouChanges, inspectMiaoshouHook, miaoshouExtensionRoots, planMiaoshouInstall, planMiaoshouUninstall } from './hooks-miaoshou.mjs';
 import { tomlAppendBlocks, tomlDropBlocks, tomlHookBlock, tomlHookBlocks } from './hooks-toml.mjs';
 import { minimaxDataRoot, minimaxLegacyDataDir } from './editors.mjs';
@@ -378,6 +378,12 @@ function loadSettings(t) {
   try { json = JSON.parse(raw); } catch (e) {
     throw envError(`${p} 不是合法 JSON（${e.message}）：先修好再装，避免把原有配置写坏`);
   }
+  // 根节点必须是普通对象：数组 / null / 字符串等无法承载 hooks，写回时会被 JSON.stringify
+  // 静默丢弃（数组的非索引属性）或抛英文 TypeError，必须在开工前按中文错误契约拒收。
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    const kind = json === null ? 'null' : Array.isArray(json) ? '数组' : typeof json;
+    throw envError(`${p} 顶层必须是 JSON 对象（当前是${kind}）：先修好再装，避免把原有配置写坏`);
+  }
   return { p, raw, json };
 }
 
@@ -455,7 +461,7 @@ function commandHandler(t, command, timeout = 15) {
 }
 
 function jsonHookNested(json) {
-  return !!(json && json.hooks && typeof json.hooks === 'object');
+  return !!(json && json.hooks && typeof json.hooks === 'object' && !Array.isArray(json.hooks));
 }
 
 const DSH_FLAT_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'Notification'];
@@ -608,17 +614,27 @@ function installOne(t) {
     info('生效条件：重启妙手并新开会话；不要修改 Desktop 内部 catdesk-session-hooks.json');
     return;
   }
-  if (plan.changed) {
-    const lock = lockForCommand(GLOBAL_HOME, `hook install ${t.id}`);
-    try {
-      applyHostChanges([{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }],
-        { plans: [t.id], label: 'hook' });
-    } finally { lock.release(); }
-  }
-  if (!t.dsh) {
-    const check = inspectHookTarget(t, true);
-    if (check.start?.state !== 'ok') warn(`${t.name}：安装后回读校验未通过（${check.start?.state || 'unknown'}），请检查宿主命令解析`);
-  }
+  const changes = plan.changed
+    ? [{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }]
+    : [];
+  const lock = plan.changed ? lockForCommand(GLOBAL_HOME, `hook install ${t.id}`) : null;
+  try {
+    if (plan.changed) applyHostChanges(changes, { plans: [t.id], label: 'hook' });
+    if (!t.dsh) {
+      const check = inspectHookTarget(t, true);
+      if (check.start?.state !== 'ok') {
+        let restored = '';
+        if (plan.changed) {
+          // 回读失败即恢复原配置（与 host-write 失败即回滚同取向），不留半生效状态
+          const failed = rollbackHostChanges(changes);
+          restored = failed.length
+            ? `；回滚旧配置失败：${failed.map(f => `${f.target}（${f.error}）`).join('；')}`
+            : '；已恢复原配置';
+        }
+        throw userError(`${t.name}：安装后回读校验未通过（${check.start?.state || 'unknown'}）——配置未按预期生效${restored}，请检查宿主命令解析：${plan.file}`);
+      }
+    }
+  } finally { if (lock) lock.release(); }
   if (process.platform === 'win32' && !t.ps && /[%!]/.test(`${process.execPath} ${SKILL_DIR}`)) {
     warn(`${t.name}：Node 或技能路径含 cmd 元字符 % / !，已保留双引号但无法保证 cmd 不展开；请改用不含元字符的路径`);
   }

@@ -11,7 +11,7 @@ import { lockForCommand } from './lock.mjs';
 import { LOOPS_SLICE, assertVersionForWrite, freshVerNote, markWriter, noteVer } from './memory.mjs';
 import { requireProject } from './project.mjs';
 import { touchActivity } from './registry.mjs';
-import { LAST_UPDATE_RE, SECTION_BOUNDARY_RE, SECTION_NOTES_RE, fenceStates, sectionBounds } from './markdown.mjs';
+import { SECTION_BOUNDARY_RE, SECTION_NOTES_RE, fenceStates, lastUpdateIndex, sectionBounds } from './markdown.mjs';
 import {
   HANDOFF_DIR_REL, HANDOFF_POINTER_RE, cmdHandoffCheck, handoffDir, handoffMaxKB,
   handoffTtlHours, pointerLine,
@@ -64,7 +64,7 @@ function insertPointer(md, line) {
   while (at < lines.length && !lines[at].trim()) at++;
   const boundary = at >= lines.length || SECTION_BOUNDARY_RE.test(lines[at]);
   lines.splice(at, 0, ...(boundary ? [line, ''] : [line]));
-  const luIdx = lines.findIndex(l => LAST_UPDATE_RE.test(l.trim()));
+  const luIdx = lastUpdateIndex(lines);
   if (luIdx !== -1) {
     lines[luIdx] = lines[luIdx].replace(/最后更新[：:]\s*\d{4}-\d{2}-\d{2}/, `最后更新：${todayStr()}`);
   }

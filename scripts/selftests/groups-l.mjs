@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, benchJson, group, kom, presentedLines, read, sandbox, snapShared } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, benchJson, group, kom, presentedLines, read, removeLink, sandbox, snapShared } from '../selftest-harness.mjs';
 import { memVersion } from '../lib/memory.mjs';
 import { SCALE_FILE } from '../lib/scale.mjs';
 
@@ -267,7 +267,7 @@ function G164() {
   assert('构建后 --check 通过', check.code === 0, check.out + check.err);
 
   // ③ 安装源切到 dist：链接指向安装包，拷贝也铺安装包（码道那条必须带 package.json）
-  try { fs.rmdirSync(claudeSkill); } catch { fs.rmSync(claudeSkill, { recursive: true, force: true }); }
+  removeLink(claudeSkill);
   const linked = kom(['install', '--link'], s, { env });
   assertIncludes('构建后安装源切到 dist/skill', linked.out, '安装源：');
   assert('链接指向标准安装包',
