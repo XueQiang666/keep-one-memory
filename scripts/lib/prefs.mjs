@@ -304,10 +304,44 @@ function revokePref(id) {
   for (const r of kept) warn(`${r.file} 里找不到与批准回执一致的条目（已被手工改动或移除），未动`);
 }
 
+// ---------- 过目确认（--ack）----------
+
+// 过目回执只增不删：可见行据此不再提示已确认的代批；放全局根文件，随全局层同步。
+const PREF_ACKS_FILE = () => path.join(GLOBAL_HOME, 'pref-acks.jsonl');
+
+function readAckRecords() {
+  return readRecords(PREF_ACKS_FILE()).filter(r => r && typeof r.file === 'string' && r.file && typeof r.hash === 'string' && r.hash);
+}
+
+const ackKey = (r) => `${r.id || ''}|${r.file}|${r.hash}`;
+
+// 用户在对话里过目认可某条代批后记一次：代批可见行不再每场重复提醒这一条。
+// 与撤销不同，对话里可用（代理原样转达后按用户认可执行），不要求交互终端。
+function ackPref(id) {
+  if (!/^[a-f0-9]{12}$/.test(id)) throw userError('待审编号必须是 12 位小写十六进制');
+  if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
+  const receipts = approvalReceiptsOf(id);
+  if (!receipts.length) {
+    throw userError(`没有编号 ${id} 的批准回执：kom pref --approvals 可核对已批准编号`);
+  }
+  const revocations = readRecords(PREF_REVOCATIONS_FILE()).filter(v => v && v.file && v.hash);
+  const live = receipts.filter(r => !revocations.some(v => v.file === r.file && v.hash === r.hash));
+  if (!live.length) throw userError(`编号 ${id} 的偏好已撤销，无需确认`);
+  lockForCommand(GLOBAL_HOME, 'pref ack');
+  const acks = readAckRecords();
+  const seen = new Set(acks.map(ackKey));
+  const fresh = live.filter(r => !seen.has(ackKey(r)));
+  if (!fresh.length) throw userError(`编号 ${id} 已确认过目，无需重复`);
+  writeRecords(PREF_ACKS_FILE(), [...acks, ...fresh.map(r => ({
+    id, file: r.file, hash: r.hash, host: hostId(), ackedAt: new Date().toISOString(),
+  }))]);
+  ok(`已确认过目：${id}（开场不再提示这条代批）`);
+}
+
 // ---------- 对话确认代批的可见行 ----------
 
 // 通道放宽的是「谁能批准」，代价是代理可能把一句含糊的回应当成同意，或被注入后谎报同意。
-// 谎报挡不住，就让每场开场都看得见：近 N 天的代批在 recall / status 各提示一次，由代理原样转给用户。
+// 谎报挡不住，就让每场开场都看得见：近 N 天且未过目确认的代批在 recall / status 各提示一次，由代理原样转给用户。
 const CHAT_APPROVAL_VISIBLE_DAYS = 7;
 export const PENDING_PREF_PREFIX = '待审全局偏好';
 export const CHAT_APPROVAL_TAG = '天对话确认代批';
@@ -325,6 +359,7 @@ function recentChatApprovals(now = Date.now()) {
   if (!exists(GLOBAL_HOME)) return [];
   const cutoff = now - CHAT_APPROVAL_VISIBLE_DAYS * 86400000;
   const revocations = readRecords(PREF_REVOCATIONS_FILE()).filter(v => v && v.file && v.hash);
+  const acked = new Set(readAckRecords().map(ackKey));
   const out = [];
   for (const f of [PREF_APPROVALS_FILE(), PREF_APPROVALS_LEGACY()]) {
     if (!exists(f)) continue;
@@ -332,6 +367,7 @@ function recentChatApprovals(now = Date.now()) {
       const ts = Date.parse(r.approvedAt);
       if (r.method !== 'chat-confirm' || !Number.isFinite(ts) || ts < cutoff) continue;
       if (revocations.some(v => v.file === r.file && v.hash === r.hash)) continue;
+      if (acked.has(ackKey(r))) continue;
       if (out.some(x => x.file === r.file && x.hash === r.hash)) continue;
       const claim = receiptClaim(r);
       if (claim === null) continue;
@@ -432,10 +468,12 @@ function listApprovals() {
     return;
   }
   ok(`已批准全局偏好 ${rows.length} 条`);
+  const acked = new Set(readAckRecords().map(ackKey));
   for (const r of rows) {
     const method = r.method === 'chat-confirm' ? '对话确认' : r.method === 'terminal' ? '终端口令' : '未记录方式';
     const quote = typeof r.confirmQuote === 'string' && r.confirmQuote.trim() ? r.confirmQuote.trim() : '（无）';
-    info(`${r.approvedAt || '时间未知'} · ${method} · ${r.file} · 来源项目 ${r.sourceProject || '-'} · 编号 ${r.id || '-'} · 确认原话：${quote}`);
+    const ackedMark = acked.has(ackKey(r)) ? ' · 已过目' : '';
+    info(`${r.approvedAt || '时间未知'} · ${method} · ${r.file} · 来源项目 ${r.sourceProject || '-'} · 编号 ${r.id || '-'}${ackedMark} · 确认原话：${quote}`);
   }
 }
 
@@ -486,8 +524,8 @@ export async function cmdPref(text, args) {
   // 存量占位修补（RC-01）：模板 `- <日期> ·` 曾被原样落盘，这类行有真实内容但没有日期，
   // 不进新鲜度统计、也不该被悄悄删掉。--fix-dates 只把日期字段补成今天。
   if (args.flags['fix-dates']) {
-    if (text || args.options.approve || args.flags['stale-ok']) {
-      throw userError('--fix-dates 单独使用：只修补模板占位日期，不带偏好正文、不与 --approve / --stale-ok 同用');
+    if (text || args.options.approve || args.options.ack !== undefined || args.flags['stale-ok']) {
+      throw userError('--fix-dates 单独使用：只修补模板占位日期，不带偏好正文、不与 --ack / --approve / --stale-ok 同用');
     }
     if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
     const { fixed, changed } = repairUnfilledDates();
@@ -501,7 +539,7 @@ export async function cmdPref(text, args) {
     return;
   }
   if (args.flags['stale-ok']) {
-    if (text || args.options.approve) throw userError('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
+    if (text || args.options.approve || args.options.ack !== undefined) throw userError('--stale-ok 单独使用：消音不落偏好条目；要记偏好请去掉 --stale-ok');
     if (!exists(GLOBAL_HOME)) throw userError(`全局记忆未初始化（${GLOBAL_HOME} 不存在）：先跑 kom init --global`);
     lockForCommand(GLOBAL_HOME, 'pref --stale-ok');
     writeDismissTimestamp(path.join(GLOBAL_HOME, STALE_DISMISS_FILE), 'pref --stale-ok');
@@ -509,7 +547,7 @@ export async function cmdPref(text, args) {
     return;
   }
   if (args.options.revoke !== undefined) {
-    if (text || args.options.approve || args.options.confirm !== undefined || args.flags.approvals
+    if (text || args.options.approve || args.options.confirm !== undefined || args.options.ack !== undefined || args.flags.approvals
       || args.flags['stale-ok'] || args.flags.style || args.flags.tool || args.options.sec || args.options.src) {
       throw userError('--revoke 单独使用：kom pref --revoke <编号>，不带偏好正文或其他动作');
     }
@@ -517,10 +555,18 @@ export async function cmdPref(text, args) {
     return;
   }
   if (args.flags.approvals) {
-    if (text || args.options.approve || args.options.confirm !== undefined || args.options.revoke !== undefined || args.flags['stale-ok']) {
+    if (text || args.options.approve || args.options.confirm !== undefined || args.options.revoke !== undefined || args.options.ack !== undefined || args.flags['stale-ok']) {
       throw userError('--approvals 单独使用：只列已批准记录，不带偏好正文或其他动作');
     }
     listApprovals();
+    return;
+  }
+  if (args.options.ack !== undefined) {
+    if (text || args.options.approve || args.options.confirm !== undefined || args.options.revoke !== undefined || args.flags.approvals
+      || args.flags['stale-ok'] || args.flags.style || args.flags.tool || args.options.sec || args.options.src) {
+      throw userError('--ack 单独使用：kom pref --ack <编号>，不带偏好正文或其他动作');
+    }
+    ackPref(String(args.options.ack));
     return;
   }
   if (args.options.confirm !== undefined && !args.options.approve) {
@@ -534,6 +580,7 @@ export async function cmdPref(text, args) {
   if (!text) throw userError('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
     + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）\n'
     + '  批准：kom pref --approve <编号>（交互终端）；或带用户确认原话：kom pref --approve <编号> --confirm "<原话>"\n'
+    + '  过目确认：kom pref --ack <编号>（用户认可后执行，之后不再提示这条代批）\n'
     + '  撤销：kom pref --revoke <编号>（仅交互终端）\n'
     + '  查看已批准记录：kom pref --approvals');
   queuePref(text, args);

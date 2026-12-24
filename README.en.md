@@ -24,7 +24,7 @@ One command (recommended, straight from GitHub; pin a tag — latest tags under
 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)):
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.9
+npx -y github:XueQiang666/keep-one-memory#v0.1.10
 ```
 
 It first **bootstraps** the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable
@@ -33,7 +33,7 @@ then runs `install --link --hook` from that copy: global layer, `~/.agents/AGENT
 links for detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run` (preview),
 `--no-hook` (skip hooks), `--no-console` (do not auto-open the console on first install);
 **on a first interactive install it automatically launches `kom console`** when done
-(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.9 doctor`
+(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.10 doctor`
 forwards any kom subcommand to the stable copy. Most hosts snapshot hooks at startup, so restart them.
 
 Requirements: Node.js ≥ 18 (no third-party dependencies, no `npm install` needed) and git
@@ -72,8 +72,8 @@ First time? Follow the [quickstart walkthrough (references/quickstart.md)](refer
 ### Generic Agent Skills installer (`npx skills`, Node ≥ 22.20)
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.9 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.9 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.10 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.10 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
 ```
 
 It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
@@ -196,7 +196,7 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `config [list\|<param>]` / `config set\|unset <param> <value> --basis "<why>"` / `config log` | Current values and sources (default / project override / cross-project lock); overrides are logged and reversible |
 | `focus "one line"` / `log "summary" --focus "…"` | Refresh baton focus / append log and refresh focus; the old focus moves to today's log by default — add `--keep-old` to keep it under next steps |
 | `handoff new` / `handoff check` | Session handoff: scaffold the seven-part template and write a baton pointer (size and TTL from `handoff.maxKB` / `handoff.ttlHours`, no model calls); checks size / sensitive words / expiry / dead pointers; `boot`/`recall` inject one pointer line for a fresh handoff |
-| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactively, or `--approve <id> --confirm "<quote>"` after user confirmation; chat-approved text must be ≤200 chars with no URLs / command snippets); `pref --revoke <id>` (interactive terminal only) revokes |
+| `pref "<conclusion>" [--sec <name>] [--style\|--tool]` | Capture global preferences (dedupe, staleness reminder); queued for approval (`pref --approve <id>` interactively, or `--approve <id> --confirm "<quote>"` after user confirmation; chat-approved text must be ≤200 chars with no URLs / command snippets); `pref --ack <id>` acknowledges a chat-approved item so it stops being reminded; `pref --revoke <id>` (interactive terminal only) revokes |
 | `batch <new\|add\|start\|done\|residue\|list\|close>` | Batch execution: one card in flight, done advances focus, start idempotently repairs it (crash-window recovery) |
 | `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
 | `drift [<doc>]` | Reconcile card checkboxes against git commits |

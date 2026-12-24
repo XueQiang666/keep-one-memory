@@ -3,6 +3,18 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-24 · 代批可见行加「已过目」确认：认可后不再重复提醒
+
+- 背景：2026-12-19 加固的「近 7 天对话确认代批」可见行在每场开场 `recall` 与 `status` 都输出、代理须原样转给用户；用户本人已明确批准（`--confirm "确认写入"`）的 4 条偏好仍连续多场被重复提醒，成为噪音（用户反馈「每次结束都提醒，即使我已经批准了」）。
+- 选项：A 每条只提示一次（读取时落已展示状态，破例 recall 纯读）/ B 加 `kom pref --ack <编号>` 过目确认，已确认的不再提示 / C 取消常驻提醒（只在 `--approvals` 可查）。
+- 决定：B（用户 2026-12-24 三选一拍板「确认过的不再提醒」）。`pref --ack <编号>` 追加过目回执到全局层 `pref-acks.jsonl`（只增不删，随全局层同步）；`recentChatApprovals` 过滤已过目条目；未确认的仍在 7 天内提示；`--revoke` 语义不变；`--approvals` 标「已过目」；指针块 / capture-rules 要求转发可见行后按用户认可由代理执行 ack。
+- 原因：保留「代理误把含糊回应当成同意」的兜底，同时让本人已认可过的条目不再每场重复；不选 A 以免破坏 recall 纯读渲染，不选 C 以免取消 2026-12-19 拍板的可见行；ack 不要求交互终端（区别于 revoke），因为它只是消音且可由用户当场认可。
+- 影响：`scripts/lib/prefs.mjs`（`PREF_ACKS_FILE` / `ackPref` / `recentChatApprovals` / `listApprovals` / `cmdPref`）、`scripts/lib/args.mjs`（`CMD_SWITCHES` 改按命令并集合并、`mergeCmdSwitches`，`pref` 补 `ack`）、`scripts/lib/usage.mjs`、`scripts/lib/wire.mjs`、`references/command-reference.md`、`references/capture-rules.md`、`README*`、`CHANGELOG.md`；自测组 239 / 242 / 271 补用例。
+- 验证：`npm run check` 207/207；定向组 28/232/239/242/271 共 406/0；全量 `npm test` 5901/0（6 worker · 180.6s）。
+- 锚点：scripts/lib/prefs.mjs, scripts/lib/recall.mjs, scripts/lib/wire.mjs, scripts/lib/args.mjs
+- 出处：2026-12-24 用户反馈「每次结束都提醒，即使我已经批准了」；三选一拍板。
+  别名：代批过目确认、pref --ack、pref-acks、已过目不再提示、代批提醒消音
+
 ### 2026-12-22 · 缺陷排期拍板：阶段一二开工，A1 选 tidy 移出 action，A2/A5/O-05 不立项
 
 - 背景：2026-12-22 缺陷与架构审查落 `docs/plan/2026-12-22-defect-remediation-roadmap.md`（B1–B11 / A1–A5 / O-01–O-06），六项拍板项待定：阶段一二是否开工、A1 选「补快照集」还是「tidy 移出 action」、A2 双会话水位是否立项、A5 是否拆热点文件、O-01 收尾机制是否收口、O-05 是否全量迁移 cli-spec。

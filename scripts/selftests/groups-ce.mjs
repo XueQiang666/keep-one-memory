@@ -2,6 +2,7 @@
 import path from 'node:path';
 
 import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, read } from '../selftest-harness.mjs';
+import { CMD_SWITCHES, mergeCmdSwitches } from '../lib/args.mjs';
 import * as md from '../lib/markdown.mjs';
 
 function G271() {
@@ -43,8 +44,18 @@ function G271() {
     assertIncludes('271 cli-spec 说明仅已接入命令自动生成帮助', cliSrc, '只对已接入 specUsage');
     assertIncludes('271 cli-spec 写明增量规则（全新命令 / 旧命令加开关）', cliSrc, '全新命令');
     assertIncludes('271 cli-spec 写明按命令并集兜底规则', cliSrc, '按命令并集');
-    assertIncludes('271 args 说明 LEGACY_CMD_SWITCHES 与 SPEC_SWITCHES 浅覆盖关系', argsSrc, '浅覆盖');
-    assertIncludes('271 args 指向 cli-spec 增量规则', argsSrc, '按命令并集');
+    assertIncludes('271 args 说明 CMD_SWITCHES 按命令并集不丢旧开关', argsSrc, '按命令并集');
+    assertIncludes('271 args 指向 cli-spec 增量规则', argsSrc, '增量规则见 cli-spec.mjs');
+    const union = mergeCmdSwitches({ options: ['a', 'b'], flags: ['b'] }, { options: ['b', 'c'], flags: ['b', 'd'] });
+    assert('271 mergeCmdSwitches 同命令并集不丢旧开关且去重',
+      JSON.stringify(union.options) === JSON.stringify(['a', 'b', 'c'])
+      && JSON.stringify(union.flags) === JSON.stringify(['b', 'd']), JSON.stringify(union));
+    const legacyOnly = mergeCmdSwitches({ options: ['x'], flags: [] }, undefined);
+    assert('271 mergeCmdSwitches 仅旧表项也保留', legacyOnly.options.join() === 'x' && legacyOnly.flags.length === 0, JSON.stringify(legacyOnly));
+    assert('271 pref 旧表项保留且含 --ack',
+      CMD_SWITCHES.pref.options.includes('approve') && CMD_SWITCHES.pref.options.includes('revoke')
+      && CMD_SWITCHES.pref.options.includes('ack') && CMD_SWITCHES.pref.flags.includes('approvals'),
+      JSON.stringify(CMD_SWITCHES.pref));
   }
 }
 

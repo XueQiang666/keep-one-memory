@@ -255,8 +255,8 @@ function G239() {
     assert(`239 ${f} 仍不超过 8KB`, Buffer.byteLength(read(path.join(KOM_DIR_FOR_TEST, f)) || '') <= 8 * 1024, '');
   }
   for (const [f, needles] of [
-    ['command-reference.md', ['pref --revoke', 'kom memver']],
-    ['capture-rules.md', ['pref --revoke', '不算同意', '原样转给用户']],
+    ['command-reference.md', ['pref --revoke', 'pref --ack', 'kom memver']],
+    ['capture-rules.md', ['pref --revoke', 'pref --ack', '不算同意', '原样转给用户']],
     ['recall-protocol.md', ['kom memver']],
   ]) {
     const text = read(path.join(KOM_DIR_FOR_TEST, 'references', f)) || '';
@@ -275,6 +275,7 @@ function G239() {
     assertIncludes('239 指针块写明什么算同意', block, '不算同意');
     assertIncludes('239 指针块要求把两行原样转给用户', block, '必须原样转给用户');
     assertIncludes('239 指针块给出撤销命令', block, 'pref --revoke <编号>');
+    assertIncludes('239 指针块给出过目确认命令', block, 'pref --ack <编号>');
     const rewired = kom(['wire'], s);
     assert('239 指针块重跑幂等', rewired.code === 0 && (read(pointerFile) || '') === block, rewired.out + rewired.err);
   }
@@ -624,6 +625,46 @@ function G242() {
       sourceProject: '-', method: 'chat-confirm',
     })}\n`);
     assert('242 超过 7 天的代批不再提示', !kom(['recall'], s3).out.includes('对话确认代批'), '');
+  }
+
+  // ⑩ 过目确认（--ack）：已确认的代批不再提示，未确认的照常；非法/未知/重复/已撤销各有明确报错
+  {
+    const s5 = setup();
+    const profile5 = path.join(s5.home, 'profile.md');
+    const idA = queue(s5, '已过目认可的第一条代批');
+    const idB = queue(s5, '还没过目确认的第二条代批');
+    const before5 = read(profile5);
+    assert('242 ack 前置：两条代批成功',
+      kom(['pref', '--approve', idA, '--confirm', '确认写入'], s5).code === 0
+      && kom(['pref', '--approve', idB, '--confirm', '确认写入'], s5).code === 0, '');
+    assert('242 ack 前可见行 2 条', kom(['recall'], s5).out.includes('对话确认代批 2 条'), '');
+    const afterApprove5 = read(profile5);
+    const ack = kom(['pref', '--ack', idA], s5);
+    assert('242 非交互 --ack 成功', ack.code === 0 && ack.out.includes('已确认过目'), ack.out + ack.err);
+    assert('242 ack 不改全局偏好文件', read(profile5) === afterApprove5 && afterApprove5 !== before5, '');
+    assert('242 ack 落回执文件', jsonl(path.join(s5.home, 'pref-acks.jsonl')).some(r => r.id === idA && r.file === 'profile.md' && /^[a-f0-9]{64}$/.test(r.hash)), '');
+    const recA = kom(['recall'], s5);
+    assert('242 ack 后可见行只列未确认的', recA.out.includes('对话确认代批 1 条') && recA.out.includes(idB) && !recA.out.includes(idA), recA.out);
+    assertIncludes('242 ack 后状态摘要同样减少', kom(['status'], s5).out, '对话确认代批 1 条');
+    assert('242 --approvals 标出已过目', kom(['pref', '--approvals'], s5).out.includes('已过目'), '');
+    assert('242 第二条 ack 成功', kom(['pref', '--ack', idB], s5).code === 0, '');
+    assert('242 全部 ack 后 recall 不输出可见行', !kom(['recall'], s5).out.includes('对话确认代批'), '');
+    assert('242 全部 ack 后 status 不输出可见行', !kom(['status'], s5).out.includes('对话确认代批'), '');
+    const twiceAck = kom(['pref', '--ack', idA], s5);
+    assert('242 重复 ack 报错且说明已确认', twiceAck.code !== 0 && twiceAck.err.includes('已确认过目'), twiceAck.out + twiceAck.err);
+    const unknownAck = kom(['pref', '--ack', 'abcdef012345'], s5);
+    assert('242 未知编号 ack 报错', unknownAck.code !== 0 && unknownAck.err.includes('没有编号 abcdef012345'), unknownAck.out + unknownAck.err);
+    const badAck = kom(['pref', '--ack', 'XYZ'], s5);
+    assert('242 非法编号 ack 报错', badAck.code !== 0 && badAck.err.includes('12 位小写十六进制'), badAck.out + badAck.err);
+    const mixedAck = kom(['pref', '正文', '--ack', idA], s5);
+    assert('242 --ack 不与偏好正文同用', mixedAck.code !== 0 && mixedAck.err.includes('--ack 单独使用'), mixedAck.out + mixedAck.err);
+    const revokeAck = kom(['pref', '--ack', idA, '--revoke', idA], s5);
+    assert('242 --ack 不与 --revoke 同用', revokeAck.code !== 0 && revokeAck.err.includes('--revoke 单独使用'), revokeAck.out + revokeAck.err);
+    const idC = queue(s5, '先撤销再过目确认的代批条目');
+    assert('242 ack 撤销前置批准', kom(['pref', '--approve', idC, '--confirm', '确认写入'], s5).code === 0, '');
+    assert('242 ack 撤销前置撤销成功', ttyPref({ revoke: idC }, s5).code === 0, '');
+    const revokedAck = kom(['pref', '--ack', idC], s5);
+    assert('242 已撤销编号 ack 报错', revokedAck.code !== 0 && revokedAck.err.includes('已撤销'), revokedAck.out + revokedAck.err);
   }
 }
 
