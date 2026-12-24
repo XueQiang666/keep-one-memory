@@ -5,7 +5,7 @@
 ## 1. 安装
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.9
+npx -y github:XueQiang666/keep-one-memory#v0.1.10
 ```
 
 - 预期输出要点：把运行时交付物自举到 `~/.agents/skills/keep-one-memory`，再执行 `install --link --hook`；首装交互终端会自动拉起本地控制台（Ctrl+C 停止）。

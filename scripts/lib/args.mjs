@@ -9,7 +9,7 @@ export { safeCommandToken };
 
 // ---------- 参数解析与入口 ----------
 
-const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
+const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'ack', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
 const LEGACY_BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done'];
 const SPEC_SWITCHES = Object.fromEntries(Object.entries(COMMAND_SPECS).map(([cmd, spec]) => [cmd, specSwitches(spec)]));
 export const VALUE_OPTIONS = [...new Set([
@@ -39,10 +39,10 @@ export function shouldAutoConsole({ firstInstall, dry = false, readOnly = false,
 
 // 开关适用性按命令校验：parseArgs 只拒未知开关，而功能类开关指错了命令
 // （如 recall --days、focus --note）会被静默接受再忽略——同样是无声失效，一并拒收
-// LEGACY_CMD_SWITCHES 只放尚未迁入 cli-spec 的旧命令；CMD_SWITCHES 用浅覆盖合并
-// （{ ...LEGACY_CMD_SWITCHES, ...SPEC_SWITCHES }）：试点命令 focus/log 整条替换旧表项。
+// LEGACY_CMD_SWITCHES 只放尚未迁入 cli-spec 的旧命令；CMD_SWITCHES 按命令并集合并
+// （同命令的旧表项与 cli-spec 声明取并集，不丢旧开关）：试点命令 focus/log 只在 cli-spec 声明。
 // 增量规则见 cli-spec.mjs 顶部（全新命令走 cli-spec；给旧命令加开关须整命令迁入，
-// 或先把 CMD_SWITCHES 合并改成按命令并集并补「不丢旧开关」测试）。
+// 或先确保 CMD_SWITCHES 按命令并集合并并补「不丢旧开关」测试）。
 const LEGACY_CMD_SWITCHES = {
   init:    { options: ['dir'], flags: ['global', 'no-hook'] },
   install: { options: ['target', 'force-own'], flags: ['link', 'hook', 'dry-run', 'force', 'repair', 'yes', 'no-wire', 'force-own-all'] },
@@ -58,7 +58,7 @@ const LEGACY_CMD_SWITCHES = {
   memver:  { options: [], flags: [] },
   search:  { options: ['scope', 'since', 'until', 'as-of'], flags: ['all'] },
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
-  pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals'] },
+  pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke', 'ack'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
   handoff: { options: ['if-ver'], flags: [] },
   release: { options: ['doc', 'if-ver'], flags: [] },
@@ -75,7 +75,15 @@ const LEGACY_CMD_SWITCHES = {
   ui:      { options: ['out'], flags: ['open'] },
   console: { options: ['port'], flags: ['no-open', 'force'] },
 };
-export const CMD_SWITCHES = { ...LEGACY_CMD_SWITCHES, ...SPEC_SWITCHES };
+// 同命令的旧表项与 cli-spec 声明取并集（不丢旧开关），同名命令不再整条替换。
+export function mergeCmdSwitches(legacy, spec) {
+  const merge = (a = [], b = []) => [...new Set([...a, ...b])];
+  return { options: merge(legacy?.options, spec?.options), flags: merge(legacy?.flags, spec?.flags) };
+}
+export const CMD_SWITCHES = Object.fromEntries(
+  [...new Set([...Object.keys(LEGACY_CMD_SWITCHES), ...Object.keys(SPEC_SWITCHES)])]
+    .map((k) => [k, mergeCmdSwitches(LEGACY_CMD_SWITCHES[k], SPEC_SWITCHES[k])]),
+);
 // batch 按子命令细分：new 才有 --doc/--force，done 才有 --ver/--residue，residue 才有 --clear，list 只读无开关
 export const BATCH_SWITCHES = {
   new:     { options: ['doc', 'if-ver'], flags: ['force'] },

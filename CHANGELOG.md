@@ -8,6 +8,16 @@
 
 （暂无）
 
+## 0.1.10 — 2026-12-24
+
+### 新增
+
+- **偏好代批过目确认（`kom pref --ack <编号>`）**：用户过目认可一条对话确认代批后由代理执行（非交互可用；与 `--revoke` 不同不要求交互终端），把 `编号 + 文件 + 哈希` 追加进全局层 `pref-acks.jsonl`（只增不删，随全局层同步）；`recall` / `status` 的近 7 天代批可见行不再列出已过目确认的条目，未确认的照常提示（7 天窗口不变）；`pref --approvals` 对应记录标「已过目」；不改全局偏好文件、不删回执。非法编号、无批准回执、已撤销、已确认过各有明确报错且不动盘；与偏好正文 / `--approve` / `--confirm` / `--revoke` / `--approvals` / `--stale-ok` / `--style` / `--tool` / `--sec` / `--src` 同用被拒。全局指针块、`capture-rules.md`、`command-reference.md`、`README*` 与 `kom --help` 同步（要求转发可见行后按用户认可执行 `pref --ack <编号>`）
+
+### 变更
+
+- `scripts/lib/args.mjs` 的 `CMD_SWITCHES` 由浅覆盖改为按命令并集合并（同命令的旧表项与 cli-spec 声明取并集、去重，不丢旧开关），新增导出 `mergeCmdSwitches`；`pref` 旧表项补 `ack`；组 271 补并集不丢旧开关回归断言，组 239 / 242 补指针块、文档锚定与过目确认用例
+
 ## 0.1.9 — 2026-12-22
 
 ### 变更

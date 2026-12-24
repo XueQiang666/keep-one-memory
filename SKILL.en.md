@@ -4,7 +4,7 @@ description: "Cross-editor, cross-session shared memory. Call when starting proj
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.9"
+  version: "0.1.10"
   openclaw:
     emoji: "🧠"
     requires:

@@ -136,13 +136,15 @@ export function usage() {
                              或向用户复述条目、用户明确表示同意后带确认原话（非交互可用）：
                              kom pref --approve <编号> --confirm "<用户确认原话>"
                              代批门槛：正文不超过 200 字，且不含 URL / 命令片段 / 管道执行
-                             （这类只能终端口令）；近 7 天的代批在 recall / status 各提示一行，须原样转给用户
+                             （这类只能终端口令）；近 7 天的代批在 recall / status 各提示一行，须原样转给用户；
+                             用户认可后代理执行 kom pref --ack <编号>，之后不再提示这条
                              --style 落 coding-style、--tool 落 toolchain、缺省 profile；
                              --sec 可选，省略时落「其他偏好」节并回显现有节名；同文条目拒绝重复
                              全局层 14 天未进新条目时 recall/status 提醒（批准写入自灭；
                              --stale-ok 不落条目，消音 30 天）
   kom pref --revoke <编号>   撤销一条已批准的全局偏好：按批准回执定位并删除该行，留撤销回执；仅交互终端
-  kom pref --approvals      列出已批准记录（方式 / 确认原话 / 时间 / 来源项目）；只读
+  kom pref --ack <编号>      过目确认一条对话确认代批（用户认可后由代理执行）：之后 recall / status 不再提示它
+  kom pref --approvals      列出已批准记录（方式 / 确认原话 / 时间 / 来源项目 / 已过目）；只读
   kom tidy [--days <N>] [--dry-run]
                              接力棒机械瘦身：完成态勾行 / 过期「接自焦点」快照 / 过期现场条目
                              机械转存 open-loops-archive.md（只搬不删；待验收留单行桩，

@@ -4,8 +4,8 @@
 // command-reference.md 全量保留手写，由自测守卫逐开关对账。
 // 增量规则：
 //   1) 全新命令：在 cli-spec.mjs 声明并接入 usage.mjs 的 specUsage 展示，文档仍手写并过对账守卫；
-//   2) 给旧命令加开关：必须把整条命令迁入 cli-spec.mjs；或先把 args.mjs 的 CMD_SWITCHES 合并改成
-//      按命令并集（不丢旧开关）并补「不丢旧开关」回归测试；
+//   2) 给旧命令加开关：必须把整条命令迁入 cli-spec.mjs；或维持 args.mjs 的 CMD_SWITCHES 按命令并集
+//      （不丢旧开关）并保留「不丢旧开关」回归测试；
 //   3) 非试点命令仍走 args.mjs 的 LEGACY_CMD_SWITCHES 旧表，不在增量里顺手搬。
 
 export const COMMAND_SPECS = {
