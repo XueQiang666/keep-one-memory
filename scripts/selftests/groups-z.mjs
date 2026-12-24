@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 import { KOM_DIR_FOR_TEST, MEM, ROOT, TODAY, assert, assertIncludes, claudeMd, group, kom, read, removeLink, safeSelftestRoot, sandbox, write } from '../selftest-harness.mjs';
 import { memoryData } from '../lib/injection.mjs';
-import { daysBetween } from '../lib/base.mjs';
+import { daysBetween, removeTreeSafe } from '../lib/base.mjs';
 import { samePath } from '../lib/project.mjs';
 import { archiveTransferId } from '../lib/archive.mjs';
 import { searchUnits } from '../lib/markdown.mjs';
@@ -554,7 +554,8 @@ function G155() {
       const r = kom(['install', '--force'], s, { tools });
       assert('R5-18 install --force 传给 init', r.code === 0 && fs.existsSync(path.join(tools, '.claude', 'CLAUDE.md')), r.out + r.err);
     } finally {
-      fs.rmSync(tools, { recursive: true, force: true });
+      // install 会在此建指向真实仓库的 junction：绝不用裸 rmSync(recursive) 清理（会穿透删本仓 .git）
+      removeTreeSafe(tools);
     }
   }
 

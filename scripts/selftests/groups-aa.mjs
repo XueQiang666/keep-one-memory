@@ -9,7 +9,8 @@ import { SKILL_DIR } from '../lib/base.mjs';
 import { copyDeliverablesAtomically, dirManifest, listDeliverables, manifestsEqual } from '../lib/deliverable.mjs';
 import { buildSkillDist } from '../lib/build-skill.mjs';
 import { applySkillCopy, inspectSkillInstall, skillCopyPlan } from '../lib/install.mjs';
-import { assertHostChangesCurrent, applyHostChange } from '../lib/host-write.mjs';
+import { assertHostChangesCurrent, applyHostChange, applyHostChanges } from '../lib/host-write.mjs';
+import { removeTreeSafe } from '../lib/io.mjs';
 
 function box(prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kom-${prefix}-`));
@@ -111,6 +112,78 @@ function G166() {
   try { unreadableState = inspectSkillInstall(host, true); } finally { fs.readdirSync = old; }
   assert('CR-007 安装点不可读不得判为拷贝过期', unreadableState.tone === 'bad' && unreadableState.label !== '拷贝过期', JSON.stringify(unreadableState));
   fs.rmSync(s.dir, { recursive: true, force: true });
+
+  // P0 回归：junction 删除/重定向/回滚不抛 ERR_FS_EISDIR，递归删除不穿透链接伤外部目录；
+  // 自有链接覆盖为真实目录时只拆备份链接、不清空链接指向的源目录。
+  // 所有链接目标均在本沙箱内，收尾用 removeTreeSafe 清理，防止测试清理代码自身触发穿透。
+  {
+    const j = box('p0-junction');
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    const external = path.join(j.dir, 'external');
+    fs.mkdirSync(path.join(external, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(external, 'KEEP.md'), 'external-keep');
+    fs.writeFileSync(path.join(external, 'sub', 'DEEP.txt'), 'deep-keep');
+    const extIntact = () => fs.readFileSync(path.join(external, 'KEEP.md'), 'utf8') === 'external-keep'
+      && fs.readFileSync(path.join(external, 'sub', 'DEEP.txt'), 'utf8') === 'deep-keep';
+
+    for (const rollback of [false, true]) {
+      const tree = path.join(j.dir, rollback ? 'rollback-tree' : 'delete-tree');
+      fs.mkdirSync(tree, { recursive: true });
+      fs.writeFileSync(path.join(tree, 'SELF.md'), 'self');
+      fs.symlinkSync(external, path.join(tree, 'LINK'), linkType);
+      let threw = false;
+      try {
+        if (rollback) applyHostChanges([{ type: 'dir-delete', target: tree }, { type: 'unknown', target: tree }]);
+        else applyHostChange({ type: 'dir-delete', target: tree });
+      } catch { threw = true; }
+      assert(`P0 ${rollback ? 'dir-delete 回滚触发拒收' : 'dir-delete 正常完成'}`, rollback ? threw : !threw);
+      assert(`P0 ${rollback ? 'dir-delete 回滚' : 'dir-delete'} 不穿透树内 junction 删外部文件`, extIntact());
+      if (rollback) {
+        assert('P0 dir-delete 回滚完整恢复目录与链接', fs.lstatSync(path.join(tree, 'LINK')).isSymbolicLink()
+          && fs.readFileSync(path.join(tree, 'SELF.md'), 'utf8') === 'self');
+      } else {
+        assert('P0 dir-delete 移除目标目录本身', !fs.existsSync(tree));
+      }
+    }
+
+    const oldTarget = path.join(j.dir, 'old-target');
+    const newTarget = path.join(j.dir, 'new-target');
+    fs.mkdirSync(oldTarget, { recursive: true });
+    fs.mkdirSync(newTarget, { recursive: true });
+    fs.writeFileSync(path.join(oldTarget, 'OLD.txt'), 'old');
+    const repointLink = path.join(j.dir, 'repoint-link');
+    fs.symlinkSync(oldTarget, repointLink, linkType);
+    applyHostChanges([{ type: 'link-repoint', target: repointLink, source: newTarget, beforeLink: fs.readlinkSync(repointLink), beforeReal: oldTarget }]);
+    assert('P0 link-repoint 替换 junction 且不碰旧目标', fs.realpathSync(repointLink) === fs.realpathSync(newTarget)
+      && fs.readFileSync(path.join(oldTarget, 'OLD.txt'), 'utf8') === 'old');
+
+    const createThenFail = path.join(j.dir, 'create-then-fail');
+    let createRolledBack = false;
+    try { applyHostChanges([{ type: 'link-create', target: createThenFail, source: external }, { type: 'unknown', target: j.dir }]); } catch { createRolledBack = true; }
+    assert('P0 link-create 失败回滚拆掉新建 junction 不留残留', createRolledBack && !fs.existsSync(createThenFail) && extIntact());
+
+    applyHostChange({ type: 'link-delete', target: repointLink });
+    assert('P0 link-delete 只拆 junction 不删目标目录内容', !fs.existsSync(repointLink) && fs.existsSync(newTarget) && extIntact());
+
+    const srcCopy = path.join(j.dir, 'src-skill');
+    miniSource({ skill: srcCopy });
+    const srcKeep = fs.readFileSync(path.join(srcCopy, 'scripts', 'kom.mjs'), 'utf8');
+    const linkTarget = path.join(j.dir, 'skill-link');
+    fs.symlinkSync(srcCopy, linkTarget, linkType);
+    copyDeliverablesAtomically(srcCopy, linkTarget, { force: true });
+    assert('P0 自有链接原地换真实目录拷贝成功', !fs.lstatSync(linkTarget).isSymbolicLink()
+      && manifestsEqual(dirManifest(srcCopy), dirManifest(linkTarget)));
+    assert('P0 自有链接换拷贝不清空链接指向的源目录', fs.readFileSync(path.join(srcCopy, 'scripts', 'kom.mjs'), 'utf8') === srcKeep);
+    assert('P0 换入后不残留 staging 或 .old 备份', !fs.readdirSync(j.dir).some(n => n.includes('staging-') || n.endsWith('.old')));
+    const roDir = path.join(j.dir, 'readonly-tree');
+    fs.mkdirSync(roDir, { recursive: true });
+    const roFile = path.join(roDir, 'ro.txt');
+    fs.writeFileSync(roFile, 'readonly');
+    fs.chmodSync(roFile, 0o444);
+    applyHostChange({ type: 'dir-delete', target: roDir });
+    assert('P0 dir-delete 可删除含只读文件的目录', !fs.existsSync(roDir));
+    removeTreeSafe(j.dir);
+  }
 }
 
 function G167() {

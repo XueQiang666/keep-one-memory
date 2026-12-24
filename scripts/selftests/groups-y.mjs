@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, removeLink, sandbox, tidySandbox, write } from '../selftest-harness.mjs';
 import { tryAcquireLock, lockFileFor } from '../lib/lock.mjs';
 import { writeJsonlLines } from '../lib/jsonl.mjs';
 import { appendMetric } from '../lib/metrics.mjs';
@@ -547,7 +547,7 @@ function G146() {
   assert('妙手不把技能链到错误的稳定目录', !fs.existsSync(path.join(s.tools, '.catpaw', 'skills', 'keep-one-memory')), '');
 
   const occupied = path.join(s.tools, '.meituan-catpaw', 'acct-a', 'skills', 'keep-one-memory');
-  fs.rmSync(occupied, { force: true });
+  removeLink(occupied);
   fs.mkdirSync(occupied, { recursive: true });
   write(path.join(occupied, 'USER.md'), 'keep');
   const again = kom(['install', '--link'], s);

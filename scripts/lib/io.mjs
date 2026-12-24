@@ -105,6 +105,45 @@ export function writeTextQuiet(p, content, onError = null) {
 export function exists(p) {
   try { fs.accessSync(p); return true; } catch { return false; }
 }
+// 只拆符号链接 / junction 本身（unlink 失败时用 rmdir 兜底），绝不进入链接目标。
+export function removeLink(p) {
+  try { fs.unlinkSync(p); return true; }
+  catch (e) {
+    if (e?.code === 'ENOENT') return false;
+    try { fs.rmdirSync(p); return true; }
+    catch (e2) { if (e2?.code === 'ENOENT') return true; throw e; }
+  }
+}
+// Windows 上 fs.rmSync(recursive) 会穿透 junction 删除外部目标内容，非递归 rmSync 对 junction
+// 又直接抛 ERR_FS_EISDIR；所有可能含链接的目录清理统一走这里：lstat 判类型，遇链接只拆链接，
+// 目录逐项清空后 rmdir（带退避重试抗杀软/索引器瞬时占用），文件按 force 删除。
+export function removeTreeSafe(target) {
+  let st;
+  try { st = fs.lstatSync(target); } catch (e) { if (e?.code === 'ENOENT') return; throw e; }
+  if (st.isSymbolicLink()) { removeLink(target); return; }
+  if (!st.isDirectory()) {
+    // Windows 只读文件（如 .git 对象 0444）直接 unlink 会 EPERM，先解除只读位再重试
+    for (let i = 0; ; i++) {
+      try { fs.rmSync(target, { force: true }); return; }
+      catch (e) {
+        if (e?.code === 'ENOENT') return;
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(e?.code) || i >= 4) throw e;
+        try { fs.chmodSync(target, 0o666); } catch { /* 尽力 */ }
+        sleepMs(15 * (i + 1));
+      }
+    }
+  }
+  for (const name of fs.readdirSync(target)) removeTreeSafe(path.join(target, name));
+  for (let i = 0; ; i++) {
+    try { fs.rmdirSync(target); return; }
+    catch (e) {
+      if (e?.code === 'ENOENT') return;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(e?.code) || i >= 4) throw e;
+      try { fs.chmodSync(target, 0o777); } catch { /* 尽力 */ }
+      sleepMs(15 * (i + 1));
+    }
+  }
+}
 // 仅测试环境的故障点（CR-10）：KOM_SELFTEST=1 且 KOM_SELFTEST_FAULT=<点名> 才生效，
 // 命中即对自己发 SIGKILL——用来复现「两次写之间被强杀」的半状态。
 // 双闸缺一即完全惰性；按点名声而非写次数，避免被无关的机械写（锁/指纹）带偏。

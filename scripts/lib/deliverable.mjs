@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { readText, SKILL_DIR, realOrNull, realOrResolve, userError } from './base.mjs';
+import { readText, SKILL_DIR, realOrNull, realOrResolve, removeTreeSafe, userError } from './base.mjs';
 import { samePath } from './project.mjs';
 
 // 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
@@ -258,9 +258,11 @@ export function copyDeliverablesAtomically(source, target, opts = {}) {
       throw err;
     }
   } finally {
-    try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* 尽力清理 */ }
+    // backup 在覆盖自有链接时是「改名而来的旧链接本身」：普通 rmSync(recursive) 在 Windows 会穿透
+    // junction 清空链接目标；removeTreeSafe 对链接只拆链接，对目录也不跟随内部链接。
+    try { removeTreeSafe(stage); } catch { /* 尽力清理 */ }
     if (installed && movedOld) {
-      try { fs.rmSync(backup, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch { /* 新副本已生效，备份只占磁盘 */ }
+      try { removeTreeSafe(backup); } catch { /* 新副本已生效，备份只占磁盘 */ }
     }
   }
   return target;

@@ -32,6 +32,7 @@ export {
 export {
   readText, readForRewrite, readTextOrThrow, writeErrMsg, WRITE_EPOCH,
   writeText, writeTextQuiet, exists, faultPoint, pidAlive, realOrResolve, realOrNull,
+  removeLink, removeTreeSafe,
 } from './io.mjs';
 
 export const KOM_START = '<!-- keep-one-memory:start -->';

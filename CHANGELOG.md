@@ -6,7 +6,9 @@
 
 ## [未发布]
 
-（暂无）
+### 修复
+
+- 修复 Windows 下链接 / junction 删除与覆盖的穿透误删及 `ERR_FS_EISDIR` 失败（P0）：`io.mjs` 新增不跟随链接的 `removeTreeSafe`（`lstat` 判类型，链接只拆链接本身、目录逐项清空后带重试 `rmdir`）与 `removeLink`（`unlink` 失败回退 `rmdir`），经 `base.mjs` 再导出；`deliverable.mjs` `copyDeliverablesAtomically` 换入后清理 `stage` / `backup`（覆盖自有链接时 `backup` 是改名后的旧链接本身）改用 `removeTreeSafe`，不再穿透 junction 清空链接指向的源目录或安装目录；`host-write.mjs` 的 `link-delete`、`link-repoint` 与回滚链接清理改用 `removeLink`，`dir-delete`、回滚目录清理与备份半途清理改用 `removeTreeSafe`，修复控制台卸载/链接重定向/回滚报 `EISDIR`、回滚静默残留，以及递归删除目录时穿透内部 junction 误删外部目标文件；组 166 补全沙箱隔离的穿透/链接删除/自有链接覆盖/只读文件删除回归断言，组 146 夹具拆链接改用 `removeLink`；组 155（`install --force` 在仓库内建链接后的清理）与 `selftest.mjs` 全过时的沙箱根目录清理同步改用 `removeTreeSafe`，消除测试清理穿透 junction 误删仓库 `.git` 的隐患
 
 ## 0.1.10 — 2026-12-24
 
