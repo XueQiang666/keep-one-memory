@@ -165,6 +165,7 @@ export function collectUiData(proj) {
     tooYoung: life.tooYoung,
     presentedHits: life.presentedHits,
     deprecated: life.deprecatedCount,
+    trustStates: life.trustStates,
     coldDays: life.coldDays,
     searchRows,
   };

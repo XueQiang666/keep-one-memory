@@ -12,6 +12,7 @@ import { holdsLock, lockForCommand } from './lock.mjs';
 import { findProject } from './project.mjs';
 import { writeDismissTimestamp } from './state.mjs';
 import { STALE_DISMISS_DAYS, STALE_DISMISS_FILE } from './stale.mjs';
+import { redactSecrets, scanSecretSegments, secretRedactedMessage, secretRejectMessage } from './defense.mjs';
 
 // ---------- pref（全局层沉淀）----------
 
@@ -395,6 +396,19 @@ export function chatApprovalMessage(now = Date.now()) {
   return `近 ${CHAT_APPROVAL_VISIBLE_DAYS} 天${CHAT_APPROVAL_TAG} ${rows.length} 条（原样转给用户过目；不认可的由用户本人在终端执行 kom pref --revoke <编号>）：${shown}${more}`;
 }
 
+// 待审条目兜底扫描（审批写入正式偏好前）：命中疑似密钥一律拒写、不自动脱敏；
+// 文案只给片段名/行号/模式名，绝不拼接待审原文。
+function rejectDirtyPending(record) {
+  const hits = scanSecretSegments([
+    { name: '待审正文', text: String(record?.claim || '') },
+    { name: '待审条目', text: String(record?.entry || '') },
+  ]);
+  if (!hits.length) return;
+  const first = hits[0];
+  const more = hits.length > 1 ? `等 ${hits.length} 处` : '';
+  throw userError(`检测到疑似敏感凭据（${first.seg}，第 ${first.line} 行命中「${first.rule}」${more}），已拒绝写入正式偏好；请先人工清理待审条目后再批准`);
+}
+
 async function approvePref(id, rawConfirm = null) {
   const hasConfirm = rawConfirm !== null;
   let quote = '';
@@ -410,6 +424,7 @@ async function approvePref(id, rawConfirm = null) {
   const queueFile = PREF_QUEUE_FILE();
   const pending = readRecords(queueFile).find(r => r.id === id);
   if (!pending) throw userError(approveMissMessage(id));
+  rejectDirtyPending(pending);
   if (!hasConfirm) {
     process.stdout.write(`
 待批准全局偏好
@@ -432,6 +447,7 @@ async function approvePref(id, rawConfirm = null) {
   const current = rows.find(r => r.id === id);
   if (!current || current.claim !== pending.claim || current.file !== pending.file || current.entryHash !== pending.entryHash) throw userError('待审条目在确认期间已变化，请重新查看');
   const entry = current.entry;
+  rejectDirtyPending(current);
   // 代批门槛只卡 --confirm 这条路：终端口令是人看过全文后亲手输入的，不设限
   if (hasConfirm) assertConfirmAllowed(current.claim);
   appendPrefEntry(current.file, entry, current.sec);
@@ -574,16 +590,32 @@ export async function cmdPref(text, args) {
   }
   if (args.options.approve) {
     if (text) throw userError('--approve 不能同时带偏好正文');
+    if (args.flags.redact) {
+      throw userError('--approve 与 --redact 不能同用：审批路径不做自动脱敏，命中疑似密钥的待审条目一律拒写；请先人工清理待审文本后再批准');
+    }
     await approvePref(String(args.options.approve), args.options.confirm ?? null);
     return;
   }
-  if (!text) throw userError('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]\n'
+  if (!text) throw userError('用法：kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--redact]\n'
     + '  只放跨项目稳定的内容：偏好/习惯/工具约定；项目专属走项目层（conventions / log）\n'
     + '  批准：kom pref --approve <编号>（交互终端）；或带用户确认原话：kom pref --approve <编号> --confirm "<原话>"\n'
     + '  过目确认：kom pref --ack <编号>（用户认可后执行，之后不再提示这条代批）\n'
     + '  撤销：kom pref --revoke <编号>（仅交互终端）\n'
-    + '  查看已批准记录：kom pref --approvals');
+    + '  查看已批准记录：kom pref --approvals\n'
+    + '  --redact：命中已知密钥格式时脱敏后再写（默认整笔拒写；审批路径不做自动脱敏）');
+  // 写侧密钥扫描（进待审队列前）：命中默认整笔拒写，--redact 显式脱敏后再写入待审队列
+  let redactInfo = null;
+  {
+    const hits = scanSecretSegments([{ name: '正文', text }]);
+    if (hits.length) {
+      if (!args.flags.redact) throw userError(secretRejectMessage(hits));
+      const r = redactSecrets(text);
+      text = r.text;
+      redactInfo = secretRedactedMessage(r.count, r.labels);
+    }
+  }
   queuePref(text, args);
+  if (redactInfo) info(redactInfo);
 }
 
 // 全局层新鲜度按内容日期（条目行 `- YYYY-MM-DD ·`）取最大值，不用 mtime——

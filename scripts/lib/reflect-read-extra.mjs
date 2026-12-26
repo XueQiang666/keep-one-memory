@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, todayStr } from './base.mjs';
-import { projectDismissPath, readDismissedAt } from './candidates.mjs';
+import { isRejectedActive, projectDismissPath, readDismissedAt, rejectedCandidateKey } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
 import { normalize } from './normalize.mjs';
@@ -214,6 +214,24 @@ export function dismissedPath(proj) {
 
 export function readDismissed(proj) {
   return readDismissedAt(projectDismissPath(proj));
+}
+
+// ---------- 拒绝值候选键与过滤（B4b）----------
+// 重复合并组的稳定内容键：组的归一化内容键（同组成员归一化后必然同文，天然不含行号 / 文件名行号，
+// 组对象顺序变化不影响结果）。成员被实质编辑 / 删减后 key 变化 → 新键重新评估（预期特性）。
+export function duplicateRejectKey(group) {
+  return rejectedCandidateKey('merge', String((group && group.key) || ''));
+}
+
+// 过滤被 rej: 拒绝值抑制的重复组：只读 local 账本，不写文件（读路径不清理过期项）。
+// ttlDays 缺省经 cfgInt(proj, 'reflect.rejectDays') 读取（调用方不写同义字面量）；
+// proj 无 memDir 时按无项目表处理（不过滤）。
+export function filterRejectedDuplicates(proj, dups, today = todayStr(), ttlDays = null) {
+  const list = Array.isArray(dups) ? dups : [];
+  if (!proj || !proj.memDir || !list.length) return list;
+  const ttl = ttlDays == null ? cfgInt(proj, 'reflect.rejectDays') : ttlDays;
+  const terms = readDismissedAt(projectDismissPath(proj));
+  return list.filter(g => !isRejectedActive(terms, duplicateRejectKey(g), { today, ttlDays: ttl }));
 }
 
 // 缺词候选：ASCII 标识符（≥3 个日报文件）与「」引用术语（≥2 个日报文件），

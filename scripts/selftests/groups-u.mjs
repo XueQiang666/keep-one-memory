@@ -29,13 +29,14 @@ function G117() {
       'report', 'search', 'stale', 'timeliness', 'wire', 'wrapup'],
     injection: ['limits'],
     // 会话交接只读面（阶段 1）：recall/boot 开场注入一行指针 + handoff check 只读校验；只读、不依赖写侧
-    'handoff-read': ['base', 'config', 'injection', 'markdown', 'project'],
+    'handoff-read': ['base', 'config', 'defense', 'injection', 'markdown', 'project'],
     // 决策条目只读解析（卡 03）：recall 最近决策注入 / drift 锚点共用；只依赖 markdown
     'decisions-read': ['markdown'],
     health: ['base', 'config', 'jsonl', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
     'registry-read': ['base', 'markdown', 'platform'],
-    search: ['args', 'base', 'diagnostics', 'engine', 'io', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
+    search: ['args', 'base', 'config', 'defense', 'diagnostics', 'engine', 'injection', 'io', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
+    defense: [],
     improve: ['base', 'config', 'deploy-inspect', 'health', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     // 开发压测：quantile / sizeText 单点在 scale.mjs（方向 bloat → scale，scale 有生产依赖，不得反向）

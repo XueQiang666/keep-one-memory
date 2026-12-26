@@ -11,10 +11,11 @@
 export const COMMAND_SPECS = {
   focus: {
     usage: [
-      '  kom focus "一句话" [--keep-old|--done] [--if-ver <指纹>]',
+      '  kom focus "一句话" [--keep-old|--done] [--if-ver <指纹>] [--redact]',
       '                             只刷新 open-loops 当前焦点；旧焦点默认以「被新焦点取代」进当日 log「换防」；',
       '                             --keep-old 以换防快照留在「下一步」，--done（或旧焦点已完成态）进 log「完成」；',
       '                             写入成功后顺手转存超 tidy.days 的换防快照与完成态勾行（活环留桩，零转存不输出）',
+      '                             --redact 命中已知密钥格式时脱敏后再写（默认整笔拒写，不回显原文）',
     ],
     options: {
       'if-ver': { value: '<指纹>', help: '写前校验 MEMVER，不符则拒写（防并行覆盖）' },
@@ -22,6 +23,7 @@ export const COMMAND_SPECS = {
     flags: {
       'keep-old': { help: '旧焦点以换防快照留在「下一步」' },
       done: { help: '旧焦点（或已完成态）进 log「完成」' },
+      redact: { help: '命中已知密钥格式时脱敏后再写（默认拒写）' },
     },
   },
   log: {
@@ -33,6 +35,7 @@ export const COMMAND_SPECS = {
       '                             写入接力棒后同样顺手转存过期快照与完成态勾行',
       '           [--if-ver <指纹>] 写前校验 MEMVER，不符则拒写（防并行覆盖）；',
       '                             缺省用读侧落盘的 last-read 指纹（recall/memver 刷新，写后自续）',
+      '           [--redact]        命中已知密钥格式时脱敏后再写入（默认整笔拒写；带 --focus 时正文与焦点分别脱敏）',
     ],
     options: {
       focus: { value: '"…"', help: '顺带刷新 open-loops 当前焦点（带 --focus 才可用）' },
@@ -43,6 +46,7 @@ export const COMMAND_SPECS = {
       open: { help: '进「未竟」（并提醒更新 open-loops）' },
       'keep-old': { help: '旧焦点以换防快照留在「下一步」（带 --focus 时可用）' },
       done: { help: '旧焦点进 log「完成」（带 --focus 时可用）' },
+      redact: { help: '命中已知密钥格式时脱敏后再写入（默认整笔拒写）' },
     },
   },
 };

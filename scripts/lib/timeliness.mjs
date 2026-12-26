@@ -6,7 +6,7 @@
 import path from 'node:path';
 
 import { GLOBAL_HOME, daysBetween, exists, oneline, readText, todayStr } from './base.mjs';
-import { fenceStates } from './markdown.mjs';
+import { VERIFIED_RE, fenceStates } from './markdown.mjs';
 import { GLOBAL_CONTENT_FILES } from './prefs.mjs';
 import { cfgInt } from './config.mjs';
 
@@ -20,7 +20,7 @@ export function timelinessDays() {
 // 用全角括号 `【待验证】`、或写成 `待验证：`。漏认等于无声失效——profile.md 那条挂了 47 天
 // 没被扫出来，就是因为它没写方括号。这里只认「词」本身，形状交给上下文。
 const PENDING_WORD = '待验证';
-const VERIFIED_RE = /\[已验证\s+(\d{4}-\d{2}-\d{2})\]/;
+// VERIFIED_RE 单点在 markdown.mjs（与 entryTrust 共用同一规范方括号定义）
 
 // 讲「标记用法」的条目不算待验证结论（例：`写记忆时不确定就标 [待验证]`）：
 // 标记词紧跟在「标 / 写成」之后时跳过，避免把约定本身当成待验证项反复提醒。

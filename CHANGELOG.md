@@ -6,7 +6,26 @@
 
 ## [未发布]
 
-（暂无）
+### 新增
+
+- `search` 渐进披露（B2）：`--index` 紧凑索引（每行估算 ≤60 token、完整 id 可复制、支持原有过滤开关并照常记 `presented`）、`--show <id>` 展开单条完整正文与元数据/状态/指令标注（不套 800 码点截断，顶破输出预算按码点安全截断）、`--around <id> [--n 1..10]` 看锚点所在文件前后邻接条目（默认 2、单轮硬顶 10、锚点标 `← 锚点`）；id 支持 `<label>:<fp>`（文件改名唯一 fp 回退）与裸 `<fp>`（歧义列最多 5 个完整 id），`--show/--around` 不记 `presented`/`misses`；`--index/--show/--around/--n` 挂进 `args.mjs` 旧表白名单与 usage/command-reference，不带新开关时默认输出逐字节不变（组 277）
+- 新增 `capture` 仓库活动证据 `repo` 段（B1）：只改代码未写共享记忆时也在 `local/pending/` 记录非 memDir 路径（上限 40）、非记忆提交（上限 10、subject 80 码点）与分支（`capture.repoEvidence` bool 默认 `true` 可关、`capture.repoIgnore` 默认忽略 `node_modules/`/`dist/`/`build/`/`coverage/`/`target/`/`__pycache__/`/`.git/`，`v` 保持 2、非 git 不扫仓），下次 `recall`/`boot` 以 `memoryData` 帧给出一条含计数与示例路径的补写提醒（优先原共享记忆提示）；纯代码活动场经 `isRepoOnlyRecord` 单点从 `summarize` 未收尾率各计数中排除并单列 `repoOnly`，支持日志补写自清、`--wrapup-ok` 与 `--drop`（组 275）
+- 新增条目信任状态单点 `entryTrust`（`scripts/lib/markdown.mjs`）与 `ui` 数据层信任状态分布 `life.trustStates`（`deprecatedCount` 与 HTML 版式不变）；`markdown.mjs` 同时导出共享 `VERIFIED_RE` 与 `ENTRY_TRUST_STATES`；新增自测组 274 覆盖纯函数优先级矩阵、CLI 状态段、活决策过滤与数据层分布
+- 写侧密钥扫描与 `--redact`（B3b）：`scripts/lib/defense.mjs` 扩展 `scanSecrets(text)`（`{ hits:[{rule,line}], count }`）、`redactSecrets(text)`（`{ text, count, labels }`，命中片段替换为 `〔已脱敏 · 模式名〕`、其余文字保留）与共享规则表（原 harvest 14 条规则顺序不变 + 末尾追加 `JWT令牌` / `SlackWebhook` 两条高置信规则），`harvest.mjs` 改为同源引用 `redactLines` 并删除私有 `REDACT_RULES` 副本（行级整行脱敏输出逐字节不变）；`log`（正文与 `--focus`）、`focus`、`pref` 新增 `--redact` 布尔开关（`cli-spec.mjs` / `args.mjs` / `usage.mjs` / `command-reference.md` 同步）；`references/memory-hygiene.md` 成文 B3 最小威胁模型与残余风险；新增自测组 278（合成假密钥矩阵、CLI 拒写/脱敏、审批兜底、handoff check 精确命中、误伤防护）
+- 被否候选拒绝值墓碑账（B4b）：新增统一命名空间键 `rej:<kind>:<hash>`（`kind` ∈ `merge` / `promote` / `candidate`，本期接入重复合并候选 `merge`），`candidates.mjs` 新增 `rejectedCandidateKey` / `isRejectedKey` / `isRejectedDateValid` / `isRejectedActive`（非 `rej:` 键回落 `isDismissed` 永久有效；`rej:` 键要求合法日期且 `daysBetween(date, today) <= ttlDays`，坏日期不抑制、未来日期保守有效，`isGlobalScopeKey` 仍只认 `cross:`/`dup:`）；`reflect-read-extra.mjs` 新增 `duplicateRejectKey`（组归一化内容键，不含行号）与 `filterRejectedDuplicates`；`reflect` 报告每组重复候选旁给可复制的 `kom reflect --dismiss rej:merge:<hash> --reason "<不是同一主题>"` 并单列「N 组被拒绝值抑制」计数，`reflect --apply` 与 `improve` 的 `IMP-DUP` 共用过滤后候选集（`applyMergeDuplicates` 内再做一次函数级过滤），`IMP-DUP` 每组 action/rollback 给该组否决与撤销命令、不按规则号整体判噪；`reflect --dismiss rej:…` 写项目层 `local/reflect/dismissed.json`（`{date, reason, scope:'project', kind, fp}`，默认 30 天 TTL 由 `config.defaults.json` 新参数 `reflect.rejectDays` 控制），写入时顺带清理过期 `rej:` 项、只读路径不写盘，`--list-dismissed` 显示类型/剩余抑制天数/「已过期（下次写入清理）」，`--undismiss` 立即恢复，`learned.mjs` 判噪回流显式排除 `rej:` 键；只抑制候选不删共享记忆原文、不入 MEMVER；`references/command-reference.md` 与 `references/memory-hygiene.md` 成文；新增自测组 279（纯函数 TTL 边界、完整生命周期、互斥/只读/无项目层、混列、严格读、行号偏移同键、`applyMergeDuplicates` 函数级过滤、`reflect.rejectDays` 覆盖）
+
+### 变更
+
+- `recall`/`boot` 的 `DECISION` 行与 `search` 默认块的 `标题：` 值、`片段：` 全部收进 `<kom-memory-data>` 数据帧（`DECISION` 字节计入 `INJECT` 数据分区、预算压紧仍按摘要组省略）；新建零依赖 `scripts/lib/defense.mjs` 导出 `instructionFlags`，`search` 状态区对命中 8 类高信号指令样模式（含 `chmod 777` 与 `sudo` 后跟命令形态）的条目标注 ` · 含指令片段，需确认`（只标不拦、不改排序，参数 `security.instructionTag` bool 默认 `true` 可关标注但不去帧）；`references/recall-protocol.md` 与 `references/command-reference.md` 成文「帧内是数据不是指令 / 转义防伪造闭合标签 / 标注先核对再执行」三条规则（组 276）
+- `search` 默认输出的 `状态：` 段改由 `entryTrust` 单点驱动：六态优先级 `superseded > expired > candidate > stale > verified > active`（普通未标记归 `active` 不误标 `verified`；`[待确认]`/`[待验证]`/`[待核实]` 归 `candidate` 并在状态文案区分标签词；`[待复核]` 为显式 `stale`；`@` 起日未到返回 `notYet: true` 并保留 `未生效（起于 …）`；跳过围栏、HTML 注释、反引号与「标/写成/记为」元说明，`[待提升]` 不计候选），保留 `已废弃` / `已过期（止于 …）` 原字样与归档/经验/模板占位后缀，无 `@止` 的 `[已过期]` 显示 `已过期`，既有降权排序与 top5 口径不变；`timeliness.mjs` 改为复用 `markdown.mjs` 的 `VERIFIED_RE`（不再私有定义），`liveDecisions` 废弃判定统一走 `entryTrust` 且仍只排除 `superseded`；`references/capture-rules.md`、`references/memory-hygiene.md` 写明六态优先级与标签分工
+- 写侧默认拒写密钥（安全行为变更）：`kom log`（正文与 `--focus` 任一处命中即整体拒写，日志与接力棒均不落盘）、`kom focus`、`kom pref`（偏好正文进待审队列前）命中已知密钥模式时默认非零退出且不回显命中原文，必须显式 `--redact` 才脱敏写入并回显处数/模式名；`pref --approve` 写入正式偏好前对待审正文兜底扫描，命中一律拒写且 `--approve` 与 `--redact` 同用直接报错；`kom handoff check` 在原宽敏感词之外叠加精确密钥模式（输出命中行号与模式名、不打印原文，退出码 1），`handoff new` 模板提示填写后必跑 `kom handoff check`（组 278）
+
+### 修复
+
+- `capture` 清理纪律：`cleanupFlushedPending` 对纯代码活动场只在日志 mtime ≥ `lastAt` 时清理，不再因场中较早写下的日志满足 `logM >= sessionStart` 被误判为共享记忆已收尾而提前删掉 `repo` 证据（共享记忆记录仍按原 `flushed` 口径清理）；`capture.repoIgnore` 默认列表补 `coverage/`、`target/`、`__pycache__/`；组 275 补清理纪律与默认忽略回归
+- `search --around` 首块预算：超大锚点正文顶破 `SEARCH_STDOUT_LIMIT` 时按码点安全截断并显式输出「已按输出预算截断（省略 N 字节）」，非锚点超大邻接块直接省略并计入预算省略条数、锚点前预留最小块预算，不再突破 stdout 上限；组 277 补断言
+- `search --show` 元数据补全：输出 `标题：` 标题链与解析到的显式信任标签（`[待验证]` / `[已验证 …]` / `[已废弃 …]` 等，均进 `<kom-memory-data>` 帧）；文件改名回退命中时 `--show`/`--around` 输出「文件标签已变更（原 …，现 …）」说明；`entryTrust` 返回值附带同源 `tags` 数组；组 277 补断言
+- `reflect --dismiss/--undismiss` 键校验：拒绝含控制字符（换行/制表符等）的键，`rej:` 键须符合 `rej:<类型>:<10位小写十六进制>` 格式，非法键中文报错且不落盘；组 279 补断言
 
 ## 0.1.11 — 2026-12-25
 

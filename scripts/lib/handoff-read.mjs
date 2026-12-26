@@ -9,6 +9,7 @@ import { cfgInt } from './config.mjs';
 import { SECTION_NOTES_RE, fenceStates, sectionBounds } from './markdown.mjs';
 import { memoryData } from './injection.mjs';
 import { requireProject } from './project.mjs';
+import { scanSecrets } from './defense.mjs';
 
 // 机械净度检查：只认明确的凭据字样，不做语义判断；模板的提示语刻意避开这些词
 const SENSITIVE_RE = /(?:password|passwd|token|secret|api[_-]?key|credential|private\s*key|密码|密钥|凭据|令牌)/i;
@@ -191,6 +192,16 @@ export function cmdHandoffCheck() {
   } else {
     problems.push(`命中敏感词 ${hits.length} 处`);
     lines.push(`  ✗ 命中敏感词 ${hits.length} 处：${hits.slice(0, 3).join('、')}${hits.length > 3 ? ' …' : ''}（删掉或改写为指针）`);
+  }
+
+  // 精确密钥模式（与写侧同源：defense.mjs 单点规则）：只给行号与模式名，不打印密钥原文
+  const secretHits = scanSecrets(md).hits;
+  if (!secretHits.length) {
+    lines.push('  ✓ 未命中疑似密钥格式');
+  } else {
+    problems.push(`命中疑似密钥格式 ${secretHits.length} 处`);
+    const shown = secretHits.slice(0, 3).map(h => `L${h.line} ${h.rule}`).join('、');
+    lines.push(`  ✗ 命中疑似密钥格式 ${secretHits.length} 处：${shown}${secretHits.length > 3 ? ' …' : ''}（删掉或改写为指针，不打印原文）`);
   }
 
   if (h.fresh) {

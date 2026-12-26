@@ -69,9 +69,11 @@ function G14() {
     write(path.join(MEM(s), 'INDEX.md'), '# 索引\n');
     const file = path.join(MEM(s), 'conventions.md');
     const ranks = out => [...out.matchAll(/^\d+\. (.+)$/gm)].map(m => m[1]);
+    const decodedCells = (out, label) => [...out.matchAll(new RegExp(`^   ${label}：<kom-memory-data>(.*)<\\/kom-memory-data>$`, 'gm'))]
+      .map(m => { try { return JSON.parse(m[1]).text; } catch { return ''; } }).join('\n');
     const top3 = (name, words, expected) => {
       const r = kom(['search', ...words], s);
-      const actual = [...r.out.matchAll(/^    \d+: .*\b(TOP\d)\b/gm)].map(m => m[1]);
+      const actual = [...decodedCells(r.out, '片段').matchAll(/^    \d+: .*\b(TOP\d)\b/gm)].map(m => m[1]);
       assert(`${name}：固定 Top3`, r.code === 0 && JSON.stringify(actual.slice(0, 3)) === JSON.stringify(expected), r.out + r.err);
     };
     write(file, '# 规范\n\n## alpha beta\n- TOP1 正文\n\n## alpha\n- TOP2 beta\n\n## 普通\n- TOP3 alpha beta\n- TOP4 alpha 分隔 beta\n');
@@ -83,9 +85,9 @@ function G14() {
     write(file, '# 规范\n\n## 父标题 headkey\n\n### 子标题\n- bodykey 原文\n\n## 仅标题 onlytitle\n');
     const source = kom(['search', 'headkey', 'bodykey'], s);
     assertIncludes('来源包含真实绝对路径', source.out, file);
-    assertIncludes('来源包含完整标题链', source.out, '规范 > 父标题 headkey > 子标题');
+    assertIncludes('来源包含完整标题链', decodedCells(source.out, '标题'), '规范 > 父标题 headkey > 子标题');
     assertIncludes('来源保留原文行号范围', source.out, '行 6-6');
-    assertIncludes('片段保留原文行号', source.out, '6: - bodykey 原文');
+    assertIncludes('片段保留原文行号', decodedCells(source.out, '片段'), '6: - bodykey 原文');
     assert('单独标题仍可命中且不重复', ranks(kom(['search', 'onlytitle'], s).out).length === 1);
     assert('相同查询标准输出逐字稳定', source.out === kom(['search', 'headkey', 'bodykey'], s).out);
     write(path.join(MEM(s), 'decisions.md'), '# 决策\n\n' + [1, 2, 3].map(i => `### TOP${i} ADR\n\n- 背景：adrleft\n\n- 决定：adrright\n\n- 原因：adrcause\n`).join('\n'));
@@ -118,9 +120,9 @@ function G14() {
       tableRow.out.includes('行 3-3') && pipeParagraph.out.includes('共 1 处命中'), bareTable.out + tableRow.out + pipeParagraph.out);
     write(file, '# 真标题 fenceparent\n\n```md\n## 假标题 fencefake\n<!-- codecomment -->\n```\n\n- afterfence\n');
     const fenced = kom(['search', 'fenceparent', 'afterfence'], s);
-    assertIncludes('围栏伪标题不改变后续所属标题', fenced.out, '标题：真标题 fenceparent');
+    assertIncludes('围栏伪标题不改变后续所属标题', fenced.out, '"text":"真标题 fenceparent"');
     assert('围栏伪标题不进入标题链', !fenced.out.includes('fencefake'), fenced.out);
-    assertIncludes('围栏内注释是可搜索代码原文', kom(['search', 'codecomment'], s).out, '5: <!-- codecomment -->');
+    assertIncludes('围栏内注释是可搜索代码原文', decodedCells(kom(['search', 'codecomment'], s).out, '片段'), '5: <!-- codecomment -->');
     write(file, '- FuelBudget\n- KOM_HOME\n- C1\n- 5f4dcc3b5aa765d61d8327deb882cf99\n- scripts/lib/search.mjs\n');
     for (const token of ['fuelbudget', 'KOM_HOME', 'C1', '5f4dcc3b5aa765d61d8327deb882cf99', 'scripts/lib/search.mjs']) {
       const r = kom(['search', token], s);

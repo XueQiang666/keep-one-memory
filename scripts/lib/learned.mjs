@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 
 import { GLOBAL_HOME, exists, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
-import { projectDismissPath, readDismissedAt } from './candidates.mjs';
+import { isRejectedKey, projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { tryAcquireLock } from './lock.mjs';
 import { lowerPath } from './platform.mjs';
 import { plainObject, readJsonSafe, writeJsonPretty } from './state.mjs';
@@ -72,7 +72,9 @@ export function syncDismissExport(proj) {
   const terms = Object.create(null);
   for (const k of Object.keys(own).sort()) {
     const v = own[k] || {};
-    // cross:/dup: 是跨项目模式与并条候选的键，不是缺词，不进回流
+    // rej: 是项目层拒绝值墓碑键（候选级否决，有 TTL），不是缺词，绝不进回流；
+    // cross:/dup: 是跨项目模式与并条候选的键，也不是缺词，不进回流
+    if (isRejectedKey(k)) continue;
     if (v.scope && v.scope !== 'term') continue;
     terms[k] = { date: String(v.date || '') };
   }

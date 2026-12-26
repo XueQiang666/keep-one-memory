@@ -566,7 +566,7 @@ function renderRecall(opts) {
       const decItems = cfgInt(proj, 'recall.recentDecisionItems');
       if (decs.length && (verbose || decItems > 0)) {
         const decBytes = cfgInt(proj, 'recall.recentDecisionKB') * 1024;
-        const fmt = (d) => `DECISION ${d.date} · ${clipDecisionTitle(d.title)}`;
+        const fmt = (d) => `DECISION ${memoryData(`${d.date} · ${clipDecisionTitle(d.title)}`)}`;
         if (verbose) {
           for (const d of decs) console.log(fmt(d));
         } else {

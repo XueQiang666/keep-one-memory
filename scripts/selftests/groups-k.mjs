@@ -695,8 +695,11 @@ function G90() {
 //   ③ 同输入连续两次运行排序完全一致（浮点分数不得引入抖动）
 //   ④ 输出字段与格式不变（只有排序变）
 //   ⑤ 5k 条目仍可用（命中数正确、耗时有上限）；P95 实测值写卡尾
+function titleTextOf(cell) {
+  try { return JSON.parse(cell.match(/<kom-memory-data>(.*)<\/kom-memory-data>/)[1]).text; } catch { return ''; }
+}
 function headingsOf(out) {
-  return [...out.matchAll(/^   标题：(.+)$/gm)].map(m => m[1]);
+  return [...out.matchAll(/^   标题：(.+)$/gm)].map(m => titleTextOf(m[1]));
 }
 
 function G91() {
@@ -800,7 +803,7 @@ function G91() {
 //   ③ 长行重复同一子串不再靠刷分挤掉真正该看的行
 //   ④ docs/quality/history.jsonl 末行记到 0.0.29 + note 含 P0-3
 function snippetBlock(out, heading) {
-  const at = out.indexOf(`标题：${heading}`);
+  const at = out.indexOf(`标题：<kom-memory-data>{"text":${JSON.stringify(heading)}`);
   if (at < 0) return '';
   const rest = out.slice(at);
   const end = rest.search(/\n\n\d+\. /);
@@ -826,7 +829,7 @@ function G92() {
       '',
     ].join('\n'));
     const r = kom(['search', 'pkey', '检索', '排序', '--scope', 'decisions'], s);
-    const hs = [...r.out.matchAll(/^   标题：(.+)$/gm)].map(m => m[1]);
+    const hs = headingsOf(r.out);
     assert('完整短语命中排在分词命中之前', /长条目 pkey$/.test(hs[0] || ''), JSON.stringify(hs));
   }
 
@@ -848,7 +851,7 @@ function G92() {
       '',
     ].join('\n'));
     const r = kom(['search', 'pkey2', '检索', '排序', '--scope', 'decisions'], s);
-    const hs = [...r.out.matchAll(/^   标题：(.+)$/gm)].map(m => m[1]);
+    const hs = headingsOf(r.out);
     assert('标题全词覆盖排在仅正文命中之前', /检索 排序 用法$/.test(hs[0] || ''), JSON.stringify(hs));
   }
 

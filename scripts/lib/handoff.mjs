@@ -22,6 +22,7 @@ function handoffTemplate({ date, time, maxKB, ttlHours }) {
 
 > 过程性上下文，≤${maxKB}KB；只写尚未沉淀的内容，durable 一律给指针（decisions.md / log / 文档路径），不复制正文。
 > ${ttlHours}h 内有效；读完改名 .used 或删除，并清掉接力棒「备注 / 现场状态」里的指针行。禁写任何登录口令、访问串或私钥。
+> 填写完成后必须运行 kom handoff check 校验无敏感字样再结束交接（命中精确格式同样不通过）。
 
 ## 任务与目标
 - <一句话：这轮要达成什么>

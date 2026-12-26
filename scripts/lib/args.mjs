@@ -9,8 +9,8 @@ export { safeCommandToken };
 
 // ---------- 参数解析与入口 ----------
 
-const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'ack', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
-const LEGACY_BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done'];
+const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'ack', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own', 'show', 'around', 'n'];
+const LEGACY_BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done', 'index', 'redact'];
 const SPEC_SWITCHES = Object.fromEntries(Object.entries(COMMAND_SPECS).map(([cmd, spec]) => [cmd, specSwitches(spec)]));
 export const VALUE_OPTIONS = [...new Set([
   ...LEGACY_VALUE_OPTIONS,
@@ -56,9 +56,9 @@ const LEGACY_CMD_SWITCHES = {
   hook:    { options: ['target'], flags: [] },
   status:  { options: [], flags: ['cross', 'wrapup-ok', 'metrics'] },
   memver:  { options: [], flags: [] },
-  search:  { options: ['scope', 'since', 'until', 'as-of'], flags: ['all'] },
+  search:  { options: ['scope', 'since', 'until', 'as-of', 'show', 'around', 'n'], flags: ['all', 'index'] },
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
-  pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke', 'ack'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals'] },
+  pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke', 'ack'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals', 'redact'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
   handoff: { options: ['if-ver'], flags: [] },
   release: { options: ['doc', 'if-ver'], flags: [] },

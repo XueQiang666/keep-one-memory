@@ -856,7 +856,8 @@ function G49() {
     assert('长Unicode片段触发输出预算而非只受条数上限', /预算省略 [1-9]\d* 条/.test(unicode.out), unicode.out.slice(-250));
     assert('非BMP字符按码点而非UTF16单位计数', unicode.out.length > Array.from(unicode.out).length && unicode.out.includes(String.fromCodePoint(0x1f680)));
     assert('Unicode输出没有截断产生的孤立代理项', !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(unicode.out));
-    assert('每条渲染片段含省略标记仍不超过800码点', unicodeBlocks.length > 0 && unicodeBlocks.every(b => Array.from(b.split('\n').filter(l => l.startsWith('    ')).join('\n') + '\n').length <= 800));
+    const snippetOf = b => { try { return JSON.parse(b.match(/   片段：<kom-memory-data>(.*)<\/kom-memory-data>/)[1]).text; } catch { return ''; } };
+    assert('每条渲染片段含省略标记仍不超过800码点', unicodeBlocks.length > 0 && unicodeBlocks.every(b => { const t = snippetOf(b); return t.length > 0 && Array.from(t).length <= 800; }));
     assertIncludes('长行裁剪有明确省略标记', unicode.out, '[行内省略]');
     for (const f of files) write(path.join(MEM(s), f), '');
     const long = '- ' + '前'.repeat(1600) + 'TAILMATCH' + '后'.repeat(1600) + '\n';
@@ -866,7 +867,7 @@ function G49() {
     assertIncludes('长行尾部关键词确实命中而非仅查询头', tail.out, '共 1 处命中');
     write(path.join(MEM(s), 'conventions.md'), 'İ'.repeat(450) + 'TARGET' + 'x'.repeat(1200) + '\n');
     const expanded = kom(['search', 'target'], s);
-    const expandedSnippet = expanded.out.split('\n').filter(line => /^    \d+: /.test(line)).join('\n');
+    const expandedSnippet = [...expanded.out.matchAll(/   片段：<kom-memory-data>(.*)<\/kom-memory-data>/g)].map(m => JSON.parse(m[1]).text).join('\n');
     assert('小写展开后裁剪按原始码点定位且片段保留关键词', expanded.code === 0 && expanded.out.includes('共 1 处命中') &&
       expandedSnippet.includes('TARGET'), expanded.out + expanded.err);
     write(path.join(MEM(s), 'decisions.md'), '### 省略测试\n- firstneedle\n' + Array.from({ length: 120 }, () => '  不相关填充内容').join('\n') + '\n- lastneedle\n');

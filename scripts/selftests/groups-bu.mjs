@@ -22,6 +22,7 @@ const fresh = () => {
   return s;
 };
 const decLines = (out) => out.split(/\r?\n/).filter(l => l.startsWith('DECISION '));
+const decText = (line) => { try { return JSON.parse(line.match(/<kom-memory-data>(.*)<\/kom-memory-data>/)[1]).text; } catch { return ''; } };
 
 function G261() {
   group('decisions 可见性：最近决策注入 + INDEX 自动派生（卡 03）');
@@ -52,9 +53,9 @@ function G261() {
     const rows = decLines(r.out);
     assert('261 默认注入 3 条 DECISION 行', rows.length === 3, r.out);
     assert('261 按日期新→旧取前 3 条（含标题 + 日期）',
-      /^DECISION 2026-12-05 · 最新决策标题戊$/.test(rows[0])
-        && /^DECISION 2026-12-04 · 第二新决策标题丁$/.test(rows[1])
-        && /^DECISION 2026-12-03 · 第三新决策标题丙$/.test(rows[2]), rows.join('\n'));
+      decText(rows[0]) === '2026-12-05 · 最新决策标题戊'
+        && decText(rows[1]) === '2026-12-04 · 第二新决策标题丁'
+        && decText(rows[2]) === '2026-12-03 · 第三新决策标题丙', rows.join('\n'));
     assert('261 更旧决策与 [已废弃] 默认不注入',
       !r.out.includes('最旧决策标题甲') && !r.out.includes('已被否的决策乙'), r.out);
     assertIncludes('261 被截断时给计数与全量/检索指路', r.out, '# 决策共 4 条（显示最近 3 条；--verbose 全量或 kom search <关键词>）');
@@ -80,8 +81,8 @@ function G261() {
     const rows = decLines(r.out);
     const hint = r.out.split(/\r?\n/).find(l => l.startsWith('# 决策共 ')) || '';
     const added = rows.reduce((n, l) => n + Buffer.byteLength(l, 'utf8') + 1, 0) + Buffer.byteLength(hint, 'utf8') + 1;
-    assert('261 标题超 36 字截断加省略号', rows[0].includes('…') && !rows[0].includes('正确生效'), rows[0]);
-    assert('261 默认注入增量 ≤ 0.5KB', added > 0 && added <= 512, `${added}B\n${rows.join('\n')}\n${hint}`);
+    assert('261 标题超 36 字截断加省略号', decText(rows[0]).includes('…') && !decText(rows[0]).includes('正确生效'), rows[0]);
+    assert('261 默认注入增量含帧包装 ≤ 640B', added > 0 && added <= 640, `${added}B\n${rows.join('\n')}\n${hint}`);
   }
 
   // A：解析按节收尾——末尾 `## 备注` / 非决策 `###` 不并进最后一条，不误判废弃 / 误挂别名

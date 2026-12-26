@@ -93,7 +93,8 @@ function G177() {
   assert('CR-016 不泄漏 DCS 载荷', !out.includes('DCSHIDDEN'), JSON.stringify(out.slice(0, 300)));
   assert('CR-016 不泄漏 PM 载荷', !out.includes('PMHIDDEN'), JSON.stringify(out.slice(0, 300)));
   assert('CR-016 可见中文保留', out.includes('可见中文'), JSON.stringify(out.slice(0, 300)));
-  assert('CR-016 Unicode 行分隔符保留', out.includes('\u2028'), JSON.stringify(out.slice(0, 300)));
+  const frameTexts = [...out.matchAll(/<kom-memory-data>(.*)<\/kom-memory-data>/g)].map(m => { try { return JSON.parse(m[1]).text; } catch { return ''; } }).join('\n');
+  assert('CR-016 Unicode 行分隔符保留（帧内转义、JSON.parse 还原）', out.includes('\\u2028') && frameTexts.includes('\u2028'), JSON.stringify(out.slice(0, 300)));
   assert('CR-016 行分隔符两侧文字保留', out.includes('红色') && out.includes('可见中文'), out);
 }
 

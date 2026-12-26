@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { exists, hookSessionId, info, ok, readHookInput, readText, todayStr, userError, writeText } from './base.mjs';
+import { cfg, cfgList } from './config.mjs';
 import { addLocalDays, daysAgoLocal } from './date.mjs';
 import { gitRun } from './git.mjs';
 import { SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, firstOpenItem, fenceStates, sectionBounds } from './markdown.mjs';
@@ -18,6 +19,7 @@ import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
 import {
   dropDayRecords,
   hasDayRecords,
+  isRepoOnlyRecord,
   judgeDay,
   legacyDays,
   legacyPath,
@@ -37,6 +39,100 @@ import { wrapupDismissed } from './wrapup.mjs';
 const CAPTURE_COMMITS = 10;
 const CAPTURE_NEXT_ITEMS = 12;
 const PENDING_STALE_DAYS = 14;
+const CAPTURE_REPO_FILES = 40;
+const CAPTURE_REPO_COMMITS = 10;
+const REPO_SUBJECT_MAX = 80;
+const REPO_NOTE_PATH_MAX = 80;
+const REPO_NOTE_PATH_TAIL = 40;
+
+const emptyRepo = () => ({ files: [], commits: [], branch: '', fileCount: 0, commitCount: 0, truncated: false });
+const repoHasItems = (repo) => !!(repo && (Number(repo.fileCount) > 0 || Number(repo.commitCount) > 0));
+const clipPoints = (s, n) => Array.from(String(s || '')).slice(0, n).join('');
+
+// 非共享记忆目录的代码活动（只记路径/提交/分支元数据，绝不存 diff 或文件正文；非 git 不递归扫仓）。
+// files 取「工作区脏文件 ∪ 本场/今日非记忆提交触及文件」：提交后工作区干净也不能丢文件证据。
+function collectRepoEvidence(proj, { sessionStart = null, day }) {
+  if (!cfg(proj, 'capture.repoEvidence')) return emptyRepo();
+  const porcelain = gitRun(proj.root, ['status', '--porcelain', '--untracked-files=all'], true);
+  if (porcelain == null) return emptyRepo();
+  const ignorePrefixes = cfgList(proj, 'capture.repoIgnore')
+    .map(pre => String(pre || '').trim().replace(/\\/g, '/').replace(/\/+$/, '')).filter(Boolean);
+  const normCodePath = (raw) => {
+    if (!raw) return null;
+    const clean = String(raw).trim().replace(/\\/g, '/').replace(/^"|"$/g, '');
+    if (!clean || clean.endsWith('/')) return null;
+    const abs = path.resolve(proj.root, clean);
+    const relMem = path.relative(proj.memDir, abs);
+    if (relMem && !relMem.startsWith('..') && !path.isAbsolute(relMem)) return null; // memDir 全部排除（含 local/）
+    const norm = path.relative(proj.root, abs).split(path.sep).join('/');
+    if (!norm || norm === '..' || norm.startsWith('../') || path.isAbsolute(norm)) return null;
+    if (norm.split('/').some(seg => seg.startsWith('.'))) return null; // 点目录/点文件
+    if (ignorePrefixes.some(pre => norm === pre || norm.startsWith(`${pre}/`))) return null;
+    return norm;
+  };
+  const fileMap = new Map();
+  for (const line of porcelain.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const code = line.slice(0, 2);
+    const rest = line.slice(3).trim();
+    const renamed = code.includes('R') || code.includes('C');
+    const target = renamed && rest.includes(' -> ') ? rest.split(' -> ')[1] : rest;
+    const norm = normCodePath(target);
+    if (!norm) continue;
+    // hook 有本场起点时，开场前就已脏的非记忆文件不算本场代码活动（与 touched 的 mtime 门同口径）
+    if (sessionStart != null && !code.includes('D')) {
+      const mt = mtimeMsOf(path.resolve(proj.root, target));
+      if (mt != null && mt < sessionStart) continue;
+    }
+    fileMap.set(norm, code.includes('D') ? { path: norm, deleted: true } : { path: norm });
+  }
+
+  const since = sessionStart != null ? new Date(Number(sessionStart) + 1000).toISOString() : `${day} 00:00:00`;
+  const logRaw = gitRun(proj.root, ['log', '--since', since, '--pretty=format:@@%h%x09%s', '--name-only', '-n', '100']);
+  const blocks = [];
+  let cur = null;
+  for (const l of String(logRaw || '').split(/\r?\n/)) {
+    if (l.startsWith('@@')) {
+      if (cur) blocks.push(cur);
+      const body = l.slice(2);
+      const tab = body.indexOf('\t');
+      cur = { h: tab === -1 ? body : body.slice(0, tab), subject: tab === -1 ? '' : body.slice(tab + 1), paths: [] };
+    } else if (l.trim() && cur) cur.paths.push(l.trim());
+  }
+  if (cur) blocks.push(cur);
+  const repoCommits = [];
+  for (const b of blocks) {
+    const norms = [...new Set(b.paths.map(normCodePath).filter(Boolean))];
+    if (!norms.length) continue;
+    for (const norm of norms) if (!fileMap.has(norm)) fileMap.set(norm, { path: norm });
+    repoCommits.push({ h: b.h, subject: clipPoints(b.subject, REPO_SUBJECT_MAX) });
+  }
+  const branch = (gitRun(proj.root, ['branch', '--show-current']) || '').trim();
+  const allFiles = [...fileMap.values()];
+  return {
+    files: allFiles.slice(0, CAPTURE_REPO_FILES),
+    commits: repoCommits.slice(0, CAPTURE_REPO_COMMITS),
+    branch,
+    fileCount: allFiles.length,
+    commitCount: repoCommits.length,
+    truncated: allFiles.length > CAPTURE_REPO_FILES || repoCommits.length > CAPTURE_REPO_COMMITS,
+  };
+}
+
+function repoNoteText(day, rec) {
+  const rp = rec?.repo || {};
+  const fc = Number(rp.fileCount) || (Array.isArray(rp.files) ? rp.files.length : 0);
+  const cc = Number(rp.commitCount) || (Array.isArray(rp.commits) ? rp.commits.length : 0);
+  const names = (Array.isArray(rp.files) ? rp.files : []).slice(0, 2).map((f) => {
+    const p = String(f?.path || '').replace(/\\/g, '/');
+    const chars = Array.from(p);
+    if (chars.length <= REPO_NOTE_PATH_MAX) return p;
+    const head = REPO_NOTE_PATH_MAX - 2 - REPO_NOTE_PATH_TAIL;
+    return `${chars.slice(0, head).join('')}…${chars.slice(-REPO_NOTE_PATH_TAIL).join('')}`;
+  }).filter(Boolean);
+  const sample = names.length ? `（示例：${names.join('、')}）` : '';
+  return `代码活动未收尾：${day} 改了 ${fc} 个代码文件、${cc} 笔提交${sample}，但没有写共享记忆与当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
+}
 
 const relOf = (proj) => path.relative(proj.root, proj.memDir).split(path.sep).join('/');
 
@@ -224,10 +320,6 @@ export function cmdCapture(args) {
   const todayStart = new Date(`${day}T00:00:00`).getTime();
   const files = dirtyFiles(proj, todayStart);
   const commits = todayCommits(proj, day);
-  if (!files.length && !commits.length) {
-    info('无可落证据：今天没有共享记忆写入，也没有今日提交');
-    return;
-  }
 
   const md = readText(path.join(proj.memDir, 'open-loops.md')) || '';
   const logPath = path.join(proj.memDir, 'log', `${day}.md`);
@@ -236,6 +328,8 @@ export function cmdCapture(args) {
   // 落盘形态：有 session_id 的散场按会话落一条记录（同日多场互不覆盖）；
   // 无 session_id 的老宿主与手工 capture 仍写旧按日单槽（旧形态只读不迁，见 pending.mjs）。
   let sessionKey = '';
+  let hookSessionStart = null;
+  let touched = true;
   if (hookMode) {
     // 本场起点：优先按 session_id 配对的开场（多编辑器交错时 bootTs 单槽会被后开场者覆盖）。
     // 配不上就记 null（判 unknown），绝不借 bootTs 冒充本场起点——那是旧实现「不知道却说知道」的根源。
@@ -249,6 +343,7 @@ export function cmdCapture(args) {
     const sessionStart = paired
       ? own
       : (session ? null : (typeof bootTs === 'number' && bootTs > 0 ? bootTs : null));
+    hookSessionStart = sessionStart;
     if (!session) {
       info('宿主未提供 session_id：按最近一次开场判断（并行会话可能串账；重装钩子后按场配对）');
     } else if (!paired) {
@@ -256,18 +351,14 @@ export function cmdCapture(args) {
     }
     // 本场是否真动过共享记忆：只有动过才值得说「没写日志」。
     // 否则纯问答会话也会因「今日有旧提交」落证据，下一次开场变成常态误报。
-    const touched = sessionStart == null
+    touched = sessionStart == null
       ? true // 开场读时间未知（老记录/未装 boot）：退回「今日有证据就算」，保守但不会漏
       // git 提交时间只到秒：与开场同秒的旧提交会被 --since 收进来，故起点后移 1 秒
       : files.some(f => (typeof f.mtime === 'number' ? f.mtime >= sessionStart : true))
         || commitsSince(proj, new Date(sessionStart + 1000).toISOString()) > 0;
-    if (!touched) {
-      info('本场没有共享记忆写入：不落散场证据');
-      return;
-    }
     const logM = mtimeMsOf(logPath) ?? 0;
     hookFields.sessionStart = sessionStart;
-    hookFields.unflushed = !logM || (sessionStart != null && logM < sessionStart);
+    hookFields.unflushed = touched && (!logM || (sessionStart != null && logM < sessionStart));
     // 归属字段：多入口并存时，下一次开场点名与排障都要能回答「谁、哪一场」。
     hookFields.host = os.hostname();
     hookFields.entry = String(args.options?.entry || hookInput?.entry || hookInput?.editor || '').trim() || 'unknown';
@@ -278,6 +369,16 @@ export function cmdCapture(args) {
     hookFields.host = os.hostname();
     hookFields.entry = String(args.options.entry).trim();
   }
+  const repo = collectRepoEvidence(proj, { sessionStart: hookMode ? hookSessionStart : null, day });
+  if (hookMode && !touched && !repoHasItems(repo)) {
+    info('本场没有共享记忆写入：不落散场证据');
+    return;
+  }
+  if (!files.length && !commits.length && !repoHasItems(repo)) {
+    if (hookMode && !touched) info('本场没有共享记忆写入：不落散场证据');
+    else info('无可落证据：今天没有共享记忆写入，也没有今日提交');
+    return;
+  }
   // 同日同场的重跑要保留 firstAt、递增 runs；换场则各自从 0 起算（旧实现让后一场继承前一场的 runs）
   const prev = sessionKey
     ? readRecord(proj, day, sessionKey)
@@ -287,8 +388,11 @@ export function cmdCapture(args) {
     firstAt: prev && typeof prev.firstAt === 'number' ? prev.firstAt : now,
     lastAt: now,
     runs: (prev && Number.isFinite(prev.runs) ? prev.runs : 0) + 1,
-    files,
-    commits,
+    // 纯代码活动场（hook 本场未动共享记忆）：payload 不携带全天的共享 files/commits，只记 repo 证据，
+    // 保证读侧 isRepoOnlyRecord（files/commits 为空 + repo 非空）与实际归属一致。
+    files: hookMode && !touched ? [] : files,
+    commits: hookMode && !touched ? [] : commits,
+    repo,
     focus: currentFocus(md),
     next: nextItems(md),
     logExists,
@@ -320,6 +424,16 @@ export function pendingNote(proj) {
   if (!hasNew && !hasLegacy) return null;
   if (exists(path.join(proj.memDir, 'log', `${day}.md`))) return null;
   const where = hasNew ? `${PENDING_DIR}/${PENDING_SESSIONS_SUBDIR}/${day}/` : `${PENDING_DIR}/${day}.json`;
+  const dayRecs = readDayRecords(proj, day);
+  const sharedToday = dayRecs.filter(r => !isRepoOnlyRecord(r));
+  const legacyRec = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
+  const legacyShared = !!(legacyRec && !isRepoOnlyRecord(legacyRec));
+  // 优先报原共享记忆提示；当天只有纯代码活动时给出具体文件数/提交数提醒（recall/boot 外层统一包 memoryData 进 data 分区）
+  if (!sharedToday.length && !legacyShared && (dayRecs.length || isRepoOnlyRecord(legacyRec))) {
+    const pool = dayRecs.length ? dayRecs : [legacyRec];
+    const latest = [...pool].sort((a, b) => (Number(b.lastAt) || 0) - (Number(a.lastAt) || 0))[0];
+    return repoNoteText(day, latest);
+  }
   return `待补证据：${where} 记着今天动过的痕迹，但还没有今日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop`;
 }
 
@@ -327,7 +441,7 @@ export function pendingNote(proj) {
 // 就把话说在下一次开场（boot 与 recall 共用这份渲染）。
 // 新形态按「天目录」逐场判（judgeDay），旧形态沿用原判据；两代数据都读，先新后旧。
 // 自清条件不变：对应日期的日志 mtime 晚于该场散场时间（lastAt）——补写过就不再念。
-// 今日缺日志的场合交给 pendingNote，避免同一件事说两遍。
+// 今日缺日志的场合交给 pendingNote，避免同一件事说两遍；纯代码场不混入共享记忆未收尾名单。
 export function unclosedNote(proj) {
   if (!proj || wrapupDismissed(proj)) return null;
   const today = todayStr();
@@ -337,7 +451,8 @@ export function unclosedNote(proj) {
     const logPath = path.join(proj.memDir, 'log', `${day}.md`);
     const logM = mtimeMsOf(logPath) ?? 0;
     // 逐场判：只有判成 unflushed 的场次才值得点名（unknown/ambiguous/flushed 都不念）
-    const open = judgeDay(readDayRecords(proj, day), logM).filter(v => v.verdict === 'unflushed');
+    const open = judgeDay(readDayRecords(proj, day), logM)
+      .filter(v => v.verdict === 'unflushed' && !isRepoOnlyRecord(v.record));
     if (!open.length) continue;
     if (day === today && !logM) continue;
     const n = open.length;
@@ -354,6 +469,24 @@ export function unclosedNote(proj) {
     if (day === today && !logM) continue;
     return `上次会话未收尾：${day} 的散场取证之后没有当日日志——kom log "<摘要>" --focus "<下一步>"；不补则 kom capture --drop ${day}`;
   }
+  // 纯代码活动回退（跨日或当日日志早于散场；当日无日志的场合已交给 pendingNote，不重复念）：
+  // 自清判据 = 对应日日志 mtime >= 记录 lastAt；物理清理由 capture --drop / cleanupFlushedPending 负责，此处只读。
+  for (const day of days) {
+    const logM = mtimeMsOf(path.join(proj.memDir, 'log', `${day}.md`)) ?? 0;
+    if (day === today && !logM) continue;
+    const repoRecs = readDayRecords(proj, day).filter(r => isRepoOnlyRecord(r) && logM < (Number(r.lastAt) || 0));
+    if (!repoRecs.length) continue;
+    return repoNoteText(day, repoRecs[repoRecs.length - 1]);
+  }
+  for (const day of legacyDays(proj).filter(day => day >= cutoff).sort().reverse()) {
+    const p = (() => { try { return JSON.parse(readText(legacyPath(proj, day)) || 'null'); } catch { return null; } })();
+    if (!isRepoOnlyRecord(p)) continue;
+    const logM = mtimeMsOf(path.join(proj.memDir, 'log', `${day}.md`)) ?? 0;
+    if (!logM || logM < (Number(p.lastAt) || 0)) {
+      if (day === today && !logM) continue;
+      return repoNoteText(day, p);
+    }
+  }
   return null;
 }
 
@@ -367,6 +500,9 @@ export function cleanupFlushedPending(proj) {
     const verdicts = judgeDay(records, logM);
     for (const verdict of verdicts) {
       if (verdict.verdict !== 'flushed') continue;
+      // 纯代码活动场的自清口径是日志 mtime >= lastAt（见 unclosedNote）；judgeDay 的 flushed 只要求
+      // logM >= sessionStart——场中较早写下的日志会把纯代码场误判成「共享记忆已收尾」而提前删掉证据。
+      if (isRepoOnlyRecord(verdict.record) && logM < (Number(verdict.record.lastAt) || 0)) continue;
       const file = recordPath(proj, day, verdict.record.session);
       if (file) { try { fs.rmSync(file, { force: true }); } catch { /* 保留证据，下一次再清理 */ } }
     }

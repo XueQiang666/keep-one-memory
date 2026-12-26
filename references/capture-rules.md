@@ -137,6 +137,27 @@
 
 被推翻的决策不要删，标题加 `[已废弃 → 见 2026-10-02 条目]`，新决策里注明替代关系。
 
+## 条目信任状态（`entryTrust` 六态口径）
+
+`search` 默认输出的「状态：」段、活决策废弃判定与 `ui` 数据层的 `life.trustStates` 分布都由 `scripts/lib/markdown.mjs` 的 `entryTrust` 单点解析，不各写一套正则。六态优先级（高 → 低，命中即停）：
+
+| 优先级 | `state` | 命中条件（只认规范半角方括号） | 状态段文案（`label`） |
+|---|---|---|---|
+| 1 | `superseded` | `[已废弃 …]`（含 `[已废弃 → 见 X]`；`by` 记 X，`since` 取条目日期） | `已废弃` |
+| 2 | `expired` | `@起..止` 止日早于基准日期，或含 `[已过期 …]` 标签 | `已过期（止于 <to>）`（无 `@止` 时只写 `已过期`，不伪造日期） |
+| 3 | `candidate` | `[待确认]` / `[待验证]` / `[待核实]`（同行多个按此顺序取首个） | `待确认` / `待验证` / `待核实` |
+| 4 | `stale` | 显式 `[待复核]`（不做「已验证满 N 天自动转待复核」的隐式跳变） | `待复核` |
+| 5 | `verified` | `[已验证 YYYY-MM-DD]`（`since` 为该日期） | `已验证（YYYY-MM-DD）` |
+| 6 | `active` | 以上均不命中（普通未标记条目） | `当前/未标记废弃` |
+
+补充规则：
+
+- **`active` 不是 `verified`**：没写验证日期的普通条目是「未标记废弃」，绝不能当成已核实记忆。
+- **`notYet` 正交标注**：`@起..止` 起日尚未到来时统一返回 `notYet: true`，`state` 仍按上表取六态之一；`active` 的 `label` 显示 `未生效（起于 …）`，`candidate`/`stale`/`verified` 的 `label` 后缀追加 ` · 未生效（起于 …）`，`superseded`/`expired` 的 `label` 优先保留 `已废弃` / `已过期（止于 …）` 不被未生效提示盖掉；排序沿用既有 `notYet` 档位。
+- **防误报**：代码围栏、反引号行内代码（如 `` `[待验证]` ``）与元说明句（`标 [待验证]`、`写成 [待确认]`、`记为 [待核实]`）不算标记；`[待提升]` 是跨项目提升提名标签，**不计 `candidate`**；全角 `【待验证】` 也不算 `entryTrust` 的 `candidate`。
+- **标签治理分工**：`[待确认]` 与 `[待验证]` 在 `entryTrust` 里同属 `candidate`，但提醒走两条既有线——`[待确认]` 老化归 `kom reflect`（`[待确认]` 老化段），`[待验证]` 超期归全局 `timeliness`（`global.timelinessDays`）。`timeliness` 的超期扫描为防漏检保留宽松容错（`（首跑待验证）`、`【待验证】`、`待验证：` 都认），而 `entryTrust` 只认规范方括号——这是刻意区分，不要为了「统一」合并正则。
+- **活决策只排 `superseded`**：`liveDecisions`（recall 决策注入 / INDEX 派生）只排除 `entryTrust.state === 'superseded'` 的条目；`candidate` 或 `expired` 仍保留在活决策与默认检索中（`search` 只对已废弃/区间过期做既有降权，排序与 top5 口径不变）。
+
 ## 条目别名（decisions / conventions / glossary 必填）
 
 召回失败的真实形态不是排序错了，是**查询措辞与写入措辞不一致**：记得写过，却搜不到。
@@ -169,6 +190,15 @@
 
 **不回填历史条目**：只对新写入生效，旧条目录到查证时顺手补。
 `kom status` 的「别名覆盖」行只观测不门禁——它让「没写」出现在输出里，剩下的靠这条纪律。
+
+## capture 仓库活动证据（repo 段与未收尾率隔离）
+
+`kom capture` 除了共享记忆内的 `files`/`commits`，还默认记录非记忆代码活动 `repo` 段（`capture.repoEvidence` 可关，`capture.repoIgnore` 过滤目录前缀）：
+
+- **只记元数据、只落本地**：只存相对仓库根的路径、短提交哈希、截断 80 码点的标题与分支名，**不存 diff、不存文件正文、不存 `transcriptPath`**；只写 `.keep-memory/local/pending/`，不进 git、不计 MEMVER。
+- **纯代码场不冒充记忆未收尾**：`files`/`commits` 为空而 `repo` 非空即「纯代码活动场」；`summarize`（`status` 会话收尾行）不计它的 `flushed`/`unflushed`/`unknown`/`ambiguous`，另列 `repoOnly`。缺 `sessionStart` 仍记 `null`，不借别的会话开场时间。
+- **提醒一条、可清可消音**：当天没有日志且没有共享记忆待补提示时，`boot`/`recall` 输出一条 `代码活动未收尾` 提醒（含文件数、提交数与最多 2 个示例路径，由外层统一包 `memoryData` 进帧）；同日有多场只点名最近一场。补写日志、日志 mtime 晚于散场、`status --wrapup-ok` 或 `capture --drop <日期>` 后不再提醒。
+- **默认忽略与清理边界**：`capture.repoIgnore` 默认忽略 `node_modules/`、`dist/`、`build/`、`coverage/`、`target/`、`__pycache__/`、`.git/`（点目录/点文件另由路径规则排除）；`cleanupFlushedPending` 对纯代码活动场只在日志 mtime ≥ `lastAt`（与提醒自清同口径）时清理，场中较早写下的日志不会把它误判成「共享记忆已收尾」而提前删证据，共享记忆记录仍按原 `flushed` 口径清理。
 
 ## 禁止事项
 

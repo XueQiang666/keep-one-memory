@@ -215,7 +215,7 @@ function G108() {
     const r = kom(['search', '燃料', '账户', '批次', '谐振腔'], s);
     const d = degrade(r.out);
     assert('B6 四词降级按 3/4 标注', d && d.top === 3 && d.total === 4, JSON.stringify(d));
-    const titles = [...r.out.matchAll(/^ {3}标题：(.+)$/gm)].map(m => m[1]);
+    const titles = [...r.out.matchAll(/^ {3}标题：<kom-memory-data>(.*)<\/kom-memory-data>$/gm)].map(m => JSON.parse(m[1]).text);
     assert('B6 覆盖度高者压过标题命中数',
       titles.length >= 2 && titles[0].includes('甲') && titles[1].includes('对账记录'),
       JSON.stringify(titles));

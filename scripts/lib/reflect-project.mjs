@@ -3,7 +3,8 @@
 
 import path from "node:path";
 
-import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, sanitizeTerminalText, todayStr, userError, warn, writeText } from "./base.mjs";
+import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, safeCommandToken, sanitizeTerminalText, todayStr, userError, warn, writeText } from "./base.mjs";
+import { isRejectedKey } from "./candidates.mjs";
 import { fenceStates, glossaryTerms } from "./markdown.mjs";
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from "./memory.mjs";
 import { lockForCommand } from "./lock.mjs";
@@ -14,7 +15,7 @@ import { appendMetric, readMetrics } from "./metrics.mjs";
 import { cfgInt } from "./config.mjs";
 import { scanEntryLifecycle, formatLifecycleSection } from "./lifecycle.mjs";
 import { findMissLedger, REFLECT_SCAN_FILES } from "./reflect-read.mjs";
-import { buildReflectSnapshot, EXP_PHRASE_RE, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { buildReflectSnapshot, duplicateRejectKey, EXP_PHRASE_RE, filterRejectedDuplicates, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
 import { NOISE_LABELS } from "./term-noise.mjs";
 
 // 句式候选的预览口径：**首句给上下文 + 命中子句给信号**，不按前缀截断。
@@ -96,6 +97,8 @@ function scanLine(scan, missDays, life = null, unreadable = null) {
 function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { total: 0, top: [] }, scan = null, limits = {}) {
   const staleDays = limits.staleDays ?? cfgInt(null, 'reflect.staleDays');
   const missDays = limits.missDays ?? cfgInt(null, 'reflect.missLedgerDays');
+  const rejectDays = limits.rejectDays ?? cfgInt(null, 'reflect.rejectDays');
+  const rejectedSuppressed = limits.rejectedSuppressed || 0;
   const missingTerms = (missing && missing.terms) || [];
   const learnedSkipped = (missing && missing.learnedSkipped) || 0;
   // RC-02：噪声过滤与截断都要能被看见——「0 个候选」与「15 条被规则挡掉」是两件事
@@ -135,9 +138,17 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
       : '';
     const noisePart = noiseNote ? `${noiseNote}（规则派生，非人工确认）` : '';
     const side = [humanNote, noisePart].filter(Boolean).join('；');
-    lines.push(side
-      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${side}。`
-      : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零）。');
+    if (rejectedSuppressed) {
+      // 被拒绝值抑制的重复组不是「没发现」：零候选里要交代抑制了几组与撤销出口
+      lines.push(`重复结论：${rejectedSuppressed} 组被拒绝值抑制（${rejectDays} 天内不再列出，不参与 --apply；--list-dismissed 查看 / --undismiss <键> 撤销）。`);
+      lines.push(side
+        ? `无候选：其余检测器均为零；缺词侧 ${side}。`
+        : '无候选：其余检测器（待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验）均为零。');
+    } else {
+      lines.push(side
+        ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${side}。`
+        : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零）。');
+    }
     lines.push('零候选 ≠ 零扫描：上面一行是本次实际扫描量；扫描量为零才是检测器没跑。');
     // 冷条目不是行动候选（不进「无候选」的判定），但信号要在必经路径可见：一行指向详情
     const life0 = limits.lifecycle;
@@ -146,10 +157,14 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
     }
     return lines.join('\n');
   }
-  lines.push(`重复结论条目：${dups.length} 组（--apply 可机械废弃旧条目：标记 [已废弃] 保留最新，不删除）`);
+  lines.push(`重复结论条目：${dups.length} 组（--apply 可机械废弃旧条目：标记 [已废弃] 保留最新，不删除）${rejectedSuppressed ? `；另有 ${rejectedSuppressed} 组被拒绝值抑制（${rejectDays} 天内不再列出）` : ''}`);
   dups.slice(0, 10).forEach((g, i) => {
     const at = g.items.map(it => `行 ${it.line}${it.date ? `（${it.date}）` : ''}`).join(' 与 ');
     lines.push(`  ${i + 1}. ${g.file} ${at}：「${g.key.slice(0, 60)}」`);
+    const rk = duplicateRejectKey(g);
+    lines.push(safeCommandToken(rk)
+      ? `     否决本组（${rejectDays} 天内不再列出）：kom reflect --dismiss ${rk} --reason "<不是同一主题>"`
+      : `     否决本组候选键 ${rk}（含不安全字符，需人工核对，不生成命令）`);
   });
   if (dups.length > 10) lines.push(`  …另有 ${dups.length - 10} 组未逐条列出`);
   lines.push('');
@@ -259,8 +274,11 @@ export function applyMergeDuplicates(proj, dups, today) {
   let marked = 0;
   let skipped = 0;
   const touched = [];
-  for (const f of [...new Set(dups.map(g => g.file))]) {
-    const groups = dups.filter(g => g.file === f);
+  // 纵深防御（B4b）：直接函数级调用也过滤被 rej: 拒绝值抑制的组（只读 local 账本，不写文件）；
+  // 入口 runProjectReflect 已过滤过一次，这里是幂等重放。
+  const active = filterRejectedDuplicates(proj, dups, today);
+  for (const f of [...new Set(active.map(g => g.file))]) {
+    const groups = active.filter(g => g.file === f);
     if (f === 'decisions.md') { skipped += groups.length; continue; }
     const md = readForRewrite(path.join(proj.memDir, f));
     const lines = md.split(/\r?\n/);
@@ -360,7 +378,11 @@ export function runProjectReflect(proj, args) {
   // 4 文件 × 5 检测器的重复读与重复解析收敛为一次。日志类（missing / miss）各有独立
   // 文件集与解析口径，不在快照范围。
   const snapshot = buildReflectSnapshot(proj.memDir, [...REFLECT_SCAN_FILES, "glossary.md"]);
-  const dups = findDuplicateGroups(proj, scan.dup, snapshot);
+  const allDups = findDuplicateGroups(proj, scan.dup, snapshot);
+  // 拒绝值墓碑账（B4b）：被 rej: 否决且未过期的重复组从报告与 --apply 的共用候选集中滤掉；
+  // 只读 local 账本，读路径不清理过期项。
+  const dups = filterRejectedDuplicates(proj, allDups, todayStr());
+  const rejectedSuppressed = allDups.length - dups.length;
   const stale = findStalePending(proj, scan.stale, snapshot);
   const missing = findMissingTerms(proj, scan.missing);
   const missed = findMissLedger(proj, undefined, scan.miss);
@@ -370,7 +392,8 @@ export function runProjectReflect(proj, args) {
   // 条目生命周期（M9）：冷条目是信息段不是行动候选，不进零候选分支与候选总数
   const life = scanEntryLifecycle(proj, scan.cold, snapshot);
   const ownDismissed = Object.keys(readDismissed(proj));
-  const dismissedCount = ownDismissed.length;
+  // 缺词判噪口径：rej: 拒绝值键单列为「被拒绝值抑制的合并组」，不混进「N 个已判噪」
+  const dismissedCount = ownDismissed.filter(k => !isRejectedKey(k)).length;
   // 判噪回流门槛可见（RC-02 C）：只有 1 个项目判噪的词够不到学习门槛，既不进全局停用词表，
   // 也不该在报告里隐身——否则「跨项目判噪 0 个待确认」会被读成「没人判过噪」。
   // 本项目自己判过的词要排除：它们已在「N 个已判噪」里交代，再列一遍会让
@@ -401,6 +424,8 @@ export function runProjectReflect(proj, args) {
   const report = buildReport(dups, stale, missing, dismissedCount, missed, scan, {
     staleDays: cfgInt(proj, 'reflect.staleDays'),
     missDays: cfgInt(proj, 'reflect.missLedgerDays'),
+    rejectDays: cfgInt(proj, 'reflect.rejectDays'),
+    rejectedSuppressed,
     lastReplay,
     lifecycle: life,
     supersede,
