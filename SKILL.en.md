@@ -4,7 +4,7 @@ description: "Cross-editor, cross-session shared memory. Call when starting proj
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 metadata:
-  version: "0.1.11"
+  version: "0.1.12"
   openclaw:
     emoji: "🧠"
     requires:
@@ -58,15 +58,15 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 
 - Preferences / knowledge: note them, flush at natural pauses; global layer uses `kom pref` (pending queue; approve interactively, or with user quote `kom pref --approve <id> --confirm "<quote>"`; capture-rules).
 - Progress: **write before moving on**; use `kom focus "…"` (`--keep-old` if unfinished) or `kom log "…" --focus "…"`; focus carries a watermark: last done unit → next step → evidence pointer.
-- Wrap-up fallback: hooks run `kom capture`; without hooks run it manually.
+- Wrap-up fallback: hooks run `kom capture`, else manually.
 
 ### 3. Flush (FLUSH)
 
-1. Update `open-loops.md` focus, next steps, open questions and scene; end the focus line with an **evidence pointer** (doc / log / commit). Templates: `templates/`.
-2. Append today's `log`: summary and conclusions, and **keep the path** — for non-trivial work write "tried → failed → changed course"; tradeoff decisions go into `decisions.md`.
-3. When switching sessions/editors or ending with work in flight, ask once about a handoff: `kom handoff new` scaffolds the seven-part template (size cap `handoff.maxKB`, only un-flushed process context, pointers for durable facts); fill it and run `kom handoff check`; `boot`/`recall` inject one pointer line for a fresh handoff within `handoff.ttlHours`.
+1. Update `open-loops.md` focus, next steps, open questions, scene; end the focus with an **evidence pointer** (doc / log / commit). Templates: `templates/`.
+2. Append today's `log`: summary and conclusions, **keep the path** — for non-trivial work write "tried → failed → changed course"; tradeoffs go to `decisions.md`; evidence-backed traps -> `pitfalls/<tech>.md` via `kom pitfall add`.
+3. Before switching or ending in flight, ask once about a handoff: `kom handoff new` scaffolds the seven-part template (size cap `handoff.maxKB`, only un-flushed context, durable facts as pointers); fill and run `kom handoff check`; `boot`/`recall` inject a pointer line for fresh handoffs within `handoff.ttlHours`.
 4. Mark cross-project habits `[待提升]`; after a third project, run `kom pref` into the global queue.
-5. Project memory syncs with git; the global layer uses cloud drive / a private repo.
+5. Project memory syncs with git; the global layer uses cloud drive / private repo.
 
 ## Output standards
 
@@ -106,3 +106,4 @@ node <skill-dir>/scripts/kom.mjs init
 - **Batch mode**: for already-decided work use `kom batch` (one card in flight, `done` advances the watermark; `kom release` is a standard-card batch); see [batch-mode](references/batch-mode.md).
 - **Parameters (config)**: thresholds and budgets live once in `config.defaults.json`; `kom config` lists values, `kom config set <name> <value> --basis "<evidence>"` overrides project params only; see [command-reference](references/command-reference.md) "Parameters (config)".
 - **Harvest**: `kom init` harvests once, `kom harvest` re-collects into `.keep-memory/local/harvest/` (untracked, redacted, untrusted input); collect public contracts only; see [harvest](references/harvest.md).
+- **Pitfalls**: `.keep-memory/pitfalls/<tech>.md` (4 fields + stable ID); `kom pitfall add|check|import`; see [command-reference](references/command-reference.md).

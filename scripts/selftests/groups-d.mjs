@@ -785,12 +785,13 @@ function G40() {
     for (const f of ['profile.md', 'coding-style.md', 'toolchain.md', 'projects.md']) {
       assert(`templates/global 存在 ${f}`, read(path.join(KOM_DIR_FOR_TEST, 'templates', 'global', f)) !== null);
     }
-    // projects.md 表头列数必须与 registerProject 写入的行一致（6 列）
+    // projects.md 表头列数必须与 registerProject 写入的行一致（7 列：末列技术栈）
     const tplReg = read(path.join(KOM_DIR_FOR_TEST, 'templates', 'global', 'projects.md')) || '';
     const hdr = tplReg.split(/\r?\n/).find(l => /^\|\s*项目\s*\|/.test(l));
     assert('projects.md 表头存在', !!hdr, tplReg);
     if (hdr) {
-      assert('projects.md 表头是 6 列', hdr.split('|').filter(x => x.trim()).length === 6, hdr);
+      assert('projects.md 表头是 7 列', hdr.split('|').filter(x => x.trim()).length === 7, hdr);
+      assertIncludes('projects.md 表头末列是技术栈', hdr, '技术栈');
     }
   }
 }

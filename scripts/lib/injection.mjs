@@ -24,11 +24,17 @@ export function memoryData(value) {
 const PROTECTED_REMINDER_RE = /^(?:# kom (?:boot|recall|命令：)|# 观测\/教学类 \d+ 行已折叠|# (?:global_home|project_root|memory_dir|project):|# (?:hook 模式|只读模式|日志注入上限|按需：kom search|收尾要写：|以上为摘要|注入预算：)|! (?:待审全局偏好|近 \d+ 天对话确认代批))/;
 const SCENE_RE = /^(?:SCENE\s|MEMVER\s|SIBLING\s|# (?:现场|分支并发|以上是那边记忆轨|跨工作区在场|另一个工作区|跨机器声明|现场干净))/;
 
-const SUMMARY_ROW_RE = /^(?:SUMMARY|LESSON|DECISION)\s/;
-const SUMMARY_HEAD_RE = /^# (?:近 7 天日志摘要|LESSON |决策共 )/;
+const SUMMARY_ROW_RE = /^(?:SUMMARY|LESSON|DECISION|PITFALL)\s/;
+const SUMMARY_HEAD_RE = /^# (?:近 7 天日志摘要|LESSON |决策共 |PITFALL )/;
+// PITFALL 行进摘要组（可随摘要压缩省略）；LIKE 一行提示属提醒层（超预算时可省，不计入数据）。
+// 其余 `<kom-memory-data>` 行（DECISION 等）保持既有数据分组口径。
+const PITFALL_ROW_RE = /^PITFALL\s/;
+const LIKE_HINT_RE = /^# <kom-memory-data>\{"text":"LIKE /;
 
 function linePart(line, digest) {
   const t = line.trim();
+  if (PITFALL_ROW_RE.test(line)) return 'summary';
+  if (LIKE_HINT_RE.test(line)) return 'reminders';
   if (line.includes('<kom-memory-data>')) return 'data';
   if (digest) {
     if (t.startsWith('焦点：')) return 'required';
@@ -120,7 +126,7 @@ function compressSummaries(lines, omitted) {
     const head = out.findIndex(l => /^# 近 7 天日志摘要/.test(l));
     if (head !== -1 && !out.slice(head + 1).some(l => /^(?:SUMMARY|LESSON)\s/.test(l))) out.splice(head, 1);
     // 摘要行全被省略时，可见的 LESSON 分母行 / 决策计数行也一并收走，避免留一行悬空的计数
-    for (const [rowRe, headRe] of [[/^LESSON\s/, /^# LESSON /], [/^DECISION\s/, /^# 决策共 /]]) {
+    for (const [rowRe, headRe] of [[/^LESSON\s/, /^# LESSON /], [/^DECISION\s/, /^# 决策共 /], [/^PITFALL\s/, /^# PITFALL /]]) {
       if (!out.some(l => rowRe.test(l))) {
         for (let i = out.length - 1; i >= 0; i--) if (headRe.test(out[i])) out.splice(i, 1);
       }

@@ -13,9 +13,9 @@ const SUMMARY_DOC_KEYS = {
   'SKILL.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines', 'handoff.maxKB', 'handoff.ttlHours'],
   'SKILL.en.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines', 'handoff.maxKB', 'handoff.ttlHours'],
   'references/recall-protocol.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines',
-    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB'],
+    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB', 'recall.pitfallMaxItems', 'recall.pitfallDigestKB'],
   'references/command-reference.md': ['budget.batonDigestKB', 'budget.nextInjectItems',
-    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB'],
+    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB', 'recall.pitfallMaxItems', 'recall.pitfallDigestKB'],
 };
 
 function loadDocs() {

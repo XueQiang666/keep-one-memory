@@ -158,7 +158,7 @@ function G254() {
     for (const key of ['.kom-lastver.json', '.kom-writer.json', 'metrics.jsonl', 'presented.jsonl', 'hits.jsonl',
       'misses.jsonl', 'engine.jsonl', 'health.jsonl', 'scale.jsonl', 'bloat.jsonl', 'tidy-pending.json',
       'config-txn.json', 'pref-pending.jsonl', 'run/boot.jsonl', 'dismissed.json', 'learned-stopwords.json',
-      '.stale-dismiss.json', 'wrapup-dismiss.json', '.remind-dismiss.json']) {
+      '.stale-dismiss.json', 'wrapup-dismiss.json', '.remind-dismiss.json', 'pending-pitfalls.md', 'pitfall/']) {
       assert(`254 状态清单收录 ${key}`, inventory.includes(key), '');
     }
   } finally {

@@ -23,7 +23,7 @@ export const BOOL_FLAGS = [...new Set([
 
 // 可重复的值开关：--force-own <路径> 可以给多次（逐条确认「指向其他目录」的安装点）。
 // 其余值开关重复出现仍报错——多义重复值会静默改变行为。
-const REPEATABLE_VALUE_OPTIONS = ['force-own'];
+const REPEATABLE_VALUE_OPTIONS = ['force-own', 'for'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，关闭 last-read 指纹与批次自动认领等写副作用。
 // 写命令在入口统一拒收。

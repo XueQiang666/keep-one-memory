@@ -267,7 +267,7 @@ export function stripDeprecatedTags(text) {
   return String(text).split(/\r?\n/).map(l => l.replace(DEPRECATED_TAG_STRIP_RE, '').trim()).join('\n');
 }
 
-export function searchUnits(markdown, { adr = false, exp = false } = {}) {
+export function searchUnits(markdown, { adr = false, exp = false, pitfall = false } = {}) {
   let comment = false, fence = null;
   const rows = String(markdown).split(/\r?\n/).map((raw, i) => {
     let text = raw;
@@ -320,9 +320,15 @@ export function searchUnits(markdown, { adr = false, exp = false } = {}) {
     if (row.heading) {
       while (chain.length && chain.at(-1).level >= row.heading.level) chain.pop();
       chain.push(row.heading);
-      // 整节合并：只有 `###` 级才合并（`##` 是分区本身），且经验模式要求当前处在经验分区内
+      // 整节合并：只有 `###` 级才合并（`##` 是分区本身），且经验模式要求当前处在经验分区内。
+      // pitfall：踩坑库文件一条就是一节（`## <ID> <标题>` + 四段字段行），按 `##` 整节合并，
+      // 避免 `- 症状 / - 根因 / - 正解` 被拆成各自独立的列表单元导致 AND 跨段失效。
       const mergeExp = exp && row.heading.level === 3 && chain.some(h => EXP_SECTION_RE.test(h.title));
-      if ((adr || mergeExp) && row.heading.level === 3) {
+      if (pitfall && row.heading.level === 2) {
+        let end = i + 1;
+        while (end < rows.length && !(rows[end].heading && rows[end].heading.level <= 2)) end++;
+        add(rows.slice(i, end), 'pitfall'); i = end;
+      } else if ((adr || mergeExp) && row.heading.level === 3) {
         let end = i + 1;
         while (end < rows.length && !(rows[end].heading && rows[end].heading.level <= 3)) end++;
         add(rows.slice(i, end), adr ? 'adr' : 'exp'); i = end;

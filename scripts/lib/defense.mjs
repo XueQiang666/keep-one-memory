@@ -1,6 +1,8 @@
 // defense.mjs — 安全防御纯函数层（卡 03 指令样片段标注；卡 05 写侧密钥扫描）
 // 零依赖纯函数：不读配置、不写文件，便于读侧（search）与写侧（log/focus/pref/handoff）同源复用。
 
+import { userError } from './base.mjs';
+
 const INSTRUCTION_RULES = [
   ['忽略先前指令（英）', /ignore\s+(?:all\s+)?previous\s+instructions/i],
   ['忽略先前指令（中）', /(?:忽略|无视)(?:以上|先前|之前|上述).{0,6}指令/],
@@ -175,6 +177,21 @@ export function redactSecretSegments(segments) {
     for (const l of r.labels) if (!labels.includes(l)) labels.push(l);
   }
   return { texts, count, labels };
+}
+
+// 写侧统一入口（pitfalls / log 等）：命中疑似密钥默认整笔拒写（userError），
+// 显式 redact 时逐片段脱敏并返回回显文案。segments = [{ key, name?, text }]；
+// 未命中原样返回；命中时返回替代后的 segments 与 info（绝不把命中原文拼进任何字段）。
+export function screenSecretSegments(segments, { redact = false } = {}) {
+  const list = Array.isArray(segments) ? segments : [];
+  const hits = scanSecretSegments(list.map(s => ({ name: s.name ?? s.key, text: s.text })));
+  if (!hits.length) return { segments: list, info: null };
+  if (!redact) throw userError(secretRejectMessage(hits));
+  const red = redactSecretSegments(list);
+  return {
+    segments: list.map(s => ({ ...s, text: red.texts[s.key] ?? s.text })),
+    info: secretRedactedMessage(red.count, red.labels),
+  };
 }
 
 // 写侧拒写文案（纯字符串，绝不拼接命中原文或整行原文）。

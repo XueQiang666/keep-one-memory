@@ -85,7 +85,7 @@ function G277() {
     const fp = (field(numBlocks(r.out)[0] || '', 'id') || '').split(':').pop();
     const normalized = r.out.replace(fp, '<FP>').split(MEM(s)).join('<MEM>').split(s.proj).join('<PROJ>');
     const expected = [
-      '# kom search「snapkey」· 标题链＋条目 AND · scope=all · 范围：全局层 + 项目层（含日志/归档/批次卡）',
+      '# kom search「snapkey」· 标题链＋条目 AND · scope=all · 范围：全局层 + 项目层（含日志/归档/批次卡/踩坑库）',
       '# 全局层：<GLOBAL> · 项目层：<MEM>',
       '# 门槛：1 组 · 入列需全组命中 · 扩展 未触发（glossary 0 条无可扩词条） · 降级 不适用（已命中）',
       '',

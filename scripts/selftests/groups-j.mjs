@@ -352,20 +352,20 @@ function G84() {
     const idx = path.join(MEM(s), 'INDEX.md');
     write(idx, read(idx).replace('<这个项目是什么、解决什么问题>', '跨编辑器的 | 记忆 | 工具'));
     kom(['init'], s); // 重跑 init：registerProject 原位更新行，带入新定位
-    kom(['focus', '竖线定位回归'], s); // touchActivity 走 8 元素精确守卫的活跃刷新
+    kom(['focus', '竖线定位回归'], s); // touchActivity 走 9 元素精确守卫的活跃刷新
     const reg = read(path.join(s.home, 'projects.md'));
     // 只认登记表数据行（表头「| 项目 |」与分隔行排除；文件标题也含 proj，不能 includes 裸匹配）
     const isDataRow = (l) => /^\|/.test(l.trim()) && !l.startsWith('| 项目') && !l.startsWith('|---');
     const row = reg.split(/\r?\n/).find(l => isDataRow(l) && l.includes(path.basename(s.proj)));
     assert('F-04 登记行存在', !!row, reg);
     const cells = row.split('|');
-    assert('F-04 定位含竖线不劈列（恰 6 列 8 元素）', cells.length === 8, row);
+    assert('F-04 定位含竖线不劈列（恰 7 列 9 元素）', cells.length === 9, row);
     assertIncludes('F-04 竖线消毒为 ¦', row, '¦');
     assert('F-04 定位文本未被日期覆盖', (cells[5] || '').includes('¦') && !(cells[5] || '').includes(TODAY), row);
-    assert('F-04 日期在末列', (cells[6] || '').includes(TODAY), row);
+    assert('F-04 日期在活跃列', (cells[6] || '').includes(TODAY) && !(cells[7] || '').includes(TODAY), row);
   }
 
-  // F-04：旧版本遗留的劈列坏行（9 元素，项目唯一登记行）不被 cells[6] 盲改，登记/活跃时整行重建修复
+  // F-04：旧版本遗留的劈列坏行（列数异常，项目唯一登记行）不被 cells[6] 盲改，登记/活跃时整行重建修复
   {
     const s = sandbox({ git: true });
     kom(['init', '--global'], s);
@@ -378,8 +378,8 @@ function G84() {
     const dataRows = () => read(reg).split(/\r?\n/).filter(l => isDataRow2(l) && l.includes(path.basename(s.proj)));
     const init2 = kom(['init'], s); // 项目登记：rowMatches 宽松匹配坏行 → 整行重建
     const rowsInit = dataRows();
-    assert('F-04 init 登记即重建坏行（恰 6 列 8 元素）', init2.code === 0 && rowsInit.length === 1 && rowsInit[0].split('|').length === 8, rowsInit.join('\n'));
-    const f = kom(['focus', '坏行重建回归'], s); // touchActivity：干净行走 8 元素守卫正常刷新
+    assert('F-04 init 登记即重建坏行（恰 7 列 9 元素）', init2.code === 0 && rowsInit.length === 1 && rowsInit[0].split('|').length === 9, rowsInit.join('\n'));
+    const f = kom(['focus', '坏行重建回归'], s); // touchActivity：干净行走 9 元素守卫正常刷新
     const rows = dataRows();
     assert('F-04 focus 后仍单行且日期为今日', f.code === 0 && rows.length === 1 && (rows[0].split('|')[6] || '').includes(TODAY), rows.join('\n'));
     assert('F-04 坏行碎列不再存在', !read(reg).includes('是 A | B 的工具'), read(reg));

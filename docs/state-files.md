@@ -29,6 +29,8 @@
 | `local/reflect/eval-queries.generated.json` | JSON | 生成版查询集 | JSON | 可重生成 |
 | `local/reflect/eval-last.json` | JSON | 最近一次 eval 结果 | 只读展示 | 可删 |
 | `local/reflect/pending-experience.md` | Markdown | 待沉淀经验 | 人工/agent 阅读 | 待处理内容，保留 |
+| `local/reflect/pending-pitfalls.md` | Markdown | 待沉淀坑候选（只报告不写坑库） | 人工/agent 阅读；每次整文件覆盖 | 待处理内容，保留 |
+| `local/pitfall/<date>.md` | Markdown | 踩坑复核报告（review 产物） | 派生产物；`local/` 不入 git / MEMVER | 可删 / 可重生成 |
 | `local/reflect/search-stats.json` | JSON | 旧版检索统计（仅回退读） | 兼容读取 | 可删（仅兼容） |
 | `local/reflect/<date>.md`、`local/reports/kom-ui-<date>.html` | MD / HTML | 报告产物 | 派生产物 | 可删/可重生成 |
 | `local/pending/<date>.json`、`local/pending/sessions/<date>/<slug>.json` | JSON | 散场证据（旧/新，多宿主按会话） | 原子写；读侧按会话归属 | **恢复/取证依据，保留** |

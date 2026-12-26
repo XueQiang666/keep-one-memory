@@ -25,7 +25,7 @@ function G117() {
   // 读侧模块 → 允许的依赖（不含自身）。内容必须与本模块实际 import 边全等，拼错也红。
   const READ_LAYER = {
     recall: ['args', 'base', 'batch-state', 'capture', 'config', 'cross', 'date', 'decisions-read', 'drift', 'git', 'handoff-read', 'hits', 'health', 'injection', 'io', 'learned', 'limits', 'logs',
-      'markdown', 'memory', 'memory-stats', 'metrics', 'paths', 'pending', 'prefs', 'presented', 'project', 'reflect-read', 'registry-read', 'scale',
+      'markdown', 'memory', 'memory-stats', 'metrics', 'paths', 'pending', 'pitfalls-read', 'prefs', 'presented', 'project', 'reflect-read', 'registry-read', 'scale',
       'report', 'search', 'stale', 'timeliness', 'wire', 'wrapup'],
     injection: ['limits'],
     // 会话交接只读面（阶段 1）：recall/boot 开场注入一行指针 + handoff check 只读校验；只读、不依赖写侧
@@ -34,9 +34,10 @@ function G117() {
     'decisions-read': ['markdown'],
     health: ['base', 'config', 'jsonl', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
-    'registry-read': ['base', 'markdown', 'platform'],
+    'registry-read': ['base', 'markdown', 'platform', 'stack'],
+    stack: ['base'],
     search: ['args', 'base', 'config', 'defense', 'diagnostics', 'engine', 'injection', 'io', 'markdown', 'memory', 'metrics', 'misses', 'normalize', 'paths', 'presented', 'project', 'registry-read', 'tokenize'],
-    defense: [],
+    defense: ['base'],
     improve: ['base', 'config', 'deploy-inspect', 'health', 'learned', 'metrics', 'project', 'reflect-read', 'reflect-read-extra'],
     bench: ['base', 'metrics', 'project', 'reflect-read', 'search'],
     // 开发压测：quantile / sizeText 单点在 scale.mjs（方向 bloat → scale，scale 有生产依赖，不得反向）
@@ -44,7 +45,8 @@ function G117() {
     'reflect-read': ['base', 'candidates', 'config', 'markdown', 'metrics', 'misses', 'normalize', 'state'],
     // RT-4：接力棒漂移检查（status/doctor 共用）。只读——不写接力棒，只报告。
     drift: ['base', 'batch-state', 'config', 'decisions-read', 'git', 'markdown', 'reflect-read'],
-    'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'normalize', 'reflect-read', 'term-noise'],
+    // 卡 03：待沉淀坑候选检测器复用踩坑库只读解析与登记册技术栈（只读面）
+    'reflect-read-extra': ['base', 'candidates', 'config', 'learned', 'markdown', 'normalize', 'pitfalls-read', 'reflect-read', 'registry-read', 'term-noise'],
     // RC-02：缺词噪声判定。全部从环境事实派生（命令表 / 文件后缀 / git 子命令与引用名 / 项目名 / 记忆层文件名），
     // 派生失败只降级不报错；只读面，无写侧调用。
     'term-noise': ['args', 'base', 'git', 'registry-read'],
@@ -56,6 +58,8 @@ function G117() {
     wrapup: ['base', 'git', 'markdown', 'memory', 'state'],
     lifecycle: ['base', 'config', 'markdown', 'metrics', 'presented', 'project'],
     timeliness: ['base', 'config', 'markdown', 'prefs'],
+    // 踩坑库只读面（卡 02）：解析 / 范围匹配 / 速查与复核判定；写命令与 recall 共用同一份
+    'pitfalls-read': ['base', 'git', 'markdown', 'registry-read'],
     team: ['base', 'git', 'paths', 'project', 'text-sim'],
   };
   // 只用于报错时点名「这条边通向哪一侧」；放行判定只看白名单

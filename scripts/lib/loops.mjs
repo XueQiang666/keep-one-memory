@@ -19,9 +19,7 @@ import { tidyDays } from './loops-rotate.mjs';
 import { appendLog, LOG_HEADINGS, LOG_SKELETON } from './log-append.mjs';
 import { summarizeWriteTidy, tidyOnWrite } from './tidy.mjs';
 import { cfgInt } from './config.mjs';
-import {
-  redactSecretSegments, redactSecrets, scanSecretSegments, secretRedactedMessage, secretRejectMessage,
-} from './defense.mjs';
+import { screenSecretSegments } from './defense.mjs';
 
 export { appendLog, LOG_HEADINGS, LOG_SKELETON };
 
@@ -308,12 +306,10 @@ export function cmdFocus(text, args) {
   // 写侧密钥扫描（进锁/写盘前）：命中已知密钥格式默认整笔拒写，--redact 显式脱敏后再写
   let redactInfo = null;
   {
-    const hits = scanSecretSegments([{ name: '正文', text }]);
-    if (hits.length) {
-      if (!args?.flags?.redact) throw userError(secretRejectMessage(hits));
-      const r = redactSecrets(text);
-      text = r.text;
-      redactInfo = secretRedactedMessage(r.count, r.labels);
+    const screened = screenSecretSegments([{ key: 'text', name: '正文', text }], { redact: !!args?.flags?.redact });
+    if (screened.info) {
+      text = screened.segments[0].text;
+      redactInfo = screened.info;
     }
   }
   const proj = requireProject();
@@ -358,13 +354,11 @@ export function cmdLog(text, args) {
   {
     const segs = [{ key: 'summary', name: '正文', text }];
     if (focusText !== undefined) segs.push({ key: 'focus', name: '--focus', text: String(focusText) });
-    const hits = scanSecretSegments(segs.map(s => ({ name: s.name, text: s.text })));
-    if (hits.length) {
-      if (!args.flags.redact) throw userError(secretRejectMessage(hits));
-      const red = redactSecretSegments(segs);
-      summary = oneline(red.texts.summary);
-      if (focusText !== undefined) focusText = red.texts.focus;
-      redactInfo = secretRedactedMessage(red.count, red.labels);
+    const screened = screenSecretSegments(segs, { redact: !!args.flags.redact });
+    if (screened.info) {
+      summary = oneline(screened.segments.find(s => s.key === 'summary').text);
+      if (focusText !== undefined) focusText = screened.segments.find(s => s.key === 'focus').text;
+      redactInfo = screened.info;
     }
   }
   lockForCommand(proj.memDir, 'log');

@@ -7,6 +7,7 @@ import path from "node:path";
 import { envError, exists, info, isPlaceholderLine, readText, todayStr, userError, writeText } from "./base.mjs";
 import { fenceStates, glossaryTerms, itemBlocks } from "./markdown.mjs";
 import { EVAL_DEFAULT_FILE, EVAL_GENERATED_FILE, EVAL_TOP_K, REFLECT_SCAN_FILES, evalHitOf, findMissLedger, findMissRows, rankOf } from "./reflect-read.mjs";
+import { findPendingPitfallCandidates } from "./reflect-read-extra.mjs";
 import { searchStrict } from "./search.mjs";
 import { appendMetric } from "./metrics.mjs";
 import { cfgInt } from "./config.mjs";
@@ -360,6 +361,10 @@ export function cmdEval(proj, args) {
     const lack = evalMissingToken(proj, c, q);
     lines.push(`  ${i + 1}. ✗ 「${q}」→ ${expect}（top ${k} 未命中，共 ${hits.length} 处命中${lack ? `；缺词：${lack} 不在 ${path.basename(expect)}` : ''}）`);
   });
+  // 待沉淀坑候选（卡 03 目标 2）：--eval 同样输出扫描量里的候选计数并单独落账，
+  // 不混入经验 / 缺词 / 评分分母（只报告不写入踩坑库）
+  const pitScan = {};
+  const pitCandidates = findPendingPitfallCandidates(proj, pitScan);
   const rate = (b) => (b.t ? ((b.p / b.t) * 100).toFixed(1) : '—');
   lines.push('');
   if (agg.task.t) lines.push(`任务类（主分）：${agg.task.p}/${agg.task.t}（${rate(agg.task)}%）`);
@@ -370,6 +375,7 @@ export function cmdEval(proj, args) {
   const srcParts = [...bySrc.entries()].map(([k, v]) => `${k} ${v.p}/${v.t}`).join(' · ');
   if (srcParts) lines.push(`按来源：${srcParts}`);
   lines.push(`留出集 holdout（${EVAL_HOLDOUT_PCT}%）：${bySplit.holdout.p}/${bySplit.holdout.t} —— 调参只看 train ${bySplit.train.p}/${bySplit.train.t}`);
+  lines.push(`扫描量 · 待沉淀坑 ${pitCandidates.total} 条候选（扫描 ${pitScan.files || 0} 篇日报；只报告不写入，明细见 kom reflect）`);
   if (source === 'generated') lines.push('查询集生成后冻结：改动记忆不会让题面漂移；重建用 --regen（重建后与历史分数不可比）');
   console.log(lines.join('\n'));
   // 落账（M1）：追加而非覆盖。set 是「同一套题」的标识，跨版本比较先比 set。
@@ -379,6 +385,7 @@ export function cmdEval(proj, args) {
       total: cases.length, taskP: agg.task.p, taskT: agg.task.t,
       canaryP: agg.canary.p, canaryT: agg.canary.t, negP: agg.neg.p, negT: agg.neg.t,
       holdP: bySplit.holdout.p, holdT: bySplit.holdout.t,
+      pitfall: pitCandidates.total, scanned: { pitfall: pitScan.files || 0 },
     });
   } catch { /* 指标落盘失败不阻塞度量输出 */ }
 }

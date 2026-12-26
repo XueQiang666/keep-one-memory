@@ -90,7 +90,7 @@ export function usage() {
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
-  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
+  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡/踩坑库）+ INDEX「关联层」，标题链＋条目内 AND
                              [--index] 紧凑索引：每行含完整 id 与帧内标题（估算 ≤60 token），用 --show <id> 展开
                              [--show <id>] 按 id（<label>:<指纹> 或裸指纹）展开单条完整正文与元数据/状态/指令标注（不套 800 码点截断）
                              [--around <id>] [--n 1..10] 看锚点所在文件前后各 n 条邻接条目（默认 2，单轮硬顶 10 条）
@@ -171,6 +171,7 @@ export function usage() {
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
 ${specUsage('focus')}
 ${specUsage('log')}
+${specUsage('pitfall')}
   kom handoff new [--if-ver <指纹>]  建会话交接脚手架：.keep-memory/local/handoff/<日期-HHmm>.md（七要素，≤${u.handoffMaxKB}KB）
                              并在接力棒「备注 / 现场状态」写一行指针（旧指针行替换，旧交接文件保留）；不调模型，正文由当前模型填
   kom handoff check          校验最新交接：体积 / 敏感词与精确密钥格式 / 有效期（${u.handoffTtlHours}h）/ 接力棒指针与死链；通过 0，不通过 1

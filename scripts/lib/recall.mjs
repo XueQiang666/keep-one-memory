@@ -39,6 +39,7 @@ import { handoffNotices } from './handoff-read.mjs';
 import { clipDecisionTitle, liveDecisions, sortDecisionsRecent } from './decisions-read.mjs';
 import { projectRegistered } from './registry-read.mjs';
 import { inlinePrefProblems, loadEditorEntries, pointerPathProblems } from './wire.mjs';
+import { borrowHint, briefPitfalls, recentChangedPaths } from './pitfalls-read.mjs';
 import { faultPoint } from './io.mjs';
 
 // O-01 导入守卫：入口按需加载时，启动路径不应加载本模块
@@ -577,6 +578,38 @@ function renderRecall(opts) {
           for (const line of picked) console.log(line);
           if (tail) console.log(tail);
         }
+      }
+    }
+    // 踩坑速查（卡 02）：按当前现场改动路径（git 未提交，干净时退回最近提交）匹配范围字段；
+    // 只注入「有效」条目的 ID + 标题，命中才输出（无库 / 零命中零输出）；条数与字节上限见
+    // recall.pitfallMaxItems / recall.pitfallDigestKB；--verbose 展开全部命中；超限给「另有 N 条未注入」与读取路径。
+    {
+      const pfItems = cfgInt(proj, 'recall.pitfallMaxItems');
+      const targets = recentChangedPaths(proj);
+      if (targets.length && (verbose || pfItems > 0)) {
+        const pf = briefPitfalls(proj, { targets });
+        if (pf.matched.length) {
+          const fmt = (m) => `PITFALL ${memoryData(`${m.id} · ${m.title}`)}`;
+          if (verbose) {
+            for (const m of pf.matched) console.log(fmt(m));
+          } else {
+            const pfBytes = cfgInt(proj, 'recall.pitfallDigestKB') * 1024;
+            const tailOf = (k) => (k < pf.matched.length
+              ? `# PITFALL 共 ${pf.matched.length} 条（已注入 ${k} 条，另有 ${pf.matched.length - k} 条未注入；kom pitfall brief --for <路径> 或读 .keep-memory/pitfalls/<技术>.md）`
+              : '');
+            const { picked, tail } = fitRowsByBytes(pf.matched.slice(0, pfItems).map(fmt), pfBytes, tailOf);
+            for (const line of picked) console.log(line);
+            if (tail) console.log(tail);
+          }
+        }
+      }
+    }
+    // 跨项目借鉴提示（卡 05）：当前项目与活跃项目有共同技术栈标签且对方有未借鉴有效坑时一行；
+    // 无命中零输出；行属提醒层受注入预算约束（压紧时可省略），只提示不自动拷贝
+    {
+      const hint = borrowHint(proj);
+      if (hint) {
+        console.log(`# ${memoryData(`LIKE ${hint.project}（共同标签：${hint.common.join(' · ')}）：${hint.count} 条可借鉴 → kom pitfall borrow`)}`);
       }
     }
     // 收尾断链：今天有记忆写入却没有今日日志——开场就点出来，别等下次从旧水位接上

@@ -81,7 +81,7 @@ const SCOPES = [
   'all',
   ...SCOPE_ORDER.filter(c => FILE_META.some(m => m.category === c)),
   ...FILE_META.map(m => m.category).filter((c, i, a) => !SCOPE_ORDER.includes(c) && a.indexOf(c) === i),
-  'logs', 'batches', 'archive',
+  'pitfalls', 'logs', 'batches', 'archive',
 ];
 // 规模观测旧落点（local/ 个人层，不入 MEMVER）：0.0.23 起改写 metrics.jsonl，这里只保留回退读
 export const SEARCH_STATS_FILE = 'local/reflect/search-stats.json';
@@ -95,6 +95,7 @@ function targetMeta(t) {
   const name = path.basename(t.p);
   const dir = path.basename(path.dirname(t.p));
   if (dir === 'batches') return { ...t, category: 'batches', archive: false };
+  if (dir === 'pitfalls') return { ...t, category: 'pitfalls', archive: false, tier: 0, nav: false, adr: false, expUnit: false, pitfall: true };
   const logs = ['log', LOG_ARCHIVE_DIR].includes(dir);
   const meta = FILE_META_BY_NAME.get(name);
   const category = logs ? 'logs' : meta ? meta.category : 'other';
@@ -109,7 +110,7 @@ function targetMeta(t) {
   // 与 recall 的 `mode: 'nav'` 同源；日志/批次/归档不接受导航标记。
   const nav = !logs && !archive && dir !== 'batches' && isNavFile(name);
   // 切分模式跟表走：decisions 的 ADR 整节、conventions 的经验整节（RC-04）
-  return { ...t, category, archive, tier, nav, adr: !!(meta && meta.adr), expUnit: !!(meta && meta.exp) };
+  return { ...t, category, archive, tier, nav, adr: !!(meta && meta.adr), expUnit: !!(meta && meta.exp), pitfall: false };
 }
 
 // 先按命中优先选择行，再恢复原顺序；缺行与行内裁剪均显式标记。
@@ -183,6 +184,7 @@ export function layerTargets(memDir, prefix) {
   pushDir(path.join(memDir, 'log'), 'log');
   pushDir(path.join(memDir, 'log', LOG_ARCHIVE_DIR), 'log/archive');
   pushDir(path.join(memDir, 'batches'), 'batches');
+  pushDir(path.join(memDir, 'pitfalls'), 'pitfalls');
   return t;
 }
 
@@ -473,7 +475,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
       // 命中判定与覆盖度同源：cov 一次算出、同时决定入列与排序，不给「算了但没记」留缝
       let matching = [];
-      for (const unit of searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit })) {
+      for (const unit of searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit, pitfall: t.category === 'pitfalls' })) {
         if (unit.conflict) {
           if (attempt === 0) {
             conflictSkipped++;
@@ -636,7 +638,7 @@ function idCandidateRows(proj, contentScope, all) {
     const rawMd = readText(t.p);
     if (rawMd == null) continue;
     const md = path.basename(t.p) === 'projects.md' ? sanitizeProjectsRegistry(rawMd) : rawMd;
-    const units = searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit });
+    const units = searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit, pitfall: t.category === 'pitfalls' });
     for (const unit of units) {
       if (unit.conflict) continue;
       const fp = unitFingerprint(unit);
@@ -809,7 +811,7 @@ export function cmdSearch(args) {
     if (!Number.isInteger(nWidth) || nWidth < 1 || nWidth > 10) throw userError(`--n 需要 1..10 的十进制正整数（收到：${rawN}）`);
   }
   const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length && !directMode) throw userError('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD] [--index] [--show <id>] [--around <id> --n 1..10]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
+  if (!kws.length && !directMode) throw userError('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|conventions|glossary|index|owners|open-loops|pitfalls|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD] [--index] [--show <id>] [--around <id> --n 1..10]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
   if (directMode && kws.length) throw userError('--show/--around 按 id 直取，不需要关键词');
   const contentScope = opt.scope ?? 'all';
   if (!SCOPES.includes(contentScope)) throw userError(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
@@ -843,7 +845,7 @@ export function cmdSearch(args) {
   // eval / replay 走 searchMemory 不经过这里。
   const missEligible = !!proj && !readOnlyMode() && !hits.length && contentScope === 'all'
     && !skippedUnreadable && !since && !until && !asOf;
-  const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
+  const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡/踩坑库）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
   const timeNote = since || until || asOf
     ? ` · 时间 ${since || '…'}..${until || '…'}${asOf ? ` · as-of ${asOf}` : ''}`
     : '';

@@ -9,6 +9,7 @@
 
 ## 技术栈
 
+- 栈标签：<2–4 个小写字母/数字/连字符标签，· 分隔，如 rust · gpui>
 - 语言 / 运行时：<如 Node 20 / TypeScript 5.x>
 - 框架 / 关键依赖：<...>
 - 数据 / 基础设施：<...>
@@ -38,4 +39,5 @@
 - [decisions.md](decisions.md) — 历史决策（为什么这么做）
 - [conventions.md](conventions.md) — 本项目必须遵守的约定
 - [open-loops.md](open-loops.md) — 在途事项与下一步（**恢复上下文先看它**）
+- [pitfalls/](pitfalls/) — 技术踩坑库（按技术分文件；症状 → 根因 → 正解 → 证据）
 - [log/](log/) — 每日轨迹摘要

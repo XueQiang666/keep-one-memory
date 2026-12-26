@@ -216,7 +216,7 @@ function G212() {
   assertIncludes('RC-06 --scope conventions 命中经验', kom(['search', '经验', '--scope', 'conventions'], s).out, 'conventions.md');
   const badScope = kom(['search', 'x', '--scope', 'owner'], s);
   assertIncludes('RC-06 非法 scope 列出全部取值', badScope.out + badScope.err,
-    'all|decisions|conventions|glossary|index|owners|open-loops|logs|batches|archive');
+    'all|decisions|conventions|glossary|index|owners|open-loops|pitfalls|logs|batches|archive');
 
   // C：未裁决冲突不静默返回双侧
   const conflictOut = kom(['search', 'QuokkaTimeout'], s).out;

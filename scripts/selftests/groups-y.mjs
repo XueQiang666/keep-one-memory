@@ -417,7 +417,8 @@ function editorGuardProblems(sources) {
 const ADR_GUARDS = [
   // RC-04 起 search 的 searchUnits 多传 exp 模式；RC-06 起 adr 判定改由记忆层文件表派生
   // （`t.adr`）并保留 category 兜底。守卫语义没变：decisions 的检索必须带 adr 模式。
-  { file: 'search.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*t\.adr === true \|\| t\.category === 'decisions',\s*exp:\s*!!t\.expUnit\s*\}\)/], mutate: s => s.replace(/adr:\s*t\.adr === true \|\| t\.category === 'decisions'/, 'adr: false') },
+  // 卡 02：search.mjs 两处消费同时传 pitfall 切分模式；守卫仍锁 adr 必传，变异时两处一起去掉 adr
+  { file: 'search.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*t\.adr === true \|\| t\.category === 'decisions',\s*exp:\s*!!t\.expUnit\s*,\s*pitfall:\s*t\.category === 'pitfalls'\s*\}\)/], mutate: s => s.replace(/adr:\s*t\.adr === true \|\| t\.category === 'decisions'/g, 'adr: false') },
   { file: 'lifecycle.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
   { file: 'reflect-read-extra.mjs', patterns: [/searchUnits\(md,\s*\{\s*adr:\s*f === 'decisions\.md'\s*\}\)/], mutate: s => s.replace(/adr:\s*f === 'decisions\.md'/, 'adr: false') },
   { file: 'hits.mjs', patterns: [/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/], mutate: s => s.replace(/\[false,\s*true\]\.some\(adr => searchUnits\(md,\s*\{\s*adr\s*\}\)\.some\(/, 'searchUnits(md).some(') },

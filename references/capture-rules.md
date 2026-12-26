@@ -80,11 +80,19 @@
 | 技能偏好 | "做 X 我习惯用 Y 这个 skill"、"写小说先开 fanqie" | 全局 `toolchain.md`「技能偏好」节（`kom pref "<结论>" --tool --sec 技能偏好`）；仅本项目成立 → 项目 `conventions` | 高 |
 | 工具流 | 同一类任务反复走同一条 skill / 命令序列（≥3 次） | 全局 `toolchain.md`「工作流」节（`kom pref "<结论>" --tool --sec 工作流`）；项目专属 → 项目 `conventions` | 中，停顿点确认 |
 | 项目内约定 | "提交信息…"、"这个目录放…"、"别动 XX" | conventions | 高 |
-| 踩坑结论 | "原来是因为…"、排查后定位的根因 | log；可复用的进 conventions/decisions | 高（排查进行中先写 open-loops 调试现场，结论出来再进 log） |
+| 踩坑结论 | "原来是因为…"、排查后定位的根因 | log；可复用的进 conventions/decisions；带证据、可复用的技术坑（某技术 / 版本约束）进 `pitfalls/<tech>.md`（`kom pitfall add`，症状 → 根因 → 正解 → 证据） | 高（排查进行中先写 open-loops 调试现场，结论出来再进 log） |
 | 任务推进 | 完成一个任务、切换在途事项 | log + open-loops 更新 | 高（进度类：即时写，不等攒批） |
 | 重复模式 | 同类选择/操作在本项目出现 ≥3 次 | conventions | 中，停顿点确认 |
 | 疑似跨项目习惯 | 同一模式在不同项目出现 | 先落项目层并标 `[待提升]`（status 会列出队列）；第 3 个项目复现 → `kom pref` 进入待审队列，经用户确认批准后摘标 | 中，FLUSH 时确认 |
 | 一次性偶然 | 只出现一次、可能是权宜之计 | 不记；或 `[待确认]` 暂存 | 低 |
+
+### 踩坑结论的两个落点（过程一行 vs 四段可复用）
+
+排查出结论时按可复用性分流，两处可同时写、不重复维护：
+
+1. **log「结论 / 踩坑」**：当天过程原料，一行一条（`kom log "<结论>" --note` 或直接落当日日志）；排查进行中的现场先写 `open-loops.md`，结论出来再进 log，别在 log 里写半截猜测。
+2. **`pitfalls/<tech>.md`**：某技术 / 版本约束下可复用的技术坑，带证据（提交短哈希 / 路径 / 命令 / 报错串），按四段写「症状 → 根因 → 正解 → 证据」：用 `kom pitfall add "<症状标题>" --tech <tech>` 建条目后补全（现成踩坑文档用 `kom pitfall import <文件> --tech <tech>`）；同标题归一化查重。
+3. **待沉淀坑候选**：`kom reflect` 扫近 `reflect.expCandidateDays`（默认 30 天）的「结论 / 踩坑」，挑出同时命中踩坑信号（原来是因为 / 根因 / 排查后定位 / 坑 / 教训）与证据信号的行，排除 `pitfalls/*.md` 已收录同标题后列为「待沉淀坑候选」，写到 `local/reflect/pending-pitfalls.md`（只报告不自动写库）；看到候选再决定是否 `kom pitfall add`，不要机械把每行日志搬成坑。
 
 ## 处理流程
 

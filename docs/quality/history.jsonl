@@ -112,3 +112,4 @@
 {"version":"0.1.9","date":"2026-12-22","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"0.1.9 缺陷与架构风险排期修复（15 tickets）+ 两轴复审修正，检索分数不变"}
 {"version":"0.1.10","date":"2026-12-24","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"偏好代批过目确认 kom pref --ack"}
 {"version":"0.1.11","date":"2026-12-25","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"Windows 链接穿透与缺陷复审修复（P0-P3 + 两轴复审收敛）"}
+{"version":"0.1.12","date":"2026-12-27","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"踩坑库 01–05 + 两轴复审修复"}
