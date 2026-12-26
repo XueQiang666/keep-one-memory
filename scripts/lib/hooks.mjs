@@ -618,11 +618,12 @@ function installOne(t) {
     ? [{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }]
     : [];
   // 回读校验作为事务的附加复核：失败由 applyHostChanges 统一回滚，不再由调用方自己回滚。
-  const readback = () => {
+  const parseHint = `，请检查宿主命令解析：${plan.file}`;
+  const readbackFailure = () => {
     if (t.dsh) return null;
     const check = inspectHookTarget(t, true);
     if (check.start?.state === 'ok') return null;
-    return userError(`${t.name}：安装后回读校验未通过（${check.start?.state || 'unknown'}）——配置未按预期生效`);
+    return `${t.name}：安装后回读校验未通过（${check.start?.state || 'unknown'}）——配置未按预期生效`;
   };
   const lock = plan.changed ? lockForCommand(GLOBAL_HOME, `hook install ${t.id}`) : null;
   try {
@@ -631,18 +632,17 @@ function installOne(t) {
         plans: [t.id],
         label: 'hook',
         verify: () => {
-          const err = readback();
-          if (!err) return;
-          // 文案沿用原口径：回滚成功写「已恢复原配置」，失败逐项列出。
-          err.rollbackNote = ({ failed }) => (failed.length
-            ? `；回滚旧配置失败：${failed.map(f => `${f.target}（${f.error}）`).join('；')}`
-            : '；已恢复原配置') + `，请检查宿主命令解析：${plan.file}`;
-          throw err;
+          const msg = readbackFailure();
+          if (msg) throw userError(msg);
         },
+        // 文案沿用原口径：回滚成功写「已恢复原配置」，失败逐项列出。
+        rollbackNote: ({ failed }) => (failed.length
+          ? `；回滚旧配置失败：${failed.map(f => `${f.target}（${f.error}）`).join('；')}`
+          : '；已恢复原配置') + parseHint,
       });
     } else {
-      const err = readback();
-      if (err) throw userError(`${err.message}，请检查宿主命令解析：${plan.file}`);
+      const msg = readbackFailure();
+      if (msg) throw userError(`${msg}${parseHint}`);
     }
   } finally { if (lock) lock.release(); }
   if (process.platform === 'win32' && !t.ps && /[%!]/.test(`${process.execPath} ${SKILL_DIR}`)) {

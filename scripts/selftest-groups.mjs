@@ -96,10 +96,11 @@ import { groups as groupsCL } from './selftests/groups-cl.mjs';
 import { groups as groupsCM } from './selftests/groups-cm.mjs';
 import { groups as groupsCN } from './selftests/groups-cn.mjs';
 import { groups as groupsCO } from './selftests/groups-co.mjs';
+import { groups as groupsCP } from './selftests/groups-cp.mjs';
 
 export const GROUPS = [
   ...groupsA, ...groupsB, ...groupsC, ...groupsC1, ...groupsD, ...groupsE, ...groupsF,
   ...groupsG, ...groupsH, ...groupsI, ...groupsJ, ...groupsK, ...groupsL,
   ...groupsM, ...groupsN, ...groupsO, ...groupsP, ...groupsQ, ...groupsR,
-  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ, ...groupsAA, ...groupsAB, ...groupsAC, ...groupsAD, ...groupsAE, ...groupsAF, ...groupsAG, ...groupsAH, ...groupsAI, ...groupsAJ, ...groupsAK, ...groupsAL, ...groupsAM, ...groupsAN, ...groupsAO, ...groupsAP, ...groupsAQ, ...groupsAR, ...groupsAS, ...groupsAT, ...groupsAU, ...groupsAV, ...groupsAW, ...groupsAX, ...groupsAY, ...groupsAZ, ...groupsBA, ...groupsBB, ...groupsBC, ...groupsBD, ...groupsBE, ...groupsBF, ...groupsBG, ...groupsBH, ...groupsBI, ...groupsBJ, ...groupsBK, ...groupsBL, ...groupsBM, ...groupsBN, ...groupsBO, ...groupsBP, ...groupsBQ, ...groupsBR, ...groupsBS, ...groupsBT, ...groupsBU, ...groupsBV, ...groupsBW, ...groupsBX, ...groupsBY, ...groupsBZ, ...groupsCA, ...groupsCB, ...groupsCC, ...groupsCD, ...groupsCE, ...groupsCF, ...groupsCG, ...groupsCH, ...groupsCI, ...groupsCJ, ...groupsCK, ...groupsCL, ...groupsCM, ...groupsCN, ...groupsCO,
+  ...groupsS, ...groupsT, ...groupsU, ...groupsV, ...groupsW, ...groupsX, ...groupsY, ...groupsZ, ...groupsAA, ...groupsAB, ...groupsAC, ...groupsAD, ...groupsAE, ...groupsAF, ...groupsAG, ...groupsAH, ...groupsAI, ...groupsAJ, ...groupsAK, ...groupsAL, ...groupsAM, ...groupsAN, ...groupsAO, ...groupsAP, ...groupsAQ, ...groupsAR, ...groupsAS, ...groupsAT, ...groupsAU, ...groupsAV, ...groupsAW, ...groupsAX, ...groupsAY, ...groupsAZ, ...groupsBA, ...groupsBB, ...groupsBC, ...groupsBD, ...groupsBE, ...groupsBF, ...groupsBG, ...groupsBH, ...groupsBI, ...groupsBJ, ...groupsBK, ...groupsBL, ...groupsBM, ...groupsBN, ...groupsBO, ...groupsBP, ...groupsBQ, ...groupsBR, ...groupsBS, ...groupsBT, ...groupsBU, ...groupsBV, ...groupsBW, ...groupsBX, ...groupsBY, ...groupsBZ, ...groupsCA, ...groupsCB, ...groupsCC, ...groupsCD, ...groupsCE, ...groupsCF, ...groupsCG, ...groupsCH, ...groupsCI, ...groupsCJ, ...groupsCK, ...groupsCL, ...groupsCM, ...groupsCN, ...groupsCO, ...groupsCP,
 ].sort((a, b) => a.n - b.n);

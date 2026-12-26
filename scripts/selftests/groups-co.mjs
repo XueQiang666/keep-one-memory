@@ -51,10 +51,14 @@ function G281() {
   assert('281 console 只调用共享计划哈希',
     !/function\s+hashChanges\s*\(/.test(consoleSrc)
       && /import\s*\{[^}]*\bhashChanges\b[^}]*\}\s*from\s*['"]\.\/host-write\.mjs['"]/.test(consoleSrc), '');
-  assert('281 wire 去重写入并入宿主事务',
-    /applyHostChanges\(dedupChanges,/.test(wireSrc)
+  assert('281 wire 去重写入逐项并入宿主事务',
+    /applyHostChanges\(\[change\], \{ plans: \['wire-dedup'\]/.test(wireSrc)
+      && /type: 'file-delete', target: e\.file/.test(wireSrc)
+      && /type: 'file-write', target: e\.file/.test(wireSrc)
       && !wireSrc.includes('fs.rmSync(e.file, { force: true })')
       && !wireSrc.includes('writeText(e.file, next.text)'), '');
+  assert('281 rollbackNote 经 opts 传入（不挂错误对象）',
+    /rollbackNote:/.test(hooksSrc) && !/err\.rollbackNote/.test(hooksSrc + hostSrc), '');
 
   // ② 判定矩阵
   const s = sandbox();
@@ -169,11 +173,9 @@ function G281() {
   const rB = runHost(`const { applyHostChanges } = await import(${mod});\n`
     + `try {\n`
     + `  applyHostChanges([{ type: 'file-write', target: ${JSON.stringify(targetB)}, before: 'before\\n', after: 'after\\n' }],`
-    + ` { plans: ['selftest'], label: 'selftest', verify: () => {\n`
-    + `   const err = new Error('hooks 回读失败注入');\n`
-    + `   err.rollbackNote = ({ failed }) => failed.length ? '；回滚旧配置失败：' + failed.map(f => f.target + '（' + f.error + '）').join('；') : '；已恢复原配置';\n`
-    + `   throw err;\n`
-    + ` } });\n`
+    + ` { plans: ['selftest'], label: 'selftest',\n`
+    + `   verify: () => { throw new Error('hooks 回读失败注入'); },\n`
+    + `   rollbackNote: ({ failed }) => failed.length ? '；回滚旧配置失败：' + failed.map(f => f.target + '（' + f.error + '）').join('；') : '；已恢复原配置' });\n`
     + `} catch (e) { process.stdout.write(JSON.stringify({ message: e.message, rollback: e.rollback })); }\n`);
   const outB = parseOut(rB);
   assert('281 rollbackNote 定制回滚成功文案',
@@ -187,12 +189,12 @@ function G281() {
     + `const { applyHostChanges } = await import(${mod});\n`
     + `try {\n`
     + `  applyHostChanges([{ type: 'file-write', target: ${JSON.stringify(targetC)}, before: 'before\\n', after: 'after\\n' }],`
-    + ` { plans: ['selftest'], label: 'selftest', verify: () => {\n`
-    + `   const err = new Error('hooks 回读失败注入');\n`
-    + `   err.rollbackNote = ({ failed }) => failed.length ? '；回滚旧配置失败：' + failed.map(f => f.target + '（' + f.error + '）').join('；') : '；已恢复原配置';\n`
-    + `   fs.rmSync(${JSON.stringify(targetC)}, { force: true }); fs.mkdirSync(${JSON.stringify(targetC)});\n`
-    + `   throw err;\n`
-    + ` } });\n`
+    + ` { plans: ['selftest'], label: 'selftest',\n`
+    + `   verify: () => {\n`
+    + `     fs.rmSync(${JSON.stringify(targetC)}, { force: true }); fs.mkdirSync(${JSON.stringify(targetC)});\n`
+    + `     throw new Error('hooks 回读失败注入');\n`
+    + `   },\n`
+    + `   rollbackNote: ({ failed }) => failed.length ? '；回滚旧配置失败：' + failed.map(f => f.target + '（' + f.error + '）').join('；') : '；已恢复原配置' });\n`
     + `} catch (e) { process.stdout.write(JSON.stringify({ message: e.message, rollback: e.rollback })); }\n`);
   const outC = parseOut(rC);
   assert('281 回滚失败逐项上报且不吞错',
@@ -214,7 +216,8 @@ function G281() {
     hashChanges(fixture) === '0478215b2848a21c952f9afdbe1df521f9d20208e0d9a3ea056e9aa132d1e60b', hashChanges(fixture));
   assert('281 计划哈希不随运行字段变化',
     hashChanges([{ ...fixture[1], beforeStat: '9:9:9' }]) === hashChanges([fixture[1]])
-      && hashChanges([{ ...fixture[0], changed: false }]) === hashChanges([fixture[0]]), '');
+      && hashChanges([{ ...fixture[0], changed: false }]) === hashChanges([fixture[0]])
+      && hashChanges([{ ...fixture[0], backupLinks: [{ rel: 'x', target: 'y', type: 'file' }] }]) === hashChanges([fixture[0]]), '');
   assert('281 新增变更字段自动进入计划哈希',
     hashChanges([{ ...fixture[0], futureField: 'x' }]) !== hashChanges([fixture[0]]), '');
 }

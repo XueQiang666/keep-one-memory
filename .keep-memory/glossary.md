@@ -15,3 +15,6 @@
 | 工具链（toolchain） | 跨项目的工具 / 命令 / 环境选择偏好（包管理器、运行时、常用命令、编辑器与 AI 工具），回答"用什么工具"；与工具流（按什么顺序）、技能偏好（选哪个 skill）是三件不同的事 〔别名：工具偏好、常用工具、工具链偏好〕 | decisions.md / 2026-12-20 |
 | 工具流（tool-flow） | 针对某类任务的标准步骤序列（有序，用 `→` 串起要用的 skill / 工具 / 命令），回答"这类任务按什么顺序做"（如"新功能开发：grill-with-docs → to-spec → implement → code-review"）；区别于工具链（选什么工具）与技能偏好（选哪个 skill，无顺序） 〔别名：任务流、workflow、工作流、开发流程、步骤流〕 | decisions.md / 2026-12-20 |
 | 技能偏好（skill-preference） | 做某类任务时偏爱用哪个 skill 的一句话选择倾向（如"写小说→fanqie-pure-novel、做 UI→ui-styling"），没有先后顺序；与工具流（有顺序）分开记 〔别名：skill 偏好、常用 skill、偏爱技能〕 | decisions.md / 2026-12-20 |
+| 状态条目（status entry） | `kom status` 的结构化计算单元 `{ level, text }`：`title` / `dir` 裸输出，`ok` / `info` / `warn` 入队前过 `sanitizeTerminalText`；全量渲染与缺省摘要消费同一份条目 〔别名：status 条目、collectStatus、statusSummary〕 | scripts/lib/recall.mjs / 2026-12-26 |
+| 覆盖目标分类（overwrite target class） | 判定目标能否被安装/接管覆盖的只读分类：`absent` / `own-link` / `foreign-link` / `file` / `unreadable` / `not-kom` / `identity-mismatch` / `dir`；错误类型与文案由调用方拼装 〔别名：目标安全判定、classifyOverwriteTarget、target-safety〕 | scripts/lib/target-safety.mjs / 2026-12-26 |
+| 瘦身轴（tidy axis） | 机械瘦身的一步：`loopsRotate` / `loopsExtra` / `decisions` / `logs` / `budget` / `decisionIndex`；轴表 `TIDY_AXES` 登记顺序、适用入口 `scopes`、接力棒族归属与错误上报轴名，运行器 `runTidyAxes` 统一门控 〔别名：tidy 轴、TIDY_AXES、runTidyAxes、写入时转存轴〕 | scripts/lib/tidy.mjs / 2026-12-26 |

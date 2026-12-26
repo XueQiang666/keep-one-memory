@@ -59,10 +59,18 @@ Blocked by: 无
 
 2026-12-26 完成（新增组 281 共 34 条断言；受影响组 117/155/166/182/183/194/222/256/273/280 全过；全量 `npm test` 6340 通过 / 0 失败，基线 6306；版本仍 0.1.11、工作区改动未提交）。
 
-- 新建 `scripts/lib/target-safety.mjs`：`pathIdentity` 单点（缺失返回 `null`）与纯只读分类 `classifyOverwriteTarget(target, { source, expectedIdentity, requireIdentity, allowIncomplete, fingerprint, allowedLinkTargets, lstatErrorsAsAbsent })`，返回 `absent | own-link | foreign-link | file | unreadable | not-kom | identity-mismatch | dir`；只依赖 base / io / project，不依赖 deliverable 与命令层（组 222 无环）。
-- `scripts/lib/host-write.mjs`：删除本地 `pathIdentity`，改为从 target-safety 导入并 `export { pathIdentity }` 保持导出兼容；`assertHostChangesCurrent` 的 dir-copy 分支改调分类器（`requireIdentity: true`、`lstatErrorsAsAbsent: true`、`allowedLinkTargets: [change.source || SKILL_DIR]`），错误文案与 `hostConflict`（`httpStatus === 409`）逐条不变；`hashChange` / `hashChanges` 落在变更结构拥有者本文件并导出（核心字段固定顺序 + 可选字段 + 其余自有字段自动并入，`beforeStat` / `changed` / 备份运行字段跳过；固定夹具哈希 `0478215b…` 与改造前一致）；`applyHostChanges` 新增 `verify` 回调（在 `verifyHostChange` 之后执行，抛错与内置复核走同一 catch → `rollbackHostChanges(applied)`），错误附 `rollback` 摘要并支持 `err.rollbackNote(failed)` 定制回滚说明。
+- 新建 `scripts/lib/target-safety.mjs`：`pathIdentity` 单点（缺失返回 `null`）与纯只读分类 `classifyOverwriteTarget(target, { source, expectedIdentity, requireIdentity, allowIncomplete, fingerprint, allowedLinkTargets, lstatErrorsAsAbsent })`，返回 `absent | own-link | foreign-link | file | unreadable | not-kom | identity-mismatch | dir`（含 `stat` / `real`，不含未消费字段）；只依赖 base / io / project，不依赖 deliverable 与命令层（组 222 无环）。
+- `scripts/lib/host-write.mjs`：删除本地 `pathIdentity`，改为从 target-safety 导入并 `export { pathIdentity }` 保持导出兼容；`assertHostChangesCurrent` 的 dir-copy 分支改调分类器（`requireIdentity: true`、`lstatErrorsAsAbsent: true`、`allowedLinkTargets: [change.source || SKILL_DIR]`），错误文案与 `hostConflict`（`httpStatus === 409`）逐条不变；`hashChange` / `hashChanges` 落在变更结构拥有者本文件并导出（核心字段固定顺序 + 可选字段 + 其余自有字段自动并入，`beforeStat` / `changed` / `backupLink` / `backupRoot` / `backupDir` / `backupLinks` 等备份运行字段跳过；固定夹具哈希 `0478215b…` 与改造前一致）；`applyHostChanges(changes, { plans, label, verify, rollbackNote })` 新增 `verify` 回调（在 `verifyHostChange` 之后执行，抛错与内置复核走同一 catch → `rollbackHostChanges(applied)`），错误附 `rollback` 摘要，调用方可用 `opts.rollbackNote({ applied, total, failed, backupDir })` 定制回滚说明（不挂错误对象）。
 - `scripts/lib/deliverable.mjs`：删除私有 `pathIdentity`，`assertSkillCopyTarget` 改调 `classifyOverwriteTarget`（指纹探针传 `unreadable` / `hasEntry`），`userError` 文案逐条不变；`copyDeliverablesAtomically` 暂存换入流程未动。
-- `scripts/lib/hooks.mjs`：`installOne` 回读校验改为 `applyHostChanges(..., { verify })` 的附加复核，删除 `rollbackHostChanges` 导入与自回滚；失败文案仍为「…配置未按预期生效；已恢复原配置，请检查宿主命令解析：…」/「…配置未按预期生效；回滚旧配置失败：…，请检查宿主命令解析：…」。
+- `scripts/lib/hooks.mjs`：`installOne` 回读校验改为 `applyHostChanges(..., { verify, rollbackNote })` 的附加复核（`readbackFailure` 返回失败文案、`parseHint` 复用后缀），删除 `rollbackHostChanges` 导入与自回滚；失败文案仍为「…配置未按预期生效；已恢复原配置，请检查宿主命令解析：…」/「…配置未按预期生效；回滚旧配置失败：…，请检查宿主命令解析：…」。
 - `scripts/lib/console.mjs`：删除本地 `hashChanges`，从 `host-write.mjs` 引入共享函数；`pathIdentity` 继续经 `host-write.mjs` 导出消费。
-- `scripts/lib/wire.mjs`：继承型入口去重的 `file-delete` / `file-write` 收集为 `dedupChanges` 后走 `applyHostChanges(dedupChanges, { plans: ['wire-dedup'], label: 'wire' })`，不再裸 `fs.rmSync` / `writeText`。
+- `scripts/lib/wire.mjs`：继承型入口去重逐项构造 `file-delete` / `file-write` 单个 `change` 后走 `applyHostChanges([change], { plans: ['wire-dedup'], label: 'wire' })`，写成功即回显（保持原输出顺序与失败语义；未与指针写合并同一事务：通用入口是否就绪取决于指针写已落盘），不再裸 `fs.rmSync` / `writeText`。
 - 测试：新增 `scripts/selftests/groups-co.mjs`（组 281，34 条：源码形态、判定矩阵、host-write 409 文案矩阵、deliverable userError 文案、verify 回滚 / rollbackNote / 回滚失败逐项上报、固定夹具哈希与新增字段自动覆盖），注册进 `scripts/selftest-groups.mjs`；`CHANGELOG.md` `## [未发布] ### 变更` 已记。
+
+### 复审修复（2026-12-26）
+
+- 计划哈希运行字段排除表补 `backupLinks`（`PLAN_HASH_SKIP`），备份期写入的所有运行字段都不进哈希；组 281 增加 `backupLinks` 不进哈希断言。
+- `wire.mjs` 继承型入口去重改为逐项 `applyHostChanges` 事务并在写成功后立即回显，恢复原输出顺序与失败语义；与指针写合并同一事务的豁免写在代码注释与本 Answer（通用入口是否就绪取决于指针写已落盘，合并需重排「指针写 → 通用块确认 → 去重」）。
+- `rollbackNote` 从错误对象改由 `applyHostChanges(changes, { rollbackNote })` 选项传入，hooks 不再往 error 上挂协议字段；错误仅保留 `rollback` 摘要供诊断。
+- `target-safety.mjs` 返回值移除未消费的 `identity` 字段；hooks 回读函数改为返回失败文案的 `readbackFailure` 并抽出 `parseHint` 复用后缀文案。
+- 组 281 现 35 条断言；复审修复后全量 `npm test` 6395 通过 / 0 失败（含 C6 组 282）。

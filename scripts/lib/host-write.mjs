@@ -22,7 +22,7 @@ export function hostConflict(statusOrMessage, message) {
 // 核心字段固定顺序；beforeStat / changed 与备份期运行字段不进哈希（它们不是预演内容）。
 const PLAN_HASH_CORE = ['type', 'target', 'before', 'after'];
 const PLAN_HASH_OPTIONAL = ['backup', 'beforeLink', 'beforeReal'];
-const PLAN_HASH_SKIP = new Set(['beforeStat', 'changed', 'backupLink', 'backupRoot', 'backupDir']);
+const PLAN_HASH_SKIP = new Set(['beforeStat', 'changed', 'backupLink', 'backupRoot', 'backupDir', 'backupLinks']);
 
 export function hashChange(change) {
   const out = {};
@@ -351,9 +351,9 @@ export function applyHostChanges(changes, opts = {}) {
     const failNote = failed.length
       ? `（回滚失败 ${failed.length} 项：${failed.slice(0, 3).map(f => `${f.type} ${f.target}（${f.error}）`).join('；')}${failed.length > 3 ? ' …' : ''}）`
       : '';
-    // 调用方可用 err.rollbackNote(failed) 定制「复核失败后怎么说明回滚结果」；缺省沿用统一文案。
-    const note = typeof err.rollbackNote === 'function'
-      ? err.rollbackNote({ applied: applied.length, total: changes.length, failed, backupDir: backup.dir })
+    // 调用方可在 opts 上传 rollbackNote 定制「复核失败后怎么说明回滚结果」；缺省沿用统一文案。
+    const note = typeof opts.rollbackNote === 'function'
+      ? opts.rollbackNote({ applied: applied.length, total: changes.length, failed, backupDir: backup.dir })
       : `\n已尝试回滚 ${applied.length}/${changes.length} 项${failNote}；`
         + (backup.dir ? `备份保留在：${backup.dir}` : '本次只新建文件，回滚即删除，无旧内容需要备份');
     err.message = `${err.message}${note}`;

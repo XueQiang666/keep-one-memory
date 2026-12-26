@@ -57,4 +57,6 @@ Blocked by: 无
 
 2026-12-26 维护者选定 C1 → 已拆为卡 02（`./02-status-structured-result.md`，已收口 resolved）。其余候选（C3 / C6 / C5 / C2 / C4）保持挂起，触发条件见本卡「触发条件」节，开工时再按各自另立卡。
 - 2026-12-26：C1（卡 02）已 resolved 并提交（`1d1504e`）；维护者选定 C3 → 已拆为卡 03（`./03-target-safety-transaction.md`，Status: ready-for-agent）。
-- 2026-12-26：C3（卡 03）已 resolved（工作区改动未提交，自测组 281，全量 6340 通过 / 0 失败）。
+- 2026-12-26：C3（卡 03）已 resolved 并提交（`b981ab9`，自测组 281，全量 6340 通过 / 0 失败）；维护者选定 C6 → 已拆为卡 04（`./04-tidy-axis-runner.md`，Status: ready-for-agent）。
+- 2026-12-26：C6（卡 04）已 resolved（工作区改动未提交，自测组 282）。
+- 2026-12-26：两轴复审（Standards / Spec）后修一轮：C3 补 `backupLinks` 哈希排除、wire 去重恢复逐项回显、`rollbackNote` 改走 opts、target-safety 去掉未用 `identity`；C6 轴 key 收成轴表一处（`scopes` 取代 select 清单）、写侧 budget 选项复原、cmdTidy 局部改名；文档补 decisions / glossary / state-files / spec.md。

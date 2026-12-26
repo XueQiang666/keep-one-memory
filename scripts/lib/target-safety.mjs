@@ -40,26 +40,26 @@ export function classifyOverwriteTarget(target, opts = {}) {
   try { stat = fs.lstatSync(target); }
   catch (err) {
     // 直接安装对 lstat 失败只放行 ENOENT；宿主事务沿用 lstatOrNull 口径（任何失败都按不存在处理）。
-    if (err.code === 'ENOENT' || lstatErrorsAsAbsent) return { kind: 'absent', stat: null, real: null, identity: null };
+    if (err.code === 'ENOENT' || lstatErrorsAsAbsent) return { kind: 'absent', stat: null, real: null };
     throw err;
   }
   if (stat.isSymbolicLink()) {
     const real = realOrNull(target); // 悬空自有链接允许替换
     const allowed = allowedLinkTargets || [realOrResolve(source), realOrResolve(SKILL_DIR)];
     if (real && !allowed.some(a => samePath(real, a))) {
-      return { kind: 'foreign-link', stat, real, identity: null };
+      return { kind: 'foreign-link', stat, real };
     }
-    return { kind: 'own-link', stat, real, identity: null };
+    return { kind: 'own-link', stat, real };
   }
-  if (!stat.isDirectory()) return { kind: 'file', stat, real: null, identity: null };
+  if (!stat.isDirectory()) return { kind: 'file', stat, real: null };
   const identity = pathIdentity(target);
   if (typeof fingerprint === 'function') {
     const fp = fingerprint(target);
-    if (fp && fp.unreadable) return { kind: 'unreadable', stat, real: null, identity };
-    if (fp && !allowIncomplete && !fp.hasEntry) return { kind: 'not-kom', stat, real: null, identity };
+    if (fp && fp.unreadable) return { kind: 'unreadable', stat, real: null };
+    if (fp && !allowIncomplete && !fp.hasEntry) return { kind: 'not-kom', stat, real: null };
   }
   if ((expectedIdentity || requireIdentity) && (!expectedIdentity || identity !== expectedIdentity)) {
-    return { kind: 'identity-mismatch', stat, real: null, identity };
+    return { kind: 'identity-mismatch', stat, real: null };
   }
-  return { kind: 'dir', stat, real: null, identity };
+  return { kind: 'dir', stat, real: null };
 }

@@ -418,3 +418,30 @@
 - 原因：A 改的是宿主内部传输配置，会与 Desktop 冲突且不是当前注入链；B 无法覆盖会话开场与散场取证；C 与宿主现行扩展协议一致，并支持多账号而不猜账号目录。安装登记使用宿主 SHA-256 tree digest，损坏登记册、无账号或扩展 ID 被非本地来源占用时拒写。
 - 出处：2026-11-25 用户“妙手接入本项目，并且支持通过配置后台管理”；只读核查见 `log/2026-11-25.md` 13:01，交付与复审修复见同日 14:02、14:57；功能提交 4e1559b；实现 `base.mjs`、`install.mjs`、`hooks.mjs`、`console.mjs` 与组 146/147/148。
   别名：妙手接入、美团妙手、miaoshou、chat.before、chat.after、kom.keep-one-memory、账号级技能、App Extension 钩子
+
+### 2026-12-26 · 架构深化只做有触发条件的候选，先 C1 → C3 → C6
+
+- 背景：2026-12-26 架构评审（/improve-codebase-architecture）产出 6 个深化候选（C1–C6），全做超出单批容量，且 C5/C2/C4 依赖尚未出现的重复编辑 / 审批摩擦。
+- 选项：A 六项全拆卡一次性开工 / B 只做当前收益最高且风险最低的三项，其余写死开工触发条件挂起 / C 只记录不实施。
+- 决定：B。先 C1（status 结构化结果）→ C3（目标安全判定与宿主写事务单点）→ C6（tidy 轴清单与运行器单点）；C5（写会话）/ C2（偏好审批读模型）/ C4（宿主适配器）挂起，触发条件与优先级落在 `.scratch/arch-deepening/issues/01-deepening-priority.md`。
+- 原因：C1/C3/C6 都是「同一知识多处维护」的低风险收口，可各自用源码守卫与行为组独立验收；C5/C2/C4 收益依赖尚未出现的规模，提前抽象会变成投机性一般化。
+- 出处：2026-12-26 架构评审与用户确认；实现提交 1d1504e（C1）、b981ab9（C3）与 C6 工作区改动；卡 01–04。
+  别名：架构深化、深化候选、C1/C3/C6、挂起触发条件、arch-deepening
+
+### 2026-12-26 · 目标安全判定单点放 target-safety，错误口径留调用方
+
+- 背景：目录身份 `pathIdentity` 在 host-write 与 deliverable 各有一份，覆盖目标能否覆盖的判定也各写一遍；但两边错误类型与中文文案不同（hostConflict 409 vs userError）。
+- 选项：A 把判定与错误拼装一起合并到新模块 / B 只收判定为纯只读分类器，错误类型与文案仍由调用方按原口径拼装 / C 保持两份实现只加测试。
+- 决定：B。`scripts/lib/target-safety.mjs` 只依赖 base / io / project（不依赖 deliverable 以免成环），导出 `pathIdentity` 与 `classifyOverwriteTarget`（返回 kind + stat/real）；`host-write.mjs` 保留 `pathIdentity` 导出兼容，`deliverable.mjs` 删除私有副本；计划哈希归变更结构拥有者 `host-write.mjs`，运行字段不进哈希。
+- 原因：错误类型与文案属于调用方契约，合并会把两套对外口径揉进判定器；纯只读分类器可单测且不引入环。
+- 出处：2026-12-26 架构深化卡 03 / 复审修复；实现 `target-safety.mjs`、`host-write.mjs`、`deliverable.mjs`；组 281。
+  别名：目标安全判定、覆盖目标分类、target-safety、classifyOverwriteTarget、路径身份
+
+### 2026-12-26 · tidy 轴表与运行器留在 tidy.mjs 内收口，不拆新模块
+
+- 背景：tidyOnWrite 与 cmdTidy 各排一遍瘦身轴，轴归属与门控知识散落两处；但轴实现与两个入口都在 tidy.mjs。
+- 选项：A 新建独立模块放轴表与运行器 / B 在 tidy.mjs 内新增有序轴表 `TIDY_AXES`（含 `scopes` 登记适用入口）与 `runTidyAxes`，两个入口只选作用域与失败策略 / C 维持两处调用只补测试。
+- 决定：B。轴 key 只在轴表登记一处（不再维护独立 select 清单），接力棒族门控与错误收集/抛出策略收进运行器；不改各轴实现、归档格式、CLI 外形与回显文案。
+- 原因：tidy.mjs 已是轴实现与入口的共同拥有者，拆新模块只会新增依赖边；单文件内收口即可让新增一轴只改轴表一处。
+- 出处：2026-12-26 架构深化卡 04 / 复审修复；实现 `tidy.mjs`；组 282。
+  别名：瘦身轴、tidy 轴表、TIDY_AXES、runTidyAxes、tidy 轴运行器

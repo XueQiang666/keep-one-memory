@@ -48,6 +48,7 @@
 | `pref-revocations.jsonl` | JSONL | 偏好撤销记录 | 全局锁 | 审计记录，保留 |
 | `pref-baseline.json` | JSON | 全局偏好基线哈希 | 全局锁 | 可重建（重跑 wire 基线） |
 | `.kom-lastver.json` / `.kom-writer.json` | JSON | 全局版本/写者指纹 | 单对象 JSON | 读侧派生，可重建 |
+| `local/<label>-backup/<时间戳>-<随机>/` | 目录 | 宿主写事务备份（`manifest.json` + 旧文件/目录树；label 如 `wire` / `hook` / `hook-miaoshou` / `console`） | `applyHostChanges` 写前备份；回滚失败时保留 | 回滚依据，确认无需回滚后可删 |
 | `.stale-dismiss.json` | JSON | 全局 stale 消音（`pref --stale-ok`） | `state.readDismissTimestamp` / `state.writeDismissTimestamp` | 可删 |
 | `local/tidy-pending.json` | JSON | 全局转存事务标记 | 全局锁内读改写 | **恢复依据，不可按观测删除** |
 | `run/<repoId>.json` | JSON | 运行时登记（按时间/主机过滤） | 直接写 | 可删（运行时状态） |
