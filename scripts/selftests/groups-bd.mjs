@@ -71,18 +71,26 @@ function G231() {
   assert('231 doctor 不混入状态摘要', !dr.out.includes('完整仪表：kom status --metrics'), dr.out);
 
   // ⑤ 摘要硬上限（B4）：合成超长输入（多条 ✓ 与告警）仍 ≤10 行，且尾行固定为完整仪表
+  // C1：摘要消费结构化条目（不再喂文本），这里直接构造条目
   {
-    const okLines = Array.from({ length: 8 }, (_, i) => `✓ 额外检查 ${i + 1}`);
-    const warnLines = Array.from({ length: 6 }, (_, i) => `! 告警 ${i + 1}`);
-    const cap = [
-      'keep-one-memory 状态', '  全局目录：X', '✓ 全局记忆就位（缺失：无）',
-      '  项目记忆：Y', '✓ 项目文件齐全', '  MEMVER abc12345',
-      ...okLines, ...warnLines,
-    ].join('\n');
-    const out = statusSummary(cap, null);
+    const entries = [
+      { level: 'title', text: 'keep-one-memory 状态' },
+      { level: 'dir', text: '全局目录：X' },
+      { level: 'ok', text: '全局记忆就位（缺失：无）' },
+      { level: 'dir', text: '项目记忆：Y' },
+      { level: 'ok', text: '项目文件齐全' },
+      { level: 'info', text: 'MEMVER abc12345' },
+      ...Array.from({ length: 8 }, (_, i) => ({ level: 'ok', text: `额外检查 ${i + 1}` })),
+      ...Array.from({ length: 6 }, (_, i) => ({ level: 'warn', text: `告警 ${i + 1}` })),
+    ];
+    const out = statusSummary({ entries, proj: null });
     assert('231 摘要超长输入仍 ≤10 行', out.length <= 10, `${out.length} 行：\n${out.join('\n')}`);
     assert('231 摘要尾行固定为完整仪表', out[out.length - 1] === '  完整仪表：kom status --metrics', out.join('\n'));
-    const oneWarn = statusSummary('keep-one-memory 状态\n  全局目录：X\n! 唯一告警', null);
+    const oneWarn = statusSummary({ entries: [
+      { level: 'title', text: 'keep-one-memory 状态' },
+      { level: 'dir', text: '全局目录：X' },
+      { level: 'warn', text: '唯一告警' },
+    ], proj: null });
     assert('231 摘要正常输入仍带告警', oneWarn.some(l => l.includes('唯一告警')), oneWarn.join('\n'));
   }
 }
