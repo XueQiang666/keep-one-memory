@@ -17,7 +17,7 @@
 import path from 'node:path';
 
 import { PROJECT_FILES, daysBetween, isPlaceholderLine, oneline, readText, todayStr } from './base.mjs';
-import { searchUnits, unitFingerprint } from './markdown.mjs';
+import { ENTRY_TRUST_STATES, entryTrust, searchUnits, unitFingerprint } from './markdown.mjs';
 import { presentedPruneInfo, readPresented } from './presented.mjs';
 import { cfgInt } from './config.mjs';
 import { appendMetric } from './metrics.mjs';
@@ -82,6 +82,7 @@ export function enumerateEntries(proj, scan = null, snapshot = null) {
         fp: unitFingerprint(u),
         date: dm ? dm[0] : null,
         deprecated: !!u.deprecated,
+        trust: entryTrust(u).state,
         text: oneline(u.text).slice(0, 80),
       });
     }
@@ -110,7 +111,9 @@ export function scanEntryLifecycle(proj, scan = null, snapshot = null) {
   const today = todayStr();
   const cold = [];
   let undated = 0, tooYoung = 0, presentedHits = 0, deprecatedCount = 0, prunedUnknown = 0;
+  const trustStates = Object.fromEntries(ENTRY_TRUST_STATES.map(s => [s, 0]));
   for (const r of rows) {
+    if (Object.hasOwn(trustStates, r.trust)) trustStates[r.trust]++;
     if (r.deprecated) { deprecatedCount++; continue; }
     if (!r.date) { undated++; continue; }
     const days = daysBetween(r.date, today);
@@ -120,7 +123,7 @@ export function scanEntryLifecycle(proj, scan = null, snapshot = null) {
     cold.push({ ...r, days });
   }
   return {
-    cold, undated, tooYoung, presentedHits, deprecatedCount, prunedUnknown,
+    cold, undated, tooYoung, presentedHits, deprecatedCount, prunedUnknown, trustStates,
     entries: rows.length, files,
     searchRows, shown: map.size, coldDays, cap,
     presentedKeepDays: cfgInt(proj, 'budget.presentedKeepDays'),

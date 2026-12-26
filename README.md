@@ -21,7 +21,7 @@
 一条命令（推荐，GitHub 直装；版本用 tag 钉死，最新 tag 见 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)）：
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.11
+npx -y github:XueQiang666/keep-one-memory#v0.1.12
 ```
 
 它先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存随时会被清理，
@@ -29,7 +29,7 @@ npx -y github:XueQiang666/keep-one-memory#v0.1.11
 向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能，并装 SessionStart / SessionEnd 钩子。
 常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、`--no-console`（首装后不自动打开控制台）；
 **首次安装且终端可交互时，装完会自动拉起 `kom console`**（Ctrl+C 停止，不驻留后台）。
-`npx -y github:XueQiang666/keep-one-memory#v0.1.11 doctor` 可把任意 kom 子命令转交给稳定副本。
+`npx -y github:XueQiang666/keep-one-memory#v0.1.12 doctor` 可把任意 kom 子命令转交给稳定副本。
 装完多数宿主需重启（启动时快照 hooks 配置）。
 
 环境要求：Node.js ≥ 18（脚本零第三方依赖，不需要 `npm install`）与 git（可选；用于开场现场、批次变更预填与 drift 对账，没有时相关能力降级）。
@@ -66,8 +66,8 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 ### Agent Skills 通用安装器（`npx skills`，要求 Node ≥ 22.20）
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.11 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.11 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.12 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.12 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
 ```
 
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
@@ -186,6 +186,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `release <版本号> [--doc <权威文档>]` | 发布批次：changelog / regression / tag / writeback |
 | `drift [<文档>]` | 卡片勾选态 vs git 提交对账 |
 | `harvest [--days <N>]` | 采集既有指令文件与 git 近史为记忆种子 |
+| `pitfall add\|list\|show\|check\|import\|brief\|review\|recheck\|borrow` | 项目层技术踩坑库（`.keep-memory/pitfalls/<tech>.md`）：`add` 起四段式条目（症状 → 根因 → 正解 → 证据 + 稳定 ID），`list` / `show` / `check` / `brief` 只读（`brief` 按现场路径速查有效条目），`import` 转入现成踩坑文档，`review` / `recheck` 做定期与版本复核（报告落 `local/pitfall/`，不入 git），`borrow` 按登记册技术栈标签跨项目只读借鉴（拷贝带 `来源`，来源项目只读） |
 | `capture [--drop [日期]]` | 收尾兜底：把今天动过的痕迹落成待补证据（`local/pending/`，不入库、不生成日志），`--drop` 删除 |
 | `bench --from <语料.jsonl> [--with <目录>] [--json]` | 召回评测：语料装载到临时沙箱（不碰真实记忆层），算 R@5 / MRR@5 / negFp，一次运行落一行 metrics；负例占比 <20% 直接失败（仅开发仓可用，不随安装包） |
 | `bench --bloat <docs…> [--rounds N] [--json]` | 候选膨胀压测：候选数与 BM25 尾部降级（仅开发仓可用） |

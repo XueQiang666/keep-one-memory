@@ -3,8 +3,8 @@
 
 import path from "node:path";
 
-import { GLOBAL_HOME, envError, exists, info, ok, oneline, todayStr, userError } from "./base.mjs";
-import { globalDismissPath, isGlobalScopeKey, readDismissedAt, writeDismissedAt } from "./candidates.mjs";
+import { GLOBAL_HOME, daysBetween, envError, exists, info, ok, oneline, todayStr, userError } from "./base.mjs";
+import { globalDismissPath, isGlobalScopeKey, isRejectedActive, isRejectedDateValid, isRejectedKey, readDismissedAt, writeDismissedAt } from "./candidates.mjs";
 import { aggregateDismissedTerms, crossDismissCandidates, globalMemoryReady, learnedMinProjects, syncDismissExport, writeLearnedTable, readLearned } from "./learned.mjs";
 import { lockForCommand } from "./lock.mjs";
 import { GLOBAL_CONTENT_FILES } from "./prefs.mjs";
@@ -18,6 +18,19 @@ import { debugDegraded } from "./diagnostics.mjs";
 import { safeCommandToken } from "./args.mjs";
 
 // 候选来源是全局视野，否决也应按全局记。列表同时展示两表。
+// 拒绝值键（rej:<kind>:<hash>，B4b）是项目层候选级墓碑：写项目表、有 TTL，只抑制候选不删记忆原文。
+function rejectKindOf(key) {
+  return String(key || '').split(':')[1] || 'candidate';
+}
+
+function rejectStateText(terms, key, v, today, ttl) {
+  if (isRejectedActive(terms, key, { today, ttlDays: ttl })) {
+    const days = daysBetween(String(v && v.date || ''), today);
+    return `剩余抑制 ${days < 0 ? ttl : Math.max(0, ttl - days)} 天`;
+  }
+  return isRejectedDateValid(v && v.date) ? '已过期（下次写入清理）' : '日期无效（不抑制）';
+}
+
 export function cmdDismiss(args, proj, opts = {}) {
   const dismiss = (args.options.dismiss || '').trim();
   const undismiss = (args.options.undismiss || '').trim();
@@ -28,9 +41,15 @@ export function cmdDismiss(args, proj, opts = {}) {
     const pKeys = Object.keys(projectTerms).sort();
     const gKeys = Object.keys(globalTerms).sort();
     if (!pKeys.length && !gKeys.length) { info('判噪记录为空：还没有候选被判定为噪声'); return; }
+    const today = todayStr();
+    const ttl = cfgInt(proj, 'reflect.rejectDays');
     ok(`已判噪 ${pKeys.length + gKeys.length} 条（这些候选不会再被提名）：`);
     for (const k of pKeys) {
       const v = projectTerms[k] || {};
+      if (isRejectedKey(k)) {
+        console.log(`  - [项目] ${k}（类型 ${rejectKindOf(k)}，${v.date || '无日期'}，${rejectStateText(projectTerms, k, v, today, ttl)}${v.reason ? `，${v.reason}` : ''}）`);
+        continue;
+      }
       console.log(`  - [项目] ${k}（${v.date || '无日期'}${v.reason ? `，${v.reason}` : ''}）`);
     }
     for (const k of gKeys) {
@@ -42,17 +61,31 @@ export function cmdDismiss(args, proj, opts = {}) {
   if (dismiss && undismiss) throw userError('--dismiss 与 --undismiss 互斥：一次只处理一条');
   const term = dismiss || undismiss;
   if (!term) throw userError('用法：kom reflect --dismiss <词条或候选键> [--reason <原因>] | --undismiss <…> | --list-dismissed');
+  if (/[\x00-\x1f\x7f]/.test(term)) throw userError('--dismiss/--undismiss 的键不能包含控制字符（换行、制表符等）');
+  if (isRejectedKey(term) && !/^rej:[a-z]+:[0-9a-f]{10}$/.test(term)) {
+    throw userError(`拒绝值候选键格式应为 rej:<类型>:<10位十六进制指纹>（收到：${term}）；请从 kom reflect 报告的候选行复制`);
+  }
   if (dismiss && (args.flags.apply || args.flags.words)) throw userError('--dismiss 是判噪登记，不与 --apply/--words 同用');
+  const rejKey = isRejectedKey(term);
   const globalScope = opts.globalScope || isGlobalScopeKey(term);
   if (globalScope) {
     if (!exists(GLOBAL_HOME)) throw envError(`全局记忆未初始化（${GLOBAL_HOME}）：先跑 kom init --global 再记录全局候选判噪`);
     lockForCommand(GLOBAL_HOME, 'reflect --dismiss');
   } else {
-    if (!proj) throw userError('缺词判噪需要项目记忆：请在项目内执行；全局候选（cross:/dup: 开头）可在任意目录判噪');
+    if (!proj) throw userError('缺词判噪需要项目记忆：请在项目内执行；全局候选（cross:/dup: 开头）可在任意目录判噪；拒绝值候选（rej: 开头）属项目层，同样需要项目记忆');
     lockForCommand(proj.memDir, 'reflect --dismiss');
   }
   const tablePath = globalScope ? globalDismissPath() : dismissedPath(proj);
   const terms = readDismissedAt(tablePath);
+  const today = todayStr();
+  const ttl = cfgInt(proj, 'reflect.rejectDays');
+  // 写路径清理纪律（B4b）：只在 --dismiss 写入时顺带清掉已过期的 rej: 项再落盘；
+  // 读路径（reflect / improve / --list-dismissed）不清理，只读模式下也零写入。
+  if (dismiss) {
+    for (const k of Object.keys(terms)) {
+      if (isRejectedKey(k) && !isRejectedActive(terms, k, { today, ttlDays: ttl })) delete terms[k];
+    }
+  }
   const existing = Object.keys(terms).find(k => k.toLowerCase() === term.toLowerCase());
   if (dismiss) {
     if (existing) {
@@ -60,9 +93,15 @@ export function cmdDismiss(args, proj, opts = {}) {
       return;
     }
     const reason = oneline(args.options.reason || '').trim();
-    terms[term] = { date: todayStr(), reason, scope: globalScope ? String(term).split(':')[0] : 'term' };
+    terms[term] = rejKey
+      ? { date: today, reason, scope: 'project', kind: rejectKindOf(term), fp: term }
+      : { date: today, reason, scope: globalScope ? String(term).split(':')[0] : 'term' };
     writeDismissedAt(tablePath, terms);
-    ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；下次对应候选不再列出（--undismiss 可撤销）`);
+    if (rejKey) {
+      ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；${rejectKindOf(term)} 候选 ${ttl} 天内不再列出、也不被 --apply 机械合并（--undismiss 可撤销）`);
+    } else {
+      ok(`已判噪：「${term}」${reason ? `（${reason}）` : ''}；下次对应候选不再列出（--undismiss 可撤销）`);
+    }
   } else {
     if (!existing) throw userError(`判噪记录里没有「${term}」；--list-dismissed 查看`);
     delete terms[existing];

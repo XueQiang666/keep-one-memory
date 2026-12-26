@@ -7,6 +7,9 @@ import { GLOBAL_HOME, SKILL_DIR, exists, readForRewrite, realOrNull, removeLink,
 import { copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { linkType, lowerPath } from './platform.mjs';
 import { samePath } from './project.mjs';
+import { classifyOverwriteTarget, pathIdentity } from './target-safety.mjs';
+
+export { pathIdentity };
 
 export function hostConflict(statusOrMessage, message) {
   const status = typeof statusOrMessage === 'number' ? statusOrMessage : 409;
@@ -15,11 +18,26 @@ export function hostConflict(statusOrMessage, message) {
   return err;
 }
 
-export function pathIdentity(target) {
-  try {
-    const st = fs.lstatSync(target);
-    return `${st.dev}:${st.ino}:${st.mtimeMs}`;
-  } catch { return null; }
+// 计划哈希口径（C3）：变更字段清单与事务结构同文件，新增字段自动进哈希。
+// 核心字段固定顺序；beforeStat / changed 与备份期运行字段不进哈希（它们不是预演内容）。
+const PLAN_HASH_CORE = ['type', 'target', 'before', 'after'];
+const PLAN_HASH_OPTIONAL = ['backup', 'beforeLink', 'beforeReal'];
+const PLAN_HASH_SKIP = new Set(['beforeStat', 'changed', 'backupLink', 'backupRoot', 'backupDir', 'backupLinks']);
+
+export function hashChange(change) {
+  const out = {};
+  for (const key of PLAN_HASH_CORE) out[key] = change[key];
+  out.source = change.source || null;
+  for (const key of PLAN_HASH_OPTIONAL) if (change[key]) out[key] = change[key];
+  for (const key of Object.keys(change).sort()) {
+    if (PLAN_HASH_CORE.includes(key) || key === 'source' || PLAN_HASH_OPTIONAL.includes(key) || PLAN_HASH_SKIP.has(key)) continue;
+    if (change[key] !== undefined) out[key] = change[key];
+  }
+  return out;
+}
+
+export function hashChanges(changes) {
+  return createHash('sha256').update(JSON.stringify(changes.map(hashChange))).digest('hex');
 }
 
 function lstatOrNull(target) {
@@ -53,28 +71,28 @@ export function assertHostChangesCurrent(changes) {
         }
         continue;
       }
-      // 目录拷贝的三种可覆盖情形（其余一律冲突，不静默覆盖用户自己的目录）：
-      //   1) 目标不存在（预演时也不存在）；
-      //   2) 目标是自有链接（码道这类宿主不认 junction，原地换成真实拷贝正是修复动作）；
-      //   3) 目标是预演时那个普通目录（拷贝过期 → 覆盖）。
-      if (!current) {
+      // 目录拷贝的可覆盖判定与直接安装（deliverable）共用 classifyOverwriteTarget：
+      // 只接受「预演时不存在 / 自有链接 / 与预演同一身份的普通目录」，其余一律冲突，不静默覆盖用户自己的目录。
+      const cls = classifyOverwriteTarget(change.target, {
+        source: change.source || SKILL_DIR,
+        expectedIdentity: change.beforeStat || null,
+        requireIdentity: true,
+        allowedLinkTargets: [change.source || SKILL_DIR],
+        lstatErrorsAsAbsent: true,
+      });
+      if (cls.kind === 'absent') {
         if (change.beforeStat) throw hostConflict(`拷贝目标在预演后已被外部移除，已拒绝应用：${change.target}`);
         continue;
       }
-      if (current.isSymbolicLink()) {
-        const real = realOrNull(change.target); // 悬空自有链接也允许换成拷贝
-        if (real && !samePath(real, change.source || SKILL_DIR)) {
-          throw hostConflict(`拷贝目标在预演后变成了指向其他位置的链接，已拒绝覆盖：${change.target}`);
-        }
-        continue;
+      if (cls.kind === 'own-link' || cls.kind === 'dir') continue;
+      if (cls.kind === 'foreign-link') {
+        throw hostConflict(`拷贝目标在预演后变成了指向其他位置的链接，已拒绝覆盖：${change.target}`);
       }
-      if (!current.isDirectory()) {
-        throw hostConflict(`拷贝目标被普通文件占用，已拒绝覆盖：${change.target}`);
-      }
-      if (!change.beforeStat || pathIdentity(change.target) !== change.beforeStat) {
+      if (cls.kind === 'file') throw hostConflict(`拷贝目标被普通文件占用，已拒绝覆盖：${change.target}`);
+      if (cls.kind === 'identity-mismatch') {
         throw hostConflict(`拷贝目标在预演后被外部创建或替换，已拒绝覆盖：${change.target}`);
       }
-      continue;
+      throw hostConflict(`拷贝目标状态无法识别（${cls.kind}），已拒绝覆盖：${change.target}`);
     }
     if (change.type === 'link-create' && current) {
       const move = moves.get(keyOf(change.target));
@@ -325,14 +343,21 @@ export function applyHostChanges(changes, opts = {}) {
       applied.push(change);
     }
     for (const change of changes) verifyHostChange(change);
+    // 调用方附加复核（如 hooks 安装后的宿主回读）：与内置复核同一条回滚路径。
+    if (typeof opts.verify === 'function') opts.verify({ changes, backup });
     return backup;
   } catch (err) {
     const failed = rollbackHostChanges(applied);
     const failNote = failed.length
       ? `（回滚失败 ${failed.length} 项：${failed.slice(0, 3).map(f => `${f.type} ${f.target}（${f.error}）`).join('；')}${failed.length > 3 ? ' …' : ''}）`
       : '';
-    err.message = `${err.message}\n已尝试回滚 ${applied.length}/${changes.length} 项${failNote}；`
-      + (backup.dir ? `备份保留在：${backup.dir}` : '本次只新建文件，回滚即删除，无旧内容需要备份');
+    // 调用方可在 opts 上传 rollbackNote 定制「复核失败后怎么说明回滚结果」；缺省沿用统一文案。
+    const note = typeof opts.rollbackNote === 'function'
+      ? opts.rollbackNote({ applied: applied.length, total: changes.length, failed, backupDir: backup.dir })
+      : `\n已尝试回滚 ${applied.length}/${changes.length} 项${failNote}；`
+        + (backup.dir ? `备份保留在：${backup.dir}` : '本次只新建文件，回滚即删除，无旧内容需要备份');
+    err.message = `${err.message}${note}`;
+    err.rollback = { applied: applied.length, total: changes.length, failures: failed, backupDir: backup.dir };
     throw err;
   }
 }

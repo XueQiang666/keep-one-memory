@@ -9,8 +9,8 @@ export { safeCommandToken };
 
 // ---------- 参数解析与入口 ----------
 
-const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'ack', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own'];
-const LEGACY_BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done'];
+const LEGACY_VALUE_OPTIONS = ['dir', 'path', 'pairwise', 'focus', 'doc', 'ver', 'residue', 'days', 'if-ver', 'src', 'sec', 'approve', 'confirm', 'revoke', 'ack', 'scope', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file', 'since', 'until', 'as-of', 'basis', 'from', 'with', 'out', 'scale', 'bloat', 'rounds', 'format', 'cwd', 'target', 'entry', 'port', 'force-own', 'show', 'around', 'n'];
+const LEGACY_BOOL_FLAGS = ['global', 'project', 'force', 'note', 'open', 'no-open', 'clear', 'dry-run', 'style', 'tool', 'stale-ok', 'all', 'apply', 'words', 'list-dismissed', 'list-learned', 'cross', 'metrics', 'eval', 'regen', 'wrapup-ok', 'replay', 'cold', 'assert', 'drop', 'json', 'verbose', 'link', 'team', 'no-hook', 'hook', 'fix-credentials', 'hooks', 'check', 'anchors', 'repair', 'yes', 'no-wire', 'force-own-all', 'rewrite', 'fix', 'fix-dates', 'approvals', 'keep-old', 'done', 'index', 'redact'];
 const SPEC_SWITCHES = Object.fromEntries(Object.entries(COMMAND_SPECS).map(([cmd, spec]) => [cmd, specSwitches(spec)]));
 export const VALUE_OPTIONS = [...new Set([
   ...LEGACY_VALUE_OPTIONS,
@@ -23,7 +23,7 @@ export const BOOL_FLAGS = [...new Set([
 
 // 可重复的值开关：--force-own <路径> 可以给多次（逐条确认「指向其他目录」的安装点）。
 // 其余值开关重复出现仍报错——多义重复值会静默改变行为。
-const REPEATABLE_VALUE_OPTIONS = ['force-own'];
+const REPEATABLE_VALUE_OPTIONS = ['force-own', 'for'];
 
 // 只读模式：读命令在 CI / 只读文件系统上使用时，关闭 last-read 指纹与批次自动认领等写副作用。
 // 写命令在入口统一拒收。
@@ -56,9 +56,9 @@ const LEGACY_CMD_SWITCHES = {
   hook:    { options: ['target'], flags: [] },
   status:  { options: [], flags: ['cross', 'wrapup-ok', 'metrics'] },
   memver:  { options: [], flags: [] },
-  search:  { options: ['scope', 'since', 'until', 'as-of'], flags: ['all'] },
+  search:  { options: ['scope', 'since', 'until', 'as-of', 'show', 'around', 'n'], flags: ['all', 'index'] },
   reflect: { options: ['if-ver', 'dismiss', 'undismiss', 'learn', 'unlearn', 'reason', 'eval-file'], flags: ['apply', 'words', 'list-dismissed', 'list-learned', 'eval', 'replay', 'regen', 'global', 'stale-ok', 'cold', 'assert'] },
-  pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke', 'ack'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals'] },
+  pref:    { options: ['src', 'sec', 'approve', 'confirm', 'revoke', 'ack'], flags: ['style', 'tool', 'stale-ok', 'fix-dates', 'approvals', 'redact'] },
   tidy:    { options: ['days'], flags: ['dry-run', 'global'] },
   handoff: { options: ['if-ver'], flags: [] },
   release: { options: ['doc', 'if-ver'], flags: [] },

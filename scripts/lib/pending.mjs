@@ -168,17 +168,35 @@ function readVerdicts(proj, { days = SESSION_WINDOW_DAYS, today } = {}) {
   return out;
 }
 
-// 统计：分母只含可判定场次（flushed + unflushed），unknown / ambiguous 单列
+// 「纯代码活动场」派生单点：无共享记忆 files/commits 但 repo 段有非记忆文件或提交。
+// 这类记录只作代码活动证据，不进记忆未收尾率的分子/分母，也不进 unknown/ambiguous 计数。
+export function isRepoOnlyRecord(r) {
+  if (!r || typeof r !== 'object') return false;
+  const hasShared = (Array.isArray(r.files) && r.files.length > 0) || (Array.isArray(r.commits) && r.commits.length > 0);
+  if (hasShared) return false;
+  const rp = r.repo;
+  if (!rp || typeof rp !== 'object') return false;
+  return (Number(rp.fileCount) || 0) > 0 || (Number(rp.commitCount) || 0) > 0
+    || (Array.isArray(rp.files) && rp.files.length > 0) || (Array.isArray(rp.commits) && rp.commits.length > 0);
+}
+
+// 统计：分母只含可判定场次（flushed + unflushed），unknown / ambiguous 单列；纯代码场单列 repoOnly
 export function summarize(proj, opts = {}) {
   const verdicts = readVerdicts(proj, opts);
   const count = Object.fromEntries(VERDICTS.map(v => [v, 0]));
-  for (const v of verdicts) count[v.verdict]++;
+  let repoOnly = 0;
+  for (const v of verdicts) {
+    if (isRepoOnlyRecord(v.record)) { repoOnly++; continue; }
+    count[v.verdict]++;
+  }
   const judged = count.flushed + count.unflushed;
+  const total = VERDICTS.reduce((n, k) => n + count[k], 0);
   return {
-    total: verdicts.length,
+    total,
     ...count,
     judged,
     rate: judged ? Math.round((count.unflushed / judged) * 100) : null,
+    repoOnly,
     legacy: legacyDays(proj).length,
   };
 }

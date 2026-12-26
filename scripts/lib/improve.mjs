@@ -15,6 +15,8 @@ import { deployFix, inspectDeploymentRows } from './deploy-inspect.mjs';
 import { findMissLedger } from './reflect-read.mjs';
 import { readHealth } from './health.mjs';
 import {
+  duplicateRejectKey,
+  filterRejectedDuplicates,
   findDuplicateGroups,
   findMissingTerms,
   findStalePending,
@@ -118,14 +120,21 @@ const ruleLearned = (ev) => ev.crossRows.slice(0, 2).map(r => ({
     : '不生成撤销命令；如需撤销请人工核对候选词',
 }));
 
-const ruleDup = (ev) => ev.dups.slice(0, 3).map(g => ({
-  id: 'IMP-DUP',
-  title: '重复结论并条',
-  evidence: `reflect 重复结论 ${g.file}：${g.items.map(it => `行${it.line}${it.date ? `(${it.date})` : ''}`).join(' 与 ')}——「${String(g.key).slice(0, 40)}」`,
-  action: 'kom reflect --apply（机械废弃旧条目：标 [已废弃] 保留最新，不删除）',
-  accept: '下次 kom reflect：重复结论 0 组',
-  rollback: '--apply 只做标记不删除；误废弃手工把该行 [已废弃] 前缀去掉即恢复',
-}));
+const ruleDup = (ev) => ev.dups.slice(0, 3).map(g => {
+  const rk = duplicateRejectKey(g);
+  const safe = safeCommandToken(rk);
+  const rejectHint = safe
+    ? `；若这组不是同一主题：kom reflect --dismiss ${rk} --reason "<不是同一主题>"（${ev.rejectDays} 天内不再列出，也不被 --apply 合并）`
+    : '';
+  return {
+    id: 'IMP-DUP',
+    title: '重复结论并条',
+    evidence: `reflect 重复结论 ${g.file}：${g.items.map(it => `行${it.line}${it.date ? `(${it.date})` : ''}`).join(' 与 ')}——「${String(g.key).slice(0, 40)}」`,
+    action: `kom reflect --apply（机械废弃旧条目：标 [已废弃] 保留最新，不删除）${rejectHint}`,
+    accept: '下次 kom reflect：重复结论 0 组',
+    rollback: `--apply 只做标记不删除；误废弃手工把该行 [已废弃] 前缀去掉即恢复${safe ? `；已判噪候选撤销：kom reflect --undismiss ${rk}` : ''}`,
+  };
+});
 
 const ruleStale = (ev) => {
   if (ev.stale.length < ev.staleMin) return [];
@@ -205,7 +214,10 @@ export function cmdImprove() {
   };
   const metricsRows = readMetrics(proj, windowDays);
   scan.metrics.entries = metricsRows.length;
-  const dups = findDuplicateGroups(proj, scan.dup);
+  const allDups = findDuplicateGroups(proj, scan.dup);
+  // 拒绝值墓碑账（B4b）：被 rej: 否决且未过期的重复组不再作为 IMP-DUP 证据（只读 local，不写盘）
+  const dups = filterRejectedDuplicates(proj, allDups);
+  const dupSuppressed = allDups.length - dups.length;
   const stale = findStalePending(proj, scan.stale);
   const missInfo = findMissingTerms(proj, scan.missing);
   const missing = (missInfo && missInfo.terms) || [];
@@ -223,6 +235,7 @@ export function cmdImprove() {
     lastReplay: [...metricsRows].reverse().find(r => r.cmd === 'replay') || null,
     crossRows,
     dups,
+    rejectDays: cfgInt(proj, 'reflect.rejectDays'),
     stale,
     staleMin,
     staleDays,
@@ -240,7 +253,7 @@ export function cmdImprove() {
   const lines = [`# kom improve — 改进提案（${todayStr()}）`, ''];
   lines.push(`证据面：metrics ${windowDays} 天 ${metricsRows.length} 行（eval ${metricsRows.filter(r => r.cmd === 'eval').length}`
     + ` · replay ${metricsRows.filter(r => r.cmd === 'replay').length} · reflect ${metricsRows.filter(r => r.cmd === 'reflect').length}）`
-    + ` · 缺词候选 ${missing.length} · 重复结论 ${dups.length} 组 · [待确认] ${stale.length} 条（门槛 ${staleMin}）`
+    + ` · 缺词候选 ${missing.length} · 重复结论 ${dups.length} 组${dupSuppressed ? `（拒绝值抑制 ${dupSuppressed} 组）` : ''} · [待确认] ${stale.length} 条（门槛 ${staleMin}）`
     + ` · miss 账本 ${missLedger.total} 条${missLedger.autoPending ? `（自动起账待裁决 ${missLedger.autoPending}）` : ''} · 判噪回流 ${crossRows.length} · 调参账本 ${evidence.lastTuning ? '有' : '无'} · 安装漂移 ${deploy.length} 处`
     + ` · 观测健康 跳写 ${health.totals.skipped} / 写失败 ${health.totals.writeFailures} / 当前坏行 ${health.totals.badLines} / 不可读 ${health.totals.readFailures}（近 ${health.days} 天，门槛 ${healthThreshold}）`);
   if (!suggestions.length) {
@@ -251,7 +264,7 @@ export function cmdImprove() {
     lines.push(`  - IMP-MISS-REPEAT：miss 账本 ${missLedger.total} 条（复发需同词 ≥2 天；自动起账行未裁决也计入热度）`);
     lines.push(`  - IMP-REPLAY-STILL：需要一次 cmd=replay 且 still>0 的 metrics 行——当前 ${metricsRows.filter(r => r.cmd === 'replay' && r.still > 0).length} 条`);
     lines.push(`  - IMP-LEARNED：跨项目判噪回流 ${crossRows.length} 个（需 ≥2 项目判噪）`);
-    lines.push(`  - IMP-DUP：重复结论 ${dups.length} 组（≥1 组即提案）`);
+    lines.push(`  - IMP-DUP：重复结论 ${dups.length} 组（≥1 组即提案${dupSuppressed ? `；另有 ${dupSuppressed} 组被拒绝值抑制` : ''}）`);
     lines.push(`  - IMP-STALE：[待确认] ${stale.length} 条，门槛 ${staleMin} 条`);
     // B33：零提案分支与主路径同口径——「其后有 eval 行」指 ts 严格晚于这次调参，
     // 不是「metrics 里存在任意 eval 行」（那会把调参前的旧后测算进来）。

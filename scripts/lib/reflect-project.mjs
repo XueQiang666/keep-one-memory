@@ -3,10 +3,12 @@
 
 import path from "node:path";
 
-import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, sanitizeTerminalText, todayStr, userError, warn, writeText } from "./base.mjs";
+import { eolOf, exists, faultPoint, info, nowTime, ok, oneline, readForRewrite, safeCommandToken, sanitizeTerminalText, todayStr, userError, warn, writeText } from "./base.mjs";
+import { isRejectedKey } from "./candidates.mjs";
 import { fenceStates, glossaryTerms } from "./markdown.mjs";
 import { assertVersionForWrite, freshVerNote, markWriter, noteVer } from "./memory.mjs";
 import { lockForCommand } from "./lock.mjs";
+import { debugDegraded } from "./diagnostics.mjs";
 import { aggregateDismissedTerms, learnedMinProjects, syncDismissExport } from "./learned.mjs";
 import { touchActivity } from "./registry.mjs";
 import { appendLog } from "./loops.mjs";
@@ -14,7 +16,8 @@ import { appendMetric, readMetrics } from "./metrics.mjs";
 import { cfgInt } from "./config.mjs";
 import { scanEntryLifecycle, formatLifecycleSection } from "./lifecycle.mjs";
 import { findMissLedger, REFLECT_SCAN_FILES } from "./reflect-read.mjs";
-import { buildReflectSnapshot, EXP_PHRASE_RE, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { buildReflectSnapshot, duplicateRejectKey, EXP_PHRASE_RE, filterRejectedDuplicates, findDuplicateGroups, findExperienceCandidates, findMissingTerms, findPendingPitfallCandidates, findStalePending, findSupersedeGaps, newScanBucket, readDismissed } from "./reflect-read-extra.mjs";
+import { PITFALLS_DIR } from "./pitfalls-read.mjs";
 import { NOISE_LABELS } from "./term-noise.mjs";
 
 // 句式候选的预览口径：**首句给上下文 + 命中子句给信号**，不按前缀截断。
@@ -69,6 +72,48 @@ function pendingExperienceMarkdown(exp, date) {
   return `${lines.join('\n')}\n`;
 }
 
+function pendingPitfallsMarkdown(pit, date) {
+  const lines = [
+    `# 待沉淀坑候选（${date}）`,
+    '',
+    `- 计数：候选 ${pit.total} 条 / 已扫 ${pit.scannedFiles} 篇日报（近 ${pit.days} 天）`,
+    `- 来源：kom reflect ${date} 的报告快照（local/reflect/${date}.md）`,
+    `- 纪律：本文件只供人 / agent 挑选，与 ${PITFALLS_DIR}/<tech>.md 之间**没有**自动通道；`,
+    '  确认后用建议命令 `kom pitfall add "…" --tech <tech>` 落库并手工补四段（症状 / 根因 / 正解 / 证据）。',
+    '',
+  ];
+  if (!pit.total) {
+    lines.push('无候选：本次扫描没有带证据的踩坑结论（零候选 ≠ 零扫描——扫描量见同日快照）。');
+    return `${lines.join('\n')}\n`;
+  }
+  for (const it of pit.items) {
+    lines.push(`- ${oneline(it.title)}`);
+    lines.push(`  来源：${it.locations.join('、')}${it.count > 1 ? `（出现 ${it.count} 次）` : ''}`);
+    lines.push(`  证据：${it.evidence.join('、')}`);
+    lines.push(`  建议：${it.suggestion}`);
+  }
+  if (pit.truncated) {
+    const t = pit.truncated;
+    lines.push('', `截断：按「出现次数降序 + 日报日期降序 + 文件行号」取前 ${t.cap} 条，另有 ${t.dropped} 条未列（调大 reflect.missingCap 查看）。`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function pendingPitfallsSection(pit) {
+  const capNote = pit.truncated ? `（列前 ${pit.items.length} 条，另有 ${pit.truncated.dropped} 条未列；调大 reflect.missingCap 查看）` : '';
+  const out = [`待沉淀坑候选（近 ${pit.days} 天「结论 / 踩坑」带证据的踩坑结论，${PITFALLS_DIR}/ 未收录；只报告不写入）：${pit.total} 条${capNote}`];
+  if (!pit.total) {
+    out.push(`  - 无候选：扫描 ${pit.scannedFiles} 篇日报未发现（零候选 ≠ 没扫）`);
+    return out;
+  }
+  for (const it of pit.items) {
+    const times = it.count > 1 ? `；出现 ${it.count} 次` : '';
+    out.push(`  - ${oneline(it.title)}（${it.locations[0]}；证据：${it.evidence.join('、')}${times}）`);
+    out.push(`     ${it.suggestion}`);
+  }
+  return out;
+}
+
 function scanLine(scan, missDays, life = null, unreadable = null) {
   if (!scan) return null;
   const z = { files: 0, entries: 0 };
@@ -85,6 +130,7 @@ function scanLine(scan, missDays, life = null, unreadable = null) {
     + ` · 缺词 ${b.missing.files} 日报/${b.missing.entries} 术语 · 漏检近 ${missDays} 天 ${b.miss.files} 日报/${b.miss.entries} 条 miss`
     + (b.exp ? ` · 待沉淀经验 ${b.exp.files} 日报/${b.exp.entries} 条 token 结论` : '')
     + (b.exp && b.exp.phraseEntries ? `/${b.exp.phraseEntries} 条句式候选行` : '')
+    + (b.pitfall ? ` · 待沉淀坑 ${b.pitfall.files} 日报/${b.pitfall.entries} 条候选` : '')
     + (b.miss.autoPending ? `（含自动起账待裁决 ${b.miss.autoPending}）` : '')
     + (b.cold && (b.cold.files || b.cold.entries) ? ` · 冷条目 ${b.cold.files} 文件/${b.cold.entries} 条目` : '')
     + (b.supersede ? ` · supersedes ${b.supersede.files} 文件/${b.supersede.entries} 单元` : '')
@@ -96,6 +142,8 @@ function scanLine(scan, missDays, life = null, unreadable = null) {
 function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { total: 0, top: [] }, scan = null, limits = {}) {
   const staleDays = limits.staleDays ?? cfgInt(null, 'reflect.staleDays');
   const missDays = limits.missDays ?? cfgInt(null, 'reflect.missLedgerDays');
+  const rejectDays = limits.rejectDays ?? cfgInt(null, 'reflect.rejectDays');
+  const rejectedSuppressed = limits.rejectedSuppressed || 0;
   const missingTerms = (missing && missing.terms) || [];
   const learnedSkipped = (missing && missing.learnedSkipped) || 0;
   // RC-02：噪声过滤与截断都要能被看见——「0 个候选」与「15 条被规则挡掉」是两件事
@@ -108,6 +156,7 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
     return `过滤 ${noise.total} 条噪声（${parts.join(' / ')}）`;
   })();
   const gaps = limits.supersede || [];
+  const pits = limits.pitfalls || { total: 0, items: [], scannedFiles: 0, days: cfgInt(null, 'reflect.expCandidateDays'), truncated: null };
   const lines = [`# kom reflect — 确定性反思候选（${todayStr()}）`, ''];
   const sl = scanLine(scan, missDays, limits.lifecycle, limits.unreadable);
   if (sl) lines.push(sl, '');
@@ -123,7 +172,8 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
     && !(limits.experience && limits.experience.total)
     // 句式通道单独判零：只看 exp.total 会让「标识符 0 / 句式 10」落进「无候选」，
     // 而诊断的结论恰恰是标识符通道只覆盖 7% 语料——把新通道的产出算成零等于白做。
-    && !(limits.experience && limits.experience.phrases && limits.experience.phrases.total)) {
+    && !(limits.experience && limits.experience.phrases && limits.experience.phrases.total)
+    && !(limits.pitfalls && limits.pitfalls.total)) {
     // 被判噪 / 停用词拦下的词不是「没发现」：零候选里必须能看出「过滤掉了多少」。
     // 人工确认过的（判噪 / 已学）与规则派生的（命令名 / 扩展名…）口径不同，分开说：
     // 前者是「有人看过并判定为噪声」，后者是「机械规则拦下」——混成一句会把误杀也说成已确认。
@@ -135,10 +185,19 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
       : '';
     const noisePart = noiseNote ? `${noiseNote}（规则派生，非人工确认）` : '';
     const side = [humanNote, noisePart].filter(Boolean).join('；');
-    lines.push(side
-      ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${side}。`
-      : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零）。');
+    if (rejectedSuppressed) {
+      // 被拒绝值抑制的重复组不是「没发现」：零候选里要交代抑制了几组与撤销出口
+      lines.push(`重复结论：${rejectedSuppressed} 组被拒绝值抑制（${rejectDays} 天内不再列出，不参与 --apply；--list-dismissed 查看 / --undismiss <键> 撤销）。`);
+      lines.push(side
+        ? `无候选：其余检测器均为零；缺词侧 ${side}。`
+        : '无候选：其余检测器（待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验 / 待沉淀坑）均为零。');
+    } else {
+      lines.push(side
+        ? `无候选：重复结论 / 待确认老化 / 漏检账本 / supersedes 对账 / 待沉淀经验均为零；缺词侧 ${side}。`
+        : '无候选：未发现可机械处理的反思项（重复结论 / 待确认老化 / 缺词 / 漏检账本 / supersedes 对账 / 待沉淀经验 / 待沉淀坑均为零）。');
+    }
     lines.push('零候选 ≠ 零扫描：上面一行是本次实际扫描量；扫描量为零才是检测器没跑。');
+    lines.push(...pendingPitfallsSection(pits));
     // 冷条目不是行动候选（不进「无候选」的判定），但信号要在必经路径可见：一行指向详情
     const life0 = limits.lifecycle;
     if (life0 && life0.cold.length) {
@@ -146,10 +205,14 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
     }
     return lines.join('\n');
   }
-  lines.push(`重复结论条目：${dups.length} 组（--apply 可机械废弃旧条目：标记 [已废弃] 保留最新，不删除）`);
+  lines.push(`重复结论条目：${dups.length} 组（--apply 可机械废弃旧条目：标记 [已废弃] 保留最新，不删除）${rejectedSuppressed ? `；另有 ${rejectedSuppressed} 组被拒绝值抑制（${rejectDays} 天内不再列出）` : ''}`);
   dups.slice(0, 10).forEach((g, i) => {
     const at = g.items.map(it => `行 ${it.line}${it.date ? `（${it.date}）` : ''}`).join(' 与 ');
     lines.push(`  ${i + 1}. ${g.file} ${at}：「${g.key.slice(0, 60)}」`);
+    const rk = duplicateRejectKey(g);
+    lines.push(safeCommandToken(rk)
+      ? `     否决本组（${rejectDays} 天内不再列出）：kom reflect --dismiss ${rk} --reason "<不是同一主题>"`
+      : `     否决本组候选键 ${rk}（含不安全字符，需人工核对，不生成命令）`);
   });
   if (dups.length > 10) lines.push(`  …另有 ${dups.length - 10} 组未逐条列出`);
   lines.push('');
@@ -241,6 +304,7 @@ function buildReport(dups, stale, missing, dismissedCount = 0, missLedger = { to
   // 条目生命周期（M9）：冷条目不是行动候选（没有可机械应用的处置），不进候选总数与零候选分支，
   // 作为信息段单独列出——判断权在 agent（冷 ≠ 无用，不评分不排序）。
   if (limits.lifecycle) lines.push(...formatLifecycleSection(limits.lifecycle), '');
+  lines.push(...pendingPitfallsSection(pits));
   lines.push('');
   lines.push('本命令不调用模型；--apply 只做重复结论的 [已废弃] 标记，其余候选需 agent/用户处置。');
   return lines.join('\n');
@@ -259,8 +323,11 @@ export function applyMergeDuplicates(proj, dups, today) {
   let marked = 0;
   let skipped = 0;
   const touched = [];
-  for (const f of [...new Set(dups.map(g => g.file))]) {
-    const groups = dups.filter(g => g.file === f);
+  // 纵深防御（B4b）：直接函数级调用也过滤被 rej: 拒绝值抑制的组（只读 local 账本，不写文件）；
+  // 入口 runProjectReflect 已过滤过一次，这里是幂等重放。
+  const active = filterRejectedDuplicates(proj, dups, today);
+  for (const f of [...new Set(active.map(g => g.file))]) {
+    const groups = active.filter(g => g.file === f);
     if (f === 'decisions.md') { skipped += groups.length; continue; }
     const md = readForRewrite(path.join(proj.memDir, f));
     const lines = md.split(/\r?\n/);
@@ -354,23 +421,30 @@ export function runProjectReflect(proj, args) {
   }
   const scan = {
     dup: newScanBucket(), stale: newScanBucket(), missing: newScanBucket(), miss: newScanBucket(),
-    cold: newScanBucket(), supersede: newScanBucket(), exp: newScanBucket(),
+    cold: newScanBucket(), supersede: newScanBucket(), exp: newScanBucket(), pitfall: newScanBucket(),
   };
   // R7-05：四个检测器共享一次解析快照（lifecycle 还要扫 glossary.md，故并入快照清单）；
   // 4 文件 × 5 检测器的重复读与重复解析收敛为一次。日志类（missing / miss）各有独立
   // 文件集与解析口径，不在快照范围。
   const snapshot = buildReflectSnapshot(proj.memDir, [...REFLECT_SCAN_FILES, "glossary.md"]);
-  const dups = findDuplicateGroups(proj, scan.dup, snapshot);
+  const allDups = findDuplicateGroups(proj, scan.dup, snapshot);
+  // 拒绝值墓碑账（B4b）：被 rej: 否决且未过期的重复组从报告与 --apply 的共用候选集中滤掉；
+  // 只读 local 账本，读路径不清理过期项。
+  const dups = filterRejectedDuplicates(proj, allDups, todayStr());
+  const rejectedSuppressed = allDups.length - dups.length;
   const stale = findStalePending(proj, scan.stale, snapshot);
   const missing = findMissingTerms(proj, scan.missing);
   const missed = findMissLedger(proj, undefined, scan.miss);
   const supersede = findSupersedeGaps(proj, scan.supersede, snapshot);
   // 待沉淀经验（HM-03）：只报告，不自动写入——经验条目要四段语义，机械写只会造噪音
   const experience = findExperienceCandidates(proj, scan.exp);
+  // 待沉淀坑候选（卡 03）：只报告不写入踩坑库，独立计数，不混进经验 / 缺词分母
+  const pitCandidates = findPendingPitfallCandidates(proj, scan.pitfall);
   // 条目生命周期（M9）：冷条目是信息段不是行动候选，不进零候选分支与候选总数
   const life = scanEntryLifecycle(proj, scan.cold, snapshot);
   const ownDismissed = Object.keys(readDismissed(proj));
-  const dismissedCount = ownDismissed.length;
+  // 缺词判噪口径：rej: 拒绝值键单列为「被拒绝值抑制的合并组」，不混进「N 个已判噪」
+  const dismissedCount = ownDismissed.filter(k => !isRejectedKey(k)).length;
   // 判噪回流门槛可见（RC-02 C）：只有 1 个项目判噪的词够不到学习门槛，既不进全局停用词表，
   // 也不该在报告里隐身——否则「跨项目判噪 0 个待确认」会被读成「没人判过噪」。
   // 本项目自己判过的词要排除：它们已在「N 个已判噪」里交代，再列一遍会让
@@ -401,10 +475,13 @@ export function runProjectReflect(proj, args) {
   const report = buildReport(dups, stale, missing, dismissedCount, missed, scan, {
     staleDays: cfgInt(proj, 'reflect.staleDays'),
     missDays: cfgInt(proj, 'reflect.missLedgerDays'),
+    rejectDays: cfgInt(proj, 'reflect.rejectDays'),
+    rejectedSuppressed,
     lastReplay,
     lifecycle: life,
     supersede,
     experience,
+    pitfalls: pitCandidates,
     unreadable,
     singleDismissed,
   });
@@ -424,11 +501,14 @@ export function runProjectReflect(proj, args) {
       // 句式通道单独记账：两条通道的产出混成一个数，答不了「这一版比上一版好」——
       // 标识符是存量（跨日重复才提），句式是增量（每次新写的结论都可能提）。
       expPhrase: (experience.phrases && experience.phrases.total) || 0,
+      // 待沉淀坑候选独立记数（卡 03）：不混进 exp / missing 分母
+      pitfall: pitCandidates.total,
       learnedSkipped: missing.learnedSkipped,
       scanned: {
         dup: scan.dup.files || 0, stale: scan.stale.files || 0,
         missing: scan.missing.files || 0, miss: scan.miss.files || 0,
-        supersede: scan.supersede.files || 0, exp: scan.exp.files || 0, unreadable: unreadableScanned,
+        supersede: scan.supersede.files || 0, exp: scan.exp.files || 0,
+        pitfall: scan.pitfall.files || 0, unreadable: unreadableScanned,
       },
     });
   } catch { /* 指标落盘失败不阻塞反思 */ }
@@ -442,7 +522,16 @@ export function runProjectReflect(proj, args) {
   // 每次运行整文件覆盖（不是追加）：同一候选在两次运行里重复累积，等于把「攒量」当「进展」。
   try {
     writeText(path.join(reflectDir, 'pending-experience.md'), pendingExperienceMarkdown(experience, todayStr()));
-  } catch { /* local/ 写不进去不影响报告与主契约 */ }
+  } catch (e) {
+    debugDegraded('待沉淀经验候选落盘', e);
+  }
+  // 待沉淀坑候选落地（卡 03）：与经验同口径——只报告不自动写踩坑库；无候选也写「无候选」，
+  // 让「跑过且干净」与「没跑过」可分；整文件覆盖，不累积。
+  try {
+    writeText(path.join(reflectDir, 'pending-pitfalls.md'), pendingPitfallsMarkdown(pitCandidates, todayStr()));
+  } catch (e) {
+    debugDegraded('待沉淀坑候选落盘', e);
+  }
 
   if (!apply) {
     noteVer(proj, 'read', 'reflect');

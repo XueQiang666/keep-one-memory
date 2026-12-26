@@ -10,12 +10,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, todayStr } from './base.mjs';
-import { projectDismissPath, readDismissedAt } from './candidates.mjs';
+import { isRejectedActive, projectDismissPath, readDismissedAt, rejectedCandidateKey } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
 import { normalize } from './normalize.mjs';
 import { SECTION_EXPERIENCE_RE, fenceStates, glossaryCollectedTerms, itemBlocks, logSectionOf, searchUnits, sectionBounds, stripDeprecatedTags, supersedesTargets, unitFingerprint } from './markdown.mjs';
+import { normalizeTitle, readPitfallLibrary } from './pitfalls-read.mjs';
 import { REFLECT_SCAN_FILES } from './reflect-read.mjs';
+import { projectStackInfo } from './registry-read.mjs';
 import { buildNoiseRules, classifyNoise } from './term-noise.mjs';
 
 // ---------- 反思候选检测（确定性子集）----------
@@ -214,6 +216,24 @@ export function dismissedPath(proj) {
 
 export function readDismissed(proj) {
   return readDismissedAt(projectDismissPath(proj));
+}
+
+// ---------- 拒绝值候选键与过滤（B4b）----------
+// 重复合并组的稳定内容键：组的归一化内容键（同组成员归一化后必然同文，天然不含行号 / 文件名行号，
+// 组对象顺序变化不影响结果）。成员被实质编辑 / 删减后 key 变化 → 新键重新评估（预期特性）。
+export function duplicateRejectKey(group) {
+  return rejectedCandidateKey('merge', String((group && group.key) || ''));
+}
+
+// 过滤被 rej: 拒绝值抑制的重复组：只读 local 账本，不写文件（读路径不清理过期项）。
+// ttlDays 缺省经 cfgInt(proj, 'reflect.rejectDays') 读取（调用方不写同义字面量）；
+// proj 无 memDir 时按无项目表处理（不过滤）。
+export function filterRejectedDuplicates(proj, dups, today = todayStr(), ttlDays = null) {
+  const list = Array.isArray(dups) ? dups : [];
+  if (!proj || !proj.memDir || !list.length) return list;
+  const ttl = ttlDays == null ? cfgInt(proj, 'reflect.rejectDays') : ttlDays;
+  const terms = readDismissedAt(projectDismissPath(proj));
+  return list.filter(g => !isRejectedActive(terms, duplicateRejectKey(g), { today, ttlDays: ttl }));
 }
 
 // 缺词候选：ASCII 标识符（≥3 个日报文件）与「」引用术语（≥2 个日报文件），
@@ -485,6 +505,128 @@ export function findExperienceCandidates(proj, scan = null) {
       total: phrasesAll.length, items: phrases,
       truncated: phrasesAll.length > phraseCap ? { dropped: phrasesAll.length - phraseCap, cap: phraseCap } : null,
     },
+  };
+}
+
+// ---------- 待沉淀坑候选（卡 03）----------
+// 从近 `reflect.expCandidateDays` 天的日志「结论 / 踩坑」里捞「带证据的踩坑结论」：
+// 踩坑信号（原来是因为 / 根因 / 排查后定位 / 坑 / 教训）与证据信号（提交短哈希 / 路径 /
+// 命令 / 报错串）同时命中才算候选——只有一句感慨没有证据不是可复用坑。
+// 已收录（同标题归一化后已在 pitfalls/*.md 条目标题里）不再提名；只报告不写入，
+// 建议命令给 `kom pitfall add "<标题>" --tech <tech>`，tech 能确定时填上，否则留 `<tech>`。
+const PITFALL_CAND_SIGNAL_RE = /原来是因为|根因|排查后定位|坑|教训/;
+const PITFALL_EVIDENCE_RULES = [
+  ['提交', /\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/],
+  ['路径', /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+|\b[A-Za-z0-9_-]+\.(?:mjs|cjs|js|jsx|ts|tsx|vue|rs|py|go|java|json|jsonl|ya?ml|toml|sh|ps1|md|css|html)\b/],
+  ['命令', /`(?:kom|node|npm|pnpm|yarn|git|python3?|cargo|rustc|go|java|mvn|gradle|docker|make|bash|sh|curl|rg|grep|sed|awk|find|ls|cd|mkdir|rm|cp|mv|export|set)\b[^`]*`/i],
+  ['报错', /\b(?:E[A-Z]{2,}|[A-Z][A-Za-z]*(?:Error|Exception))\b|\berror\s*[:：]|报错/],
+];
+const PITFALL_CAND_TITLE_MAX = 120;
+
+function emptyPitfalls(extra = {}) {
+  return { total: 0, items: [], scannedFiles: 0, days: 0, truncated: null, ...extra };
+}
+
+function pitfallCandidateTitle(text) {
+  const s = oneline(String(text || ''))
+    .replace(/^\[(?: |x|X)\]\s*/, '')
+    .replace(/^\d{4}-\d{2}-\d{2}[：:\s]+/, '')
+    .replace(/^\d{1,2}:\d{2}(?::\d{2})?\s+/, '')
+    .trim();
+  return s.length > PITFALL_CAND_TITLE_MAX ? `${s.slice(0, PITFALL_CAND_TITLE_MAX)}…` : s;
+}
+
+function shellDoubleQuote(s) {
+  return `"${String(s).replace(/([\\"`$])/g, '\\$1')}"`;
+}
+
+function inferPitfallTech(title, { fileTechs = [], stackTags = [] } = {}) {
+  const has = (slug) => {
+    if (!slug) return false;
+    const esc = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9-])${esc}(?:$|[^a-z0-9-])`, 'i').test(title);
+  };
+  const inFile = fileTechs.filter(has);
+  if (inFile.length === 1) return inFile[0];
+  const inStack = stackTags.filter(has);
+  if (inStack.length === 1) return inStack[0];
+  return '';
+}
+
+export function findPendingPitfallCandidates(proj, scan = null) {
+  const logDir = path.join(proj.memDir, 'log');
+  const days = cfgInt(proj, 'reflect.expCandidateDays');
+  const cap = cfgInt(proj, 'reflect.missingCap');
+  const today = todayStr();
+  let files = [];
+  try { files = fs.readdirSync(logDir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort(); } catch { return emptyPitfalls({ days }); }
+  const recent = files.filter(f => daysBetween(f.slice(0, 10), today) <= days);
+  if (scan) scan.files = recent.length;
+
+  const lib = readPitfallLibrary(proj);
+  const collected = new Set();
+  for (const f of lib) {
+    for (const e of f.entries) {
+      if (!e.validHeading) continue;
+      const k = normalizeTitle(e.title);
+      if (k) collected.add(k);
+    }
+  }
+  let stackTags = [];
+  try { stackTags = projectStackInfo(proj.memDir).tags || []; } catch { /* 无 INDEX / 读失败：只少一层 tech 推断 */ }
+  const fileTechs = lib.map(f => f.tech);
+
+  const map = new Map();
+  for (const f of recent) {
+    const md = readText(path.join(logDir, f));
+    if (md === null) continue;
+    const day = f.slice(0, 10);
+    const lines = md.split(/\r?\n/);
+    const fence = fenceStates(lines);
+    let sec = '';
+    for (let i = 0; i < lines.length; i++) {
+      if (fence[i]) continue;
+      const line = lines[i];
+      if (/^##\s/.test(line)) { sec = logSectionOf(line) === 'lesson' ? 'lesson' : ''; continue; }
+      if (sec !== 'lesson') continue;
+      const m = line.match(/^-\s+(.*\S)/);
+      if (!m) continue;
+      const text = m[1];
+      if (!PITFALL_CAND_SIGNAL_RE.test(text)) continue;
+      const evidence = PITFALL_EVIDENCE_RULES.filter(([, re]) => re.test(text)).map(([kind]) => kind);
+      if (!evidence.length) continue;
+      const title = pitfallCandidateTitle(text);
+      const key = normalizeTitle(title);
+      if (!key) continue;
+      const fullKey = normalizeTitle(text);
+      if (collected.has(key) || collected.has(fullKey)) continue;
+      const loc = `log/${f}:${i + 1}`;
+      const prev = map.get(key);
+      if (prev) {
+        prev.count++;
+        prev.evidence = [...new Set([...prev.evidence, ...evidence])];
+        if (prev.locations.length < 3) prev.locations.push(loc);
+        continue;
+      }
+      map.set(key, {
+        title, key, file: f, line: i + 1, day, evidence, count: 1, locations: [loc],
+      });
+    }
+  }
+  const all = [...map.values()].sort((a, b) => b.count - a.count
+    || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0)
+    || a.file.localeCompare(b.file) || a.line - b.line);
+  if (scan) scan.entries = all.length;
+  const items = all.slice(0, cap).map(it => {
+    const tech = inferPitfallTech(it.title, { fileTechs, stackTags });
+    return { ...it, tech: tech || '<tech>', suggestion: `kom pitfall add ${shellDoubleQuote(it.title)} --tech ${tech || '<tech>'}` };
+  });
+  return {
+    total: all.length,
+    items,
+    scannedFiles: recent.length,
+    days,
+    truncated: all.length > cap ? { dropped: all.length - cap, cap } : null,
   };
 }
 

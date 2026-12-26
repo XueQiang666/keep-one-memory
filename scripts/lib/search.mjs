@@ -11,7 +11,7 @@ import { appendMetric } from './metrics.mjs';
 import { recordEngineUse } from './engine.mjs';
 import { recordMiss } from './misses.mjs';
 import { recordPresented } from './presented.mjs';
-import { DEPRECATED_TAG_RE, fenceStates, glossaryTerms, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
+import { DEPRECATED_TAG_RE, entryTrust, fenceStates, glossaryTerms, searchUnits, unitFingerprint, unitValidity, validDay } from './markdown.mjs';
 import { noteVer } from './memory.mjs';
 import { normalize } from './normalize.mjs';
 import { tokenize } from './tokenize.mjs';
@@ -20,6 +20,9 @@ import { ARCHIVE_FILE, DECISIONS_ARCHIVE_FILE, LOG_ARCHIVE_DIR, OWNERS_FILE, isN
 import { findProject, memRelPrefix, realPathInside, samePath } from './project.mjs';
 import { registryRows, sanitizeProjectsRegistry } from './registry-read.mjs';
 import { faultPoint } from './io.mjs';
+import { cfg } from './config.mjs';
+import { memoryData } from './injection.mjs';
+import { INSTRUCTION_TAG_LABEL, instructionFlags } from './defense.mjs';
 
 export { registryRows };
 
@@ -78,7 +81,7 @@ const SCOPES = [
   'all',
   ...SCOPE_ORDER.filter(c => FILE_META.some(m => m.category === c)),
   ...FILE_META.map(m => m.category).filter((c, i, a) => !SCOPE_ORDER.includes(c) && a.indexOf(c) === i),
-  'logs', 'batches', 'archive',
+  'pitfalls', 'logs', 'batches', 'archive',
 ];
 // 规模观测旧落点（local/ 个人层，不入 MEMVER）：0.0.23 起改写 metrics.jsonl，这里只保留回退读
 export const SEARCH_STATS_FILE = 'local/reflect/search-stats.json';
@@ -92,6 +95,7 @@ function targetMeta(t) {
   const name = path.basename(t.p);
   const dir = path.basename(path.dirname(t.p));
   if (dir === 'batches') return { ...t, category: 'batches', archive: false };
+  if (dir === 'pitfalls') return { ...t, category: 'pitfalls', archive: false, tier: 0, nav: false, adr: false, expUnit: false, pitfall: true };
   const logs = ['log', LOG_ARCHIVE_DIR].includes(dir);
   const meta = FILE_META_BY_NAME.get(name);
   const category = logs ? 'logs' : meta ? meta.category : 'other';
@@ -106,7 +110,7 @@ function targetMeta(t) {
   // 与 recall 的 `mode: 'nav'` 同源；日志/批次/归档不接受导航标记。
   const nav = !logs && !archive && dir !== 'batches' && isNavFile(name);
   // 切分模式跟表走：decisions 的 ADR 整节、conventions 的经验整节（RC-04）
-  return { ...t, category, archive, tier, nav, adr: !!(meta && meta.adr), expUnit: !!(meta && meta.exp) };
+  return { ...t, category, archive, tier, nav, adr: !!(meta && meta.adr), expUnit: !!(meta && meta.exp), pitfall: false };
 }
 
 // 先按命中优先选择行，再恢复原顺序；缺行与行内裁剪均显式标记。
@@ -180,6 +184,7 @@ export function layerTargets(memDir, prefix) {
   pushDir(path.join(memDir, 'log'), 'log');
   pushDir(path.join(memDir, 'log', LOG_ARCHIVE_DIR), 'log/archive');
   pushDir(path.join(memDir, 'batches'), 'batches');
+  pushDir(path.join(memDir, 'pitfalls'), 'pitfalls');
   return t;
 }
 
@@ -330,7 +335,7 @@ function dedupeGroups(groups) {
 // 三轮兜底不存在），保证量到的就是 A 单独的候选面。
 // strict：**仅度量用**（P7 严格 AND 通道，经 searchStrict 单点注入）——跳过扩展轮，
 // 与 degrade:false 合起来保证度量只量字面严格 AND（glossary 词条漂移不影响分数）。
-export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true, minCovOverride = null, strict = false }) {
+function collectSearchTargets(proj, all, globalHome = GLOBAL_HOME) {
   const related = proj ? relatedLayers(proj) : [];
   const targets = [];
   for (const f of GLOBAL_FILES) targets.push({ label: `全局/${f}`, p: path.join(globalHome, f) });
@@ -357,6 +362,11 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   for (const target of targets) {
     if (!unique.some(t => samePath(t.p, target.p))) unique.push(targetMeta(target));
   }
+  return { unique, related, registrySkipped };
+}
+
+export function searchMemory({ proj, kws, scope = 'all', all = false, since = '', until = '', asOf = '', globalHome = GLOBAL_HOME, degrade = true, minCovOverride = null, strict = false }) {
+  const { unique, related, registrySkipped } = collectSearchTargets(proj, all, globalHome);
   const hits = [];
   let skippedUnreadable = 0;
   // 模板占位被过滤掉的条数（只算首轮，扩展/降级轮不重复报同一批）
@@ -378,11 +388,6 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
   // 为什么不只看标题：标题链会被后续条目继承——用户在模板下面接着写一条真决策时，
   // 若只认「标题是占位」就会把真条目一起当模板滤掉（组 177 锁着这条）。
   // 也不看正文措辞：「背景 / 决定 / 原因」是模板词，不是判据。
-  const isTemplateUnit = u => {
-    if ((u.text || '').includes('<!-- template -->')) return true;
-    if (!u.headings.some(h => isPlaceholderLine(h.title))) return false;
-    return !/\b\d{4}-\d{2}-\d{2}\b/.test(String(u.text || '').replace(/<[^>]*>/g, ''));
-  };
   const today = todayStr();
   // 规模观测（D-18）：首轮实际读入的解析量，由 cmdSearch 落盘、status 展示
   let parsedFiles = 0, parsedBytes = 0;
@@ -470,7 +475,7 @@ export function searchMemory({ proj, kws, scope = 'all', all = false, since = ''
       if (attempt === 0) { parsedFiles++; parsedBytes += Buffer.byteLength(md, 'utf8'); }
       // 命中判定与覆盖度同源：cov 一次算出、同时决定入列与排序，不给「算了但没记」留缝
       let matching = [];
-      for (const unit of searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit })) {
+      for (const unit of searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit, pitfall: t.category === 'pitfalls' })) {
         if (unit.conflict) {
           if (attempt === 0) {
             conflictSkipped++;
@@ -593,22 +598,245 @@ export function searchStrict(opts) {
   return searchMemory({ ...opts, degrade: false, minCovOverride: null, strict: true });
 }
 
+function isTemplateUnit(u) {
+  if ((u.text || '').includes('<!-- template -->')) return true;
+  if (!u.headings.some(h => isPlaceholderLine(h.title))) return false;
+  return !/\b\d{4}-\d{2}-\d{2}\b/.test(String(u.text || '').replace(/<[^>]*>/g, ''));
+}
+
+// ---------- search 渐进披露（--index / --show / --around） ----------
+// 估算 token 口径（零依赖确定性公式）：CJK（常用汉字、CJK 标点、日文假名、全角形式）每码点 1 token，
+// 其余字符按码点累计后 ceil(非CJK/4)。只用于 --index 行预算收口，不改动检索引擎打分。
+export function estTokens(text) {
+  let cjk = 0, other = 0;
+  for (const ch of String(text ?? '')) {
+    if (/[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/u.test(ch)) cjk++;
+    else other++;
+  }
+  return cjk + Math.ceil(other / 4);
+}
+
+function clipPlain(text, limit) {
+  const chars = points(text);
+  if (chars.length <= limit) return String(text);
+  return chars.slice(0, Math.max(1, limit - 1)).join('') + '…';
+}
+
+function hitExpFlag(unit, t) {
+  return path.basename(t.p) === 'conventions.md' && unit.headings.some(h => /^经验(?:\s*\/|$)/.test(h.title));
+}
+
+function progressiveState(unit, t, heading, today, instructionTagOn) {
+  return `${entryTrust(unit, { today, heading }).label}${t.archive ? ' · 归档' : ''}${hitExpFlag(unit, t) ? ' · 经验' : ''}${isTemplateUnit(unit) ? ' · 模板占位' : ''}${instructionTagOn && instructionFlags(`${heading || ''}\n${unit.text}`).length ? INSTRUCTION_TAG_LABEL : ''}`;
+}
+
+function idCandidateRows(proj, contentScope, all) {
+  const { unique } = collectSearchTargets(proj, all);
+  const rows = [];
+  for (const t of unique) {
+    if (contentScope !== 'all' && !(contentScope === 'archive' ? t.archive : t.category === contentScope)) continue;
+    const rawMd = readText(t.p);
+    if (rawMd == null) continue;
+    const md = path.basename(t.p) === 'projects.md' ? sanitizeProjectsRegistry(rawMd) : rawMd;
+    const units = searchUnits(md, { adr: t.adr === true || t.category === 'decisions', exp: !!t.expUnit, pitfall: t.category === 'pitfalls' });
+    for (const unit of units) {
+      if (unit.conflict) continue;
+      const fp = unitFingerprint(unit);
+      rows.push({ t, unit, units, fp, id: `${t.label}:${fp}`, heading: unit.headings.map(h => h.title).join(' > ') });
+    }
+  }
+  return rows;
+}
+
+function locateById(rows, rawId) {
+  const input = String(rawId || '').trim();
+  const ci = input.lastIndexOf(':');
+  const listIds = list => list.slice(0, 5).map(r => `  ${r.id}（行 ${r.unit.start}-${r.unit.end}）`).join('\n');
+  const notFound = () => { throw userError(`未找到该 id（条目可能已修改或删除），请重新运行 kom search 获取最新 id（收到：${input}）`); };
+  if (!input || ci === input.length - 1) return notFound();
+  if (ci > 0) {
+    const label = input.slice(0, ci), fp = input.slice(ci + 1);
+    const exact = rows.filter(r => r.t.label === label && r.fp === fp);
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1) throw userError(`id 歧义：${input} 在同一文件命中 ${exact.length} 处相同正文，请核对行号或先用 kom search 精确定位：\n${listIds(exact)}`);
+    // 文件被改名场景：同 fp 在别的 label 唯一命中则允许命中并展示实际 label
+    const sameFp = rows.filter(r => r.fp === fp);
+    if (sameFp.length === 1) return { ...sameFp[0], renamedFrom: label };
+    return notFound();
+  }
+  const matches = rows.filter(r => r.fp === input);
+  if (!matches.length) return notFound();
+  if (matches.length > 1) {
+    throw userError(`id 歧义：裸指纹 ${input} 命中 ${matches.length} 个不同条目，请改用完整 <label>:<fp>（最多列 5 个）：\n${listIds(matches)}`);
+  }
+  return matches[0];
+}
+
+function indexRowLine(t, unit, heading) {
+  const fullId = `${t.label}:${unitFingerprint(unit)}`;
+  const prefix = `INDEX id=${fullId} `;
+  const di = unitDateInfo(unit, t.p);
+  const day = di?.kind === 'day' ? di.day : di?.kind === 'month' ? di.month : di?.kind === 'range' ? (di.from || '-') : '-';
+  const titleFull = (heading || unit.text.split('\n')[0] || '（无标题）').replace(/\s+/g, ' ').trim();
+  const labelFull = String(t.label);
+  const render = (tLen, lLen) => `${prefix}${memoryData(`${day} · ${clipPlain(labelFull, lLen)} · ${clipPlain(titleFull, tLen)}`)}`;
+  const shrink = (cur, min, fits) => {
+    let n = cur;
+    while (n > min && !fits(n)) n = Math.max(min, n - Math.max(1, Math.ceil(n / 4)));
+    while (n > min && !fits(n)) n--;
+    return n;
+  };
+  let tLen = Math.min(size(titleFull), 80), lLen = size(labelFull);
+  tLen = shrink(tLen, 16, tl => estTokens(render(tl, lLen)) <= 60);
+  lLen = shrink(lLen, 4, ll => estTokens(render(tLen, ll)) <= 60);
+  tLen = shrink(tLen, 1, tl => estTokens(render(tl, lLen)) <= 60);
+  lLen = shrink(lLen, 1, ll => estTokens(render(tLen, ll)) <= 60);
+  return render(tLen, lLen);
+}
+
+function bodyFrameText(unit) {
+  return memoryData(sanitizeTerminalText(unit.text));
+}
+
+// --show 单条正文不套 800 码点摘要截断；只有单条大到顶破 SEARCH_STDOUT_LIMIT 时才按 UTF-8 安全码点边界截断并显式报字节数
+function renderShowOutput(anchor, today, instructionTagOn) {
+  const trust = entryTrust(anchor.unit, { today, heading: anchor.heading });
+  const tags = Array.isArray(trust.tags) ? trust.tags : [];
+  const renamed = anchor.renamedFrom && anchor.renamedFrom !== anchor.t.label
+    ? `   说明：文件标签已变更（原 ${anchor.renamedFrom}，现 ${anchor.t.label}）\n` : '';
+  const head = `# kom search --show\n   id：${anchor.id}\n   路径：${anchor.t.p} · 行 ${anchor.unit.start}-${anchor.unit.end}\n`
+    + `   标题：${memoryData(sanitizeTerminalText(anchor.heading || '（无标题）'))}\n`
+    + (tags.length ? `   标签：${memoryData(sanitizeTerminalText(tags.join(' ')))}\n` : '')
+    + renamed
+    + `   状态：${progressiveState(anchor.unit, anchor.t, anchor.heading, today, instructionTagOn)}\n`;
+  const v = unitValidity(anchor.unit);
+  const meta = v ? `   有效期：@${v.from || ''}..${v.to || ''}\n` : '';
+  const tail = `\nhit: 引用某条记忆后，在 kom log 正文写 hit: ${anchor.id} 即记一次命中（status 据此区分活记忆/冷记忆）\n`;
+  const full = `${head}${meta}   正文：${bodyFrameText(anchor.unit)}${tail}`;
+  if (bytes(full) <= SEARCH_STDOUT_LIMIT) return full;
+  const fixedBytes = bytes(`${head}${meta}   正文：${tail}`) + bytes(memoryData(''));
+  const budget = Math.max(64, SEARCH_STDOUT_LIMIT - fixedBytes - 200);
+  const raw = sanitizeTerminalText(anchor.unit.text);
+  const chars = points(raw);
+  const totalRawBytes = bytes(raw);
+  const fit = (n) => bytes(memoryData(chars.slice(0, n).join('')));
+  let lo = 0, hi = chars.length;
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fit(mid) <= budget) lo = mid; else hi = mid - 1; }
+  const kept = chars.slice(0, lo).join('');
+  const omittedBytes = totalRawBytes - bytes(kept);
+  return `${head}${meta}   正文：${memoryData(kept)}\n! 已按输出预算截断（省略 ${omittedBytes} 字节）${tail}`;
+}
+
+function renderAroundOutput(anchor, n, today, instructionTagOn) {
+  const list = anchor.units;
+  let idx = list.indexOf(anchor.unit);
+  if (idx < 0) idx = list.findIndex(u => unitFingerprint(u) === anchor.fp);
+  if (idx < 0) throw userError(`未找到锚点所在文件的相邻条目，请重新运行 kom search 获取最新 id`);
+  const lo = Math.max(0, idx - n), hi = Math.min(list.length - 1, idx + n);
+  let pickedIdx = [];
+  for (let i = lo; i <= hi; i++) pickedIdx.push(i);
+  const requestedWide = 2 * n + 1 > 10;
+  if (pickedIdx.length > 10) {
+    const out = [idx];
+    for (let d = 1; out.length < 10 && (idx - d >= 0 || idx + d < list.length); d++) {
+      if (idx - d >= 0 && out.length < 10) out.push(idx - d);
+      if (idx + d < list.length && out.length < 10) out.push(idx + d);
+    }
+    pickedIdx = out.sort((a, b) => a - b);
+  }
+  const renamed = anchor.renamedFrom && anchor.renamedFrom !== anchor.t.label
+    ? `# 说明：文件标签已变更（原 ${anchor.renamedFrom}，现 ${anchor.t.label}）\n` : '';
+  const header = `# kom search --around（窗口前后各 ${n} 条，单轮硬顶 10 条）\n${renamed}`;
+  const tailNotes = [];
+  if (requestedWide) tailNotes.push(`已按单轮上限 10 条裁剪（请求 --n ${n}，实际展示 ${pickedIdx.length} 条）`);
+  const bodyLimit = SEARCH_STDOUT_LIMIT - 400 - bytes(header);
+  const renderBlock = (k, i, unit, body, extraNote = '') => {
+    const fp = unitFingerprint(unit), isAnchor = i === idx;
+    const heading = unit.headings.map(h => h.title).join(' > ');
+    const id = `${anchor.t.label}:${fp}`;
+    return `\n${k + 1}. ${clipped(anchor.t.label, 180)} · 行 ${unit.start}-${unit.end} · 状态：${progressiveState(unit, anchor.t, heading, today, instructionTagOn)}${isAnchor ? ' · ← 锚点' : ''}\n`
+      + `   id：${id}\n`
+      + `   正文：${body}${extraNote}\n`;
+  };
+  const anchorNotePlaceholder = '\n! 已按输出预算截断（省略 0000000000 字节）';
+  const anchorPos = pickedIdx.indexOf(idx);
+  const anchorReserve = anchorPos >= 0
+    ? bytes(renderBlock(anchorPos, idx, list[idx], memoryData(''), anchorNotePlaceholder))
+    : 0;
+  let out = header, shown = 0, budgetOmitted = 0, anchorShown = false;
+  for (let k = 0; k < pickedIdx.length; k++) {
+    const i = pickedIdx[k], unit = list[i];
+    const isAnchor = i === idx;
+    // 锚点前为锚点预留最小块预算：超大邻接块不挤掉锚点（锚点按需截断，其它块直接省略并计数）
+    const limit = isAnchor || anchorShown ? bodyLimit : bodyLimit - anchorReserve;
+    let block = renderBlock(k, i, unit, bodyFrameText(unit));
+    if (bytes(out) + bytes(block) > limit) {
+      if (!isAnchor) { budgetOmitted++; continue; }
+      const budget = Math.max(64, bodyLimit - bytes(out) - bytes(renderBlock(k, i, unit, memoryData(''), anchorNotePlaceholder)) - 16);
+      const raw = sanitizeTerminalText(unit.text);
+      const chars = points(raw);
+      const totalRawBytes = bytes(raw);
+      const fit = (n) => bytes(memoryData(chars.slice(0, n).join(''))) <= budget;
+      let lo = 0, hi = chars.length;
+      while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fit(mid)) lo = mid; else hi = mid - 1; }
+      const kept = chars.slice(0, lo).join('');
+      const omittedBytes = totalRawBytes - bytes(kept);
+      block = renderBlock(k, i, unit, memoryData(kept), `\n! 已按输出预算截断（省略 ${omittedBytes} 字节）`);
+    }
+    out += block; shown++;
+    if (isAnchor) anchorShown = true;
+  }
+  if (budgetOmitted) tailNotes.push(`预算省略 ${budgetOmitted} 条（stdout ${SEARCH_STDOUT_LIMIT} 字节预算上限）`);
+  if (tailNotes.length) out += `\n# ${tailNotes.join('；')}\n`;
+  out += `# 展开单条：kom search --show <id>（锚点：${anchor.id}）\n`;
+  return out;
+}
+
 export function cmdSearch(args) {
+  const opt = args.options || {};
+  const flg = args.flags || {};
+  const showId = opt.show !== undefined ? String(opt.show).trim() : '';
+  const aroundId = opt.around !== undefined ? String(opt.around).trim() : '';
+  const indexMode = !!flg.index;
+  const hasN = opt.n !== undefined;
+  const directMode = !!(showId || aroundId);
+  if (indexMode && directMode) throw userError('--index 与 --show/--around 互斥：索引模式看列表，直取模式按 id 展开单条');
+  if (showId && aroundId) throw userError('--show 与 --around 互斥：请只选一种展开方式');
+  if (hasN && !aroundId) throw userError('--n 只与 --around <id> 同用（控制前后邻接条数 1..10，默认 2）');
+  let nWidth = 2;
+  if (hasN) {
+    const rawN = String(opt.n).trim();
+    if (!/^\d+$/.test(rawN)) throw userError(`--n 需要 1..10 的十进制正整数（收到：${rawN}）`);
+    nWidth = Number(rawN);
+    if (!Number.isInteger(nWidth) || nWidth < 1 || nWidth > 10) throw userError(`--n 需要 1..10 的十进制正整数（收到：${rawN}）`);
+  }
   const kws = args.positional.map(w => w.trim()).filter(Boolean);
-  if (!kws.length) throw userError('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|open-loops|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
-  const contentScope = args.options?.scope ?? 'all';
+  if (!kws.length && !directMode) throw userError('用法：kom search <关键词> [更多关键词…] [--all] [--scope all|decisions|conventions|glossary|index|owners|open-loops|pitfalls|logs|batches|archive] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--as-of YYYY-MM-DD] [--index] [--show <id>] [--around <id> --n 1..10]（标题链＋条目内 AND；≥3 词零命中时自动放宽为部分匹配并标注；不区分大小写）');
+  if (directMode && kws.length) throw userError('--show/--around 按 id 直取，不需要关键词');
+  const contentScope = opt.scope ?? 'all';
   if (!SCOPES.includes(contentScope)) throw userError(`--scope 必须是 ${SCOPES.join('|')}（收到：${contentScope}）`);
-  const since = String(args.options?.since || '').trim();
-  const until = String(args.options?.until || '').trim();
-  const asOf = String(args.options?.['as-of'] || '').trim();
+  const since = String(opt.since || '').trim();
+  const until = String(opt.until || '').trim();
+  const asOf = String(opt['as-of'] || '').trim();
   for (const [k, v] of [['since', since], ['until', until]]) {
     if (v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !validDay(v))) throw userError(`--${k} 需要真实日历日期 YYYY-MM-DD（收到：${v}）`);
   }
   if (since && until && since > until) throw userError(`--since ${since} 晚于 --until ${until}：区间为空`);
   // as-of 是「回到某一天」：形状合法但日历不存在（如 2026-02-30）会让结果静默变空，必须拒收
   if (asOf && !validDay(asOf)) throw userError(`--as-of 需要 YYYY-MM-DD 格式的有效日期（收到：${asOf}）`);
-  const all = !!args.flags.all;
+  if (directMode && (since || until || asOf)) throw userError('--show/--around 按 id 直取，不支持 --since/--until/--as-of（可用 --scope 收窄定位范围）');
+  const all = !!flg.all;
   const proj = findProject(CWD);
+  if (directMode) {
+    const rows = idCandidateRows(proj, contentScope, all);
+    const anchor = locateById(rows, showId || aroundId);
+    const today = todayStr();
+    const instructionTagOn = cfg(proj, 'security.instructionTag');
+    const out = showId ? renderShowOutput(anchor, today, instructionTagOn) : renderAroundOutput(anchor, nWidth, today, instructionTagOn);
+    console.log(sanitizeTerminalText(out));
+    if (proj && !readOnlyMode()) noteVer(proj, 'read', 'search');
+    return;
+  }
   const { hits, expanded, usedAlts, degradation, skippedUnreadable, undated, asOfUnmarked, placeholders, conflictSkipped, conflictFiles, registrySkipped, expandGate, degradeGate, parsedFiles, parsedBytes, related } =
     searchMemory({ proj, kws, scope: contentScope, all, since, until, asOf });
   // 漏检账本记账资格（P1）：真零命中 + 全类别（scope=all）+ 无读取失败（读不到 ≠ 没有）+ 无时间过滤。
@@ -617,12 +845,41 @@ export function cmdSearch(args) {
   // eval / replay 走 searchMemory 不经过这里。
   const missEligible = !!proj && !readOnlyMode() && !hits.length && contentScope === 'all'
     && !skippedUnreadable && !since && !until && !asOf;
-  const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
+  const scope = `全局层${proj ? ' + 项目层（含日志/归档/批次卡/踩坑库）' : '（未找到项目层）'}${related.length ? ` + 关联层 ${related.length} 个` : ''}${all ? ' + 登记册全部项目层' : ''}`;
   const timeNote = since || until || asOf
     ? ` · 时间 ${since || '…'}..${until || '…'}${asOf ? ` · as-of ${asOf}` : ''}`
     : '';
 
-  let output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope}${timeNote} · 范围：${scope}\n`;
+  let shown = 0, totalLimitOmitted = 0, fileLimitOmitted = 0, budgetOmitted = 0;
+  const searchToday = todayStr();
+  const instructionTagOn = cfg(proj, 'security.instructionTag');
+  const shownItems = [];
+  let output = '';
+  if (indexMode) {
+    output = `# kom search --index「${clipped(kws.join(' '), 400)}」· scope=${contentScope}${timeNote} · 范围：${scope}\n`;
+    output += '# 紧凑索引：每行含完整 id 与帧内标题摘要（估算 ≤60 token）；展开单条：kom search --show <id>\n';
+    const perFileIdx = new Map();
+    const bodyLimit = SEARCH_STDOUT_LIMIT - 400;
+    for (let rank = 0; rank < hits.length; rank++) {
+      const hit = hits[rank];
+      const c = perFileIdx.get(hit.t.p) || 0;
+      if (shown >= SEARCH_MAX_SHOWN || c >= SEARCH_PER_FILE_SHOWN) {
+        if (shown >= SEARCH_MAX_SHOWN) totalLimitOmitted++;
+        else fileLimitOmitted++;
+        continue;
+      }
+      const block = `${indexRowLine(hit.t, hit.unit, hit.heading)}\n`;
+      if (bytes(output) + bytes(block) > bodyLimit) { budgetOmitted++; continue; }
+      output += block; shown++; perFileIdx.set(hit.t.p, c + 1);
+      shownItems.push({ f: hit.t.label, fp: unitFingerprint(hit.unit), r: rank + 1 });
+    }
+    if (!hits.length) output += `无命中：${clipped(kws.join('、'), 400)}（检索只覆盖共享记忆层，local/ 个人层与仓库代码不在范围内）\n`;
+    output += `共 ${hits.length} 处命中，展示 ${shown} 条；展开：kom search --show <id>`;
+    if (totalLimitOmitted || fileLimitOmitted || budgetOmitted) {
+      output += `\n# 省略：总上限 ${totalLimitOmitted} 条 / 文件配额 ${fileLimitOmitted} 条 / 预算 ${budgetOmitted} 条（最多 ${SEARCH_MAX_SHOWN} 条，每文件 ${SEARCH_PER_FILE_SHOWN} 条）`;
+    }
+  } else {
+  output = `# kom search「${clipped(kws.join(' '), 400)}」· 标题链＋条目 AND · scope=${contentScope}${timeNote} · 范围：${scope}\n`;
   output += `# 全局层：${clipped(GLOBAL_HOME, 500)}${proj ? ` · 项目层：${clipped(proj.memDir, 500)}` : ''}\n`;
   // 门槛行（RC-12）：机制都写对了，但用户看不到「为什么放宽 / 为什么没放宽」——
   // 两词零命中与三词降级后零命中在旧输出里长得一模一样，只能自己减词试。
@@ -650,11 +907,9 @@ export function cmdSearch(args) {
       : `! 原查询零命中，已放宽为部分匹配（入列阈值 ${degradation.minCov}/${degradation.total} 组）仍无命中——比严格 AND 更强的「记忆里没有」证据，可减词或换成 glossary 里已有的说法\n`;
   }
   const perFile = new Map();
-  let shown = 0, totalLimitOmitted = 0, fileLimitOmitted = 0, budgetOmitted = 0;
   // 被每文件上限省掉的是「哪些文件」（RC-12）：只报总数等于告诉人「有东西没给你看」却不说是谁的
   const limitOmittedBy = new Map();
   // 展示账（M2）：只记真正进了输出的条目——被上限/预算省掉的没端到眼前，不能算「展示过」
-  const shownItems = [];
   // 结尾预留独立预算；所有输出一次提交，包含 console.log 的末尾换行。
   const bodyLimit = SEARCH_STDOUT_LIMIT - 400;
   // 同一文件的多条命中（每文件上限 5 条）路径完全相同：只在首次出现时给一次，
@@ -673,18 +928,15 @@ export function cmdSearch(args) {
       }
       continue;
     }
-    const state = `${hit.deprecated ? '已废弃'
-      : hit.expired ? `已过期（止于 ${hit.validity.to}）`
-        : hit.notYet ? `未生效（起于 ${hit.validity.from}）`
-          : '当前/未标记废弃'}${hit.t.archive ? ' · 归档' : ''}${hit.exp ? ' · 经验' : ''}${hit.placeholder ? ' · 模板占位' : ''}`;
+    const state = progressiveState(hit.unit, hit.t, hit.heading, searchToday, instructionTagOn);
     // 降级轮的每条命中都标自己的覆盖度：汇总行给的是最高值，个体可能只是刚过阈值
     const covTag = degradation ? ` · 部分匹配 ${hit.cov}/${degradation.total} 组` : '';
     const pathLine = seenPaths.has(hit.t.p) ? '' : `   路径：${clipped(hit.t.p, 400)}\n`;
     const block = `\n${rank + 1}. ${clipped(hit.t.label, 220)} · 行 ${hit.unit.start}-${hit.unit.end} · 状态：${state}${covTag}\n`
       + `   id：${hit.t.label}:${unitFingerprint(hit.unit)}\n`
       + pathLine
-      + `   标题：${clipped(hit.heading || '（无标题）', 320)}\n`
-      + snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat());
+      + `   标题：${memoryData(sanitizeTerminalText(clipped(hit.heading || '（无标题）', 320)))}\n`
+      + `   片段：${memoryData(sanitizeTerminalText(snippet(hit.unit, (usedAlts ?? kws.map(k => [k.toLowerCase()])).flat())))}\n`;
     if (bytes(output) + bytes(block) > bodyLimit) { budgetOmitted++; continue; }
     output += block; shown++; perFile.set(hit.t.p, (perFile.get(hit.t.p) || 0) + 1);
     seenPaths.add(hit.t.p);
@@ -765,6 +1017,7 @@ export function cmdSearch(args) {
     output += `\n! 预算省略 ${budgetOmitted} 条（stdout ${SEARCH_STDOUT_LIMIT} 字节预算先于 ${SEARCH_MAX_SHOWN} 条上限生效：单条摘要越长，装得下的条数越少）`;
   }
   output += '\n# 引用某条记忆后，在 kom log 正文写 hit: <id 的文件:指纹> 即记一次命中（status 据此区分活记忆/冷记忆；旧行号写法仍认）';
+  }
   console.log(sanitizeTerminalText(output));
   // 观测落盘（M1/M2）：聚合进 metrics、明细进 presented；两者都是附赠信号，不阻塞检索。
   // 只读模式不写（与既有契约一致）；eval 走 searchMemory 不经过这里，因此不会污染展示账。

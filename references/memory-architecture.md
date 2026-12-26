@@ -19,7 +19,7 @@
   ├── profile.md        用户画像：沟通语言、工作方式、通用技术偏好
   ├── coding-style.md   编码风格与习惯（跨项目可复用的那部分）
   ├── toolchain.md      常用工具链、包管理器、命令、环境约定；技能偏好 + 工具流序列
-  └── projects.md       项目登记册：路径、一句话定位、最近活跃（kom log 自动刷新）
+  └── projects.md       项目登记册：路径、一句话定位、最近活跃（kom log 自动刷新）、技术栈（INDEX 栈标签投影）
 
 项目专有层（跟着仓库走）
   <project-root>/.keep-memory/            # 仓库 AGENTS.md 由 kom init 写入指向本目录的入口指针
@@ -64,14 +64,19 @@ run 登记中心抢不到锁只跳过（尽力而为），不会让主命令失�
 | `profile.md` | 稳定的个人特征：沟通语言、偏好的交互方式、技术栈倾向 | 针对某项目才成立的偏好 |
 | `coding-style.md` | 跨项目复用的编码习惯：命名倾向、注释观、错误处理偏好、架构口味 | 项目框架强制的风格（去 conventions） |
 | `toolchain.md` | 常用包管理器、运行时版本管理、必装工具、惯用命令；做某类任务偏爱用的 skill（技能偏好）与标准步骤序列（工具流） | 某个项目专属的构建命令（去 INDEX）；工具流 ≠ 工具链（用什么）≠ 技能偏好（选哪个） |
-| `projects.md` | 每个项目一行：路径、定位、记忆目录、最后活跃 | 项目细节（细节在项目层） |
+| `projects.md` | 每个项目一行：路径、定位、记忆目录、最后活跃、技术栈（由项目 INDEX「## 技术栈」的 `- 栈标签：` 投影；旧 6 列行兼容读，活跃刷新时就地升 7 列） | 项目细节（细节在项目层） |
 | `INDEX.md` | 项目是什么、技术栈、模块地图、常用命令、记忆文件索引 | 决策理由（去 decisions） |
 | `glossary.md` | 名词—定义—出处：业务黑话、内部代号、缩写 | 通用技术名词 |
 | `decisions.md` | 有取舍的决定：背景、选项、决定、原因、日期 | 没有取舍的事实（去 INDEX/conventions） |
 | `conventions.md` | "在本项目就按这个来"：命名、提交信息、目录、禁用项 | 个人通用风格（去 coding-style） |
 | `open-loops.md` | 在途事项、下一步、待确认问题、阻塞点 | 已完成的历史（完成后转入 log） |
+| `pitfalls/<tech>.md` | 某技术 / 版本下的踩坑库：症状 → 根因 → 正解 → 证据，稳定 ID（`GPUI-1`）与状态（有效 / 待复核 / 已修复 / 已废弃）；一技术一文件 | 当天过程流水（去 log「结论 / 踩坑」）、本项目通用约定（去 conventions） |
 | `local/harvest/` | 采集候选区：待提炼的现成知识原文 | 长期记忆（提炼后归档或删除，不入 git） |
+| `local/reflect/pending-pitfalls.md` | `kom reflect` 待沉淀坑候选：近窗口「结论 / 踩坑」里带证据且 `pitfalls/` 未收录的踩坑结论 + 建议 `kom pitfall add` 命令（只报告不自动写库；无候选写「无候选」，每次整文件覆盖） | 长期记忆（确认后 `kom pitfall add`；不入 git / MEMVER） |
+| `local/pitfall/<日期>.md` | `kom pitfall review` 复核报告：超期未复核 / 待复核 / 已修复 / 已废弃 / 四段未补全 / 版本漂移 | 长期记忆（按报告用 `kom pitfall recheck` 记复核；只报告不删条目，不入 git / MEMVER） |
 | `log/YYYY-MM-DD.md` | 当天完成事项、关键结论、踩坑结论，每条 1-2 行 | 完整对话流水、大段命令输出 |
+
+**跨项目借鉴（卡 05）**：坑在项目层，不建全局坑库。`kom pitfall borrow` 按 `projects.md` 的「技术栈」列（由各项目 `INDEX.md`「## 技术栈」`- 栈标签：` 投影）找共同标签的相似项目，只读对方 `pitfalls/*.md` 列出未收录的有效条目；`kom pitfall borrow <项目>/<ID>` 只把条目拷贝进当前项目对应 `pitfalls/<tech>.md`（新 ID + `来源：<项目> <ID> @<日期>`，证据保留原出处），**不共享文件，来源项目只读**——不抢对方锁、不改对方记忆层与 MEMVER。上游项目把同 ID 标 `已修复` 后，`kom pitfall review` 会列 `待复核（上游已修复：<项目> <ID>）` 提示；`kom recall` 在存在可借鉴有效坑时给一行 `LIKE` 提示。
 
 ## 条目通用格式
 

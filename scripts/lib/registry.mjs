@@ -9,7 +9,7 @@ import { getGitRemote } from './git.mjs';
 import { holdsLock, lockForCommand, tryAcquireLock } from './lock.mjs';
 import { markerBlock } from './markdown.mjs';
 import { findProject, samePath } from './project.mjs';
-import { inspectRegistry, isRow, isTempPath, sanitizeProjectsRegistry } from './registry-read.mjs';
+import { inspectRegistry, isRow, isTempPath, normalizeStackTag, projectStackCell, sanitizeProjectsRegistry } from './registry-read.mjs';
 
 // 单元格消毒：竖线会劈列（GFM 表格按裸 | 分列），定位语等自由文本里的 | 必须换成近形字符 ¦。
 // 与 reflect.mjs 缺词登记的管道消毒同一先例；不转义 \| 是因为解析侧 split('|') 不认转义，
@@ -19,6 +19,36 @@ const escPipe = (s) => String(s ?? '').replace(/\|/g, '¦');
 // 项目登记表标记块：机器只读写这对标记之间的数据行，块外（人手写的行）不碰
 const REG_START = '<!-- keep-one-memory:projects:start -->';
 const REG_END = '<!-- keep-one-memory:projects:end -->';
+// 登记表 7 列（末列 = 由项目 INDEX.md「## 技术栈」派生的标签投影，与模板 templates/global/projects.md 一致）
+const REG_HEADER = '| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 | 技术栈 |';
+const REG_SEP = '|---|---|---|---|---|---|---|';
+
+// 7 列行判别：9 元素只是必要条件（旧 6 列劈列坏行也是 9 元素，不能凭长度认列）。
+// 活跃列必须是 YYYY-MM-DD，技术栈列必须为空 / '-' 或全部是合法标签 token。
+const DATE_CELL_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isSevenColRow(cells) {
+  if (cells.length !== 9) return false;
+  if (!DATE_CELL_RE.test((cells[6] || '').trim())) return false;
+  const raw = (cells[7] || '').trim();
+  if (!raw || raw === '-' || raw === '—') return true;
+  const toks = raw.split(/[\s·•,，、]+/).filter(Boolean);
+  return toks.length > 0 && toks.every(t => !!normalizeStackTag(t));
+}
+
+// 旧 6 列表头就地升级为 7 列（只认登记表的表头 + 分隔行；不改块外正文）
+function upgradeHeaderIfLegacy(lines) {
+  for (let i = 1; i < lines.length; i++) {
+    if (!/^\|([\s:|-]+)\|\s*$/.test(lines[i].trim()) || !/^\|/.test(lines[i - 1].trim())) continue;
+    const cells = lines[i - 1].split('|').slice(1, -1).map(c => c.trim());
+    if (cells.length === 6 && cells[0].includes('项目') && cells[1].includes('路径')) {
+      lines[i - 1] = REG_HEADER;
+      lines[i] = REG_SEP;
+      return true;
+    }
+    if (cells.length === 7 && cells[6].includes('技术栈')) return false;
+  }
+  return false;
+}
 
 // 写入侧拒脏（RC-10）：临时目录不进**真实**登记册。
 //
@@ -62,7 +92,8 @@ function registerProjectLocked(registerPath, root, memDir) {
     const t = sec[1].split(/\r?\n/).map(l => l.trim()).filter(l => l && !isPlaceholderLine(l))[0];
     if (t) pitch = t.length > 40 ? `${t.slice(0, 40)}…` : t;
   }
-  const row = `| ${escPipe(name)} | ${escPipe(root)} | ${escPipe(remote)} | ${escPipe(relMem)} | ${escPipe(pitch)} | ${todayStr()} |`;
+  const stack = projectStackCell(memDir);
+  const row = `| ${escPipe(name)} | ${escPipe(root)} | ${escPipe(remote)} | ${escPipe(relMem)} | ${escPipe(pitch)} | ${todayStr()} | ${escPipe(stack)} |`;
 
   const lines = md.split(/\r?\n/);
   const eol = eolOf(md); // 行尾契约：读改写沿用原文件行尾，CRLF 登记册不被整篇翻成 LF（F-06）
@@ -80,11 +111,11 @@ function registerProjectLocked(registerPath, root, memDir) {
 
   if (sepIdx === -1) {
     // 没有表格：文件末尾补一段带标记的登记表
-    lines.push('', '| 项目 | 路径 | remote | 记忆目录 | 定位 | 最近活跃 |', '|---|---|---|---|---|---|',
-      REG_START, row, REG_END, '');
+    lines.push('', REG_HEADER, REG_SEP, REG_START, row, REG_END, '');
     writeText(registerPath, lines.join(eol));
     return true;
   }
+  upgradeHeaderIfLegacy(lines);
   const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
   let mStart;
   let mEnd;
@@ -151,13 +182,24 @@ export function touchActivity(proj) {
       for (let i = block.start + 1; i < block.end; i++) {
         const cells = lines[i].split('|');
         // 名字+路径都相同才算本项目（同名不同路径的 worktree/clone 是并列行，不误更）。
-        // 列数必须恰为 8（6 列表格 = 7 根管道 + 首尾空串）：旧版本写入的行定位列未消毒
-        // （含 | 劈列多出碎列），就地改 cells[6] 会把日期写进定位文本（F-04）——
-        // 列数不对的行不碰，落到下面 registerProject 整行重建修复。
-        if (cells.length === 8 && (cells[1] || '').trim() === name && samePath((cells[2] || '').trim(), proj.root)) {
+        // 7 列 = 9 元素（首尾空串 + 7 列），活跃日期固定 cells[6]、技术栈在 cells[7]；
+        // 旧 6 列 = 8 元素：就地升级补技术栈列并刷新日期，保留原有 remote/记忆目录/定位，
+        // 不把日期写进定位列（F-04 的旧口径）。列数异常（含 | 劈列）的行不碰，落到下面
+        // registerProject 整行重建修复。
+        if ((cells[1] || '').trim() !== name || !samePath((cells[2] || '').trim(), proj.root)) continue;
+        if (isSevenColRow(cells)) {
           cells[6] = ` ${todayStr()} `;
+          if (!(cells[7] || '').trim()) cells[7] = ` ${projectStackCell(proj.memDir)} `;
           lines[i] = cells.join('|');
-          // 全局登记册是机械元数据：写不进（云盘锁/权限）不该让已经成功的焦点/日志写入报失败
+          writeTextQuiet(registerPath, lines.join(eol),
+            e => reportCritical('全局登记册活跃刷新', e, '不影响本次记忆写入'));
+          return;
+        }
+        if (cells.length === 8) {
+          cells[6] = ` ${todayStr()} `;
+          cells.splice(7, 0, ` ${projectStackCell(proj.memDir)} `);
+          lines[i] = cells.join('|');
+          upgradeHeaderIfLegacy(lines);
           writeTextQuiet(registerPath, lines.join(eol),
             e => reportCritical('全局登记册活跃刷新', e, '不影响本次记忆写入'));
           return;

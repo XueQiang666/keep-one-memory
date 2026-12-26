@@ -138,6 +138,7 @@ export function cmdInit(args) {
     DATE: todayStr(),
   });
   fs.mkdirSync(path.join(memDir, 'log'), { recursive: true });
+  fs.mkdirSync(path.join(memDir, 'pitfalls'), { recursive: true });
   if (!fresh) {
     const extra = [];
     if (created.length) extra.push(`补齐缺失文件 ${created.length} 个`);

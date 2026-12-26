@@ -24,7 +24,7 @@ One command (recommended, straight from GitHub; pin a tag — latest tags under
 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)):
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.11
+npx -y github:XueQiang666/keep-one-memory#v0.1.12
 ```
 
 It first **bootstraps** the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable
@@ -33,7 +33,7 @@ then runs `install --link --hook` from that copy: global layer, `~/.agents/AGENT
 links for detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run` (preview),
 `--no-hook` (skip hooks), `--no-console` (do not auto-open the console on first install);
 **on a first interactive install it automatically launches `kom console`** when done
-(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.11 doctor`
+(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.12 doctor`
 forwards any kom subcommand to the stable copy. Most hosts snapshot hooks at startup, so restart them.
 
 Requirements: Node.js ≥ 18 (no third-party dependencies, no `npm install` needed) and git
@@ -72,8 +72,8 @@ First time? Follow the [quickstart walkthrough (references/quickstart.md)](refer
 ### Generic Agent Skills installer (`npx skills`, Node ≥ 22.20)
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.11 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.11 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.12 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.12 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
 ```
 
 It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
@@ -201,6 +201,7 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `release <version> [--doc <authoritative-doc>]` | Release batch: changelog / regression / tag / writeback |
 | `drift [<doc>]` | Reconcile card checkboxes against git commits |
 | `harvest [--days <N>]` | Collect instruction files and recent git history as memory seeds |
+| `pitfall add\|list\|show\|check\|import\|brief\|review\|recheck\|borrow` | Project-level tech pitfalls (`.keep-memory/pitfalls/<tech>.md`): `add` scaffolds a four-part entry (symptom → root cause → fix → evidence + stable ID), `list` / `show` / `check` / `brief` are read-only (`brief` matches valid entries by current changed paths), `import` converts an existing pitfalls doc, `review` / `recheck` handle periodic and version rechecks (report under `local/pitfall/`, untracked), `borrow` lists peers sharing registry stack tags and copies an entry with provenance (source project read-only) |
 | `capture [--drop [date]]` | Wrap-up fallback: save today's traces as pending evidence (`local/pending/`, untracked, no log entry); `--drop` deletes |
 | `bench --from <corpus.jsonl> [--with <dir>] [--json]` | Recall evaluation: R@5 / MRR@5 / negFp in a temp sandbox; <20% negatives fails (dev repo only) |
 | `bench --bloat <docs…> [--rounds N] [--json]` | Candidate bloat stress test (dev repo only) |

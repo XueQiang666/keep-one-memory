@@ -1,9 +1,8 @@
 // decisions-read.mjs — 决策条目的只读解析（recall 最近决策注入 / INDEX 派生 / drift 锚点共用）。
 // 只认 `### YYYY-MM-DD · 标题` 整节条目；[已废弃] 条目标记 deprecated；别名行 `别名：a、b、c`。
-import { fenceStates } from './markdown.mjs';
+import { entryTrust, fenceStates } from './markdown.mjs';
 
 const DECISION_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*(?:[·:：]\s*)?(.*)$/;
-const DECISION_DEPRECATED_RE = /\[已废弃/;
 const ALIAS_LINE_RE = /^\s*别名\s*[：:]\s*(.+)$/;
 
 export function parseDecisions(md) {
@@ -13,7 +12,8 @@ export function parseDecisions(md) {
   let cur = null;
   const push = () => {
     if (!cur) return;
-    cur.deprecated = DECISION_DEPRECATED_RE.test(cur.title) || cur.body.some(l => DECISION_DEPRECATED_RE.test(l));
+    // 只认 superseded（DEPRECATED_TAG_RE 单点经 entryTrust）：candidate / expired 不影响活决策口径
+    cur.deprecated = entryTrust([cur.title, ...cur.body].join('\n')).state === 'superseded';
     out.push(cur);
     cur = null;
   };

@@ -455,45 +455,76 @@ export function trimLoopsBudget(proj, opts = {}) {
   return { moved: nextMoved + sceneMoved, nextMoved, sceneMoved, lines: moveIdx.size };
 }
 
+// 瘦身轴清单（C6）：轴顺序、每轴选项、接力棒族归属、适用入口（scopes）与错误上报轴名只在这里登记。
+// 写侧（write）与 CLI（cli）两个入口只选作用域与失败策略，不再各排一遍同一组轴；轴 key 也只登记一处。
+// ① rotate（写入时两轴：过期快照、完成态勾行）② loopsExtra（意图到期、现场条目、桩降级、头部叙事）
+// ③ decisions（[已废弃] 整节轮转）④ logs（单日裁剪 / 月度合并）⑤ budget（棒硬预算）
+// ⑥ decisionIndex（决策索引刷新，仅显式 tidy）
+const TIDY_AXES = [
+  {
+    key: 'loopsRotate', errorAxis: 'loops', loops: true, rotate: true, scopes: ['write'],
+    run: (proj, ctx) => rotateLoopsOnWrite(proj, { protect: ctx.protect, writer: ctx.writer }),
+  },
+  {
+    key: 'loopsExtra', errorAxis: 'loops', loops: true, scopes: ['write', 'cli'],
+    run: (proj, ctx) => tidyLoops(proj, {
+      days: ctx.days, dryRun: ctx.dryRun, protect: ctx.protect, label: ctx.label, writer: ctx.writer,
+    }),
+  },
+  {
+    key: 'decisions', errorAxis: 'decisions', loops: false, scopes: ['write', 'cli'],
+    run: (proj, ctx) => tidyDecisions(proj, { dryRun: ctx.dryRun }),
+  },
+  {
+    key: 'logs', errorAxis: 'logs', loops: false, scopes: ['write', 'cli'],
+    run: (proj, ctx) => tidyLogs(proj, { dryRun: ctx.dryRun }),
+  },
+  {
+    key: 'budget', errorAxis: 'budget', loops: true, scopes: ['write', 'cli'],
+    // 该轴只读 dryRun（原 CLI 多传的 label 从未被读取，统一不传，行为不变）
+    run: (proj, ctx) => trimLoopsBudget(proj, { dryRun: ctx.dryRun }),
+  },
+  {
+    key: 'decisionIndex', errorAxis: 'decisionIndex', loops: false, scopes: ['cli'],
+    run: (proj, ctx) => refreshDecisionIndex(proj, { dryRun: ctx.dryRun }),
+  },
+];
+
+// 轴运行器：按轴表顺序执行 ctx.scope 适用的轴，返回以 key 为键的结果对象。
+// 接力棒族门控收在这里：ctx.skipLoops 跳过全部 loops: true 轴；rotate 轴失败时跳过其余接力棒轴
+// （同一归档路径多半同样失败），决策 / 日志轴照常执行。失败策略：collect 逐轴记入 errors
+// （按 errorAxis 归并上报），throw 直接抛出中止。
+function runTidyAxes(proj, { ctx, onError = 'throw' }) {
+  const res = {};
+  const errors = [];
+  let loopsBlocked = !!ctx.skipLoops;
+  for (const axis of TIDY_AXES) {
+    if (!axis.scopes.includes(ctx.scope)) continue;
+    if (axis.loops && loopsBlocked) { res[axis.key] = null; continue; }
+    try {
+      res[axis.key] = axis.run(proj, ctx);
+    } catch (e) {
+      if (onError === 'throw') throw e;
+      errors.push({ axis: axis.errorAxis, error: e });
+      res[axis.key] = null;
+      if (axis.rotate) loopsBlocked = true;
+    }
+  }
+  return { res, errors };
+}
+
 // 收尾写入触发的全量机械瘦身（kom-optimization 卡 05）：kom log / kom focus 成功写入后，
 // 在已持有的写锁内执行；不取锁、不做写前对账、不做 dry-run。每轴独立捕获错误，
 // 失败不回滚主写入。只搬不删，不碰活决策 / 当前焦点正文 / 语义归并。
 export function tidyOnWrite(proj, opts = {}) {
-  const res = {
-    loopsRotate: null, loopsExtra: null, decisions: null, logs: null, budget: null,
-    errors: [], touchedLoops: false,
-  };
   const loopsPath = path.join(proj.memDir, 'open-loops.md');
   const beforeLoops = readText(loopsPath);
-  const capture = (fn, axis) => {
-    try { return fn(); } catch (e) { res.errors.push({ axis, error: e }); return null; }
+  const ctx = {
+    scope: 'write', days: tidyDays(proj), dryRun: false, protect: opts.protect,
+    label: '写入时转存', writer: opts.writer || 'focus', skipLoops: !!opts.skipLoops,
   };
-  // ① 先做既有写入时两轴（过期快照、完成态勾行），归档标签与既有回显/归档测试口径不变；
-  //    失败就跳过其余接力棒轴（同一归档路径多半同样失败），其余轴仍尽力而为。
-  //    opts.skipLoops：普通 log 发现接力棒分片读后被外部改过时跳过全部棒轴，不吞外部改动。
-  let rotateOk = false;
-  if (!opts.skipLoops) {
-    rotateOk = true;
-    try {
-      res.loopsRotate = rotateLoopsOnWrite(proj, { protect: opts.protect, writer: opts.writer || 'focus' });
-    } catch (e) {
-      rotateOk = false;
-      res.errors.push({ axis: 'loops', error: e });
-    }
-  }
-  // ② 其余接力棒机械轴：意图到期、现场条目、桩降级、头部叙事（快照/完成态已转走；protect 保住刚留的快照）
-  if (rotateOk) {
-    res.loopsExtra = capture(() => tidyLoops(proj, {
-      days: tidyDays(proj), dryRun: false, protect: opts.protect,
-      label: '写入时转存', writer: opts.writer || 'focus',
-    }), 'loops');
-  }
-  // ③ 决策废弃节轮转 → decisions-archive.md
-  res.decisions = capture(() => tidyDecisions(proj, {}), 'decisions');
-  // ④ 日志单日裁剪 / 月度合并
-  res.logs = capture(() => tidyLogs(proj, {}), 'logs');
-  // ⑤ 接力棒硬预算（放最后：前面的搬运可能已经降低体积；棒轴失败或跳过时一并跳过）
-  if (rotateOk) res.budget = capture(() => trimLoopsBudget(proj, { dryRun: false }), 'budget');
+  const { res, errors } = runTidyAxes(proj, { ctx, onError: 'collect' });
+  res.errors = errors;
   res.touchedLoops = readText(loopsPath) !== beforeLoops;
   return res;
 }
@@ -570,13 +601,18 @@ export function cmdTidy(args) {
       warn(`接力棒刚被刷新且焦点是在途形态（${par.text}），但本地写者登记能解释这次刷新——按本会话自己的在途工作处理，继续 tidy`);
     }
   }
-  const r = tidyLoops(proj, { days, dryRun: dry });
-  const d = tidyDecisions(proj, { dryRun: dry });
-  const lg = tidyLogs(proj, { dryRun: dry });
-  const tb = trimLoopsBudget(proj, { dryRun: dry, label: 'tidy' });
+  // 显式 tidy 走同一轴运行器：含决策索引轴、不跑写入时 rotate 轴，遇错直接抛出中止。
+  const { res } = runTidyAxes(proj, {
+    ctx: { scope: 'cli', days, dryRun: dry, label: 'tidy' },
+    onError: 'throw',
+  });
+  const loopsExtra = res.loopsExtra;
+  const decisions = res.decisions;
+  const logs = res.logs;
+  const budget = res.budget;
   // 决策索引派生（卡 03 B）：INDEX「按问题找决策」从 decisions.md 标题 / 别名刷新（幂等，不动正文）
-  const ix = refreshDecisionIndex(proj, { dryRun: dry });
-  if (!r) warn('open-loops.md 不存在，无棒可瘦');
+  const decisionIndex = res.decisionIndex;
+  if (!loopsExtra) warn('open-loops.md 不存在，无棒可瘦');
   const st = loopsStats(proj);
   const nextCap = cfgInt(proj, 'budget.nextInjectItems');
   const countOver = !!st && st.next > nextCap;
@@ -599,7 +635,7 @@ export function cmdTidy(args) {
       : [];
     if (candidates.length) info(`需语义收敛候选：${candidates.join('；')}`);
   }
-  if (r && !r.moved && !r.degraded && !r.intentCount && !r.intentLive && !r.headerMoved && !tb.moved) {
+  if (loopsExtra && !loopsExtra.moved && !loopsExtra.degraded && !loopsExtra.intentCount && !loopsExtra.intentLive && !loopsExtra.headerMoved && !budget.moved) {
     if (st && st.bytes > loopsHardBytes(proj)) {
       // 焦点 / 悬而未决 / 单条超预算的大条目不在机械可搬范围：如实点名，不能宣称「在硬预算内」
       warn(`接力棒无需机械瘦身，但 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余在「当前焦点 / 悬而未决」或不可机械搬的大条目，语义压缩放在收尾`);
@@ -608,43 +644,43 @@ export function cmdTidy(args) {
     }
     if (st) info(`当前体积 ${(st.bytes / 1024).toFixed(1)}KB · 「下一步」${st.next} 条（${(st.nextBytes / 1024).toFixed(1)}KB）`);
   }
-  if (r && r.moved) {
+  if (loopsExtra && loopsExtra.moved) {
     const dest = dry ? '（预演，未写盘）' : `${ARCHIVE_FILE}${freshVerNote(proj)}`;
-    ok(`接力棒瘦身${dry ? '预演' : ''}：转出 ${r.moved} 条（完成态 ${r.doneCount} · 焦点快照 ${r.snapshotCount} · 现场 ${r.sceneCount}）→ ${dest}`);
-    if (r.stubbed) info(`其中 ${r.stubbed} 条含待验收/待拍板 → 已留单行「待跟进」桩：处理完勾掉，下次 tidy 自动归档`);
+    ok(`接力棒瘦身${dry ? '预演' : ''}：转出 ${loopsExtra.moved} 条（完成态 ${loopsExtra.doneCount} · 焦点快照 ${loopsExtra.snapshotCount} · 现场 ${loopsExtra.sceneCount}）→ ${dest}`);
+    if (loopsExtra.stubbed) info(`其中 ${loopsExtra.stubbed} 条含待验收/待拍板 → 已留单行「待跟进」桩：处理完勾掉，下次 tidy 自动归档`);
   }
-  if (r && r.headerMoved) {
+  if (loopsExtra && loopsExtra.headerMoved) {
     ok(`接力棒头部收敛${dry ? '（预演）' : ''}：超 ${HEADER_NARRATIVE_MAX} 字符的「最后更新」叙事${dry ? '将' : '已'}转存 log/${todayStr()}.md（棒上只留日期与指针）`);
   }
-  if (r && r.intentCount) {
-    ok(`意图过期${dry ? '（预演）' : ''}：${r.intentCount} 条超过 ${intentDueDays(proj)} 天未推进 → ${dry ? '（预演，未写盘）' : '「## 已过期的下一步」（原文保留，不再计入开场注入）'}`);
+  if (loopsExtra && loopsExtra.intentCount) {
+    ok(`意图过期${dry ? '（预演）' : ''}：${loopsExtra.intentCount} 条超过 ${intentDueDays(proj)} 天未推进 → ${dry ? '（预演，未写盘）' : '「## 已过期的下一步」（原文保留，不再计入开场注入）'}`);
   }
-  if (r && r.intentLive) {
-    info(`${r.intentLive} 条含待验收/待拍板关键词：虽过期仍在「下一步」保留露面权，处理完勾掉即归档`);
+  if (loopsExtra && loopsExtra.intentLive) {
+    info(`${loopsExtra.intentLive} 条含待验收/待拍板关键词：虽过期仍在「下一步」保留露面权，处理完勾掉即归档`);
   }
-  if (r && r.degraded) info(`桩降级${dry ? '（预演）' : ''}：${r.degraded} 条「待跟进」桩超 ${tidyStubDays(proj)} 天未处理 → 降级为纯索引行（全文见归档）`);
-  if (d && d.moved) {
-    ok(`决策轮转${dry ? '预演' : ''}：${d.moved} 条 [已废弃] 整节（${(d.bytes / 1024).toFixed(1)}KB）→ ${dry ? '（预演，未写盘）' : DECISIONS_ARCHIVE_FILE}`);
-  } else if (d) {
+  if (loopsExtra && loopsExtra.degraded) info(`桩降级${dry ? '（预演）' : ''}：${loopsExtra.degraded} 条「待跟进」桩超 ${tidyStubDays(proj)} 天未处理 → 降级为纯索引行（全文见归档）`);
+  if (decisions && decisions.moved) {
+    ok(`决策轮转${dry ? '预演' : ''}：${decisions.moved} 条 [已废弃] 整节（${(decisions.bytes / 1024).toFixed(1)}KB）→ ${dry ? '（预演，未写盘）' : DECISIONS_ARCHIVE_FILE}`);
+  } else if (decisions) {
     info('决策无 [已废弃] 条目待轮转');
   }
-  for (const x of lg.trimmed || []) {
+  for (const x of logs.trimmed || []) {
     // 只收了「完成」时沿用原措辞；收过「换防」就两区并报，条数各记各的
     const parts = [];
     if (x.handover) parts.push(`「换防」早期 ${x.handover} 条`);
     if (x.done) parts.push(`${x.handover ? '「完成」' : '「完成」分区'}早期 ${x.done} 条`);
     ok(`日志单日超限${dry ? '（预演）' : ''}：${x.date} ${parts.join(' · ')} → ${dry ? '（预演，未写盘）' : `log/${LOG_ARCHIVE_DIR}/${x.date}.md`}`);
   }
-  if (lg.merged) ok(`日志月度合并${dry ? '预演' : ''}：${lg.merged} 个日报 → log/YYYY-MM.md（>${logMergeDays(proj)} 天或总量超 ${(logTotalBytes(proj) / 1024) | 0}KB；search 命中不变）`);
-  if (tb.moved) ok(`棒硬预算${dry ? '（预演）' : ''}：超 ${(loopsHardBytes(proj) / 1024) | 0}KB，转出「下一步」${tb.nextMoved} 条 · 「备注」${tb.sceneMoved} 条${dry ? '' : ` → ${ARCHIVE_FILE}`}（只搬不删，归档可捞回）`);
-  if (ix && ix.changed) {
-    ok(`决策索引刷新${dry ? '（预演）' : ''}：INDEX「按问题找决策」← decisions.md ${ix.count} 条活决策${dry ? '（未写盘）' : ''}`);
+  if (logs.merged) ok(`日志月度合并${dry ? '预演' : ''}：${logs.merged} 个日报 → log/YYYY-MM.md（>${logMergeDays(proj)} 天或总量超 ${(logTotalBytes(proj) / 1024) | 0}KB；search 命中不变）`);
+  if (budget.moved) ok(`棒硬预算${dry ? '（预演）' : ''}：超 ${(loopsHardBytes(proj) / 1024) | 0}KB，转出「下一步」${budget.nextMoved} 条 · 「备注」${budget.sceneMoved} 条${dry ? '' : ` → ${ARCHIVE_FILE}`}（只搬不删，归档可捞回）`);
+  if (decisionIndex && decisionIndex.changed) {
+    ok(`决策索引刷新${dry ? '（预演）' : ''}：INDEX「按问题找决策」← decisions.md ${decisionIndex.count} 条活决策${dry ? '（未写盘）' : ''}`);
   }
-  if (!dry && r && (r.moved || r.degraded || tb.moved)) {
+  if (!dry && loopsExtra && (loopsExtra.moved || loopsExtra.degraded || budget.moved)) {
     const st = loopsStats(proj);
     if (st && st.bytes > loopsHardBytes(proj)) {
       warn(`瘦身后接力棒 ${(st.bytes / 1024).toFixed(1)}KB 仍超 ${(loopsHardBytes(proj) / 1024) | 0}KB 硬预算：剩余大条目 / 焦点 / 悬而未决不被机械搬，收尾时做语义压缩`);
     }
   }
-  if (!dry && ((r && (r.moved || r.degraded || r.intentCount || r.headerMoved)) || (d && d.moved) || (lg.trimmed || []).length || lg.merged || lg.failed > 0 || tb.moved || (ix && ix.changed))) noteVer(proj, 'write', 'tidy');
+  if (!dry && ((loopsExtra && (loopsExtra.moved || loopsExtra.degraded || loopsExtra.intentCount || loopsExtra.headerMoved)) || (decisions && decisions.moved) || (logs.trimmed || []).length || logs.merged || logs.failed > 0 || budget.moved || (decisionIndex && decisionIndex.changed))) noteVer(proj, 'write', 'tidy');
 }

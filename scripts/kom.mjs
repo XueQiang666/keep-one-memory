@@ -13,7 +13,7 @@
 //   node <skill目录>/scripts/kom.mjs recall               开场应读文件清单（必读集/摘要）+ git 现场证据
 //   node <skill目录>/scripts/kom.mjs status               两层记忆健康度与新鲜度（含开场注入仪表）
 //   node <skill目录>/scripts/kom.mjs memver               只输出 MEMVER 指纹（写前对账的轻量检查）
-//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>] [--since/--until/--as-of <日期>]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
+//   node <skill目录>/scripts/kom.mjs search <关键词…> [--all] [--scope <类别>] [--since/--until/--as-of <日期>] [--index|--show <id>|--around <id> --n 1..10]  标题链＋条目内 AND 检索（全局+项目+日志+归档+批次卡；--all 扩到登记册全部项目层；INDEX「关联层」声明自动覆盖；
 //                                                         条目可写 @起..止 有效期：过期仍返回、标「已过期」并与 [已废弃] 同档降权；--as-of 回到指定日期查
 //                                                         词面零命中时用项目 glossary 词条做一次性同义扩展重查，备选词 OR、原词 AND，扩展来源随输出标注；
 //                                                         仍零命中且查询 ≥3 词时再做一次覆盖度降级（≥ceil(n/2) 组命中即列出），每条标「部分匹配 x/y」）
@@ -21,14 +21,16 @@
 //   node <skill目录>/scripts/kom.mjs config [list|log|<参数名>]  参数现值与来源（默认/项目覆盖/跨项目锁定）
 //   node <skill目录>/scripts/kom.mjs config set <参数名> <值> --basis "<依据指标>"   覆盖项目参数（写调参账本）
 //   node <skill目录>/scripts/kom.mjs config unset <参数名> --basis "<原因>"         撤销覆盖，回默认值
-//   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok]
+//   node <skill目录>/scripts/kom.mjs pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--stale-ok] [--redact]
 //                                                         全局层沉淀跨项目偏好：默认进入 local 待审队列；批准走 kom pref --approve <编号>（仅交互终端）
+//                                                         --redact 命中已知密钥格式时脱敏后再写（默认整笔拒写）
 //                                                         停滞 14 天提醒，--stale-ok 不落条目只消音 30 天
 //   node <skill目录>/scripts/kom.mjs pref --fix-dates      把模板占位日期（`- <日期> ·`）补成真实日期，内容原样保留
-//   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>]  刷新 open-loops 当前焦点
-//   node <skill目录>/scripts/kom.mjs log "摘要" [--note|--open] [--focus "一句话"] [--if-ver <指纹>]
+//   node <skill目录>/scripts/kom.mjs focus "一句话" [--if-ver <指纹>] [--redact]  刷新 open-loops 当前焦点（--redact 命中已知密钥格式时脱敏后再写）
+//   node <skill目录>/scripts/kom.mjs log "摘要" [--note|--open] [--focus "一句话"] [--if-ver <指纹>] [--redact]
+//   node <skill目录>/scripts/kom.mjs pitfall add "<症状标题>" --tech <slug> [--scope "<范围>"] [--ver "<版本>"] [--if-ver <指纹>] [--redact]  项目层踩坑库（.keep-memory/pitfalls/<tech>.md）：add 追加四段式条目；list/show/check/brief 只读；import 转入现成踩坑文档；review/recheck 复核与报告；borrow 跨项目借鉴（列表只读 / 拷贝带来源）
 //   node <skill目录>/scripts/kom.mjs handoff new [--if-ver <指纹>]   建会话交接脚手架（local/handoff/<日期-HHmm>.md，七要素）+ 接力棒指针行
-//   node <skill目录>/scripts/kom.mjs handoff check                  校验最新交接（体积 / 敏感词 / 有效期 / 指针与死链；通过 0，不通过 1）
+//   node <skill目录>/scripts/kom.mjs handoff check                  校验最新交接（体积 / 敏感词与精确密钥格式 / 有效期 / 指针与死链；通过 0，不通过 1）
 //   node <skill目录>/scripts/kom.mjs batch <new|add|start|done|residue|adopt|list|close> …
 //   node <skill目录>/scripts/kom.mjs release <版本号>       发布批次（标准卡 + 预填变更）
 //   node <skill目录>/scripts/kom.mjs drift [<文档>]          卡片勾选态 vs git 提交对账
@@ -129,9 +131,11 @@ if (cmd && readOnlyMode()) {
   else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
   else if (cmd === 'tidy') args.flags['dry-run'] = true;
   else if (cmd === 'forget' && args.flags['dry-run']) { /* 退册预演只读 */ }
-  else if (cmd === 'handoff' && args.positional[0] === 'check') { /* 读子命令：下面按只读加载 */ }
+  else if (cmd === 'handoff' && args.positional[0] === 'check') { /* 读子命令；下面按只读加载 */ }
+  else if (cmd === 'pitfall' && ['list', 'show', 'check', 'brief'].includes(args.positional[0])) { /* 读子命令 */ }
+  else if (cmd === 'pitfall' && args.positional[0] === 'borrow' && !args.positional[1]) { /* 只读列表；带 <项目>/<ID> 是拷贝写命令 */ }
   else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / sync / config 查看 / batch list / handoff check / tidy --dry-run / forget --dry-run；写命令已被拒收');
+    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / sync / config 查看 / batch list / handoff check / pitfall list|show|check|brief|borrow（只读列表）/ tidy --dry-run / forget --dry-run；写命令已被拒收');
   }
 }
 
@@ -165,6 +169,7 @@ try {
     case 'tidy': (await import('./lib/tidy.mjs')).cmdTidy(args); break;
     case 'focus': (await import('./lib/loops.mjs')).cmdFocus(args.positional.join(' '), args); break;
     case 'log': (await import('./lib/loops.mjs')).cmdLog(args.positional.join(' '), args); break;
+    case 'pitfall': (await import('./lib/pitfalls.mjs')).cmdPitfall(args); break;
     case 'handoff': {
       // check 只加载只读面；new / 用法报错走写侧模块
       if (args.positional[0] === 'check') (await import('./lib/handoff-read.mjs')).cmdHandoffCheck(args);

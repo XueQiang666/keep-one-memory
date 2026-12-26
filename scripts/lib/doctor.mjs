@@ -20,7 +20,7 @@ import { minimaxDataRoot, minimaxLegacyDataDir } from './editors.mjs';
 import { bootLogPath, readBootRecords } from './boot-log.mjs';
 import { runtimeForEntry } from './receipts.mjs';
 import { gitRun } from './git.mjs';
-import { inspectRegistry, isTempPath, projectPitch } from './registry-read.mjs';
+import { inspectRegistry, isTempPath, projectPitch, projectStackInfo } from './registry-read.mjs';
 import { scanGlobalEntries } from './prefs.mjs';
 import { sanitizeRegisteredRemotes } from './registry.mjs';
 import { compareSemver, dirManifest, skillVersionOf } from './deliverable.mjs';
@@ -112,6 +112,14 @@ function registryDrift(rows) {
     if ((!row.pitch || row.pitch === '-') && !row.pitch.includes('[已归档]')) {
       const pitch = projectPitch(path.join(row.root, row.mem));
       if (pitch) out.push({ kind: 'pitch', row, actual: pitch });
+    }
+    // 技术栈漂移只认 INDEX.md 的显式 `- 栈标签：`（事实源）：降级解析没有稳定期望值，不报漂移
+    if (row.status === 'active' && row.cols === 7) {
+      const info = projectStackInfo(path.join(row.root, row.mem));
+      const label = info.labelTags;
+      if (label.length && (label.length !== row.stack.length || label.some((t, i) => t !== row.stack[i]))) {
+        out.push({ kind: 'stack', row, actual: info.cell });
+      }
     }
   }
   return out;
@@ -347,9 +355,27 @@ function globalSection(r) {
     for (const item of registryDrift(registry.rows)) {
       if (item.kind === 'remote') {
         r.caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} remote「${item.row.remote}」≠ 实际「${item.actual}」`);
+      } else if (item.kind === 'stack') {
+        r.caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} 技术栈「${item.row.stackRaw || '-'}」≠ INDEX 栈标签「${item.actual}」（重跑 kom init 刷新）`);
       } else {
         r.caution(`全局登记册漂移：projects.md:${item.row.line} ${item.row.name} 定位缺失，建议「${item.actual}」`);
       }
+    }
+    // 登记册列数 / 技术栈体检（块内活跃或待初始化行；块外手写行已在上面统一提示，不逐行挑刺）
+    const managed = registry.rows.filter(row => row.inside && (row.status === 'active' || row.status === 'uninitialized'));
+    const badCols = managed.filter(row => row.cols !== 7);
+    if (badCols.length) {
+      r.caution(`全局登记册列数异常：${badCols.length} 行列数与 7 列（项目 / 路径 / remote / 记忆目录 / 定位 / 最近活跃 / 技术栈）不符`);
+      for (const row of badCols.slice(0, 5)) r.info(`  projects.md:${row.line}（${row.cols} 列）→ 重跑 kom init 升级该行`);
+      if (badCols.length > 5) r.info(`  …另有 ${badCols.length - 5} 行`);
+    }
+    // 技术栈为空只作提示（info，不计警告）：新 init 的模板态 INDEX 本就是空栈标签，
+    // 把它算 ! 警告会让所有刚建层的项目体检变黄；补标签后重跑 init 即消失。
+    const noStack = managed.filter(row => row.cols === 7 && row.stack.length === 0);
+    if (noStack.length) {
+      r.info(`全局登记册技术栈为空：${noStack.length} 行缺技术栈标签（提示：在 INDEX.md「## 技术栈」补 - 栈标签：rust · gpui 后重跑 kom init）`);
+      for (const row of noStack.slice(0, 5)) r.info(`  projects.md:${row.line}`);
+      if (noStack.length > 5) r.info(`  …另有 ${noStack.length - 5} 行`);
     }
     // 块外登记行只报告不搬（UG-08）：围栏外是人手写的行，机器不碰是既有契约，
     // 但「没被机器接管」这件事必须可见——否则退册/定位修复都不覆盖它们，用户以为已经是托管状态。

@@ -9,6 +9,10 @@ import { addLocalDays } from './date.mjs';
 import { gitRun } from './git.mjs';
 import { requireProject } from './project.mjs';
 import { cfgInt } from './config.mjs';
+import { redactLines } from './defense.mjs';
+
+// 脱敏规则单点在 defense.mjs（卡 05 抽取）：harvest 只做同源引用，不再保留私有规则副本。
+export { redactLines };
 
 // ---------- 采集（harvest）—— 收割项目内公开契约的现成知识，作为记忆种子 ----------
 
@@ -48,48 +52,9 @@ function memFileInWindow(name, days) {
   return m[1] >= cutoff;
 }
 
-// 候选区机械脱敏（铁律 1 的落点，审计 D3）：私钥从 BEGIN 到匹配 END 逐行替换，
-// 缺 END 则脱敏到输入末尾；其他模式命中即整行替换。原文只留在来源文件。
-// R7-03：凭据赋值改用 lookaround——`_` 是词字符，`\b` 在 MY_API_TOKEN / AWS_SECRET
-// 这类下划线连接名上失效整行漏检；lookaround 只排除字母数字邻接，放行下划线前缀
-// 与复数（KEYS/TOKENS）。Bearer 须含数字且 ≥12 位，避免误伤散文（R7-03 单元口径）。
-const REDACT_RULES = [
-  ['私钥块', /-----BEGIN ([A-Z ]*PRIVATE KEY)-----/],
-  ['sk类密钥', /sk-[A-Za-z0-9]{16,}/],
-  ['GitHub令牌', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{10,}\b/],
-  ['GitLab令牌', /\bglpat-[A-Za-z0-9_-]{12,}\b/],
-  ['Slack令牌', /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/],
-  ['GoogleAPI密钥', /\bAIza[A-Za-z0-9_-]{20,}\b/],
-  ['Stripe密钥', /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b/],
-  ['npm令牌', /\bnpm_[A-Za-z0-9]{16,}\b/],
-  ['Anthropic密钥', /\bsk-ant-[A-Za-z0-9_-]{12,}\b/],
-  ['凭据赋值', /(?<![A-Za-z0-9])(?:api[_-]?keys?|apikey|access[_-]?keys?|tokens?|passwd|passwords?|secrets?|credentials?)(?![A-Za-z0-9])\s*[:=]\s*\S+/i],
-  ['结构化凭据', /(?<![A-Za-z0-9])(?:api[_-]?key|token|secret|password|credential|access[_-]?key)(?![A-Za-z0-9])["']?\s*[:=]\s*["']?[^\s"']{8,}/i],
-  ['Bearer令牌', /\bBearer\s+(?=[A-Za-z0-9._~+/=-]{12,})(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]+/i],
-  ['AWS密钥ID', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
-  ['URL内嵌凭据', /:\/\/[^\s/:]+:[^\s@]+@/],
-];
-
-export function redactLines(lines) {
-  let hits = 0;
-  let privateKeyEnd = null;
-  const out = lines.map(l => {
-    if (!privateKeyEnd) {
-      const begin = l.match(REDACT_RULES[0][1]);
-      if (begin) privateKeyEnd = `-----END ${begin[1]}-----`;
-    }
-    if (privateKeyEnd) {
-      if (l.includes(privateKeyEnd)) privateKeyEnd = null;
-      hits++;
-      return '〔已脱敏 · 私钥块〕';
-    }
-    for (const [name, re] of REDACT_RULES) {
-      if (re.test(l)) { hits++; return `〔已脱敏 · ${name}〕`; }
-    }
-    return l;
-  });
-  return { out, hits };
-}
+// 候选区机械脱敏（铁律 1 的落点，审计 D3）：规则与跨行状态在 defense.mjs（单点），
+// 这里只做同源引用——私钥从 BEGIN 到匹配 END 逐行替换，缺 END 则脱敏到输入末尾；
+// 其他模式命中即整行替换。原文只留在来源文件。
 
 function harvestCore(proj, days) {
   const found = [];

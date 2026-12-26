@@ -19,6 +19,7 @@ import { tidyDays } from './loops-rotate.mjs';
 import { appendLog, LOG_HEADINGS, LOG_SKELETON } from './log-append.mjs';
 import { summarizeWriteTidy, tidyOnWrite } from './tidy.mjs';
 import { cfgInt } from './config.mjs';
+import { screenSecretSegments } from './defense.mjs';
 
 export { appendLog, LOG_HEADINGS, LOG_SKELETON };
 
@@ -302,6 +303,15 @@ function checkOldFocusFlags(flags = {}, hasFocus = true) {
 export function cmdFocus(text, args) {
   if (!text || !text.trim()) throw userError('用法：kom focus "当前正在做的事，一句话" [--keep-old|--done] [--if-ver <指纹>]');
   checkOldFocusFlags(args?.flags || {});
+  // 写侧密钥扫描（进锁/写盘前）：命中已知密钥格式默认整笔拒写，--redact 显式脱敏后再写
+  let redactInfo = null;
+  {
+    const screened = screenSecretSegments([{ key: 'text', name: '正文', text }], { redact: !!args?.flags?.redact });
+    if (screened.info) {
+      text = screened.segments[0].text;
+      redactInfo = screened.info;
+    }
+  }
   const proj = requireProject();
   lockForCommand(proj.memDir, 'focus'); // 跨进程写锁：CAS 的 check-then-act 窗口由锁串行化
   // 空指纹（--if-ver=）视为未提供：走写侧入口（非本机 lastver 先过 host 闸，F-03）
@@ -312,6 +322,7 @@ export function cmdFocus(text, args) {
   touchActivity(proj);
   // 换防 / 完成条目会追加当日日志：两处都算本次改写
   noteVer(proj, 'write', 'focus', { wrote: [LOOPS_SLICE, logSliceTarget()] });
+  if (redactInfo) info(redactInfo);
 }
 
 // ---------- memver（轻量指纹）----------
@@ -320,8 +331,7 @@ export function cmdFocus(text, args) {
 
 export function cmdLog(text, args) {
   const proj = requireProject();
-  lockForCommand(proj.memDir, 'log');
-  const summary = oneline(text);
+  let summary = oneline(text);
   if (!summary) throw userError('用法：kom log "摘要" [--note|--open] [--focus "当前焦点"] [--keep-old|--done] [--if-ver <指纹>]');
   // 两个落点互斥：--note 进「结论 / 踩坑」，--open 进「未竟」；同时给会静默丢一个（B-06）
   if (args.flags.note && args.flags.open) {
@@ -337,6 +347,21 @@ export function cmdLog(text, args) {
     const notReady = setFocusReady(proj);
     if (notReady) throw envError(`${notReady}，未写入日志（--focus 需要接力棒）；先恢复 open-loops.md 或重跑 kom init`);
   }
+  // 写侧密钥扫描（进锁/写盘前）：正文与 --focus 任一处命中即整体拒写，保证日志与焦点两处
+  // 都还没动笔（原子无半写）；--redact 显式启用时两处分别脱敏后再进入原写入流程。
+  let focusText = args.options.focus;
+  let redactInfo = null;
+  {
+    const segs = [{ key: 'summary', name: '正文', text }];
+    if (focusText !== undefined) segs.push({ key: 'focus', name: '--focus', text: String(focusText) });
+    const screened = screenSecretSegments(segs, { redact: !!args.flags.redact });
+    if (screened.info) {
+      summary = oneline(screened.segments.find(s => s.key === 'summary').text);
+      if (focusText !== undefined) focusText = screened.segments.find(s => s.key === 'focus').text;
+      redactInfo = screened.info;
+    }
+  }
+  lockForCommand(proj.memDir, 'log');
   // 缺省对账只看本次真正改写的文件：带 --focus 是接力棒；不带时只往当日日志追加一段，
   // 不碰接力棒——整层对账对它没有保护作用，只剩「逼你重读」的副作用（直接编辑决策文件后收尾被拒）。
   const hasFocus = args.options.focus !== undefined;
@@ -403,13 +428,14 @@ export function cmdLog(text, args) {
   reportWriteTidy(tidyRes);
 
   if (hasFocus) {
-    if (!setFocus(proj, args.options.focus, { keepOld: !!args.flags['keep-old'], oldDone: !!args.flags.done })) {
+    if (!setFocus(proj, focusText, { keepOld: !!args.flags['keep-old'], oldDone: !!args.flags.done })) {
       warn('日志已写入，但焦点未刷新：open-loops.md 缺失或缺少当前焦点分区（主写入已落盘、未回滚；修复接力棒后跑 kom focus 补刷）');
     }
   } else if (!args.flags.note) {
     // 进度类日志（完成/未竟）该带焦点；知识类（--note）与焦点无关，不催——避免狼来了
     warn('本次 log 未刷新 open-loops 当前焦点：需要时加 --focus "当前在做…"，或跑 kom focus "…"');
   }
+  if (redactInfo) info(redactInfo);
   // 内容级收尾判据（RC-03 A）：文件写过了 ≠ 留下过程。只在「今日仍无结论条目」时提一句，
   // 不阻断、不改退出码；带 --note 时今日已有结论，自然不命中（不新增状态文件，靠分区内容判定）。
   if (lessonMissing) {

@@ -5,6 +5,9 @@ import path from 'node:path';
 import { GLOBAL_HOME, isPlaceholderLine, readText, remoteHasCredentials, sanitizeGitRemote, stripComments } from './base.mjs';
 import { markerBlock } from './markdown.mjs';
 import { lowerPath } from './platform.mjs';
+import { parseStackCell } from './stack.mjs';
+
+export { STACK_MAX_TAGS, STACK_TAG_RE, normalizeStackTag, parseStackCell, projectStackInfo, projectStackCell } from './stack.mjs';
 
 // 登记、退册与生命周期读取共用同一行判定；分隔行、表头与 HTML 注释不算数据。
 export const isRow = (line) => /^\s*\|/.test(line) && !/^\|[\s:|-]+\|\s*$/.test(line) && !line.includes('<!--');
@@ -25,6 +28,8 @@ export function isTempPath(p) {
   return target === tmp || target.startsWith(`${tmp}/`);
 }
 
+// ---------- 技术栈标签解析已拆到 stack.mjs（与行解析职责分离），这里保留再导出以兼容既有导入 ----------
+
 function parseRegistry(md) {
   const lines = String(md || '').split(/\r?\n/);
   const block = markerBlock(lines, 'keep-one-memory:projects:start', 'keep-one-memory:projects:end');
@@ -36,6 +41,8 @@ function parseRegistry(md) {
     const root = (cells[2] || '').trim();
     if (!name || !root || name === '项目') continue;
     const remoteRaw = (cells[3] || '').trim();
+    const cols = Math.max(0, cells.length - 1 - ((cells[cells.length - 1] || '').trim() === '' ? 1 : 0));
+    const stackRaw = (cells[7] || '').trim();
     rows.push({
       name, root,
       remote: sanitizeGitRemote(remoteRaw),
@@ -43,6 +50,9 @@ function parseRegistry(md) {
       mem: (cells[4] || '').trim() || '.keep-memory',
       pitch: (cells[5] || '').trim(),
       activity: (cells[6] || '').trim(),
+      stackRaw,
+      stack: parseStackCell(stackRaw),
+      cols,
       line: i + 1,
       inside: !!block && i > block.start && i < block.end,
     });

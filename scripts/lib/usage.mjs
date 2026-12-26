@@ -90,7 +90,11 @@ export function usage() {
                              --cross 加扫已登记项目的跨项目模式候选（字面 2-gram 聚类，≥2 项目同模式提名；只提名不提升）
                              --wrapup-ok 收尾断链提醒消音 3 天（今天有记忆写入却无今日日志时 status/recall 轻推）
   kom memver                 只输出 MEMVER 指纹（写前对账的轻量检查）
-  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡）+ INDEX「关联层」，标题链＋条目内 AND
+  kom search <关键词…>        跨层检索记忆：全局层 + 项目层（含日志/归档/批次卡/踩坑库）+ INDEX「关联层」，标题链＋条目内 AND
+                             [--index] 紧凑索引：每行含完整 id 与帧内标题（估算 ≤60 token），用 --show <id> 展开
+                             [--show <id>] 按 id（<label>:<指纹> 或裸指纹）展开单条完整正文与元数据/状态/指令标注（不套 800 码点截断）
+                             [--around <id>] [--n 1..10] 看锚点所在文件前后各 n 条邻接条目（默认 2，单轮硬顶 10 条）
+                             --index 与 --show/--around 互斥；--show/--around 不接受关键词与 --since/--until/--as-of（可用 --scope 收窄）
                              [--all] 扩到登记册全部项目层；[--scope all|decisions|open-loops|logs|batches|archive] 收窄内容类别
                              [--since YYYY-MM-DD] [--until YYYY-MM-DD] 按时间过滤：日志/批次按文件名日期，
                              其他文件优先取条目 @起..止 有效期（与查询区间相交算），无有效期才退回条目内首个日期；
@@ -130,7 +134,7 @@ export function usage() {
                              证据键（term= / set= / file: / date=），无证据的规则模板拒收；
                              提案 0 条时逐条交代证据量与门槛（零提案 ≠ 零扫描）。只落 metrics，
                              不改写任何记忆；KOM_READ_ONLY=1 拒收（与 --eval 同类）
-  kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool]
+  kom pref "<结论>" [--sec <节名>] [--src <出处>] [--style|--tool] [--redact]
                              全局层沉淀跨项目偏好/习惯/工具约定：默认进入 local 待审队列，
                              返回 12 位编号；本人在交互终端执行 kom pref --approve <编号> 并输入口令，
                              或向用户复述条目、用户明确表示同意后带确认原话（非交互可用）：
@@ -140,6 +144,7 @@ export function usage() {
                              用户认可后代理执行 kom pref --ack <编号>，之后不再提示这条
                              --style 落 coding-style、--tool 落 toolchain、缺省 profile；
                              --sec 可选，省略时落「其他偏好」节并回显现有节名；同文条目拒绝重复
+                             --redact 命中已知密钥格式时脱敏后再写（默认整笔拒写；--approve 不做自动脱敏）
                              全局层 14 天未进新条目时 recall/status 提醒（批准写入自灭；
                              --stale-ok 不落条目，消音 30 天）
   kom pref --revoke <编号>   撤销一条已批准的全局偏好：按批准回执定位并删除该行，留撤销回执；仅交互终端
@@ -166,9 +171,10 @@ export function usage() {
                              （只搬不删）、12KB 软预算预警、同主题多条列并条候选（合不合人工判）
 ${specUsage('focus')}
 ${specUsage('log')}
+${specUsage('pitfall')}
   kom handoff new [--if-ver <指纹>]  建会话交接脚手架：.keep-memory/local/handoff/<日期-HHmm>.md（七要素，≤${u.handoffMaxKB}KB）
                              并在接力棒「备注 / 现场状态」写一行指针（旧指针行替换，旧交接文件保留）；不调模型，正文由当前模型填
-  kom handoff check          校验最新交接：体积 / 敏感词 / 有效期（${u.handoffTtlHours}h）/ 接力棒指针与死链；通过 0，不通过 1
+  kom handoff check          校验最新交接：体积 / 敏感词与精确密钥格式 / 有效期（${u.handoffTtlHours}h）/ 接力棒指针与死链；通过 0，不通过 1
                              过期 / 已读交接不自动删除（改名 .used 或删除）
   kom batch new <名>         轻量执行批次（--doc <权威文档>）；一次一卡、完成推水位
                              同名批次文件已存在且已关闭时，--force 覆盖重建；写类子命令均可带 --if-ver <指纹>

@@ -366,8 +366,18 @@ function wireGlobalLocked(args = {}, opts = {}) {
     if (state === 'broken') { warn(`${e.name}：${e.file} 存在残缺的 kom 标记块，未去重 → 手工修复后重跑 kom wire`); continue; }
     if (!genericOk) { info(`${e.name}：通用入口尚未就绪，保留现有指针块（重跑 kom wire 会再试去重）`); continue; }
     const next = removeBlockText(e.file, before);
-    if (next.state === 'deleted') { fs.rmSync(e.file, { force: true }); ok(`${e.name}：已删除仅含指针的 ${path.basename(e.file)}（改由 ~/.agents 提供）`); }
-    else if (next.state === 'removed') { writeText(e.file, next.text); ok(`${e.name}：已移除重复指针块（全局指令由 ~/.agents/AGENTS.md 提供）`); }
+    // 每项去重写单独走宿主事务（有备份、可回滚、应用后复核），不再裸 rm/writeText；
+    // 写成功即回显，保持原有输出顺序与失败时「已写项已报、未写项不报」语义。
+    // 不与上方指针写合并同一事务（豁免）：通用入口是否就绪取决于指针写已落盘（genericOk 读盘判定），
+    // 合并需要重排「指针写 → 通用块确认 → 去重」的顺序。
+    if (next.state !== 'deleted' && next.state !== 'removed') continue;
+    const change = next.state === 'deleted'
+      ? { type: 'file-delete', target: e.file, before, after: null }
+      : { type: 'file-write', target: e.file, before, after: next.text };
+    applyHostChanges([change], { plans: ['wire-dedup'], label: 'wire' });
+    ok(next.state === 'deleted'
+      ? `${e.name}：已删除仅含指针的 ${path.basename(e.file)}（改由 ~/.agents 提供）`
+      : `${e.name}：已移除重复指针块（全局指令由 ~/.agents/AGENTS.md 提供）`);
   }
   for (const name of skipped) info(`跳过 ${name}（未安装）`);
   if (broken.length) {

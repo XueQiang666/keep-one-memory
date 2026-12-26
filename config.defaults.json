@@ -74,6 +74,15 @@
       "label": "漏检重放判定「已修复」的前 K 位",
       "why": "排位太靠后才算修复会把「要翻页才能看到」记成已修复；太靠前又漏掉排序尾部的改善"
     },
+    "reflect.rejectDays": {
+      "value": 30,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 365,
+      "label": "被否候选（rej:）拒绝值抑制天数",
+      "why": "被否决的重复候选组 30 天内不再列出、也不被 --apply 机械合并；到期自动复评，避免一次否决永久封死候选"
+    },
     "lifecycle.coldDays": {
       "value": 90,
       "type": "int",
@@ -526,6 +535,55 @@
       "max": 16,
       "label": "开场注入最近决策字节上限",
       "why": "最近决策只给标题 + 日期（单条标题截 36 字）；默认 1KB 足以容 3 条且不挤占必读集，超限只少给标题不截断必读文件"
+    },
+    "pitfall.reviewDays": {
+      "value": 30,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 3650,
+      "label": "踩坑条目复核阈值（天）",
+      "why": "一个月未复核的踩坑条目在 review 报告里进「超期未复核」；阈值到期只报告不删除，确认仍有效用 recheck --ok 续期"
+    },
+    "recall.pitfallMaxItems": {
+      "value": 5,
+      "type": "int",
+      "scope": "project",
+      "min": 0,
+      "max": 20,
+      "label": "开场注入踩坑速查条数上限",
+      "why": "只注入按当前现场改动命中的有效条目（ID + 标题）；0 = 关闭（--verbose 仍展开），其余给「另有 N 条未注入」与读取路径"
+    },
+    "recall.pitfallDigestKB": {
+      "value": 2,
+      "type": "int",
+      "scope": "project",
+      "min": 1,
+      "max": 16,
+      "label": "开场注入踩坑速查字节上限",
+      "why": "单条只给 ID 与标题，默认 2KB 可容 5 条且不挤占必读集，超限只给计数与读取路径（kom pitfall brief / search --scope pitfalls）"
+    },
+    "capture.repoEvidence": {
+      "value": true,
+      "type": "bool",
+      "scope": "project",
+      "label": "散场证据纳入非记忆代码活动",
+      "why": "只改代码未写共享记忆时也能在下一场提醒补写日志；只记路径/提交/分支元数据到 local/，不污染记忆未收尾率"
+    },
+    "capture.repoIgnore": {
+      "value": ["node_modules/", "dist/", "build/", "coverage/", "target/", "__pycache__/", ".git/"],
+      "type": "string-list",
+      "scope": "project",
+      "allowEmpty": true,
+      "label": "capture 代码活动忽略的目录前缀",
+      "why": "依赖与构建产物目录的变动不算需要补写记忆的代码工作，避免纯代码提醒被构建噪声触发"
+    },
+    "security.instructionTag": {
+      "value": true,
+      "type": "bool",
+      "scope": "project",
+      "label": "检索命中标注指令样片段",
+      "why": "命中含忽略指令、管道进 shell 等模式的条目时在状态区提示人工核对；只标不拦，关闭不关闭数据帧"
     }
   },
   "fixed": [

@@ -1,7 +1,7 @@
 // markdown.mjs — Markdown 结构解析：结构契约（单点定义）/ 分区边界 / 顶层条目块 / 取首个未勾项 / 机器标记块
 // 从 recall / tidy / memory / registry / search 的重复实现收敛而来；零依赖，Node 18+。
 
-import { NEXT_ITEM_RE, isPlaceholderLine, readText } from './base.mjs';
+import { NEXT_ITEM_RE, isPlaceholderLine, readText, todayStr } from './base.mjs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -260,12 +260,14 @@ const EXP_SECTION_RE = /^经验(?:\s*\/|$)/;
 
 // 废弃标记 [已废弃 …] 单点定义：判定用非全局常量；剥离用 stripDeprecatedTags（逐行全剥）。
 export const DEPRECATED_TAG_RE = /\[已废弃[^\]\r\n]*\]/;
+// 已验证标签 [已验证 YYYY-MM-DD] 单点：entryTrust 与 timeliness 共用同一规范方括号定义。
+export const VERIFIED_RE = /\[已验证\s+(\d{4}-\d{2}-\d{2})\]/;
 const DEPRECATED_TAG_STRIP_RE = new RegExp(DEPRECATED_TAG_RE.source, 'g');
 export function stripDeprecatedTags(text) {
   return String(text).split(/\r?\n/).map(l => l.replace(DEPRECATED_TAG_STRIP_RE, '').trim()).join('\n');
 }
 
-export function searchUnits(markdown, { adr = false, exp = false } = {}) {
+export function searchUnits(markdown, { adr = false, exp = false, pitfall = false } = {}) {
   let comment = false, fence = null;
   const rows = String(markdown).split(/\r?\n/).map((raw, i) => {
     let text = raw;
@@ -318,9 +320,15 @@ export function searchUnits(markdown, { adr = false, exp = false } = {}) {
     if (row.heading) {
       while (chain.length && chain.at(-1).level >= row.heading.level) chain.pop();
       chain.push(row.heading);
-      // 整节合并：只有 `###` 级才合并（`##` 是分区本身），且经验模式要求当前处在经验分区内
+      // 整节合并：只有 `###` 级才合并（`##` 是分区本身），且经验模式要求当前处在经验分区内。
+      // pitfall：踩坑库文件一条就是一节（`## <ID> <标题>` + 四段字段行），按 `##` 整节合并，
+      // 避免 `- 症状 / - 根因 / - 正解` 被拆成各自独立的列表单元导致 AND 跨段失效。
       const mergeExp = exp && row.heading.level === 3 && chain.some(h => EXP_SECTION_RE.test(h.title));
-      if ((adr || mergeExp) && row.heading.level === 3) {
+      if (pitfall && row.heading.level === 2) {
+        let end = i + 1;
+        while (end < rows.length && !(rows[end].heading && rows[end].heading.level <= 2)) end++;
+        add(rows.slice(i, end), 'pitfall'); i = end;
+      } else if ((adr || mergeExp) && row.heading.level === 3) {
         let end = i + 1;
         while (end < rows.length && !(rows[end].heading && rows[end].heading.level <= 3)) end++;
         add(rows.slice(i, end), adr ? 'adr' : 'exp'); i = end;
@@ -398,6 +406,100 @@ export function unitValidity(unit) {
     return { from, to };
   }
   return null;
+}
+
+// ---------- 条目信任状态（entryTrust 单点）----------
+// 六态优先级（高 → 低，命中即停）：superseded > expired > candidate > stale > verified > active。
+// active 是「未标记」而不是「已验证」——普通条目没有核实证据，绝不冒充 verified。
+// notYet（@起..止 起日未到）是正交标记：统一返回 notYet: true；label 在「当前/未标记废弃」位置替换，
+// candidate/stale/verified 另附「 · 未生效（起于 …）」，superseded/expired 保持「已废弃」「已过期…」优先字样（spec §5）。
+// 与 timeliness 的分工：entryTrust 只认规范方括号 [待确认]/[待验证]/[待核实]（候选）与显式 [待复核]，
+// [待提升] 是流程提名不算 candidate；timeliness 的超期提醒保留全角/无括号宽松口径，两者刻意不合并。
+export const ENTRY_TRUST_STATES = Object.freeze(['superseded', 'expired', 'candidate', 'stale', 'verified', 'active']);
+const EXPIRED_TAG_RE = /\[已过期[^\]\r\n]*\]/;
+const CANDIDATE_WORDS = ['待确认', '待验证', '待核实'];
+const STALE_TAG_RE = /\[待复核\]/;
+const META_PREFIX_RE = /(?:标|写成|记为)\s*$/;
+const ENTRY_PREFIX_DATE_RE = /^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?(\d{4}-\d{2}-\d{2})/m;
+
+export function entryTrust(input, opts = {}) {
+  const today = opts.today && validDay(opts.today) ? opts.today : todayStr();
+  let nonCodeLines, validityUnit;
+  if (input && typeof input === 'object' && Array.isArray(input.lines) && input.lines.length) {
+    nonCodeLines = input.lines.filter(r => !r.code).map(r => String(r.text ?? ''));
+    validityUnit = input;
+  } else {
+    const raw = typeof input === 'string' ? input
+      : input && typeof input === 'object' ? String(input.text ?? '')
+        : String(input ?? '');
+    const rawLines = raw.split(/\r?\n/);
+    const fenced = fenceStates(rawLines);
+    let commentOpen = false;
+    const rows = rawLines.map((line, i) => {
+      let text = line;
+      if (!fenced[i]) {
+        const c = stripHtmlComments(line, commentOpen);
+        text = c.text;
+        commentOpen = c.comment;
+      }
+      return { text, code: fenced[i] };
+    });
+    nonCodeLines = rows.filter(r => !r.code).map(r => r.text);
+    validityUnit = { lines: rows };
+  }
+  const headingText = stripHtmlComments(String(opts.heading || ''), false).text;
+  // 反引号行内代码是「转述 / 示例」，不是本条目的标签标记（与 countPendingMarks 同理）；
+  // superseded 仍按非代码行判定（与 searchUnits 的 unit.deprecated 保持同一口径，排序与展示不分叉）。
+  const unquotedText = nonCodeLines.map(l => l.replace(/`[^`]*`/g, '')).join('\n');
+  const entryDateM = unquotedText.match(ENTRY_PREFIX_DATE_RE);
+  const entryDate = entryDateM ? entryDateM[1] : '';
+  const validity = unitValidity(validityUnit);
+  const notYet = !!(validity && validity.from && validity.from > today);
+  const notYetPart = notYet ? `未生效（起于 ${validity.from}）` : '';
+  const withNotYet = (label) => (notYetPart ? `${label} · ${notYetPart}` : label);
+  const candidateHits = CANDIDATE_WORDS.filter((word) => {
+    const re = new RegExp(`\\[${word}\\]`, 'g');
+    return unquotedText.split('\n').some(l =>
+      [...l.matchAll(re)].some(m => !META_PREFIX_RE.test(l.slice(Math.max(0, m.index - 10), m.index))));
+  });
+  // 显式信任标签列表（--show 元数据用；与状态判定同源，只收规范方括号标签，按优先级去重）
+  const tagList = [];
+  const pushTag = (t) => { if (t && !tagList.includes(t)) tagList.push(t); };
+  const depTagM = (nonCodeLines.find(l => DEPRECATED_TAG_RE.test(l)) || headingText).match(DEPRECATED_TAG_RE);
+  if (depTagM) pushTag(depTagM[0]);
+  const expTagM = unquotedText.match(EXPIRED_TAG_RE);
+  if (expTagM) pushTag(expTagM[0]);
+  for (const word of candidateHits) pushTag(`[${word}]`);
+  if (STALE_TAG_RE.test(unquotedText)) pushTag('[待复核]');
+  const verTagM = unquotedText.match(VERIFIED_RE);
+  if (verTagM) pushTag(verTagM[0]);
+  const pack = (state, label, extra = {}) => ({
+    state, ...extra, ...(notYet ? { notYet: true } : {}), label, tags: tagList,
+  });
+
+  const headingDep = DEPRECATED_TAG_RE.test(headingText);
+  if (headingDep || nonCodeLines.some(l => DEPRECATED_TAG_RE.test(l))) {
+    const depLine = nonCodeLines.find(l => DEPRECATED_TAG_RE.test(l)) || headingText;
+    const byM = depLine.match(/\[已废弃[^\]\r\n]*?(?:→|->)\s*见\s*([^\]\r\n]+?)\s*\]/);
+    return pack('superseded', '已废弃', {
+      ...(entryDate ? { since: entryDate } : {}),
+      ...(byM && byM[1].trim() ? { by: byM[1].trim() } : {}),
+    });
+  }
+  if ((validity && validity.to && validity.to < today) || EXPIRED_TAG_RE.test(unquotedText)) {
+    const to = validity?.to || '';
+    const since = to || entryDate;
+    return pack('expired', to ? `已过期（止于 ${to}）` : '已过期', {
+      ...(since ? { since } : {}),
+    });
+  }
+  if (candidateHits.length) return pack('candidate', withNotYet(candidateHits[0]));
+  if (STALE_TAG_RE.test(unquotedText)) {
+    return pack('stale', withNotYet('待复核'), entryDate ? { since: entryDate } : {});
+  }
+  const verM = unquotedText.match(VERIFIED_RE);
+  if (verM) return pack('verified', withNotYet(`已验证（${verM[1]}）`), { since: verM[1] });
+  return pack('active', notYetPart || '当前/未标记废弃');
 }
 
 // ---------- supersedes 声明（P1-1 单点）----------
