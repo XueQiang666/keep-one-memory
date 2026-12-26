@@ -24,7 +24,7 @@ import { compareSkillCopies } from './deliverable.mjs';
 import { openTarget, lowerPath } from './platform.mjs';
 import { findProject } from './project.mjs';
 import { runtimeForEntry } from './receipts.mjs';
-import { applyHostChanges, hostConflict, pathIdentity } from './host-write.mjs';
+import { applyHostChanges, hashChanges, hostConflict, pathIdentity } from './host-write.mjs';
 import { collectUiData } from './ui.mjs';
 import { editorInstructionFile, minimaxDataRoot } from './editors.mjs';
 
@@ -109,16 +109,6 @@ function collectHostRecords(proj) {
       dataRoot: entry.dataRoot || null,
     };
   }).sort((a, b) => Number(b.installed) - Number(a.installed) || a.name.localeCompare(b.name));
-}
-
-function hashChanges(changes) {
-  return createHash('sha256').update(JSON.stringify(changes.map(c => ({
-    type: c.type, target: c.target, before: c.before, after: c.after, source: c.source || null,
-    // 接管类变更的独有字段也要进哈希：备份落点或原链接变了，计划就不能按旧预演应用。
-    ...(c.backup ? { backup: c.backup } : {}),
-    ...(c.beforeLink ? { beforeLink: c.beforeLink } : {}),
-    ...(c.beforeReal ? { beforeReal: c.beforeReal } : {}),
-  })))).digest('hex');
 }
 
 function diffLines(before, after) {

@@ -358,6 +358,8 @@ function wireGlobalLocked(args = {}, opts = {}) {
   const genericEntry = loadEditorEntries().find(e => e.canonical);
   const genericOk = !!genericEntry && exists(genericEntry.file)
     && blockState(readText(genericEntry.file) || '') === 'valid';
+  const dedupChanges = [];
+  const dedupDone = [];
   for (const e of inherited) {
     if (!exists(e.file)) continue;
     const before = readForRewrite(e.file);
@@ -366,9 +368,17 @@ function wireGlobalLocked(args = {}, opts = {}) {
     if (state === 'broken') { warn(`${e.name}：${e.file} 存在残缺的 kom 标记块，未去重 → 手工修复后重跑 kom wire`); continue; }
     if (!genericOk) { info(`${e.name}：通用入口尚未就绪，保留现有指针块（重跑 kom wire 会再试去重）`); continue; }
     const next = removeBlockText(e.file, before);
-    if (next.state === 'deleted') { fs.rmSync(e.file, { force: true }); ok(`${e.name}：已删除仅含指针的 ${path.basename(e.file)}（改由 ~/.agents 提供）`); }
-    else if (next.state === 'removed') { writeText(e.file, next.text); ok(`${e.name}：已移除重复指针块（全局指令由 ~/.agents/AGENTS.md 提供）`); }
+    if (next.state === 'deleted') {
+      dedupChanges.push({ type: 'file-delete', target: e.file, before, after: null });
+      dedupDone.push(`${e.name}：已删除仅含指针的 ${path.basename(e.file)}（改由 ~/.agents 提供）`);
+    } else if (next.state === 'removed') {
+      dedupChanges.push({ type: 'file-write', target: e.file, before, after: next.text });
+      dedupDone.push(`${e.name}：已移除重复指针块（全局指令由 ~/.agents/AGENTS.md 提供）`);
+    }
   }
+  // 去重写入与指针写入走同一个宿主事务（有备份、可回滚、应用后复核），不再裸 rm/writeText。
+  if (dedupChanges.length) applyHostChanges(dedupChanges, { plans: ['wire-dedup'], label: 'wire' });
+  for (const line of dedupDone) ok(line);
   for (const name of skipped) info(`跳过 ${name}（未安装）`);
   if (broken.length) {
     warn(`${broken.length} 个编辑器入口存在残缺的 keep-one-memory 标记块，本次未写入：${broken.join('、')} → 手工修复后重跑 kom wire`);

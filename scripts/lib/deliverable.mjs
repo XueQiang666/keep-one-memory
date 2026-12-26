@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { readText, SKILL_DIR, realOrNull, realOrResolve, removeTreeSafe, userError } from './base.mjs';
-import { samePath } from './project.mjs';
+import { readText, removeTreeSafe, userError } from './base.mjs';
+import { classifyOverwriteTarget } from './target-safety.mjs';
 
 // 只收交付物：docs/、README、.gitignore 等仓库文件不是 skill 运行时内容，
 // 把它们算进差异会让每次新增文档都变成「安装已过期」的误报。
@@ -192,34 +192,26 @@ export function listDeliverables(root) {
 }
 
 // 直接安装与控制台共用的目标保护：普通文件、用户目录和外站链接都不可覆盖。
+// 分类策略单点在 target-safety.classifyOverwriteTarget；这里只负责把判定结果翻成 userError 文案。
 function assertSkillCopyTarget(source, target, expectedIdentity = null, { allowIncomplete = false } = {}) {
-  let lst = null;
-  try { lst = fs.lstatSync(target); }
-  catch (err) { if (err.code !== 'ENOENT') throw err; }
-  if (!lst) return null;
-  if (lst.isSymbolicLink()) {
-    const real = realOrNull(target); // 悬空自有链接允许替换
-    const sourceReal = realOrResolve(source);
-    const self = realOrResolve(SKILL_DIR);
-    if (real && !samePath(real, sourceReal) && !samePath(real, self)) {
-      throw userError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${real}`);
-    }
-    return lst;
-  }
-  if (!lst.isDirectory()) throw userError(`技能路径被普通文件占用，拒绝覆盖：${target}`);
-  const scan = dirManifest(target);
-  if (scan.unreadable.length) throw userError(`目标拷贝存在不可读内容，拒绝覆盖：${target}`);
+  const cls = classifyOverwriteTarget(target, {
+    source,
+    expectedIdentity,
+    allowIncomplete,
+    fingerprint: (dir) => {
+      const scan = dirManifest(dir);
+      return { unreadable: scan.unreadable.length > 0, hasEntry: scan.man.has('scripts/kom.mjs') };
+    },
+  });
+  if (cls.kind === 'absent') return null;
+  if (cls.kind === 'own-link' || cls.kind === 'dir') return cls.stat;
+  if (cls.kind === 'foreign-link') throw userError(`目标是指向其他目录的链接，拒绝覆盖：${target} → ${cls.real}`);
+  if (cls.kind === 'file') throw userError(`技能路径被普通文件占用，拒绝覆盖：${target}`);
+  if (cls.kind === 'unreadable') throw userError(`目标拷贝存在不可读内容，拒绝覆盖：${target}`);
   // build 重建自身损坏的 dist 时允许缺 scripts/kom.mjs；install 仍要求完整指纹。
-  if (!allowIncomplete && !scan.man.has('scripts/kom.mjs')) throw userError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
-  if (expectedIdentity && pathIdentity(target) !== expectedIdentity) {
-    throw userError(`拷贝目标在预演后被外部创建或替换，拒绝覆盖：${target}`);
-  }
-  return lst;
-}
-
-function pathIdentity(target) {
-  const st = fs.lstatSync(target);
-  return `${st.dev}:${st.ino}:${st.mtimeMs}`;
+  if (cls.kind === 'not-kom') throw userError(`目标目录不是 keep-one-memory 的拷贝，拒绝覆盖：${target}`);
+  if (cls.kind === 'identity-mismatch') throw userError(`拷贝目标在预演后被外部创建或替换，拒绝覆盖：${target}`);
+  throw userError(`目标状态无法识别（${cls.kind}），拒绝覆盖：${target}`);
 }
 
 // 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。

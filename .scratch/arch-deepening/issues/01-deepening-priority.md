@@ -56,3 +56,5 @@ Blocked by: 无
 ## Answer
 
 2026-12-26 维护者选定 C1 → 已拆为卡 02（`./02-status-structured-result.md`，已收口 resolved）。其余候选（C3 / C6 / C5 / C2 / C4）保持挂起，触发条件见本卡「触发条件」节，开工时再按各自另立卡。
+- 2026-12-26：C1（卡 02）已 resolved 并提交（`1d1504e`）；维护者选定 C3 → 已拆为卡 03（`./03-target-safety-transaction.md`，Status: ready-for-agent）。
+- 2026-12-26：C3（卡 03）已 resolved（工作区改动未提交，自测组 281，全量 6340 通过 / 0 失败）。
