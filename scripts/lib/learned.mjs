@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GLOBAL_HOME, exists, todayStr } from './base.mjs';
+import { GLOBAL_HOME, cmpStr, exists, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { isRejectedKey, projectDismissPath, readDismissedAt } from './candidates.mjs';
 import { tryAcquireLock } from './lock.mjs';
@@ -122,8 +122,8 @@ export function aggregateDismissedTerms() {
     }
   }
   const rows = [...map.values()]
-    .map(r => ({ term: r.term, sources: r.sources.sort((a, b) => a.name.localeCompare(b.name)), count: r.sources.length }))
-    .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term));
+    .map(r => ({ term: r.term, sources: r.sources.sort((a, b) => cmpStr(a.name, b.name)), count: r.sources.length }))
+    .sort((a, b) => b.count - a.count || cmpStr(a.term, b.term));
   return { rows, scanned: { projects, entries } };
 }
 

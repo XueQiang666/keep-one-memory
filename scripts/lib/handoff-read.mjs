@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { readText } from './base.mjs';
+import { HOUR_MS, readText } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { SECTION_NOTES_RE, fenceStates, sectionBounds } from './markdown.mjs';
 import { memoryData } from './injection.mjs';
@@ -76,7 +76,7 @@ function handoffState(proj, now = Date.now()) {
   const h = latestHandoff(proj);
   if (!h) return null;
   const ttlHours = handoffTtlHours(proj);
-  const ttlMs = ttlHours * 3600e3;
+  const ttlMs = ttlHours * HOUR_MS;
   const ageMs = Math.max(0, now - h.ts);
   return { ...h, ttlHours, ttlMs, ageMs, fresh: ageMs <= ttlMs, remainMs: ttlMs - ageMs };
 }
@@ -121,7 +121,7 @@ export function handoffNotices(proj, opts = {}) {
   const h = handoffState(proj);
   if (h && h.fresh) {
     if (opts.verbose) {
-      const remain = Math.max(1, Math.ceil(h.remainMs / 3600e3));
+      const remain = Math.max(1, Math.ceil(h.remainMs / HOUR_MS));
       out.push(`HANDOFF  ${h.abs}（${h.ttlHours}h 内有效 · 约剩 ${remain}h · 读完改名 .used 或删除）`);
     } else {
       out.push(`HANDOFF  ${h.rel}`);
@@ -205,7 +205,7 @@ export function cmdHandoffCheck() {
   }
 
   if (h.fresh) {
-    lines.push(`  ✓ 未过期（约剩 ${Math.max(1, Math.ceil(h.remainMs / 3600e3))}h / ${h.ttlHours}h）`);
+    lines.push(`  ✓ 未过期（约剩 ${Math.max(1, Math.ceil(h.remainMs / HOUR_MS))}h / ${h.ttlHours}h）`);
   } else {
     problems.push(`已过期（超过 ${h.ttlHours}h）`);
     lines.push(`  ✗ 已过期（超过 ${h.ttlHours}h）——读完改名 .used 或删除，并清掉接力棒「备注 / 现场状态」里的指针行`);

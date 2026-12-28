@@ -10,7 +10,7 @@ import path from 'node:path';
 
 import { GLOBAL_HOME, envError, exists, info, ok, realOrResolve, warn } from './base.mjs';
 import { gitRun } from './git.mjs';
-import { lowerPath } from './platform.mjs';
+import { normPath } from './platform.mjs';
 
 // 入库即污染历史的三类路径：个人层、跨工作区登记（含他机 pid / host）、原子写残留。
 const UNSAFE_TRACKED = [
@@ -38,12 +38,6 @@ const COPY_PATTERNS = [
 ];
 
 const SYNC_DIR_HINTS = ['onedrive', 'icloud', 'cloudstorage', 'dropbox', '坚果云', 'nutstore', 'syncthing', 'googledrive'];
-
-// 与 repair.mjs 的 normPath 同名不同义：这里统一转 /（win32 小写），用于跨盘比较。
-function normPath(p) {
-  const abs = lowerPath(path.resolve(p).replace(/\\/g, '/'));
-  return abs.replace(/\/+$/, '');
-}
 
 function unsafeReason(rel) {
   for (const u of UNSAFE_TRACKED) if (u.re.test(rel)) return u.why;

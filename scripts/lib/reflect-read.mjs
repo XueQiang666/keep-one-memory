@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, readText, todayStr } from './base.mjs';
+import { DAY_MS, cmpStr, daysBetween, readText, todayStr } from './base.mjs';
 import { projectDismissPath } from './candidates.mjs';
 import { cfgInt } from './config.mjs';
 import { fenceStates } from './markdown.mjs';
@@ -96,7 +96,7 @@ export function findMissLedger(proj, days = cfgInt(proj, 'reflect.missLedgerDays
   }
   const top = [...counts.values()]
     .map(x => ({ term: x.term, count: x.count, files: x.files.size }))
-    .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
+    .sort((a, b) => b.count - a.count || cmpStr(a.term, b.term))
     .slice(0, MISS_LEDGER_TOP);
   const total = lines.length + auto.pending;
   if (scan) { scan.entries = total; scan.autoPending = auto.pending; }
@@ -119,7 +119,7 @@ export function findMissRows(proj, days = cfgInt(proj, 'reflect.missLedgerDays')
     g.count++;
     if (!g.dates.includes(date)) g.dates.push(date);
   }
-  const rows = [...groups.values()].sort((a, b) => b.dates.length - a.dates.length || a.q.localeCompare(b.q));
+  const rows = [...groups.values()].sort((a, b) => b.dates.length - a.dates.length || cmpStr(a.q, b.q));
   return { files, total: lines.length, rows };
 }
 
@@ -290,7 +290,7 @@ export function reflectSignalSince(proj) {
 
 export function reflectRemindDismissed(proj) {
   const ts = readDismissTimestamp(path.join(proj.memDir, 'local', 'reflect', REFLECT_DISMISS_FILE));
-  return ts != null && (Date.now() - ts) / 86400000 <= REFLECT_REMIND_DAYS;
+  return ts != null && (Date.now() - ts) / DAY_MS <= REFLECT_REMIND_DAYS;
 }
 
 // 给 recall/status 的提示文本：无需提示时返回 null。

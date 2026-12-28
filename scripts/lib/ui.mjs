@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { CWD, PROJECT_FILES, envError, exists, nowStamp, oneline, readText, todayStr, userError, writeText } from './base.mjs';
+import { CWD, PROJECT_FILES, cmpStr, envError, exists, nowStamp, oneline, readText, todayStr, userError, writeText } from './base.mjs';
 import { daysAgoLocal } from './date.mjs';
 import { readOnlyMode } from './args.mjs';
 import { findProject } from './project.mjs';
@@ -185,7 +185,7 @@ export function collectUiData(proj) {
     files: fileHealth(proj),
     cold: life.cold
       .slice()
-      .sort((a, b) => b.days - a.days || a.file.localeCompare(b.file) || a.line - b.line)
+      .sort((a, b) => b.days - a.days || cmpStr(a.file, b.file) || a.line - b.line)
       .slice(0, COLD_SHOWN)
       .map(r => ({ file: r.file, line: r.line, days: r.days, text: oneline(r.text).slice(0, 96) })),
     health: {

@@ -3,8 +3,9 @@ name: keep-one-memory
 description: "Cross-editor, cross-session shared memory. Call when starting project work, switching editors or sessions, resuming progress, when the user says 'remember this', wrapping up a task and leaving context for next time, or when you need to search/retrieve memory contents (look up past decisions, terms, logs, progress by keyword)."
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
+allowed-tools: Bash(node:*)
 metadata:
-  version: "0.1.12"
+  version: "0.1.13"
   openclaw:
     emoji: "🧠"
     requires:
@@ -13,11 +14,11 @@ metadata:
 
 # Keep One Memory (kom)
 
-Share one memory across AI assistants in any code editor: editor-neutral Markdown in `~/.keep-one-memory/` (global) and `.keep-memory/` (project). Version and changes: `CHANGELOG.md`.
+Share one memory across AI assistants in any code editor: editor-neutral Markdown in `~/.keep-one-memory/` (global) and `.keep-memory/` (project). Version and changes: `CHANGELOG.md` (release repo; not in installed copy).
 
 ## First-load check (once)
 
-- If the global layer (`~/.keep-one-memory/profile.md`) is missing, or the host instruction file has no keep-one-memory pointer block: run `node scripts/kom.mjs setup` in this skill directory (bootstraps to `~/.agents/skills/keep-one-memory`, then `install --link --hook`, idempotent).
+- If the global layer (`~/.keep-one-memory/profile.md`) or pointer block is missing: run `node scripts/kom.mjs setup` here (idempotent; writes `~/.agents/skills/keep-one-memory`, editor instruction files and `settings.json`/`hooks.json` hooks; ask the user first).
 - Hooks / pointers inject memory afterwards; diagnose with `kom doctor`.
 
 ## When to use
@@ -48,7 +49,7 @@ Share one memory across AI assistants in any code editor: editor-neutral Markdow
 
 ### 1. Recall (RECALL)
 
-- Run `node <skill-dir>/scripts/kom.mjs recall`, read the must-read set, then brief in three sentences: what the project is / last progress and next step / loaded preferences.
+- Run `node <skill-dir>/scripts/kom.mjs recall`, read the must-read set, then brief in three sentences (see Output standards).
 - `recall` prints git scene, MEMVER, `INJECT` bytes; baton over `budget.batonDigestKB` summarizes (focus + first `budget.nextInjectItems` next steps + scene); latest log over `budget.logInjectKB` gives `budget.logTailLines` lines; folds observation/teaching lines by default, `--verbose` expands.
 - **Offer proactively**: when `doctor` reports no read-side record or on first use in a project, ask once about installing the SessionStart hook (`kom hook install`, edits editor `settings.json` and needs restart; do not ask again after a decline).
 - **Write-before check**: `focus` / `log` compare only what they rewrite (baton / today's log; skip baton tidy if baton changed); other writes, explicit `--if-ver` stay layer-wide. On change, replay `git log -p -- .keep-memory` first.

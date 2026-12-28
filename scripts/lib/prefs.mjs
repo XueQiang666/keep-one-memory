@@ -7,7 +7,7 @@ import os from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 
-import { CWD, GLOBAL_HOME, eolOf, exists, info, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
+import { CWD, DAY_MS, GLOBAL_HOME, HOUR_MS, eolOf, exists, info, ok, oneline, readForRewrite, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { holdsLock, lockForCommand } from './lock.mjs';
 import { findProject } from './project.mjs';
 import { writeDismissTimestamp } from './state.mjs';
@@ -358,7 +358,7 @@ function receiptClaim(r) {
 
 function recentChatApprovals(now = Date.now()) {
   if (!exists(GLOBAL_HOME)) return [];
-  const cutoff = now - CHAT_APPROVAL_VISIBLE_DAYS * 86400000;
+  const cutoff = now - CHAT_APPROVAL_VISIBLE_DAYS * DAY_MS;
   const revocations = readRecords(PREF_REVOCATIONS_FILE()).filter(v => v && v.file && v.hash);
   const acked = new Set(readAckRecords().map(ackKey));
   const out = [];
@@ -386,7 +386,7 @@ export function chatApprovalMessage(now = Date.now()) {
     return line.length > 60 ? `${line.slice(0, 60)}…` : line;
   };
   const ago = (iso) => {
-    const hours = Math.max(1, Math.round((now - Date.parse(iso)) / 3600000));
+    const hours = Math.max(1, Math.round((now - Date.parse(iso)) / HOUR_MS));
     return hours < 24 ? `${hours} 小时前` : `${Math.round(hours / 24)} 天前`;
   };
   const shown = rows.slice(0, 3)

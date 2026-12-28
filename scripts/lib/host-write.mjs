@@ -24,7 +24,7 @@ const PLAN_HASH_CORE = ['type', 'target', 'before', 'after'];
 const PLAN_HASH_OPTIONAL = ['backup', 'beforeLink', 'beforeReal'];
 const PLAN_HASH_SKIP = new Set(['beforeStat', 'changed', 'backupLink', 'backupRoot', 'backupDir', 'backupLinks']);
 
-export function hashChange(change) {
+function hashChange(change) {
   const out = {};
   for (const key of PLAN_HASH_CORE) out[key] = change[key];
   out.source = change.source || null;

@@ -8,7 +8,7 @@
 // 自动行让位不双计。手写日志行仍是唯一自带 ground truth 的通道，本账不取代它。
 import path from 'node:path';
 
-import { daysBetween, todayStr } from './base.mjs';
+import { cmpStr, daysBetween, todayStr } from './base.mjs';
 import { cfgInt } from './config.mjs';
 import { observeLedgerWrite } from './health.mjs';
 import { normalize } from './normalize.mjs';
@@ -80,5 +80,5 @@ export function missStats(proj, days = cfgInt(proj, 'reflect.missLedgerDays'), l
     if (!e.dates.includes(o.date)) e.dates.push(o.date);
     if (!adjudicated) e.pending++;
   }
-  return { total: rows.length, pending, rows: [...byQuery.values()].sort((a, b) => b.count - a.count || a.q.localeCompare(b.q)) };
+  return { total: rows.length, pending, rows: [...byQuery.values()].sort((a, b) => b.count - a.count || cmpStr(a.q, b.q)) };
 }
