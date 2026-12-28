@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
-import { GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, envError, miaoshouProfiles, readForRewrite, readText, userError } from './base.mjs';
+import { GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, cmpStr, envError, miaoshouProfiles, readForRewrite, readText, userError } from './base.mjs';
 import { lockForCommand } from './lock.mjs';
 import { applyHostChanges, pathIdentity } from './host-write.mjs';
 
@@ -43,7 +43,7 @@ function renderMiaoshouPackage() {
 
 function miaoshouDigest(files) {
   const hash = createHash('sha256');
-  for (const rel of Object.keys(files).sort((a, b) => a.localeCompare(b))) {
+  for (const rel of Object.keys(files).sort((a, b) => cmpStr(a, b))) {
     const data = Buffer.from(files[rel], 'utf8');
     hash.update(JSON.stringify([rel.replace(/\\/g, '/'), data.length, false]));
     hash.update('\0');

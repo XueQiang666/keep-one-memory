@@ -16,9 +16,9 @@ import * as jsonl from '../lib/jsonl.mjs';
 
 const BASE_EXPORTS = [
   'CWD', 'DAY_MS', 'EDITOR_ENTRIES', 'EDITOR_REGISTRY', 'ERR', 'GLOBAL_FILES', 'GLOBAL_HOME',
-  'HOOK_INPUT_MAX', 'KOM_DEBUG', 'KOM_END', 'KOM_HOME_EXPLICIT', 'KOM_START', 'NEXT_ITEM_RE',
+  'HOOK_INPUT_MAX', 'HOUR_MS', 'KOM_DEBUG', 'KOM_END', 'KOM_HOME_EXPLICIT', 'KOM_START', 'NEXT_ITEM_RE',
   'PROJECT_FILES', 'SKILL_DIR', 'TEMPLATES', 'TOOLS_HOME', 'WRITE_EPOCH', 'agentsInstructionFile',
-  'agentsSkillTarget', 'assertEditorWriteSafe', 'captureStdout', 'daysBetween', 'editorDirs',
+  'agentsSkillTarget', 'assertEditorWriteSafe', 'captureStdout', 'cmpStr', 'daysBetween', 'editorDirs',
   'editorInstalled', 'editorPrimaryDir', 'editorSkillTargets', 'editorWriteSafeProblem', 'envError',
   'eolOf', 'errorOf', 'escapeRe', 'exists', 'fail', 'faultPoint', 'hookSessionId', 'info',
   'invariantError', 'isDegradable', 'isPlaceholderLine', 'keepOrCleanSandbox', 'legacySkillTargets',

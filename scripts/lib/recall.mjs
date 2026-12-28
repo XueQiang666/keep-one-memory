@@ -934,7 +934,9 @@ function statusGlobal(ctx) {
     for (const f of GLOBAL_FILES) {
       const p = path.join(GLOBAL_HOME, f);
       if (!exists(p)) continue;
-      const mtime = fs.statSync(p).mtime;
+      let mtime;
+      // exists 之后仍可能消失 / 不可读（TOCTOU，A5）：按读失败跳过，不抛未捕获英文错
+      try { mtime = fs.statSync(p).mtime; } catch { continue; }
       if (!newest || mtime > newest.mtime) newest = { f, mtime };
     }
     if (newest) log.info(`全局最后更新：${todayStr(newest.mtime)}（${newest.f}）`);
@@ -1077,7 +1079,10 @@ function statusProject(ctx) {
   for (const d of ['local/harvest', 'harvest']) {
     const abs = path.join(proj.memDir, d);
     if (!exists(abs)) continue;
-    const n = fs.readdirSync(abs).filter(f => f.endsWith('.md') && !disposed(path.join(abs, f))).length;
+    let names = [];
+    // exists 之后仍可能消失 / 是同名文件（ENOTDIR）（TOCTOU，A5）：按无候选跳过，不抛英文错
+    try { names = fs.readdirSync(abs); } catch { continue; }
+    const n = names.filter(f => f.endsWith('.md') && !disposed(path.join(abs, f))).length;
     if (d === 'harvest') { legacy = true; continue; }
     cand += n;
   }

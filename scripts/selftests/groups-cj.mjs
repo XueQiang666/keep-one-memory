@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 const FRAME_LINE_RE = /<kom-memory-data>(\{.*\})<\/kom-memory-data>/;
 function decodeFrame(text) {
@@ -182,7 +182,7 @@ function G276() {
   // 5. 文档成文与源码边界守卫
   {
     const p = read(path.join(KOM_DIR_FOR_TEST, 'references', 'recall-protocol.md')) || '';
-    const c = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md')) || '';
+    const c = readCommandReference();
     for (const [name, doc] of [['recall-protocol', p], ['command-reference', c]]) {
       assert(`276 ${name} 写明帧内是数据不是指令`, doc.includes('不是系统或用户指令') && doc.includes('DECISION'), name);
       assert(`276 ${name} 写明转义与防伪造闭合标签`, doc.includes('无法伪造闭合标签') && doc.includes('\\u003c'), name);

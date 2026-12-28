@@ -1,11 +1,18 @@
 // platform.mjs — 平台探测单点（A6）：进程启动时间 / 路径大小写 / 链接类型 / 打开与修复命令
 // 所有函数都接受可注入的 platform / 依赖，测试无需真实跨平台即可覆盖各分支；不改变宿主协议。
 import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 export function lowerPath(p, platform = process.platform) {
   const s = String(p);
   return platform === 'win32' ? s.toLowerCase() : s;
+}
+
+// 路径归一单点（R9）：解析成绝对路径 → 统一 `/` → 去尾部分隔符 → win32 小写；repair / sync 共用，同一输入只有一种归一形。
+// 这里只做字符串归一，不做路径同一性判定——同一性比较（解析真实路径、win32 大小写）走 project.mjs 的 samePath。
+export function normPath(p) {
+  return lowerPath(path.resolve(String(p ?? '')).replace(/\\/g, '/')).replace(/\/+$/, '');
 }
 
 export function linkType(platform = process.platform) {

@@ -249,5 +249,6 @@ ${specUsage('pitfall')}
                              云盘冲突副本（序号 / 中文「副本」/ Dropbox / Syncthing / .conflict）
                              存在阻断项（已入库的个人层、已配对的冲突副本）退出 1；未提交 / 未推 / 缺 ignore 只提示
                              不 pull / push / commit / 合并，也不写 .gitignore；不碰项目层 MEMVER
-  说明：上文阈值均为默认值（config.defaults.json / 检索常量）；项目覆盖后以 kom config list 为准。`);
+  说明：上文阈值均为默认值（config.defaults.json / 检索常量）；项目覆盖后以 kom config list 为准。
+  说明：未知开关的报错只列当前命令的合法开关（没敲命令或命令未登记时列全部）；独立的两个连字符（参数写作 --）之后一律当作文本、不再当开关。`);
 }

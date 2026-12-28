@@ -456,7 +456,7 @@ export function cmdBatch(args) {
   const proj = requireProject();
   const sub = args.positional.shift();
   if (!sub) throw userError('用法：kom batch <new|add|start|done|residue|list|close> …');
-  assertSwitches(`batch ${sub}`, args, BATCH_SWITCHES[sub]);
+  assertSwitches(`batch ${sub}`, args, Object.hasOwn(BATCH_SWITCHES, sub) ? BATCH_SWITCHES[sub] : undefined);
   // list 名义只读，但 .current 缺失时自动认领会写点文件——有写副作用就进锁：
   // 抢到锁按既有自愈行为跑（跨机器接力入口不变），抢不到锁退化为纯只读（本轮不认领）。
   // 其余子命令（含 adopt 的 .current 写入）一律强锁串行化。

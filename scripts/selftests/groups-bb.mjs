@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, kom, read, sandbox } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, kom, read, readCommandReference, sandbox } from '../selftest-harness.mjs';
 
 const DEFAULTS = JSON.parse(read(path.join(KOM_DIR_FOR_TEST, 'config.defaults.json')) || '{}').params || {};
 const CONTRACT_DOCS = ['SKILL.md', 'SKILL.en.md', 'README.md', 'README.en.md'];
@@ -14,8 +14,9 @@ const SUMMARY_DOC_KEYS = {
   'SKILL.en.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines', 'handoff.maxKB', 'handoff.ttlHours'],
   'references/recall-protocol.md': ['budget.batonDigestKB', 'budget.nextInjectItems', 'budget.logInjectKB', 'budget.logTailLines',
     'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB', 'recall.pitfallMaxItems', 'recall.pitfallDigestKB'],
-  'references/command-reference.md': ['budget.batonDigestKB', 'budget.nextInjectItems',
-    'handoff.maxKB', 'handoff.ttlHours', 'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB', 'recall.pitfallMaxItems', 'recall.pitfallDigestKB'],
+  'references/command-reference-recall.md': ['budget.batonDigestKB', 'budget.nextInjectItems',
+    'recall.latestLessonItems', 'recall.latestLessonKB', 'recall.recentDecisionItems', 'recall.recentDecisionKB', 'recall.pitfallMaxItems', 'recall.pitfallDigestKB'],
+  'references/command-reference-capture.md': ['handoff.maxKB', 'handoff.ttlHours'],
 };
 
 function loadDocs() {
@@ -107,7 +108,7 @@ function G229() {
   const skill = docs['SKILL.md'];
   const en = docs['SKILL.en.md'];
   const protocol = docs['references/recall-protocol.md'];
-  const cmdref = docs['references/command-reference.md'];
+  const cmdref = readCommandReference();
   const recallSrc = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib', 'recall.mjs')) || '';
 
   // ① 五处摘要阈值表述改为引用配置项，不再写死数字
@@ -154,12 +155,13 @@ function G229() {
   assert('229 与配置一致的硬编码表述放行', docThresholdViolations({ 'probe.md': '接力棒 >4KB 时摘要注入' }).length === 0, '');
 
   const dailyDef = DEFAULTS['budget.logDailyCapKB'].value;
-  const redAnn = cmdref.replace(`budget.logDailyCapKB\`（默认 ${dailyDef}KB）`,
+  const tidyRef = docs['references/command-reference-tidy.md'];
+  const redAnn = tidyRef.replace(`budget.logDailyCapKB\`（默认 ${dailyDef}KB）`,
     `budget.logDailyCapKB\`（默认 ${dailyDef + 7}KB）`);
-  assert('229 注入夹具可改写键默认标注', redAnn !== cmdref, '');
-  const red2 = docThresholdViolations({ ...docs, 'references/command-reference.md': redAnn });
+  assert('229 注入夹具可改写键默认标注', redAnn !== tidyRef, '');
+  const red2 = docThresholdViolations({ ...docs, 'references/command-reference-tidy.md': redAnn });
   assert('229 键默认标注与配置不一致即红',
-    red2.some(v => v.includes('command-reference.md') && v.includes('budget.logDailyCapKB')),
+    red2.some(v => v.includes('command-reference-tidy.md') && v.includes('budget.logDailyCapKB')),
     red2.join('；'));
 
   // ③ 命令帮助仍从配置插值（不受文档表述影响）

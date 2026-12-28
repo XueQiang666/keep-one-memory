@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAYS_AGO, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, MEM, TODAY, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 function setup() {
   const s = sandbox({ git: true });
@@ -317,7 +317,7 @@ function G251() {
 
     assertIncludes('251 memory-architecture 承接双通道正文', readDoc('references/memory-architecture.md'), '通道分工');
     assertIncludes('251 batch-mode 承接批次正文', readDoc('references/batch-mode.md'), '批次模式');
-    assertIncludes('251 command-reference 承接参数正文', readDoc('references/command-reference.md'), '## 参数（config）');
+    assertIncludes('251 command-reference 承接参数正文', readCommandReference(), '## 参数（config）');
     assertIncludes('251 harvest 承接采集正文', readDoc('references/harvest.md'), '采什么');
   }
 

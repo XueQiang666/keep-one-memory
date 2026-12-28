@@ -3,7 +3,7 @@
 
 import path from 'node:path';
 
-import { eolOf, envError, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, userError, warn, writeText } from './base.mjs';
+import { DAY_MS, eolOf, envError, info, isPlaceholderLine, nowTime, ok, oneline, readText, todayStr, userError, warn, writeText } from './base.mjs';
 import { debugDegraded } from './diagnostics.mjs';
 import { lockForCommand } from './lock.mjs';
 import { DONE_CHECKBOX_RE, QUOTE_LINE_RE, SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, doneState, fenceStates, lastUpdateIndex, sectionBounds, snapshotPrefix, stripSnapshotPrefix } from './markdown.mjs';
@@ -398,7 +398,7 @@ export function cmdLog(text, args) {
   // recall 的必读集恒在注入，不参与使用率；条目级不做自动匹配。
   try {
     const prevLog = lastMetric(proj, 'log');
-    const floor = Math.max(prevLog ? Date.parse(prevLog.ts) || 0 : 0, Date.now() - 24 * 3600e3);
+    const floor = Math.max(prevLog ? Date.parse(prevLog.ts) || 0 : 0, Date.now() - DAY_MS);
     const rows = readPresented(proj, 0).filter(r => (Date.parse(r.ts) || 0) >= floor);
     const used = usedFilesFromText(rows, summary);
     appendMetric(proj, {

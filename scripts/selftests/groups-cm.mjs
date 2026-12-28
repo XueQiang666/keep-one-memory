@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 import { isGlobalScopeKey, isRejectedActive, isRejectedKey, rejectedCandidateKey } from '../lib/candidates.mjs';
 import { duplicateRejectKey } from '../lib/reflect-read-extra.mjs';
 import { safeCommandToken } from '../lib/args.mjs';
@@ -323,17 +323,17 @@ function G279() {
 
   // 7. 文档与 CHANGELOG 锚定
   {
-    const doc = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md')) || '';
+    const doc = readCommandReference();
     assert('279 command-reference 写明 rej: 拒绝值账与 TTL/撤销/只抑制候选',
       ['rej:', 'reflect.rejectDays', '--undismiss', '--list-dismissed', '只抑制候选', 'IMP-DUP'].every(k => doc.includes(k)), '');
     const hyg = read(path.join(KOM_DIR_FOR_TEST, 'references', 'memory-hygiene.md')) || '';
     assert('279 memory-hygiene 写明拒绝值墓碑账边界',
       ['拒绝值墓碑账', '30 天', '只抑制候选，不删原文', '不按规则号整体判噪', 'promote'].every(k => hyg.includes(k)), '');
     const cl = read(path.join(KOM_DIR_FOR_TEST, 'CHANGELOG.md')) || '';
-    // 顶部说明里也提到 `## [未发布]`（带反引号），这里只认真正的二级标题行
-    const unreleased = (cl.split('\n## [未发布]')[1] || '').split(/\n## \d/)[0];
-    assert('279 CHANGELOG 未发布新增段记录拒绝值墓碑抑制',
-      /### 新增[\s\S]*rej:[\s\S]*### 变更/.test(unreleased), unreleased.slice(0, 400));
+    // 守卫意图是「CHANGELOG 记了 rej:」——发布会把条目从 [未发布] 并入版本段（B4b 已随 0.1.12 发布），
+    // 故不钉死所在分段；直接断言全文含 rej:，不用跨段正则假装在查未发布段。
+    assert('279 CHANGELOG 记录拒绝值墓碑抑制（rej:）',
+      /rej:/.test(cl), '');
     const groupsReg = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'selftest-groups.mjs')) || '';
     assert('279 自测组 279 已注册',
       groupsReg.includes('groups-cm.mjs') && groupsReg.includes('...groupsCM'), '');

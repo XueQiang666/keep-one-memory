@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import {
-  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, group, kom, read, sandbox, write,
+  KOM, KOM_DIR_FOR_TEST, MEM, TODAY, DAYS_AGO, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write,
 } from '../selftest-harness.mjs';
 import { SIMILARITY_TIERS, grams, jaccard } from '../lib/text-sim.mjs';
 import { entryBody } from '../lib/entries.mjs';
@@ -145,6 +145,21 @@ function G54() {
     assert('F-25 术语名已收录不提名', !missingSection.includes('FuelCellZ'), missingSection);
     assert('F-25 别名已收录不提名', !missingSection.includes('FuelCellY'), missingSection);
     assert('F-25 未收录词正常提名', missingSection.includes('FreeToken'), r.out);
+  }
+
+  {
+    // A1：缺词候选按小写归一分桶——同一标识符大小写混写不拆桶；展示形取首次出现的原始写法
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(3)}.md`), '# 日志\n\n## 完成\n- QuantumBanana 接入完成\n');
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(2)}.md`), '# 日志\n\n## 完成\n- QuantumBanana 口径确认\n');
+    write(path.join(MEM(s), 'log', `${DAYS_AGO(1)}.md`), '# 日志\n\n## 完成\n- quantumbanana 补充说明\n');
+    const r = kom(['reflect'], s);
+    const missingSection = (r.out.split('glossary 缺词候选')[1] || '').split('待沉淀经验候选')[0];
+    assert('A1 大小写混写合并计数（3 篇日报提名 1 个候选）',
+      r.code === 0 && missingSection.includes('QuantumBanana（标识符，3 个日报文件'), r.out);
+    assert('A1 同词不同大小写不各列一条', !missingSection.includes('quantumbanana（'), missingSection);
   }
 
   {
@@ -958,8 +973,8 @@ function G70() {
     `缺：${missingInUsage.join(',') || '无'}；多：${extraInUsage.join(',') || '无'}`);
   assert('E2 usage 列出 release 的 --if-ver', /kom release[^\n]*--if-ver/.test(usage), '');
 
-  for (const f of ['README.md', 'references/command-reference.md']) {
-    const words = new Set(doc(f).split(/[^A-Za-z0-9_-]+/));
+  for (const [f, text] of [['README.md', doc('README.md')], ['references/command-reference*.md', readCommandReference()]]) {
+    const words = new Set(text.split(/[^A-Za-z0-9_-]+/));
     const missing = cmds.filter(c => !words.has(c));
     assert(`E2 ${f} 无缺命令`, missing.length === 0, `缺：${missing.join(',')}`);
   }

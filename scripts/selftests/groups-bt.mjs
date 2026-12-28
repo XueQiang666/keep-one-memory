@@ -1,7 +1,7 @@
 // groups-bt.mjs — 卡 02：recall 放宽「结论 / 踩坑」注入（组 260）
 import path from 'node:path';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const lessonRows = (out) => out.split(/\r?\n/).filter(l => l.startsWith('LESSON '));
@@ -143,7 +143,7 @@ function G260() {
     const doc = (rel) => read(path.join(KOM_DIR_FOR_TEST, rel)) || '';
     assert('260 命令参考收录两个新参数与读取路径',
       ['recall.latestLessonItems', 'recall.latestLessonKB', 'log/<日期>.md', 'kom search --scope logs']
-        .every(k => doc('references/command-reference.md').includes(k)), '');
+        .every(k => readCommandReference().includes(k)), '');
     assert('260 recall 协议同步新口径',
       ['recall.latestLessonItems', 'recall.latestLessonKB', '另有 M 条未注入'].every(k => doc('references/recall-protocol.md').includes(k)), '');
     assert('260 帮助文本同步新口径',

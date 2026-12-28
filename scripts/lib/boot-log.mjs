@@ -11,8 +11,7 @@ import path from 'node:path';
 
 import { GLOBAL_HOME } from './base.mjs';
 import { cfgInt } from './config.mjs';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { DAY_MS } from './runtime.mjs';
 
 export function bootLogPath() {
   return path.join(GLOBAL_HOME, 'run', 'boot.jsonl');

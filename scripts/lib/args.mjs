@@ -31,6 +31,41 @@ export function readOnlyMode() {
   return process.env.KOM_READ_ONLY === '1';
 }
 
+// 只读模式（KOM_READ_ONLY=1）放行表（声明式）：整条只读的命令列在 READ_ONLY_COMMANDS；
+// 其余命令只放行纯读子模式（READ_ONLY_SUBMODES），match(args) 为真才放行（args 已移走命令名）。
+// 纯读 = 不写任何记忆 / 配置 / 指标：reflect --eval/--replay/--cold/--assert 与 improve（写 metrics）不在此表。
+export const READ_ONLY_COMMANDS = ['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge', 'sync'];
+
+export const READ_ONLY_SUBMODES = [
+  { cmd: 'batch', label: 'batch list', match: a => a.positional[0] === 'list' },
+  { cmd: 'config', label: 'config 查看', match: a => !['set', 'unset'].includes(a.positional[0]) },
+  { cmd: 'tidy', label: 'tidy --dry-run', match: () => true, prepare: a => { a.flags['dry-run'] = true; } },
+  { cmd: 'forget', label: 'forget --dry-run', match: a => !!a.flags['dry-run'] },
+  { cmd: 'handoff', label: 'handoff check', match: a => a.positional[0] === 'check' },
+  { cmd: 'pitfall', label: 'pitfall list|show|check|brief|borrow（只读列表）', match: a => ['list', 'show', 'check', 'brief'].includes(a.positional[0]) || (a.positional[0] === 'borrow' && !a.positional[1]) },
+  { cmd: 'reflect', label: 'reflect --list-dismissed|--list-learned',
+    match: a => (!!a.flags['list-dismissed'] || !!a.flags['list-learned'])
+      && !a.options.dismiss && !a.options.undismiss && !a.options.learn && !a.options.unlearn
+      && !['apply', 'words', 'eval', 'replay', 'regen', 'cold', 'assert', 'stale-ok'].some(f => a.flags[f]) },
+  { cmd: 'pref', label: 'pref --approvals',
+    match: a => !!a.flags.approvals && !a.positional.length
+      && !a.options.approve && a.options.confirm === undefined && a.options.revoke === undefined && a.options.ack === undefined
+      && !a.flags['stale-ok'] && !a.flags['fix-dates'] },
+  { cmd: 'build', label: 'build --check', match: a => !!a.flags.check },
+  { cmd: 'install', label: 'install --dry-run', match: a => !!a.flags['dry-run'] && !a.flags.repair },
+  { cmd: 'editors', label: 'editors [list]', match: a => !a.positional[0] || a.positional[0] === 'list' },
+];
+
+export function readOnlyRule(cmd, args) {
+  if (READ_ONLY_COMMANDS.includes(cmd)) return { cmd, label: cmd };
+  const a = args && args.flags && args.positional ? args : { flags: {}, options: {}, positional: [] };
+  return READ_ONLY_SUBMODES.find(r => r.cmd === cmd && r.match(a)) || null;
+}
+
+export function readOnlyAllowedText() {
+  return [...READ_ONLY_COMMANDS, ...READ_ONLY_SUBMODES.map(r => r.label)].join(' / ');
+}
+
 // 首装自动启控制台的门槛：只有首次自举 + 交互终端才启；预演、只读、--no-console 一律不启。
 // 非 TTY（CI、脚本、管道）必须跳开，否则 npx 安装会挂在控制台进程上不返回。
 export function shouldAutoConsole({ firstInstall, dry = false, readOnly = false, noConsole = false, tty = false } = {}) {
@@ -113,6 +148,47 @@ export function assertSwitches(cmd, args, rule) {
   }
 }
 
+// 未知开关的「合法开关」按命令收敛（R7）：首个位置参数是已登记命令时只列该命令可用开关，
+// 批次命令再按子命令细分（batch 无子命令时列批次子命令表的并集）；没有命令或命令未登记返回 null，
+// 调用方回落全量清单。查表一律 Object.hasOwn：constructor / toString 等原型链键不是已登记命令。
+function commandSwitchesOf(tokens) {
+  const [cmd, sub] = tokens;
+  if (!cmd) return null;
+  if (cmd === 'batch') {
+    if (sub) {
+      const rule = Object.hasOwn(BATCH_SWITCHES, sub) ? BATCH_SWITCHES[sub] : null;
+      return rule ? [...rule.options, ...rule.flags] : null;
+    }
+    return [...new Set(Object.values(BATCH_SWITCHES).flatMap(r => [...r.options, ...r.flags]))];
+  }
+  const rule = Object.hasOwn(CMD_SWITCHES, cmd) ? CMD_SWITCHES[cmd] : null;
+  return rule ? [...rule.options, ...rule.flags] : null;
+}
+
+// 值开关 `--k v` 形式会不会吞掉下一项：`--k`（无 `=`）后紧跟非空且不以 `--` 开头的参数。
+// 向后扫描（upcomingPositional）与 parseArgs 主循环共用这一判定，避免两处各写一份吞值规则。
+function takesNextValue(argv, j) {
+  const a = argv[j];
+  if (typeof a !== 'string' || !a.startsWith('--')) return false;
+  const body = a.slice(2);
+  if (body.includes('=') || !VALUE_OPTIONS.includes(body)) return false;
+  const next = argv[j + 1];
+  return next !== undefined && !next.startsWith('--') && !!next.trim();
+}
+
+// 未知开关可能出现在命令之前（kom --bogus recall）：向后扫出尚未解析的位置参数，
+// 与主循环同口径（值开关吞掉的下一项不算位置参数）。
+function upcomingPositional(argv, start) {
+  const out = [];
+  for (let j = start; j < argv.length && out.length < 2; j++) {
+    if (argv[j].startsWith('--')) {
+      if (takesNextValue(argv, j)) j++;
+      continue;
+    }
+    out.push(argv[j]);
+  }
+  return out;
+}
 export function parseArgs(argv) {
   const flags = {};
   const options = {};
@@ -130,12 +206,21 @@ export function parseArgs(argv) {
   // 这比直接报错危险得多（审计 D1）
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    // `--` 结束符（R8）：独立的两个连字符即停止开关解析，其后参数原样按位置参数处理——
+    // 以 `--` 开头的文本（kom log -- "--x 开头"）才能录入；`--` 之前的开关照常解析。
+    if (a === '--') {
+      for (let k = i + 1; k < argv.length; k++) positional.push(argv[k]);
+      break;
+    }
     if (a.startsWith('--')) {
       const body = a.slice(2);
       const eq = body.indexOf('=');
       const key = eq !== -1 ? body.slice(0, eq) : body;
       if (!VALUE_OPTIONS.includes(key) && !BOOL_FLAGS.includes(key)) {
-        throw userError(`未知开关 --${key}。合法开关：${[...VALUE_OPTIONS, ...BOOL_FLAGS].map(k => `--${k}`).join(' ')}\n`
+        const tokens = positional.length >= 2 ? positional : [...positional, ...upcomingPositional(argv, i + 1)];
+        const scoped = commandSwitchesOf(tokens);
+        const legal = (scoped ?? [...VALUE_OPTIONS, ...BOOL_FLAGS]).map(k => `--${k}`);
+        throw userError(`未知开关 --${key}。合法开关：${legal.length ? legal.join(' ') : '（无）'}\n`
           + `  写保护开关拼错会静默失效（如 --if-verse），故一律拒绝而不放行`);
       }
       if (VALUE_OPTIONS.includes(key)) {
@@ -160,13 +245,15 @@ export function parseArgs(argv) {
         continue;
       }
       if (VALUE_OPTIONS.includes(key)) {
-        const v = argv[++i];
         // 下一个参数是开关时不得吞成值：--focus --note 会把 --note 写成焦点文本，--note 不生效
-        if (v === undefined || !v.trim() || v.startsWith('--')) {
-          const why = v && v.startsWith('--') ? `（下一个参数 ${v} 是开关，不能被当成值）` : '';
+        if (!takesNextValue(argv, i)) {
+          const v = argv[i + 1];
+          const why = v === '--'
+            ? '（下一个参数 -- 是结束符，不能被当成值；请把值写在 -- 之前，或改用 --' + key + '=<值>）'
+            : (v && v.startsWith('--') ? `（下一个参数 ${v} 是开关，不能被当成值）` : '');
           throw userError(`--${key} 需要一个值${key === 'if-ver' ? '（先跑 kom memver 取指纹；留空请写成 --if-ver=）' : `（例：--${key} <值>）`}${why}`);
         }
-        setValue(key, v);
+        setValue(key, argv[++i]);
         continue;
       }
       flags[key] = true;

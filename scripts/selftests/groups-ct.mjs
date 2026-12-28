@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { DAYS_AGO, KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 function setup() {
   const s = sandbox({ git: true });
@@ -202,7 +202,7 @@ function G286() {
     const zh = d('SKILL.md');
     const en = d('SKILL.en.md');
     assert('286 SKILL 中英收尾清单补 pitfall add 入口', zh.includes('kom pitfall add') && en.includes('kom pitfall add'), '');
-    const ref = d('references/command-reference.md');
+    const ref = readCommandReference();
     assert('286 command-reference 同步待沉淀坑候选',
       ref.includes('待沉淀坑候选') && ref.includes('local/reflect/pending-pitfalls.md')
       && ref.includes('scanned.pitfall'), '');

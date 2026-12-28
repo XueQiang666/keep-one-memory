@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, assert, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, assert, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 import { EDITOR_REGISTRY } from '../lib/base.mjs';
 import { HOOK_TARGETS } from '../lib/hooks.mjs';
 
@@ -134,7 +134,7 @@ function G258() {
     assert('258 宿主文档写清 Codex hooks.json schema、信任与刷新',
       ['Codex CLI', 'hooks.json', 'startup|resume', 'async', 'trustStatus', 'Refreshed hooks'].every(k => hs.includes(k)),
       hs.slice(0, 200));
-    const cr = doc('references/command-reference.md');
+    const cr = readCommandReference();
     assert('258 命令参考列出 --target=codex、hooks.json 与字段约束',
       cr.includes('codex') && cr.includes('hooks.json') && cr.includes('async: false') && cr.includes('commandWindows'),
       cr.slice(0, 200));

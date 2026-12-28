@@ -13,6 +13,11 @@ import { lowerPath, processStartMs } from './platform.mjs';
 
 // 保留超时阈值供诊断／回归使用；活进程不因年龄失去所有权（PID 复用时保守拒写）。
 export const LOCK_STALE_MS = 120 * 1000;
+// 门闩接管阈值单列：门闩临界区是毫秒级（含最长约 3 秒的进程起点探测），故接管年龄远小于锁文件
+// 的 120 秒失效阈值——残留门闩约 30 秒后自愈，避免所有写命令在 120 秒内反复报「另一进程正在写」。
+export const GATE_STALE_MS = 30 * 1000;
+// 门闩相关文案统一按秒显示（残留提示与 lockBusyText 共用，避免两处各算一遍）
+const GATE_STALE_S = Math.round(GATE_STALE_MS / 1000);
 const userKey = createHash('sha256').update([
   os.hostname(), os.userInfo().username, os.homedir(), String(process.getuid?.() ?? ''),
 ].join('\0')).digest('hex').slice(0, 12);
@@ -81,7 +86,7 @@ export function isTolerableGateError(code) {
 }
 
 // 创建、接管和释放都经过同一短临界区，防止复核后 unlink 删除了新锁。
-// 强杀残留门闩在超过 LOCK_STALE_MS 且锁文件不存在或已 stale 时自动接管。
+// 强杀残留门闩超过 GATE_STALE_MS（30 秒：门闩临界区毫秒级、含最长约 3 秒的进程起点探测）且锁文件不存在或已 stale 时自动接管。
 // 导出供自测在 action 内构造「门闩删不掉」场景（ENOTEMPTY）。
 export function withGate(file, action) {
   const gate = `${file}.gate`;
@@ -92,10 +97,10 @@ export function withGate(file, action) {
     try { fs.rmdirSync(gate); }
     catch (e) {
       // 杀软/索引器短暂占住目录会让门闩删不掉；旧实现裸抛会把「释放失败」伪装成命令失败。
-      // 门闩残留不影响正确性：下次抢锁 mkdir 得到 EEXIST → 保守拒写并提示人工清理（见 lockBusyText）。
+      // 门闩残留不影响正确性：下次抢锁 mkdir 得到 EEXIST → 保守拒写并给门闩提示，约 30 秒后自动接管（见 lockBusyText）。
       if (!isTolerableGateError(e.code)) throw e;
       // 走 stderr：本原语被 bench 等 --json 命令间接使用，stdout 必须保持可解析。
-      process.stderr.write(`! 锁门闩残留（${e.code}）：${gate}；确认无 kom 写进程后可人工移除\n`);
+      process.stderr.write(`! 锁门闩残留（${e.code}）：${gate}；确认无 kom 写进程后，下一次抢锁约 ${GATE_STALE_S} 秒后自动接管（也可人工移除）\n`);
     }
   }
 }
@@ -150,7 +155,7 @@ function takeStaleGate(file) {
   try {
     // 先取旧门闩身份与时间；写入 sentinel 会刷新目录 mtime，不能钉完再判年龄。
     before = fs.lstatSync(gate);
-    if (Date.now() - before.mtimeMs <= LOCK_STALE_MS) return false;
+    if (Date.now() - before.mtimeMs <= GATE_STALE_MS) return false;
     const currentHolder = holderOf(file);
     if (currentHolder.mtime && !isStale(currentHolder)) return false;
     const fd = fs.openSync(path.join(gate, sentinel), 'wx', 0o600);
@@ -164,7 +169,7 @@ function takeStaleGate(file) {
   }
   let moved = false;
   try {
-    if (!sameIdentity || Date.now() - before.mtimeMs <= LOCK_STALE_MS) return false;
+    if (!sameIdentity || Date.now() - before.mtimeMs <= GATE_STALE_MS) return false;
     const holder = holderOf(file);
     if (holder.mtime && !isStale(holder)) return false;
     const quarantine = `${gate}.stale-${process.pid}-${randomUUID()}`;
@@ -253,7 +258,7 @@ function lockBusyText(holder) {
   const age = Math.max(0, Math.round((Date.now() - ts) / 1000));
   const who = info.pid ? `PID ${info.pid}` : '另一进程';
   return `另一 kom 进程正在写记忆层（${who}${info.cmd ? ` · ${info.cmd}` : ''} · ${age} 秒前）：稍后重试；锁文件 ${holder.file}`
-    + (holder.gate ? `\n  锁门闩忙：${holder.gate}；若持续存在，先确认本层无 kom 写进程，再人工移除此门闩目录` : '');
+    + (holder.gate ? `\n  锁门闩忙：${holder.gate}；若持续存在，先确认本层无 kom 写进程，约 ${GATE_STALE_S} 秒后自动接管（也可人工移除此门闩目录）` : '');
 }
 
 // 写命令入口：抢不到锁抛 env 级错误（入口收口后退出 1）；抢到后由退出钩子释放

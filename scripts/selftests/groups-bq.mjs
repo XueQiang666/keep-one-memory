@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-import { KOM_DIR_FOR_TEST, assert, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, assert, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 import { EDITOR_REGISTRY, editorSkillTargets } from '../lib/base.mjs';
 import {
   editorDirs, editorEntries, editorInstalled, editorInstructionFile, minimaxConfigDirs,
@@ -320,7 +320,7 @@ function G257() {
     assert('257 宿主文档写清 MiniMax 动态数据根、全局指令与 hooks schema',
       ['MiniMax Code', 'localRuntimeDataParentDir', 'MINIMAX_DATA_DIR', 'MAVIS_DATA_DIR', 'AGENTS.md',
         'hooks.json', 'enabled', 'startup|resume'].every(k => hs.includes(k)), hs.slice(0, 200));
-    const cr = doc('references/command-reference.md');
+    const cr = readCommandReference();
     assert('257 命令参考列出 --target=minimax、动态数据根与 hooks.json 约束',
       cr.includes('minimax') && cr.includes('hooks.json') && cr.includes('localRuntimeDataParentDir'), cr.slice(0, 200));
     assert('257 README 中英文都提到 MiniMax Code',

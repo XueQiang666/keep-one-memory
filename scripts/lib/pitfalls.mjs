@@ -579,37 +579,48 @@ function reviewCommand(args) {
   const mark = !!args.flags.mark;
   const today = todayStr();
   const reviewDays = cfgInt(proj, 'pitfall.reviewDays');
-  lockForCommand(proj.memDir, 'pitfall review');
-  assertVersionForWrite(proj, args?.options?.['if-ver'], { canForce: args?.canForce });
+  const ifVer = args?.options?.['if-ver'];
   const r = reviewPitfalls(proj, { tech, ver, reviewDays, today });
   let marked = null;
+  let writeChecked = false;
   if (mark) {
     marked = [];
-    const byRel = new Map();
-    for (const it of r.overdue) {
-      if (!byRel.has(it.rel)) byRel.set(it.rel, []);
-      byRel.get(it.rel).push(it.id);
-    }
-    let anySharedWrite = false;
-    for (const [rel, ids] of byRel) {
-      const abs = path.join(proj.memDir, rel);
-      const before = readForRewrite(abs);
-      if (!before) continue;
-      let out = before;
-      for (const id of ids) {
-        const next = updateEntryFields(out, id, { status: '待复核' });
-        if (next.changed) { out = next.text; marked.push(id); }
+    if (r.overdue.length) {
+      // 只有 --mark 且确有到期项才会改写共享记忆层（pitfalls/*.md）：锁与写前对账收进写路径。
+      // 纯报告只写 local/pitfall/<日期>.md（local 层，不入 MEMVER），不该被 MEMVER 对账误拒（A2）。
+      lockForCommand(proj.memDir, 'pitfall review');
+      writeChecked = true;
+      assertVersionForWrite(proj, ifVer, { canForce: args?.canForce });
+      const byRel = new Map();
+      for (const it of r.overdue) {
+        if (!byRel.has(it.rel)) byRel.set(it.rel, []);
+        byRel.get(it.rel).push(it.id);
       }
-      if (out !== before) {
-        writeText(abs, out);
-        anySharedWrite = true;
+      let anySharedWrite = false;
+      for (const [rel, ids] of byRel) {
+        const abs = path.join(proj.memDir, rel);
+        const before = readForRewrite(abs);
+        if (!before) continue;
+        let out = before;
+        for (const id of ids) {
+          const next = updateEntryFields(out, id, { status: '待复核' });
+          if (next.changed) { out = next.text; marked.push(id); }
+        }
+        if (out !== before) {
+          writeText(abs, out);
+          anySharedWrite = true;
+        }
+      }
+      if (anySharedWrite) {
+        markWriter(proj, 'pitfall', 'memory');
+        noteVer(proj, 'write', 'pitfall review');
+        touchActivity(proj);
       }
     }
-    if (anySharedWrite) {
-      markWriter(proj, 'pitfall', 'memory');
-      noteVer(proj, 'write', 'pitfall review');
-      touchActivity(proj);
-    }
+  }
+  // 显式给了 --if-ver：即使纯报告也按调用方要求核对版本前提（缺省对账只在写路径生效）
+  if (!writeChecked && ifVer !== undefined) {
+    assertVersionForWrite(proj, ifVer, { canForce: args?.canForce });
   }
   const reportPath = pitfallReportFile(proj, today);
   const reportText = renderReviewReport(r, { tech, ver, reviewDays, today, marked });

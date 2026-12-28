@@ -36,6 +36,7 @@ const DEV_PATHS = [
 // 运行时：宿主与使用者真正会调用的部分
 const RUNTIME_PATHS = [
   'SKILL.md',
+  'LICENSE',
   'config.defaults.json',
   'package.json',
   'scripts/kom.mjs',
@@ -52,7 +53,6 @@ const REPO_PATHS = [
   'README.md',
   'README.en.md',
   'CHANGELOG.md',
-  'LICENSE',
   '.mailmap',
   'action.yml',
   'docs/quality/history.jsonl',
@@ -106,6 +106,7 @@ function G195() {
       'scripts/lib/bench.mjs', 'scripts/lib/bloat.mjs'].includes(rel));
   assert('195 仓库交付物清单不含 dev 文件', leaked.length === 0, leaked.slice(0, 5).join('、'));
   assert('195 清单含运行时入口', files.includes('scripts/kom.mjs'), '');
+  assert('195 清单含 LICENSE', files.includes('LICENSE'), '');
   assert('195 清单不含仓库文档',
     !files.includes('README.md') && !files.includes('CHANGELOG.md') && !files.some(r => r.startsWith('docs/')), '');
 
@@ -120,6 +121,9 @@ function G195() {
   const meta = JSON.parse(read(path.join(env.KOM_DIST_DIR, 'skill.manifest.json')) || 'null');
   assert('195 清单文件数与交付物清单一致', !!meta && meta.count === files.length,
     `${meta && meta.count} vs ${files.length}`);
+  assert('195 安装包含 LICENSE', fs.existsSync(path.join(distSkill, 'LICENSE')), '');
+  assert('195 安装包 LICENSE 与仓库一致',
+    read(path.join(distSkill, 'LICENSE')) === read(path.join(KOM_DIR_FOR_TEST, 'LICENSE')), '');
 
   // ⑤ npm 打包白名单（B6）：package.json files 的正/负向模式覆盖运行时、排除全部 dev 设施
   {
@@ -145,6 +149,45 @@ function G195() {
     const ex = read(path.join(KOM_DIR_FOR_TEST, 'scripts', 'export-release.mjs')) || '';
     assert('195 export-release 复用交付白名单判定',
       ex.includes('isDevOnlyDeliverable') && !ex.includes("'scripts/selftests/'"), 'export-release 未复用单点前缀');
+  }
+
+  // ⑥ 发布导出 fail-closed：缺 LICENSE 非零退出并指名文件，且不清空上一次导出；LICENSE 在位时计数与现状一致
+  {
+    const listed = runModule(s, `const m = await import(${JSON.stringify(DELIVERABLE_URL)});`
+      + `console.log(JSON.stringify(m.listDeliverables(${JSON.stringify(KOM_DIR_FOR_TEST)})));`);
+    const deliverables = JSON.parse(listed.stdout || '[]');
+    assert('195 导出夹具：交付物清单非空', deliverables.length > 100, String(deliverables.length));
+    const fake = path.join(s.dir, 'relrepo');
+    const copyRel = (rel, from = rel) => {
+      const to = path.join(fake, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(path.join(KOM_DIR_FOR_TEST, ...from.split('/')), to);
+    };
+    for (const rel of deliverables) copyRel(rel);
+    for (const rel of ['SKILL.en.md', 'README.md', 'README.en.md', 'CHANGELOG.md', 'action.yml', '.gitattributes']) copyRel(rel);
+    copyRel('.github/workflows/ci.yml', 'docs/release/ci.yml');
+    copyRel('.github/workflows/release.yml', 'docs/release/release.yml');
+    copyRel('docs/release/ci.yml');
+    copyRel('docs/release/release.yml');
+    copyRel('scripts/export-release.mjs');
+    fs.cpSync(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib'), path.join(fake, 'scripts', 'lib'), { recursive: true });
+    const exPath = path.join(fake, 'scripts', 'export-release.mjs');
+    const out = path.join(s.dir, 'relout');
+    const runEx = (args) => spawnSync(process.execPath, [exPath, ...args], { cwd: s.dir, encoding: 'utf8' });
+    const good = runEx(['--out', out, '--no-verify']);
+    assert('195 导出（LICENSE 在位）成功', good.status === 0, `${good.stdout}${good.stderr}`);
+    const marker = JSON.parse(read(path.join(out, '.kom-release.json')) || '{}');
+    assert('195 导出计数 = 交付物 + 发布文件 + .gitignore',
+      marker.count === deliverables.length + 8 + 1, `count=${marker.count} 交付物=${deliverables.length}`);
+    assert('195 导出目录含 LICENSE', fs.existsSync(path.join(out, 'LICENSE')), '');
+    fs.unlinkSync(path.join(fake, 'LICENSE'));
+    const sentinel = path.join(out, 'prev-export-keep.txt');
+    fs.writeFileSync(sentinel, 'keep');
+    const bad = runEx(['--out', out, '--force', '--no-verify']);
+    const badOut = `${bad.stdout}${bad.stderr}`;
+    assert('195 缺 LICENSE 导出非零退出并指名 LICENSE', bad.status !== 0 && badOut.includes('LICENSE') && /缺失/.test(badOut), badOut);
+    assert('195 缺 LICENSE 导出不清空上一次导出',
+      fs.existsSync(sentinel) && read(sentinel) === 'keep' && fs.existsSync(path.join(out, 'SKILL.md')), badOut);
   }
 }
 

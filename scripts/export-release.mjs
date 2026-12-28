@@ -6,7 +6,7 @@
 // 直接把整仓推到 GitHub，使用者克隆下来会看到一半是维护记录与测试代码。
 //
 // 做法：以交付物白名单（scripts/lib/deliverable.mjs，构建 dist/skill 的同一份口径）为唯一来源，
-// 再补一小组发布专用文件（README / LICENSE / CHANGELOG / action.yml / CI / .gitattributes）。
+// 再补一小组发布专用文件（README / CHANGELOG / action.yml / CI / .gitattributes；LICENSE 已进交付白名单，不再单独补）。
 // 白名单之外的目录一律不看——不是「拷贝后删掉」，而是「根本不在清单里」，所以不存在漏删。
 //
 // 用法：
@@ -28,14 +28,16 @@ import { isDevOnlyDeliverable, listDeliverables } from './lib/deliverable.mjs';
 
 const MARKER = '.kom-release.json';
 
-// 发布专用文件：交付物白名单之外、但发布仓库需要的部分。
-// 每一条都必须真实存在（缺了就报错，不静默跳过）——发布目录少一个 LICENSE 是事故。
+// 发布专用文件：交付物白名单之外、但发布仓库需要的部分（LICENSE 已在交付物白名单内，不再列此）。
+// 每一条都必须真实存在（缺了就报错，不静默跳过）——发布目录少一个文件是事故。
+// 必须存在的根交付物：白名单扫描只收「存在的」文件，缺了不会报错；发布目录少一个许可文本是事故。
+// 校验放在取得交付清单之后、清空旧导出之前（fail-closed），只列根交付物、不改白名单、不回到重复登记。
+const REQUIRED_DELIVERABLES = ['LICENSE'];
 const RELEASE_FILES = [
   { rel: 'SKILL.en.md' },
   { rel: 'README.md', transform: 'readme-zh' },
   { rel: 'README.en.md', transform: 'readme-en' },
   { rel: 'CHANGELOG.md' },
-  { rel: 'LICENSE' },
   { rel: 'action.yml' },
   // 发布仓库的 CI 与开发仓库不同：那里没有自测与基准脚本，只验「装得上、装得对」。
   { from: 'docs/release/ci.yml', rel: '.github/workflows/ci.yml' },
@@ -180,6 +182,10 @@ function main() {
 
   const version = repoVersion();
   const deliverables = listDeliverables(SKILL_DIR);
+  const missingDeliverables = REQUIRED_DELIVERABLES.filter(rel => !deliverables.includes(rel));
+  if (missingDeliverables.length) {
+    fail(`交付物缺失：${missingDeliverables.join('、')}（白名单扫描会跳过缺失文件；发布目录少一个许可文本是事故）\n  未清空上一次导出：${out}`);
+  }
   const head = gitHead();
   const dirty = gitDirty();
 

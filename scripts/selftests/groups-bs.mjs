@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 在「备注 / 现场状态」分区首条注入指针行（保持原行尾，兼容 CRLF）
@@ -234,7 +234,7 @@ function G259() {
   {
     const doc = (rel) => read(path.join(KOM_DIR_FOR_TEST, rel)) || '';
     assert('259 命令参考收录 handoff new/check 与两个参数',
-      ['handoff new', 'handoff check', 'handoff.maxKB', 'handoff.ttlHours'].every(k => doc('references/command-reference.md').includes(k)), '');
+      ['handoff new', 'handoff check', 'handoff.maxKB', 'handoff.ttlHours'].every(k => readCommandReference().includes(k)), '');
     assert('259 SKILL 中英收尾节含 handoff 协议',
       doc('SKILL.md').includes('kom handoff new') && doc('SKILL.en.md').includes('kom handoff new'), '');
     assert('259 recall 协议含 HANDOFF 说明', doc('references/recall-protocol.md').includes('HANDOFF'), '');

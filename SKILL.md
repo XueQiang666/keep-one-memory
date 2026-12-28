@@ -3,8 +3,9 @@ name: keep-one-memory
 description: "跨编辑器/跨会话统一记忆。开始项目工作、切换编辑器或会话、恢复上次进度、用户说「记一下」、任务收尾要留下上下文，或要检索/搜索记忆内容（按关键词查历史决策、术语、日志、进展）时调用。"
 license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
+allowed-tools: Bash(node:*)
 metadata:
-  version: "0.1.12"
+  version: "0.1.13"
   openclaw:
     emoji: "🧠"
     requires:
@@ -13,11 +14,11 @@ metadata:
 
 # Keep One Memory（kom）
 
-让任何代码编辑器的 AI 助手共享同一份记忆：记忆是编辑器无关的 Markdown 文件，全局长期层在 `~/.keep-one-memory/`，项目层在 `.keep-memory/`。版本与变更历史见 `CHANGELOG.md`。
+让任何代码编辑器的 AI 助手共享同一份记忆：记忆是编辑器无关的 Markdown 文件，全局长期层在 `~/.keep-one-memory/`，项目层在 `.keep-memory/`。版本与变更历史见发布仓 `CHANGELOG.md`（安装副本不含）。
 
 ## 首次加载自检（只做一次）
 
-- 若全局层（`~/.keep-one-memory/profile.md`）不存在，或当前宿主指令文件里没有 keep-one-memory 指针块：在本技能目录执行 `node scripts/kom.mjs setup`（自举到 `~/.agents/skills/keep-one-memory`，再 `install --link --hook`，幂等）。
+- 若全局层（`~/.keep-one-memory/profile.md`）或宿主指令文件缺 kom 指针块：在技能目录跑 `node scripts/kom.mjs setup`（幂等；写 `~/.agents/skills/keep-one-memory`、编辑器指令文件与 `settings.json`/`hooks.json` 钩子）。
 - 完成后由钩子 / 指针自动注入；诊断 `kom doctor`。
 
 ## 何时使用
@@ -48,7 +49,7 @@ metadata:
 
 ### 1. 开场回忆（RECALL）
 
-- 跑 `node <skill目录>/scripts/kom.mjs recall`，按清单读必读集；三句话简报：项目是什么 / 上次进展与下一步 / 已加载哪些偏好。
+- 跑 `node <skill目录>/scripts/kom.mjs recall`，按清单读必读集；三句话简报见输出标准。
 - `recall` 给 git 现场与 MEMVER；注入按 `INJECT` 字节计量，接力棒超 `budget.batonDigestKB` 摘要注入（焦点 + 下一步前 `budget.nextInjectItems` 条 + 现场），近 1 日志超 `budget.logInjectKB` 只读文末最近 `budget.logTailLines` 行；默认折叠观测/教学类行为一行计数，`--verbose` 全量展开。
 - **主动提议**：`doctor` 报读侧未记账或首次在某项目使用，问一次是否装 SessionStart 钩子（`kom hook install`，改编辑器 `settings.json` 并重启；拒绝后不再问）。
 - **写前对账**：`focus` / `log --focus` 比对接力棒分片，普通 `log` 只比对当日日志分片（棒读后被外部改则跳过棒瘦身），其余写与显式 `--if-ver` 整层；变了先 `git log -p -- .keep-memory` 回放。

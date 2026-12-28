@@ -96,6 +96,29 @@ function G222() {
   assert('NEXT_ITEM_ANY_RE 已清', !/NEXT_ITEM_ANY_RE/.test(libSource('base.mjs')));
   assert('scaffold forceFiles 已清', !/forceFiles/.test(libSource('project.mjs')));
   assert('git.mjs 尾部残注释已清', !/登记册路径列比较/.test(libSource('git.mjs')));
+
+  // R9 / R10 单一来源：路径归一 / 日期校验 / 日毫秒常量各只有一处定义，调用方复用
+  const defFiles = (re) => files.filter(f => re.test(libSource(f)));
+  const normDefs = defFiles(/\bfunction\s+normPath\s*\(|\b(?:const|let|var)\s+normPath\s*=/);
+  assert('normPath 只有 platform.mjs 一处定义', normDefs.length === 1 && normDefs[0] === 'platform.mjs', normDefs.join('、'));
+  assert('repair/sync 复用 platform.normPath', ['repair.mjs', 'sync.mjs']
+    .every(f => /import\s*\{[^}]*\bnormPath\b[^}]*\}\s*from\s*['"]\.\/platform\.mjs['"]/.test(libSource(f))));
+  const validDayDefs = defFiles(/\bfunction\s+validDay\s*\(|\b(?:const|let|var)\s+validDay\s*=/);
+  assert('validDay 只有 markdown.mjs 一处定义', validDayDefs.length === 1 && validDayDefs[0] === 'markdown.mjs', validDayDefs.join('、'));
+  assert('capture 复用 markdown.validDay', /import\s*\{[^}]*\bvalidDay\b[^}]*\}\s*from\s*['"]\.\/markdown\.mjs['"]/.test(libSource('capture.mjs')));
+  const dayMsDefs = defFiles(/\b(?:const|let|var)\s+DAY_MS\s*=/);
+  assert('DAY_MS 只有 runtime.mjs 一处定义', dayMsDefs.length === 1 && dayMsDefs[0] === 'runtime.mjs', dayMsDefs.join('、'));
+  assert('boot-log 复用 runtime.DAY_MS', /import\s*\{[^}]*\bDAY_MS\b[^}]*\}\s*from\s*['"]\.\/runtime\.mjs['"]/.test(libSource('boot-log.mjs')));
+  // A3：小时 / 天毫秒常量单点回潮守卫（HOUR_MS 同点，lib 不再裸写 86400000 / 3600000 / 3600e3）
+  const hourMsDefs = defFiles(/\b(?:const|let|var)\s+HOUR_MS\s*=/);
+  assert('HOUR_MS 只有 runtime.mjs 一处定义', hourMsDefs.length === 1 && hourMsDefs[0] === 'runtime.mjs', hourMsDefs.join('、'));
+  const bareMs = files.filter(f => f !== 'runtime.mjs' && /\b(?:86400000|3600000|3600e3)\b/.test(libSource(f)));
+  assert('lib 不再裸写日/时毫秒常量（走 runtime.DAY_MS / HOUR_MS）', bareMs.length === 0, bareMs.join('、'));
+  // A4：同分次级排序统一码点序 cmpStr，不依赖运行机 ICU locale
+  const cmpDefs = defFiles(/\bfunction\s+cmpStr\s*\(|\b(?:const|let|var)\s+cmpStr\s*=/);
+  assert('cmpStr 只有 runtime.mjs 一处定义', cmpDefs.length === 1 && cmpDefs[0] === 'runtime.mjs', cmpDefs.join('、'));
+  const localeSort = files.filter(f => /\.localeCompare\s*\(/.test(libSource(f)));
+  assert('lib 不再使用 localeCompare（统一 cmpStr 码点序）', localeSort.length === 0, localeSort.join('、'));
 }
 
 export const groups = [{ n: 222, fn: G222 }];

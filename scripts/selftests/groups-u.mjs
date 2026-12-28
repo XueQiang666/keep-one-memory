@@ -30,8 +30,8 @@ function G117() {
     injection: ['limits'],
     // 会话交接只读面（阶段 1）：recall/boot 开场注入一行指针 + handoff check 只读校验；只读、不依赖写侧
     'handoff-read': ['base', 'config', 'defense', 'injection', 'markdown', 'project'],
-    // 决策条目只读解析（卡 03）：recall 最近决策注入 / drift 锚点共用；只依赖 markdown
-    'decisions-read': ['markdown'],
+    // 决策条目只读解析（卡 03）：recall 最近决策注入 / drift 锚点共用；只依赖 markdown 与 runtime（cmpStr 叶子）
+    'decisions-read': ['markdown', 'runtime'],
     health: ['base', 'config', 'jsonl', 'lock'],
     receipts: ['base', 'config', 'memory', 'pending'],
     'registry-read': ['base', 'markdown', 'platform', 'stack'],

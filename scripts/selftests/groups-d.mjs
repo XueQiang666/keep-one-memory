@@ -423,6 +423,34 @@ function G37() {
     const w = kom(['focus', '只读写入应被拒'], s, { env: { KOM_READ_ONLY: '1' } });
     assert('只读模式拒收写命令', w.code === 1, w.out + w.err);
     assertIncludes('只读拒收提示', w.out + w.err, 'KOM_READ_ONLY');
+
+    // S7：声明式只读子命令表——纯读子模式放行，写子模式与写 metrics 的命令仍拒收
+    const roEnv = { env: { KOM_READ_ONLY: '1' } };
+    for (const [label, argv] of [
+      ['reflect --list-dismissed', ['reflect', '--list-dismissed']],
+      ['reflect --list-learned', ['reflect', '--list-learned']],
+      ['pref --approvals', ['pref', '--approvals']],
+      ['editors list', ['editors', 'list']],
+      ['editors（默认 list）', ['editors']],
+      ['install --dry-run', ['install', '--dry-run']],
+    ]) {
+      const r2 = kom(argv, s, roEnv);
+      assert(`只读放行 ${label}`, r2.code === 0, r2.out + r2.err);
+    }
+    const bc = kom(['build', '--check'], s, roEnv);
+    assert('只读放行 build --check（不按只读拒收）', !(bc.out + bc.err).includes('KOM_READ_ONLY'), bc.out + bc.err);
+    for (const [label, argv] of [
+      ['reflect --dismiss', ['reflect', '--dismiss', '某词']],
+      ['reflect --list-dismissed 与 --dismiss 同用', ['reflect', '--list-dismissed', '--dismiss', '某词']],
+      ['pref 写偏好', ['pref', '只读写入应被拒']],
+      ['editors register', ['editors', 'register', s.tools]],
+      ['install --repair', ['install', '--repair', '--yes']],
+      ['build', ['build']],
+      ['improve（写 metrics）', ['improve']],
+    ]) {
+      const r2 = kom(argv, s, roEnv);
+      assert(`只读拒收 ${label}`, r2.code === 1 && (r2.out + r2.err).includes('KOM_READ_ONLY'), r2.out + r2.err);
+    }
   }
 }
 

@@ -1,6 +1,7 @@
 // decisions-read.mjs — 决策条目的只读解析（recall 最近决策注入 / INDEX 派生 / drift 锚点共用）。
 // 只认 `### YYYY-MM-DD · 标题` 整节条目；[已废弃] 条目标记 deprecated；别名行 `别名：a、b、c`。
 import { entryTrust, fenceStates } from './markdown.mjs';
+import { cmpStr } from './runtime.mjs';
 
 const DECISION_HEAD_RE = /^###\s+(\d{4}-\d{2}-\d{2})\s*(?:[·:：]\s*)?(.*)$/;
 const ALIAS_LINE_RE = /^\s*别名\s*[：:]\s*(.+)$/;
@@ -53,7 +54,7 @@ export function liveDecisions(md) {
 export function sortDecisionsRecent(decs) {
   return decs
     .map((d, i) => ({ d, i }))
-    .sort((a, b) => (b.d.date.localeCompare(a.d.date)) || (a.i - b.i))
+    .sort((a, b) => cmpStr(b.d.date, a.d.date) || (a.i - b.i))
     .map(x => x.d);
 }
 

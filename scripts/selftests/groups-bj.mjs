@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 import {
-  KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, fmt, group, kom, read, sandbox, write,
+  KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, fmt, group, kom, read, readCommandReference, sandbox, write,
 } from '../selftest-harness.mjs';
 import { GUIDE_LINE_MIGRATION } from '../lib/loops.mjs';
 
@@ -259,7 +259,7 @@ function G239() {
     ['capture-rules.md', ['pref --revoke', 'pref --ack', '不算同意', '原样转给用户']],
     ['recall-protocol.md', ['kom memver']],
   ]) {
-    const text = read(path.join(KOM_DIR_FOR_TEST, 'references', f)) || '';
+    const text = f === 'command-reference.md' ? readCommandReference() : (read(path.join(KOM_DIR_FOR_TEST, 'references', f)) || '');
     for (const needle of needles) assert(`239 references/${f} 提到「${needle}」`, text.includes(needle), '');
   }
 

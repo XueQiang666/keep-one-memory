@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, todayStr } from './base.mjs';
+import { cmpStr, daysBetween, isPlaceholderLine, oneline, readForRewrite, readText, todayStr } from './base.mjs';
 import { isRejectedActive, projectDismissPath, readDismissedAt, rejectedCandidateKey } from './candidates.mjs';
 import { cfgInt, cfgList } from './config.mjs';
 import { learnedSet, otherProjectDismissals } from './learned.mjs';
@@ -205,7 +205,7 @@ export function findStalePendingIn(memDir, files, scan = null, days = null, snap
       }
     }
   }
-  return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  return out.sort((a, b) => cmpStr(a.file, b.file) || a.line - b.line);
 }
 
 // ---------- 判噪表读侧（--dismiss / --undismiss 的消费端）----------
@@ -263,7 +263,10 @@ export function findMissingTerms(proj, scan = null) {
   const rules = buildNoiseRules(proj);
   const form = new Map(); // lower -> { bare, dot }：判断「只以 .xxx 形态出现」
   const filtered = { total: 0, byRule: { cmd: 0, ext: 0, ref: 0, proj: 0, memfile: 0 }, rows: [] };
-  const asciiFiles = new Map(); // token -> Set(日报文件)
+  // A1：键一律小写——同一标识符在不同日志里大小写混写时不拆桶（否则文件数被拆开、漏提名或同词两形各列一条）；
+  // 展示形另存首次出现的原始写法（文件按日期升序、行序稳定，展示形确定）。
+  const asciiFiles = new Map(); // lower -> Set(日报文件)
+  const asciiForm = new Map(); // lower -> 展示形（首次出现的原始大小写）
   const quotedFiles = new Map();
   for (const f of files) {
     const md = readText(path.join(logDir, f));
@@ -286,7 +289,8 @@ export function findMissingTerms(proj, scan = null) {
       for (const m of line.matchAll(/[A-Za-z][A-Za-z0-9_-]{2,}/g)) {
         const lower = m[0].toLowerCase();
         if (stopwords.has(lower)) continue;
-        ascii.add(m[0]);
+        ascii.add(lower);
+        if (!asciiForm.has(lower)) asciiForm.set(lower, m[0]);
         // 形态记账：前邻字符是 `.` 记为扩展名形态，否则记为裸词形态
         const fs0 = form.get(lower) || { bare: 0, dot: 0 };
         if (m.index > 0 && line[m.index - 1] === '.') fs0.dot++; else fs0.bare++;
@@ -311,27 +315,27 @@ export function findMissingTerms(proj, scan = null) {
   if (scan) scan.entries = asciiFiles.size + quotedFiles.size;
   const out = [];
   let learnedSkipped = 0;
-  const push = (t, set, kind) => {
+  const push = (t, set, kind, shown = t) => {
     const lower = t.toLowerCase();
     if (collected.has(lower) || dismissed.has(lower)) return;
     if (learned.has(lower)) { learnedSkipped++; return; }
     const f = form.get(lower) || {};
-    const rule = classifyNoise(t, rules, { dotOnly: f.dot > 0 && !f.bare });
+    const rule = classifyNoise(shown, rules, { dotOnly: f.dot > 0 && !f.bare });
     if (rule) {
       filtered.total++;
       filtered.byRule[rule] = (filtered.byRule[rule] || 0) + 1;
-      filtered.rows.push({ term: t, rule, files: set.size });
+      filtered.rows.push({ term: shown, rule, files: set.size });
       return;
     }
-    out.push({ term: t, files: set.size, kind, elsewhere: elsewhere.get(lower) || [] });
+    out.push({ term: shown, files: set.size, kind, elsewhere: elsewhere.get(lower) || [] });
   };
   for (const [t, set] of asciiFiles) {
-    if (set.size >= tokenMin) push(t, set, '标识符');
+    if (set.size >= tokenMin) push(t, set, '标识符', asciiForm.get(t) || t);
   }
   for (const [t, set] of quotedFiles) {
     if (set.size >= quotedMin) push(t, set, '引用术语');
   }
-  const sorted = out.sort((a, b) => b.files - a.files || a.term.localeCompare(b.term));
+  const sorted = out.sort((a, b) => b.files - a.files || cmpStr(a.term, b.term));
   // 截断必须点名：过滤后仍超 cap 时，被丢掉的候选数与排序依据要能被读报告的人复原
   const truncated = sorted.length > cap
     ? { dropped: sorted.length - cap, cap, total: sorted.length }
@@ -485,14 +489,14 @@ export function findExperienceCandidates(proj, scan = null) {
   }
   const items = [...map.values()]
     .filter(x => x.dates.size >= minDays)
-    .sort((a, b) => b.dates.size - a.dates.size || a.token.localeCompare(b.token))
+    .sort((a, b) => b.dates.size - a.dates.size || cmpStr(a.token, b.token))
     .slice(0, cap)
     .map(x => ({ token: x.token, days: [...x.dates].sort(), evidence: x.evidence }));
   // 句式通道不要求跨日：一次踩坑 → 一条教训在中文项目里是常态（本仓 72 条结论跨日重复 0 次），
   // 拿「同一坑踩两次」当必要条件等于把通道关死。`expMinDays` 在这里改为**排序信号**而非门槛：
   // 出现次数多的排前面（≥2 次说明是真模式），单日的照样列出但标 `单日`，由人判读。
   const phrasesAll = [...phraseMap.values()]
-    .sort((a, b) => b.count - a.count || b.days.size - a.days.size || a.text.localeCompare(b.text));
+    .sort((a, b) => b.count - a.count || b.days.size - a.days.size || cmpStr(a.text, b.text));
   // cap 复用 missingCap 的同源配置（不新增键）；截断必须点名，与缺词通道同一纪律
   const phraseCap = cfgInt(proj, 'reflect.missingCap');
   const phrases = phrasesAll.slice(0, phraseCap).map(x => ({
@@ -615,7 +619,7 @@ export function findPendingPitfallCandidates(proj, scan = null) {
   }
   const all = [...map.values()].sort((a, b) => b.count - a.count
     || (a.day < b.day ? 1 : a.day > b.day ? -1 : 0)
-    || a.file.localeCompare(b.file) || a.line - b.line);
+    || cmpStr(a.file, b.file) || a.line - b.line);
   if (scan) scan.entries = all.length;
   const items = all.slice(0, cap).map(it => {
     const tech = inferPitfallTech(it.title, { fileTechs, stackTags });
@@ -670,5 +674,5 @@ export function findSupersedeGaps(proj, scan = null, snapshot = null) {
       }
     }
   }
-  return gaps.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  return gaps.sort((a, b) => cmpStr(a.file, b.file) || a.line - b.line);
 }

@@ -1,7 +1,7 @@
 // groups-bu.mjs — 卡 03：decisions 的「为什么」进开场可见面（A 最近决策注入 + B INDEX 派生，组 261）
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 const decisionBlock = (date, title, aliases = [], extra = '') => [
   `### ${date} · ${title}`,
@@ -232,7 +232,7 @@ function G261() {
   {
     const doc = (rel) => read(path.join(KOM_DIR_FOR_TEST, rel)) || '';
     assert('261 命令参考收录最近决策与索引派生',
-      ['DECISION', 'recall.recentDecisionItems', 'recall.recentDecisionKB', '按问题找决策'].every(k => doc('references/command-reference.md').includes(k)), '');
+      ['DECISION', 'recall.recentDecisionItems', 'recall.recentDecisionKB', '按问题找决策'].every(k => readCommandReference().includes(k)), '');
     assert('261 recall 协议收录 DECISION 与索引派生',
       ['DECISION', 'recall.recentDecisionItems', '按问题找决策'].every(k => doc('references/recall-protocol.md').includes(k)), '');
     assert('261 帮助文本收录最近决策参数', doc('scripts/lib/usage.mjs').includes('recall.recentDecisionItems'), '');

@@ -168,6 +168,20 @@ export function skipIf(condition, name, reason) {
 export function read(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
 }
+// 命令参考按命令族拆成 references/command-reference*.md：文档锚定统一读聚合文本，
+// 不钉死某个族文件（索引页 command-reference.md 自身也在内）。
+export function readCommandReference(root = KOM_DIR_FOR_TEST) {
+  const dir = path.join(root, 'references');
+  try {
+    return fs.readdirSync(dir)
+      .filter(f => /^command-reference.*\.md$/.test(f))
+      .sort()
+      .map(f => read(path.join(dir, f)) || '')
+      .join('\n');
+  } catch {
+    return '';
+  }
+}
 export function write(p, content) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, content, 'utf8');

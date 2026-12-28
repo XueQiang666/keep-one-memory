@@ -261,6 +261,34 @@ function G285() {
       && reportT.includes('RUST-5') && reportT.includes('RUST-6'), rt.out + rt.err + reportT);
   }
 
+  // ③b A2：不带 --mark 的纯报告不取锁不对账；--mark 有到期项仍对账；显式 --if-ver 仍核对
+  {
+    const s = setup();
+    const entries = [
+      entry({ id: 'RUST-1', title: '超期未复核条目', created: DAYS_AGO(45), reviewed: '-' }),
+      entry({ id: 'RUST-2', title: '近期条目', created: DAYS_AGO(2), reviewed: DAYS_AGO(1) }),
+    ];
+    writePitfall(s, 'rust', lib('rust', entries));
+    const pfPath = path.join(MEM(s), 'pitfalls', 'rust.md');
+    const pfBefore = read(pfPath);
+    // 刷新 last-read 指纹后手工改动共享记忆文件（模拟他机同步落地 / 直接编辑）
+    kom(['memver'], s);
+    const decPath = path.join(MEM(s), 'decisions.md');
+    write(decPath, `${read(decPath) || ''}\n### ${TODAY} · 手工改动\n\n- 决定：外部落地\n`);
+    const m = kom(['pitfall', 'review', '--mark'], s);
+    assert('A2 改共享记忆后 --mark 仍被写前对账拒写', m.code !== 0 && read(pfPath) === pfBefore
+      && (m.out + m.err).includes('记忆层在你读取后被改过'), m.out + m.err);
+    const r = kom(['pitfall', 'review'], s);
+    assert('A2 改共享记忆后纯报告不被写前对账误拒', r.code === 0 && r.out.includes('超期未复核 1')
+      && r.out.includes(`local/pitfall/${TODAY}.md`), r.out + r.err);
+    assert('A2 纯报告不改 pitfalls 文件', read(pfPath) === pfBefore, read(pfPath));
+    const explicit = kom(['pitfall', 'review', '--if-ver', 'deadbeef'], s);
+    assert('A2 显式 --if-ver 即使纯报告仍核对版本', explicit.code !== 0, explicit.out + explicit.err);
+    const markAfter = kom(['pitfall', 'review', '--mark'], s);
+    assert('A2 纯报告重读后 --mark 可正常标记', markAfter.code === 0
+      && markAfter.out.includes('已标记 1 条为待复核：RUST-1'), markAfter.out + markAfter.err);
+  }
+
   // ④ recall / boot 注入：按现场改动命中、零命中不输出、条数/字节预算与「另有 N 条」、verbose、config 关闭
   {
     const s = setup();

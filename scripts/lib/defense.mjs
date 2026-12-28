@@ -166,7 +166,7 @@ export function scanSecretSegments(segments) {
 }
 
 // 按片段批量脱敏：segments = [{ key, text }] → { texts: { key: 脱敏后文本 }, count, labels }。
-export function redactSecretSegments(segments) {
+function redactSecretSegments(segments) {
   const texts = {};
   let count = 0;
   const labels = [];

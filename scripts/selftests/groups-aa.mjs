@@ -262,6 +262,124 @@ function G167() {
   assert('CR-004 install 任一目标失败退出非零', result.status !== 0, result.stdout + result.stderr);
   assert('CR-004 install 汇总失败目标', (result.stdout + result.stderr).includes('技能目标接入失败'), result.stdout + result.stderr);
   assert('CR-004 install 失败保留旧副本', fs.readFileSync(path.join(target, 'scripts', 'kom.mjs'), 'utf8') === '// OLD INSTALL\n');
+
+  // R2：旧副本备份清理失败不再静默——注入删除器让 .old 删不掉，断言 stderr 有提示、原语仍返回成功、目标已是新副本
+  const s2 = box('r2-hint');
+  miniSource(s2);
+  fs.mkdirSync(path.join(s2.target, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(s2.target, 'scripts', 'kom.mjs'), '// OLD\n');
+  const warns = [];
+  const realErr = process.stderr.write;
+  process.stderr.write = function (chunk) { warns.push(String(chunk)); return true; };
+  let ok = false;
+  try {
+    copyDeliverablesAtomically(s2.skill, s2.target, {
+      removeTree: (p) => {
+        if (String(p).endsWith('.old')) { const e = new Error('EBUSY: injected 删不掉'); e.code = 'EBUSY'; throw e; }
+        removeTreeSafe(p);
+      },
+    });
+    ok = true;
+  } finally { process.stderr.write = realErr; }
+  const allWarn = warns.join('');
+  assert('R2 旧副本清理失败走 stderr 提示', /未能清理/.test(allWarn) && allWarn.includes('.old'), allWarn);
+  assert('R2 清理失败仍返回成功且新副本生效', ok && manifestsEqual(dirManifest(s2.skill), dirManifest(s2.target)));
+  removeTreeSafe(s2.dir);
+
+  // R2：`kom build` 换入前清扫同目录过期 .old（超 10 分钟阈值），未超龄的不动；无 .old 配对的残留暂存同尺清，
+  // 有 .old 配对（由 .old 侧按年龄回收）的不动；构建产物完整
+  const env2 = sandbox();
+  const distRoot = path.join(env2.dir, 'dist');
+  fs.mkdirSync(distRoot, { recursive: true });
+  const oldB = path.join(distRoot, '.skill-staging-OLD1.old');
+  const youngB = path.join(distRoot, '.skill-staging-YOUNG1.old');
+  const orphan = path.join(distRoot, '.skill-staging-ORPHAN1');
+  const paired = path.join(distRoot, '.skill-staging-PAIR1');
+  const pairedOld = `${paired}.old`;
+  for (const d of [oldB, youngB, orphan, paired, pairedOld]) { fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'x.txt'), 'x'); }
+  const past = new Date(Date.now() - 11 * 60 * 1000);
+  for (const d of [oldB, orphan, paired]) fs.utimesSync(d, past, past);
+  const br = spawnSync(process.execPath, [KOM, 'build'], {
+    cwd: env2.proj, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: env2.home, KOM_TOOLS_HOME: env2.tools, KOM_DIST_DIR: distRoot },
+  });
+  assert('R2 build 子进程成功', br.status === 0, br.stdout + br.stderr);
+  assert('R2 过期旧副本备份被清扫', !fs.existsSync(oldB));
+  assert('R2 未超龄旧副本备份保留', fs.existsSync(youngB));
+  assert('R2 过期无配对残留暂存被清扫', !fs.existsSync(orphan));
+  assert('R2 有 .old 配对的暂存保留（由 .old 侧按年龄回收）', fs.existsSync(paired) && fs.existsSync(pairedOld));
+  assert('R2 构建产物完整', fs.existsSync(path.join(distRoot, 'skill', 'scripts', 'kom.mjs')));
+  removeTreeSafe(distRoot);
+
+  // R2：换入前清扫自身失败要可见——注入删除器让过期的 .old 删不掉：stderr 提示、原语仍成功、新副本生效、.old 仍在
+  const s3 = box('r2-sweep-hint');
+  miniSource(s3);
+  const staleOld = path.join(s3.dir, '.target-staging-EXPIRED1.old');
+  fs.mkdirSync(staleOld, { recursive: true });
+  fs.writeFileSync(path.join(staleOld, 'x.txt'), 'x');
+  const pastSweep = new Date(Date.now() - 11 * 60 * 1000);
+  fs.utimesSync(staleOld, pastSweep, pastSweep);
+  const warns3 = [];
+  const realErr3 = process.stderr.write;
+  process.stderr.write = function (chunk) { warns3.push(String(chunk)); return true; };
+  let ok3 = false;
+  try {
+    copyDeliverablesAtomically(s3.skill, s3.target, {
+      removeTree: (p) => {
+        if (path.basename(String(p)) === '.target-staging-EXPIRED1.old') {
+          const e = new Error('EBUSY: injected 清扫删不掉'); e.code = 'EBUSY'; throw e;
+        }
+        removeTreeSafe(p);
+      },
+    });
+    ok3 = true;
+  } finally { process.stderr.write = realErr3; }
+  const sweepWarn = warns3.join('');
+  assert('R2 清扫失败走 stderr 提示且不中断换入',
+    ok3 && /清扫/.test(sweepWarn) && sweepWarn.includes('.target-staging-EXPIRED1.old'), sweepWarn);
+  assert('R2 清扫失败仍换入新副本且过期 .old 仍在',
+    manifestsEqual(dirManifest(s3.skill), dirManifest(s3.target)) && fs.existsSync(staleOld), sweepWarn);
+  removeTreeSafe(s3.dir);
+
+  // R2：不注入失败时过期 .old 被正常清扫，且不出清扫失败提示
+  const s4 = box('r2-sweep-ok');
+  miniSource(s4);
+  const staleOld4 = path.join(s4.dir, '.target-staging-EXPIRED2.old');
+  fs.mkdirSync(staleOld4, { recursive: true });
+  fs.writeFileSync(path.join(staleOld4, 'x.txt'), 'x');
+  fs.utimesSync(staleOld4, pastSweep, pastSweep);
+  const warns4 = [];
+  const realErr4 = process.stderr.write;
+  process.stderr.write = function (chunk) { warns4.push(String(chunk)); return true; };
+  try { copyDeliverablesAtomically(s4.skill, s4.target); } finally { process.stderr.write = realErr4; }
+  assert('R2 清扫成功无失败提示且 .old 被清', !warns4.join('').includes('清扫') && !fs.existsSync(staleOld4), warns4.join(''));
+  removeTreeSafe(s4.dir);
+
+  // R2：清扫不动非目录的同名暂存项；链接形态的 .old 只拆链接、不跟随到链接目标
+  const env3 = sandbox();
+  const distRoot3 = path.join(env3.dir, 'dist');
+  fs.mkdirSync(distRoot3, { recursive: true });
+  const notDir = path.join(distRoot3, '.skill-staging-FILE1');
+  fs.writeFileSync(notDir, 'keep-file');
+  const pastLink = new Date(Date.now() - 11 * 60 * 1000);
+  fs.utimesSync(notDir, pastLink, pastLink);
+  const extDir = path.join(env3.dir, 'ext-target');
+  fs.mkdirSync(extDir, { recursive: true });
+  fs.writeFileSync(path.join(extDir, 'keep.txt'), 'ext-keep');
+  const linkOld = path.join(distRoot3, '.skill-staging-LINK1.old');
+  fs.symlinkSync(extDir, linkOld, process.platform === 'win32' ? 'junction' : 'dir');
+  fs.lutimesSync(linkOld, pastLink, pastLink);
+  const br3 = spawnSync(process.execPath, [KOM, 'build'], {
+    cwd: env3.proj, encoding: 'utf8',
+    env: { ...process.env, KOM_HOME: env3.home, KOM_TOOLS_HOME: env3.tools, KOM_DIST_DIR: distRoot3 },
+  });
+  assert('R2 非目录同名暂存项不被清扫（子进程成功）',
+    br3.status === 0 && fs.existsSync(notDir) && fs.readFileSync(notDir, 'utf8') === 'keep-file', br3.stdout + br3.stderr);
+  assert('R2 链接形态 .old 只拆链接且不跟随清空目标',
+    !fs.existsSync(linkOld) && fs.existsSync(path.join(extDir, 'keep.txt'))
+    && fs.readFileSync(path.join(extDir, 'keep.txt'), 'utf8') === 'ext-keep', br3.stdout + br3.stderr);
+  removeTreeSafe(distRoot3);
+  removeTreeSafe(extDir);
 }
 
 export const groups = [{ n: 165, fn: G165 }, { n: 166, fn: G166 }, { n: 167, fn: G167 }];

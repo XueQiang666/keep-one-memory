@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, assertIncludes, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 
 function fresh() {
   const s = sandbox({ git: true });
@@ -285,7 +285,7 @@ function G277() {
 
   // 7. 文档同步锚点
   {
-    const doc = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md'));
+    const doc = readCommandReference();
     assert('277 command-reference 收录四开关说明', doc && ['--index', '--show', '--around', '--n'].every(k => doc.includes(k)), '');
   }
 }

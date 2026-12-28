@@ -3,6 +3,40 @@
 > 有取舍的决定。ADR-lite 四段式：背景 / 选项 / 决定 / 原因。
 > 被推翻不删除，标题加 [已废弃 → 见日期]，并在新决策里互相引用。
 
+### 2026-12-27 · 暂存备份清扫阈值 10 分钟、清理失败走 stderr 提示（R2）
+
+- 背景：换入成功后旧副本备份删不掉被 `catch {}` 静默吞掉，`dist/` 一周攒了 8 个残留 `.old` 约 12MB；并行构建的在途暂存又不能误删。
+- 选项：A 清理失败即判换入失败 / B 换入照常成功、stderr 提示一行 + 下次构建自动清扫过期残留（阈值 10 分钟、只清命名前缀匹配且足够老者、`lstat` 判定不跟随链接、走安全删除原语）。
+- 决定：B（2026-12-27 缺陷修复卡 02，按 spec 实现决策）。
+- 原因：备份删不掉只占磁盘，不该把已生效的换入判失败；10 分钟远大于一次构建耗时，无 `.old` 配对的在途暂存目录不会被误删。已知缺口：`.old` 备份按自身 mtime 计龄（改名不刷新时间），阈值保护不了并发对端处于换入窗口的备份；已登记不改，重开条件见 `.scratch/archive/review-remediation-2026-12-28/issues/01-review-followups.md` Comments。
+- 影响：`scripts/lib/deliverable.mjs`（`sweepStaleStaging` / `STAGING_SWEEP_MIN_AGE_MS` / `opts.removeTree`）。
+- 验证：组 167 定向断言（含无配对残留暂存与 `.old` 配对保护）；全量 `npm test` 6937/0。
+- 锚点：scripts/lib/deliverable.mjs
+- 出处：2026-12-27 缺陷修复卡 02（`.scratch/archive/defect-remediation-2026-12-27/issues/02-r2-staging-backup-sweep.md`）
+  别名：暂存备份清扫、staging 清扫阈值、旧副本清理提示、opts.removeTree
+
+### 2026-12-27 · 门闩接管 30 秒、锁文件失效 120 秒：两把尺分开（R4）
+
+- 背景：锁门闩残留后要等 120 秒才自愈，而门闩临界区只有毫秒级（含最长约 3 秒的进程起点探测），期间所有写命令反复报「另一进程正在写」。
+- 选项：A 缩短 `LOCK_STALE_MS` / B 门闩单列 `GATE_STALE_MS`（30 秒），锁文件口径不变。
+- 决定：B。
+- 原因：锁文件的 120 秒是防活进程被过早抢占的底线；门闩只是短临界区的互斥，30 秒已远大于 3 秒探测。
+- 影响：`scripts/lib/lock.mjs`（`GATE_STALE_MS` / `GATE_STALE_S` / `takeStaleGate` / `lockBusyText`）。
+- 锚点：scripts/lib/lock.mjs
+- 出处：2026-12-27 缺陷修复卡 04（`.scratch/archive/defect-remediation-2026-12-27/issues/04-r4-gate-stale-threshold.md`）
+  别名：门闩自愈、GATE_STALE_MS、门闩 30 秒、锁门闩接管阈值
+
+### 2026-12-27 · KOM_DEBUG 显式判定：非空且不为 0 才开启（R3）
+
+- 背景：`KOM_DEBUG = Boolean(process.env.KOM_DEBUG)` 让 `KOM_DEBUG=0` 也打开调试堆栈，与「0 = 关」直觉相反。
+- 选项：A 严格 `=== '1'` / B 非空且不为 `0`。
+- 决定：B。
+- 原因：保留 `KOM_DEBUG=true` 等既有用法不破，同时 `0` / 空串 / 未设置关闭；比只读模式的 `=== '1'` 宽，两者同属显式判定、不互相替代。
+- 影响：`scripts/lib/runtime.mjs`；`references/command-reference.md`、`docs/error-visibility.md`。
+- 锚点：scripts/lib/runtime.mjs
+- 出处：2026-12-27 缺陷修复卡 03（`.scratch/archive/defect-remediation-2026-12-27/issues/03-r3-kom-debug-truthy.md`）
+  别名：KOM_DEBUG 显式判定、KOM_DEBUG=0、调试开关关闭
+
 ### 2026-12-24 · 代批可见行加「已过目」确认：认可后不再重复提醒
 
 - 背景：2026-12-19 加固的「近 7 天对话确认代批」可见行在每场开场 `recall` 与 `status` 都输出、代理须原样转给用户；用户本人已明确批准（`--confirm "确认写入"`）的 4 条偏好仍连续多场被重复提醒，成为噪音（用户反馈「每次结束都提醒，即使我已经批准了」）。
@@ -457,3 +491,12 @@
 - 锚点：.scratch/pitfalls/spec.md, scripts/lib/pitfalls.mjs, scripts/lib/pitfalls-read.mjs, scripts/lib/stack.mjs, scripts/lib/registry.mjs, scripts/lib/reflect-read-extra.mjs, scripts/lib/reflect-eval.mjs, scripts/lib/recall.mjs, scripts/lib/injection.mjs, scripts/selftests/groups-cr.mjs, scripts/selftests/groups-cs.mjs, scripts/selftests/groups-ct.mjs, scripts/selftests/groups-cu.mjs
 - 出处：2026-12-26 对话「把踩坑记录做成独立功能…」「坑放项目层，项目登记册登记主技术栈…借借鉴」「并进 spec 并拆 01–05 卡…」→ 五卡实施；2026-12-27 复审修复（`@skill:pick-matt-pocock` → `/code-review` 两轴发现修复）。
   别名：踩坑库、pitfalls、技术踩坑库、踩坑记录独立功能、跨项目借鉴、pitfall add、pitfall brief、pitfall review、pitfall recheck、pitfall borrow、pitfall import、坑在项目层、不建全局坑库、技术栈列、栈标签、待沉淀坑候选、PITFALL 注入、LIKE 提示、项目踩坑库、五卡
+
+### 2026-12-28 · SKILL 规范拍板项 S1–S7：首载写明影响、命令参考按族拆、声明 allowed-tools、只读子命令表
+
+- 背景：2026-12-27 全仓审计列出 SKILL 规范符合性拍板项 S1–S7（首载自安装影响面 / `command-reference.md` 118KB / `allowed-tools` / `metadata.openclaw` / `SKILL.en.md` 定位 / 447 个参数键 / 只读模式按命令拒收纯读子模式）；用户 2026-12-28 拍板「按建议处理」。
+- 选项：S1 保留并写明影响 vs 改提示执行；S2 按命令族拆 vs 维持单文件；S3 加 `allowed-tools` vs 不加；S5 维持发布仓文档 vs 补进 npm `files`；S7 声明式只读子命令表 vs 维持按命令；S4 / S6 保持只登记。
+- 决定：S1 保留首载自安装并在 `SKILL.md` / `SKILL.en.md` 写明会写哪些文件（`~/.agents/skills/keep-one-memory`、编辑器指令文件、`settings.json` / `hooks.json` 钩子）；S2 拆为索引页 + 14 个 `references/command-reference-*.md` 族文件，自测统一 `readCommandReference()` 聚合读取；S3 增 `allowed-tools: Bash(node:*)`（规范为空格分隔字符串，模式内不能带空格）；S5 维持现状（发布仓文档，不补 npm `files`）；S7 `args.mjs` 声明 `READ_ONLY_COMMANDS` + `READ_ONLY_SUBMODES` 表，`kom.mjs` 只查表，放行 `reflect --list-dismissed|--list-learned`、`pref --approvals`、`build --check`、`install --dry-run`、`editors [list]` 等纯读子模式，`improve` 与 reflect 写 metrics 模式仍拒收；S4 `metadata.openclaw` 与 S6 参数键按建议只登记。
+- 原因：S1 保留一键体验但让用户与 agent 能预判写入面；S2 让按命令查参数只加载对应族文件（原单文件 118KB 约 4 万 token）；S3 按规范取唯一能无空格表达的前缀模式放行 node 命令；S7 纯读子模式不该被只读模式误伤，而写 metrics 的命令不属于纯读。
+- 出处：2026-12-28 用户「按建议处理」；排期 `docs/plan/2026-12-27-audit-defect-remediation-roadmap.md` §三 / §十；卡 `.scratch/archive/skill-spec-2026-12-28/issues/01-command-reference-split.md`、`02-readonly-subcommands.md`；实现 `SKILL.md`、`SKILL.en.md`、`references/command-reference*.md`、`scripts/lib/args.mjs`、`scripts/kom.mjs`、`scripts/selftest-harness.mjs`；组 28 / 34 / 102 / 104 / 229 等。
+  别名：SKILL 规范拍板、S1–S7、command-reference 拆分、allowed-tools、只读子命令表、READ_ONLY_SUBMODES、首载自安装影响面

@@ -54,8 +54,16 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 ### 按问题找决策
 
 <!-- kom:decisions-index:start -->
-[decisions.md](decisions.md) 40 条活决策（自动派生；改 decisions 后 `kom tidy` 刷新，按主题搜比通读快）：
+[decisions.md](decisions.md) 48 条活决策（自动派生；改 decisions 后 `kom tidy` 刷新，按主题搜比通读快）：
 
+- 2026-12-28 · SKILL 规范拍板项 S1–S7：首载写明影响、命令参考按族拆、声明 allowed-tools、只读子命令表 — `kom search SKILL 规范拍板`（别名：SKILL 规范拍板、S1–S7、command-reference 拆分、allowed-tools、只读子命令表、READ_ONLY_SUBMODES、首载自安装影响面）
+- 2026-12-27 · 暂存备份清扫阈值 10 分钟、清理失败走 stderr 提示（R2） — `kom search 暂存备份清扫`（别名：暂存备份清扫、staging 清扫阈值、旧副本清理提示、opts.removeTree）
+- 2026-12-27 · 门闩接管 30 秒、锁文件失效 120 秒：两把尺分开（R4） — `kom search 门闩自愈`（别名：门闩自愈、GATE_STALE_MS、门闩 30 秒、锁门闩接管阈值）
+- 2026-12-27 · KOM_DEBUG 显式判定：非空且不为 0 才开启（R3） — `kom search KOM_DEBUG 显式判定`（别名：KOM_DEBUG 显式判定、KOM_DEBUG=0、调试开关关闭）
+- 2026-12-27 · 踩坑库独立功能五卡：坑放项目层，借鉴带来源拷贝，不建全局库 — `kom search 踩坑库`（别名：踩坑库、pitfalls、技术踩坑库、踩坑记录独立功能、跨项目借鉴、pitfall add、pitfall brief、pitfall review、pitfall recheck、pitfall borrow、pitfall import、坑在项目层、不建全局坑库、技术栈列、栈标签、待沉淀坑候选、PITFALL 注入、LIKE 提示、项目踩坑库、五卡）
+- 2026-12-26 · 架构深化只做有触发条件的候选，先 C1 → C3 → C6 — `kom search 架构深化`（别名：架构深化、深化候选、C1/C3/C6、挂起触发条件、arch-deepening）
+- 2026-12-26 · 目标安全判定单点放 target-safety，错误口径留调用方 — `kom search 目标安全判定`（别名：目标安全判定、覆盖目标分类、target-safety、classifyOverwriteTarget、路径身份）
+- 2026-12-26 · tidy 轴表与运行器留在 tidy.mjs 内收口，不拆新模块 — `kom search 瘦身轴`（别名：瘦身轴、tidy 轴表、TIDY_AXES、runTidyAxes、tidy 轴运行器）
 - 2026-12-24 · 代批可见行加「已过目」确认：认可后不再重复提醒 — `kom search 代批过目确认`（别名：代批过目确认、pref --ack、pref-acks、已过目不再提示、代批提醒消音）
 - 2026-12-22 · 缺陷排期拍板：阶段一二开工，A1 选 tidy 移出 action，A2/A5/O-05 不立项 — `kom search 2026-12-22 缺陷排期拍板`（别名：2026-12-22 缺陷排期拍板、A1 tidy 移出 action、A2 不立项、A5 不拆、O-01 收口文档、O-05 增量规则、cli-spec 增量）
 - 2026-12-20 · 工具流记忆：拆成 工具链/技能偏好/工具流 三概念，v1 走最小零代码落地 — `kom search 工具流记忆`（别名：工具流记忆、技能偏好、workflow 记忆、常用 skill 记忆、常用工具记忆、三概念拆分、最小零代码、工具流最小落地）
@@ -110,4 +118,5 @@ node scripts/kom.mjs tidy [--global]                 # 机械瘦身（只搬不�
 - [MCP 外接插件复议](../docs/plan/2026-11-20-mcp-integration-recheck.md) — 维持不接；C1 作废改 M1/M2
 - [方案 A 前置清单](../docs/plan/2026-11-20-option-a-preconditions.md) — A 已 P6 出局；P5/P7 收口、P1 起账已通，重开冻结
 - [P6 候选膨胀](../docs/plan/2026-11-21-p6-candidate-bloat-report.md) / [P7 严格通道](../docs/plan/2026-11-21-p7-strict-and-channel.md) / [P5 扩展耦合](../docs/plan/2026-11-21-p5-glossary-expansion-coupling.md) — A 出局证据 + 度量口径 + 耦合方案
+- [全仓审计复审与缺陷排期](../docs/plan/2026-12-27-audit-defect-remediation-roadmap.md) — `.scratch/archive/defect-remediation-2026-12-27` 11 卡全部 resolved 并归档（R1–R11 含复审修复）；复审跟进 `.scratch/archive/review-remediation-2026-12-28` 卡 01 ✅ resolved（导出 fail-closed / 清扫失败可见 / 门闩 30 秒口径；未提交待验收）；SKILL 规范拍板项 S1–S7 已处理（S1 首载写明影响 / S2 命令参考按族拆 / S3 `allowed-tools` / S7 只读子命令表 落地并归档 `.scratch/archive/skill-spec-2026-12-28`，S4 / S6 只登记，S5 维持现状；未提交待验收）；`recall`/`search`/`tidy`/`reflect*`/`prefs`/`capture`/`markdown`/`loops`/`pitfalls` 主体已于 2026-12-28 补做只读审计，见 [未审模块只读审计](../docs/plan/2026-12-28-unaudited-modules-audit.md)（A1 缺词大小写分桶 / A2 review 过度对账 / A3 DAY_MS 回潮 / A4 localeCompare / A5 TOCTOU）；Q1–Q3 全部选择「立卡修复」，五卡已 resolved，见 [审计修复卡片](../.scratch/unaudited-audit-remediation-2026-12-28/spec.md)（未提交待验收）
 - 已收口排期与审计：[深度审计](../.scratch/archive/2026-11-15-00-deep-audit.md) · [运行时可信度修复排期](../.scratch/archive/2026-11-24-00-runtime-trust-remediation-backlog.md) · [0.0.84 复审缺陷修复排期](../.scratch/archive/2026-11-26-00-review-remediation-backlog.md) · [0.0.92 实际使用缺陷修复排期](../.scratch/archive/2026-11-27-00-kom-defect-remediation.md) · [过度设计整改排期](../docs/plan/2026-12-13-overdesign-remediation-roadmap.md) — 均已收口，细节见各归档原文/排期文档；历史见 CHANGELOG

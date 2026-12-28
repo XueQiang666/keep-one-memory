@@ -23,7 +23,7 @@ import {
 } from './base.mjs';
 import { compareSkillCopies, copyDeliverablesAtomically, dirManifest, manifestsEqual } from './deliverable.mjs';
 import { discoverUnregisteredEditors, redundantHostSkillLinks, skillMode, skillSourceInfo, skillTargets } from './deploy-inspect.mjs';
-import { lowerPath, linkType } from './platform.mjs';
+import { normPath, linkType } from './platform.mjs';
 import { samePath } from './project.mjs';
 import { loadEditorEntries, wireGlobal } from './wire.mjs';
 
@@ -48,11 +48,6 @@ export function isKomCopyDir(dir) {
   if (!dir || !exists(dir)) return false;
   if (!exists(path.join(dir, 'scripts', 'kom.mjs'))) return false;
   return exists(path.join(dir, 'SKILL.md')) || exists(path.join(dir, 'package.json'));
-}
-
-// 与 sync.mjs 的 normPath 同名不同义：这里保留反斜杠，只去尾部分隔符（win32 小写）。
-function normPath(p) {
-  return lowerPath(path.resolve(String(p || '')).replace(/[\\/]+$/, ''));
 }
 
 // ---------- 安装点枚举 ----------

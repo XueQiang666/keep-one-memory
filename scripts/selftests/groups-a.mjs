@@ -1090,6 +1090,19 @@ function G12() {
   }
 
   {
+    // A5：候选区位置被同名文件占位（ENOTDIR）→ status 按无候选跳过，不抛未捕获英文错
+    const s = sandbox({ git: true });
+    kom(['init', '--global'], s);
+    kom(['init'], s);
+    fs.rmSync(path.join(MEM(s), 'local', 'harvest'), { recursive: true, force: true });
+    write(path.join(MEM(s), 'local', 'harvest'), '同名文件占位\n');
+    write(path.join(MEM(s), 'harvest'), '旧版位置同名文件\n');
+    const r = kom(['status'], s);
+    assert('A5 harvest 同名文件不抛英文错且退出 0', r.code === 0
+      && !/ENOTDIR|EISDIR|Error:/.test(r.out + r.err), r.out + r.err);
+  }
+
+  {
     // 无可采集（无指令文件、无 git）→ 不建报告
     const s = sandbox({});
     kom(['init', '--global'], s);

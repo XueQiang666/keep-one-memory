@@ -113,6 +113,9 @@ function G104() {
   // ① 英文入口存在且与中文同版本（两处分叉会让「英文用户看到的能力」悄悄落后）
   assert('D2 SKILL.en.md 存在且非空', en.length > 4096, `${en.length}B`);
   assert('D2 SKILL.en.md 体积在预算内（≤8KB）', Buffer.byteLength(en) <= 8 * 1024, `${Buffer.byteLength(en)}B`);
+  // R6：变更历史指针不再声称安装副本里有 CHANGELOG.md——指向发布仓并注明安装副本不含，中英对应。
+  assert('D2 SKILL.md 变更指针指向发布仓并注明安装副本不含', /发布仓\s*`CHANGELOG\.md`（安装副本不含）/.test(zh), '');
+  assert('D2 SKILL.en.md 变更指针对应注明发布仓与安装副本不含', /`CHANGELOG\.md`\s*\(release repo; not in installed copy\)/.test(en), '');
   const verOf = (s) => {
     const fm = (s.match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
     if (/^version:/m.test(fm)) return null; // 顶层 version 违反 Agent Skills 规范
@@ -128,6 +131,13 @@ function G104() {
   const zv = verOf(zh), ev = verOf(en);
   assert('D2 英文入口与 SKILL.md 同版本', !!zv && !!ev && zv[1] === ev[1], `zh=${zv && zv[1]} en=${ev && ev[1]}`);
   assert('D2 英文入口 name 保持 keep-one-memory', /^name:\s*keep-one-memory\s*$/m.test(en), '');
+  assert('D2 英文入口 allowed-tools 与中文一致', /^allowed-tools:\s*Bash\(node:\*\)\s*$/m.test(en), '');
+  const firstZh = (zh.match(/## 首次加载自检[\s\S]*?(?=\n## )/) || [''])[0];
+  const firstEn = (en.match(/## First-load check[\s\S]*?(?=\n## )/) || [''])[0];
+  for (const [label, sec] of [['SKILL.md', firstZh], ['SKILL.en.md', firstEn]]) {
+    assert(`D2 ${label} 首载自检写明 setup 会改哪些文件`,
+      ['~/.agents/skills/keep-one-memory', 'settings.json', 'hooks.json', 'setup'].every(k => sec.includes(k)), sec.slice(0, 120));
+  }
 
   // ② 结构不缩水：标题层级、代码块数量与中文一致（少一节就是漏译，不是「精简」）
   const count = (s, re) => (s.match(re) || []).length;

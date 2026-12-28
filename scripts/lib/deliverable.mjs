@@ -16,8 +16,10 @@ import { classifyOverwriteTarget } from './target-safety.mjs';
 // 拷贝安装点缺了或改了它，比对必须报差异，否则默认值漂移无声无息。
 // package.json 同理（0.0.100）：dist/skill 要能独立跑，version()/drift/pending 都读它；
 // 少了它，装在 dist 里的技能一跑 kom 就丢版本。
+// LICENSE 也收进来（R5）：SKILL.md 声明 license: MIT，稳定副本与构建产物要带许可原文，
+// 否则「装的到底是哪份许可」无从对应；它原本是发布仓的显式补件，收进白名单后由同一份口径带出。
 export const DELIVERABLE_DIRS = new Set(['scripts', 'references', 'templates']);
-export const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|config\.defaults\.json|package\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
+export const DELIVERABLE_FILE_RE = /^(?:SKILL\.md|LICENSE|config\.defaults\.json|package\.json|scripts\/.+\.mjs|references\/.+\.md|templates\/.+)$/;
 
 // 开发与测试设施不进安装包。宿主装的是运行时，不是仓库的工地：
 // 自测、基准、语法检查、质量记分、发布导出都是「维护这个仓库」才需要的工具，
@@ -214,6 +216,39 @@ function assertSkillCopyTarget(source, target, expectedIdentity = null, { allowI
   throw userError(`目标状态无法识别（${cls.kind}），拒绝覆盖：${target}`);
 }
 
+// 换入前清扫阈值：必须明显大于一次构建的耗时（暂存拷贝 + 清单校验），避免误删并行构建的在途暂存；
+// 又远小于「一周残留」的堆积节奏，让历史旧副本备份在下一次构建即被回收。取 10 分钟。
+const STAGING_SWEEP_MIN_AGE_MS = 10 * 60 * 1000;
+
+// 换入前清扫同目录下过期的旧副本备份（`.<name>-staging-*.old`）与残留暂存目录：
+// 只匹配命名前缀、年龄超过阈值才动；类型与时间一律 lstat（不跟随链接，链接按链接自身判定）；
+// 残留暂存只清真实目录（`.old` 侧可为链接：覆盖自有链接时备份就是被改名的旧链接）；
+// 删除一律走安全删除原语（不跟随链接）；单个失败尽力而为、不阻断本次换入，但把未清理项返回给调用方提示。
+// 计龄口径：`.old` 备份由旧副本改名而来（改名不刷新目录 mtime），按自身 mtime 计龄；10 分钟阈值只保护
+// 在途暂存目录（正在拷贝的暂存目录很新），保护不了并发对端处于换入窗口的备份（已登记不改）。
+function sweepStaleStaging(dir, baseName, removeTree) {
+  const prefix = `.${baseName}-staging-`;
+  const failed = [];
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return failed; }
+  const now = Date.now();
+  for (const ent of entries) {
+    const name = ent.name;
+    if (!name.startsWith(prefix)) continue;
+    const isOldBackup = name.endsWith('.old');
+    // 非 .old 的暂存目录若存在同名 .old 配对（`<name>.old`），说明是一对、由 .old 侧按年龄回收，跳过；
+    // 只有「无 .old 配对」的残留暂存才按年龄清。
+    if (!isOldBackup && fs.existsSync(path.join(dir, `${name}.old`))) continue;
+    const full = path.join(dir, name);
+    let st;
+    try { st = fs.lstatSync(full); } catch { continue; }
+    if (!isOldBackup && !st.isDirectory()) continue;
+    if (now - st.mtimeMs <= STAGING_SWEEP_MIN_AGE_MS) continue;
+    try { removeTree(full); } catch { failed.push(name); }
+  }
+  return failed;
+}
+
 // 同文件系统暂存 → 校验 → 换入。暂存或换入失败时旧副本保持原状；成功后才清理备份。
 export function copyDeliverablesAtomically(source, target, opts = {}) {
   assertReadableDeliverables(source);
@@ -224,7 +259,15 @@ export function copyDeliverablesAtomically(source, target, opts = {}) {
     throw userError(`目标位置已有更高版本，拒绝覆盖（防降级）：${target}（v${cmp.tgtVer}）> 当前来源（v${cmp.srcVer}）\n`
       + '  确需回退到旧版请显式加 --force；不强制则保留目标不动');
   }
+  // 可注入删除器：缺省为安全删除原语；仅供自测构造「删不掉」场景，不新增环境变量或命令行开关。
+  const removeTree = typeof opts.removeTree === 'function' ? opts.removeTree : removeTreeSafe;
   fs.mkdirSync(path.dirname(target), { recursive: true });
+  // 换入前清扫同目录里过期的旧副本备份与残留暂存（只动命名前缀匹配且足够老者，保护并行构建在途暂存）。
+  // 清扫自身失败不阻断换入，但必须可见（口径同旧副本备份清理失败提示：stdout 保持可解析，走 stderr）。
+  const sweepFailed = sweepStaleStaging(path.dirname(target), path.basename(target), removeTree);
+  if (sweepFailed.length) {
+    process.stderr.write(`! 换入前清扫旧暂存未完成（${sweepFailed.length} 项）：${sweepFailed.join('、')}；新副本照常换入，下次构建会再试\n`);
+  }
   const stage = fs.mkdtempSync(path.join(path.dirname(target), `.${path.basename(target)}-staging-`));
   const backup = `${stage}.old`;
   let movedOld = false;
@@ -251,10 +294,15 @@ export function copyDeliverablesAtomically(source, target, opts = {}) {
     }
   } finally {
     // backup 在覆盖自有链接时是「改名而来的旧链接本身」：普通 rmSync(recursive) 在 Windows 会穿透
-    // junction 清空链接目标；removeTreeSafe 对链接只拆链接，对目录也不跟随内部链接。
-    try { removeTreeSafe(stage); } catch { /* 尽力清理 */ }
+    // junction 清空链接目标；removeTree（缺省 removeTreeSafe）对链接只拆链接，对目录也不跟随内部链接。
+    try { removeTree(stage); } catch { /* 尽力清理 */ }
     if (installed && movedOld) {
-      try { removeTreeSafe(backup); } catch { /* 新副本已生效，备份只占磁盘 */ }
+      try { removeTree(backup); }
+      catch (e) {
+        // 新副本已生效，旧副本备份删不掉只占磁盘：不再静默——走 stderr 提示（stdout 须保持可解析，
+        // 口径同锁门闩残留提示），并说明下次构建会自动清扫过期的 .old 备份。
+        process.stderr.write(`! 技能拷贝旧副本备份未能清理（${(e && e.message) || e}）：${backup}；新副本已生效，下次构建会自动清扫过期的 .old 备份\n`);
+      }
     }
   }
   return target;

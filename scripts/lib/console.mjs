@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 
 import {
   EDITOR_REGISTRY, CWD, GLOBAL_HOME, SKILL_DIR, TOOLS_HOME, editorInstalled, editorPrimaryDir, envError, editorWriteSafeProblem,
-  exists, readText, realOrNull, userError,
+  exists, readText, realOrNull, userError, cmpStr,
 } from './base.mjs';
 import { readOnlyMode } from './args.mjs';
 import { lockForCommand } from './lock.mjs';
@@ -108,7 +108,7 @@ function collectHostRecords(proj) {
       id: hostId(entry), name: entry.name, entry, hookTarget, installed, skill, pointer, hook, runtime, attention, healthy,
       dataRoot: entry.dataRoot || null,
     };
-  }).sort((a, b) => Number(b.installed) - Number(a.installed) || a.name.localeCompare(b.name));
+  }).sort((a, b) => Number(b.installed) - Number(a.installed) || cmpStr(a.name, b.name));
 }
 
 function diffLines(before, after) {

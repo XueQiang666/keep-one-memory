@@ -39,7 +39,7 @@
 // 环境变量：
 //   KOM_HOME        全局记忆位置（默认 ~/.keep-one-memory，可指向云盘目录）
 //   KOM_TOOLS_HOME  编辑器配置根（默认用户主目录，仅供测试覆盖）
-//   KOM_DEBUG       1 = 运行异常时附英文堆栈（默认只给一行中文摘要）
+//   KOM_DEBUG       非空且不为 0 = 运行异常时附英文堆栈（默认只给一行中文摘要）
 // 自定义编辑器入口：KOM_HOME/editors.json
 //   { "entries": [{ "name": "Cursor", "file": ".cursor/AGENTS.md", "dir": ".cursor" }] }
 // dir 可选：配置目录存在而入口文件缺失时同样自动创建。
@@ -99,7 +99,7 @@
 //   team        团队最小面：冲突报告（merge）/ owners 声明 / 协作卫生（doctor --team）
 
 import { fail, isDegradable, KOM_DEBUG } from './lib/base.mjs';
-import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyMode } from './lib/args.mjs';
+import { CMD_SWITCHES, assertSwitches, parseArgs, readOnlyAllowedText, readOnlyMode, readOnlyRule } from './lib/args.mjs';
 import { installTerminalGuard } from './lib/terminal.mjs';
 
 // O-01：顶层只留启动必需的三件（base / args / terminal），命令模块在各自 case 内按需加载。
@@ -110,38 +110,51 @@ import { installTerminalGuard } from './lib/terminal.mjs';
 installTerminalGuard();
 
 const argv = process.argv.slice(2);
-// 用法查询先于严格解析拦截：--help 被当未知开关拒收（退出 1）会逼人翻源码
-if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
-  (await import('./lib/usage.mjs')).usage();
-  process.exit(0);
-}
-const args = parseArgs(argv);
-const cmd = args.positional.shift();
-assertSwitches(cmd, args, CMD_SWITCHES[cmd]);
 
-// 只读模式（KOM_READ_ONLY=1）：只放行纯读命令；tidy 降级为 dry-run；
-// batch 只允许 list。写命令直接拒收，避免「以为在只读」却写了记忆层。
-// boot 与 recall 同源、写侧都受 ro 守卫，必须放行：DSH 等宿主的 hook 运行在
-// 写沙箱受限的环境里，只读是它们唯一能注入的形态（代价：不写 lastver）。
-const READ_ONLY_ALLOWED = new Set(['recall', 'boot', 'status', 'memver', 'search', 'drift', 'doctor', 'ui', 'merge', 'sync']);
-if (cmd && readOnlyMode()) {
-  if (cmd === 'doctor' && args.flags['fix-credentials']) fail('KOM_READ_ONLY=1：doctor --fix-credentials 会写全局登记册，已被拒收');
-  if (cmd === 'doctor' && args.flags.fix) fail('KOM_READ_ONLY=1：doctor --fix 会改部署（技能安装点与指针），已被拒收');
-  if (cmd === 'batch' && args.positional[0] === 'list') { /* 读子命令：下面按只读加载 */ }
-  else if (cmd === 'config' && !['set', 'unset'].includes(args.positional[0])) { /* 读子命令 */ }
-  else if (cmd === 'tidy') args.flags['dry-run'] = true;
-  else if (cmd === 'forget' && args.flags['dry-run']) { /* 退册预演只读 */ }
-  else if (cmd === 'handoff' && args.positional[0] === 'check') { /* 读子命令；下面按只读加载 */ }
-  else if (cmd === 'pitfall' && ['list', 'show', 'check', 'brief'].includes(args.positional[0])) { /* 读子命令 */ }
-  else if (cmd === 'pitfall' && args.positional[0] === 'borrow' && !args.positional[1]) { /* 只读列表；带 <项目>/<ID> 是拷贝写命令 */ }
-  else if (!READ_ONLY_ALLOWED.has(cmd)) {
-    fail('KOM_READ_ONLY=1：只读模式只允许 recall / boot / status / memver / search / drift / doctor / merge / sync / config 查看 / batch list / handoff check / pitfall list|show|check|brief|borrow（只读列表）/ tidy --dry-run / forget --dry-run；写命令已被拒收');
+let args, cmd;
+
+// 入口统一收口：写入/运行期异常，以及下方的参数解析、开关适用性校验、只读判定与帮助加载，
+// 都经此分级出口——写失败给中文原因（带 komWrite 标记），其余给一行中文摘要；默认不吐英文
+// 堆栈（KOM_DEBUG 时才附），与「判断成败用退出码」的契约一致。
+const fatal = (e) => {
+  if (KOM_DEBUG && e && e.stack) console.error(e.stack);
+  // F2-c 入口统一收口：可降级的环境错误主路径已完成，提示一行后按 0 退出；
+  // 带分级标记的错误按原中文文案退出 1；未标记的兜底成「执行失败」。
+  if (isDegradable(e)) {
+    console.error(`# 降级：${(e && e.message) || e}`);
+    const readLike = !!readOnlyRule(cmd, args)
+      && !(cmd === 'doctor' && args && args.flags['fix-credentials'])
+      && !(cmd === 'ui' && args && args.options.out !== '-');
+    process.exit(readLike ? 0 : 1);
   }
-}
+  fail(e && (e.komWrite || e.komRead || e.komUser || e.komEnv || e.komInvariant) ? e.message : `执行失败：${(e && e.message) || e}`);
+};
 
-// 写入/运行期异常统一收口：写失败给中文原因（带 komWrite 标记），其余给一行中文摘要；
-// 默认不吐英文堆栈（KOM_DEBUG 时才附），与「判断成败用退出码」的契约一致
 try {
+  // 用法查询先于严格解析拦截：--help 被当未知开关拒收（退出 1）会逼人翻源码
+  // `--` 之后一律按文本（R8）：kom log -- "--help" 是录入文本，不触发帮助
+  const dashAt = argv.indexOf('--');
+  const headArgv = dashAt === -1 ? argv : argv.slice(0, dashAt);
+  if (headArgv.includes('--help') || headArgv.includes('-h') || argv[0] === 'help') {
+    (await import('./lib/usage.mjs')).usage();
+    process.exit(0);
+  }
+  args = parseArgs(argv);
+  cmd = args.positional.shift();
+  assertSwitches(cmd, args, cmd && Object.hasOwn(CMD_SWITCHES, cmd) ? CMD_SWITCHES[cmd] : undefined);
+
+  // 只读模式（KOM_READ_ONLY=1）：放行表在 args.mjs 声明（整条只读命令 + 纯读子模式）；
+  // tidy 降级为 dry-run。写命令直接拒收，避免「以为在只读」却写了记忆层。
+  // boot 与 recall 同源、写侧都受 ro 守卫，必须放行：DSH 等宿主的 hook 运行在
+  // 写沙箱受限的环境里，只读是它们唯一能注入的形态（代价：不写 lastver）。
+  if (cmd && readOnlyMode()) {
+    if (cmd === 'doctor' && args.flags['fix-credentials']) fail('KOM_READ_ONLY=1：doctor --fix-credentials 会写全局登记册，已被拒收');
+    if (cmd === 'doctor' && args.flags.fix) fail('KOM_READ_ONLY=1：doctor --fix 会改部署（技能安装点与指针），已被拒收');
+    const rule = readOnlyRule(cmd, args);
+    if (!rule) fail(`KOM_READ_ONLY=1：只读模式只允许 ${readOnlyAllowedText()}；写命令已被拒收`);
+    if (rule.prepare) rule.prepare(args);
+  }
+
   switch (cmd) {
     case 'init': (await import('./lib/init.mjs')).cmdInit(args); break;
     case 'install': (await import('./lib/install.mjs')).cmdInstall(args); break;
@@ -208,15 +221,5 @@ try {
     default: (await import('./lib/usage.mjs')).usage(); process.exit(cmd ? 1 : 0);
   }
 } catch (e) {
-  if (KOM_DEBUG && e && e.stack) console.error(e.stack);
-  // F2-c 入口统一收口：可降级的环境错误主路径已完成，提示一行后按 0 退出；
-  // 带分级标记的错误按原中文文案退出 1；未标记的兜底成「执行失败」。
-  if (isDegradable(e)) {
-    console.error(`# 降级：${(e && e.message) || e}`);
-    const readLike = READ_ONLY_ALLOWED.has(cmd)
-      && !(cmd === 'doctor' && args.flags['fix-credentials'])
-      && !(cmd === 'ui' && args.options.out !== '-');
-    process.exit(readLike ? 0 : 1);
-  }
-  fail(e && (e.komWrite || e.komRead || e.komUser || e.komEnv || e.komInvariant) ? e.message : `执行失败：${(e && e.message) || e}`);
+  fatal(e);
 }

@@ -13,7 +13,7 @@ import { exists, hookSessionId, info, ok, readHookInput, readText, todayStr, use
 import { cfg, cfgList } from './config.mjs';
 import { addLocalDays, daysAgoLocal } from './date.mjs';
 import { gitRun } from './git.mjs';
-import { SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, firstOpenItem, fenceStates, sectionBounds } from './markdown.mjs';
+import { SECTION_CURRENT_FOCUS_RE, SECTION_NEXT_RE, firstOpenItem, fenceStates, sectionBounds, validDay } from './markdown.mjs';
 import { readLastVerInfo } from './memory.mjs';
 import { PENDING_DIR, PENDING_SESSIONS_SUBDIR } from './paths.mjs';
 import {
@@ -268,11 +268,6 @@ function nextItems(md) {
     .map(l => l.trim())
     .filter(l => /^(?:-\s*(?:\[[ xX]\]\s*)?|\d+\.\s*)\S/.test(l))
     .slice(0, CAPTURE_NEXT_ITEMS);
-}
-
-function validDay(day) {
-  const d = new Date(`${day}T00:00:00`);
-  return !Number.isNaN(d.getTime()) && todayStr(d) === day;
 }
 
 function stalePending(proj, today) {

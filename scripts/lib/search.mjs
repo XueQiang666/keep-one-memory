@@ -43,7 +43,7 @@ const LOW_HIT_MIN = 3;
 // docs/plan/2026-11-18-recall-quality-design.md §4.7 一。
 export const DEGRADE_MIN_GROUPS = 3;
 
-// 观测账本落盘失败默认静默（附赠信号不阻塞检索）；KOM_DEBUG=1 时由 diagnostics 留一行 stderr。
+// 观测账本落盘失败默认静默（附赠信号不阻塞检索）；KOM_DEBUG 开启（非空且不为 0）时由 diagnostics 留一行 stderr。
 export const SEARCH_SNIPPET_LIMIT = 800;
 // stdout 总预算按字节计，与 boot 的 INJECT 载荷（字节）和 config 的 budget.*KB 同一口径。
 // 按码点计时中文 12000 码点可达 36KB，名义预算与实际注入差 3 倍（实测 15.8KB 输出仍报「预算省略 0 条」）。
@@ -194,7 +194,11 @@ function relatedLayerDeclarations(proj) {
   const md = readText(path.join(proj.memDir, 'INDEX.md'));
   if (!md) return { valid: [], problems: [] };
   const valid = [];
+  const validReal = []; // 与 valid 平行：已收目录的真实路径，去重不再二次 realpathSync（A5）
   const problems = [];
+  // memDir 的真实路径：读不到（竞态 / 权限）时跳过「自身重复」判定，不抛未捕获英文错（A5）
+  let realMem = null;
+  try { realMem = fs.realpathSync(proj.memDir); } catch { /* 读不到按未知处理 */ }
   for (const l of md.split(/\r?\n/)) {
     const m = l.match(/^\s*(?:[-*]\s*)?关联层[：:]\s*(.+)$/);
     if (!m) continue;
@@ -220,9 +224,9 @@ function relatedLayerDeclarations(proj) {
         problems.push({ raw, reason: '真实路径越出项目根' });
         continue;
       }
-      if (samePath(realDir, fs.realpathSync(proj.memDir))) continue;
+      if (realMem && samePath(realDir, realMem)) continue;
       if ((exists(path.join(realDir, 'open-loops.md')) || exists(path.join(realDir, 'INDEX.md')))
-        && !valid.some(x => samePath(fs.realpathSync(x), realDir))) valid.push(dir);
+        && !validReal.some(x => samePath(x, realDir))) { valid.push(dir); validReal.push(realDir); }
     }
   }
   return { valid, problems };
@@ -607,7 +611,7 @@ function isTemplateUnit(u) {
 // ---------- search 渐进披露（--index / --show / --around） ----------
 // 估算 token 口径（零依赖确定性公式）：CJK（常用汉字、CJK 标点、日文假名、全角形式）每码点 1 token，
 // 其余字符按码点累计后 ceil(非CJK/4)。只用于 --index 行预算收口，不改动检索引擎打分。
-export function estTokens(text) {
+function estTokens(text) {
   let cjk = 0, other = 0;
   for (const ch of String(text ?? '')) {
     if (/[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]/u.test(ch)) cjk++;
@@ -1024,7 +1028,7 @@ export function cmdSearch(args) {
   if (proj && !readOnlyMode()) {
     // 观测落盘（M1/M2）：四本账各自独立 try（B10）——任何一本账读坏（komRead）或抢锁失败，
     // 都不许连累其余账与主命令；旧实现共用一个 try，metrics 一坏 presented/engine/misses 全被跳过
-    // （零命中时就等于漏检账本该起账却没起）。默认静默，KOM_DEBUG=1 才留痕。
+    // （零命中时就等于漏检账本该起账却没起）。默认静默，KOM_DEBUG 开启（非空且不为 0）才留痕。
     const observe = (label, fn) => { try { fn(); } catch (e) { debugSkipped(label, e); } };
     observe('metrics', () => appendMetric(proj, {
       cmd: 'search', q: kws.join(' '), files: parsedFiles, bytes: parsedBytes,

@@ -246,6 +246,8 @@ function G273() {
     fs.mkdirSync(path.join(fake, 'scripts'), { recursive: true });
     fs.copyFileSync(path.join(KOM_DIR_FOR_TEST, 'scripts', 'export-release.mjs'), path.join(fake, 'scripts', 'export-release.mjs'));
     fs.cpSync(path.join(KOM_DIR_FOR_TEST, 'scripts', 'lib'), path.join(fake, 'scripts', 'lib'), { recursive: true });
+    // 导出 fail-closed 校验根交付物 LICENSE（缺失即拒收、不清空旧导出）；本夹具只验覆盖清理，补上许可文件让流程走到清理之后
+    fs.copyFileSync(path.join(KOM_DIR_FOR_TEST, 'LICENSE'), path.join(fake, 'LICENSE'));
     const ex = path.join(fake, 'scripts', 'export-release.mjs');
     const run = (args) => spawnSync(process.execPath, [ex, ...args], { cwd: s.dir, encoding: 'utf8' });
 

@@ -15,7 +15,7 @@ import { BATCH_SWITCHES, BOOL_FLAGS, CMD_SWITCHES, VALUE_OPTIONS } from '../lib/
 import { COMMAND_SPECS, specSwitches } from '../lib/cli-spec.mjs';
 import {
   KOM, KOM_DIR_FOR_TEST, ROOT, stats, TODAY, DAYS_AGO, assert, assertIncludes, group,
-  sandbox, kom, MEM, read, write, claudeMd, declarationSandbox,
+  sandbox, kom, MEM, read, readCommandReference, write, claudeMd, declarationSandbox,
   editorFiles, TIDY_BATON, tidySandbox, pad2, fmt, elapsedSecs,
 } from '../selftest-harness.mjs';
 
@@ -121,6 +121,108 @@ function G28() {
     assert('正确开关 + 匹配指纹仍放行', r3.code === 0, r3.err);
     const r4 = kom(['status', '--forec'], s);
     assert('拼错的布尔开关同样拒收', r4.code === 1 && (r4.out + r4.err).includes('未知开关'), r4.out + r4.err);
+    // R1：参数类错误只给一行中文，不外泄 Node 英文堆栈；KOM_DEBUG=1 时才附堆栈
+    const noStack = (name, r) => {
+      const text = r.out + r.err;
+      assert(`${name} 退出码为 1`, r.code === 1, text);
+      assert(`${name} 不含 Node 英文堆栈`,
+        !/(?:^|\n)\s+at /.test(text) && !text.includes('node:internal'), text);
+      assertIncludes(`${name} 给一行中文原因`, text, '✗');
+    };
+    noStack('R1 recall --days 不适用', kom(['recall', '--days', '1'], s));
+    noStack('R1 recall --bogus 未知开关', kom(['recall', '--bogus'], s));
+    noStack('R1 focus --if-ver 缺值', r2);
+    const dbg = kom(['recall', '--days', '1'], s, { env: { KOM_DEBUG: '1' } });
+    assert('R1 KOM_DEBUG=1 仍先附英文堆栈',
+      dbg.code === 1 && /(?:^|\n)\s+at /.test(dbg.out + dbg.err), dbg.out + dbg.err);
+    assertIncludes('R1 KOM_DEBUG=1 仍给中文原因', dbg.out + dbg.err, '✗');
+    // 只读模式拒收 focus：既有输出与退出码不变
+    const ro = kom(['focus', '只读拒收'], s, { env: { KOM_READ_ONLY: '1' } });
+    assert('R1 只读模式拒收 focus 退出码 1',
+      ro.code === 1 && (ro.out + ro.err).includes('KOM_READ_ONLY=1'), ro.out + ro.err);
+    // R7：未知开关按当前命令列合法项（无命令 / 未登记命令维持全量清单）
+    const legalLine = (r) => ((r.out + r.err).split('\n').find(l => l.includes('合法开关：')) || '');
+    const r7a = kom(['recall', '--bogus'], s);
+    assert('R7 recall --bogus 只列本命令合法开关',
+      r7a.code === 1 && legalLine(r7a).includes('--verbose')
+      && !legalLine(r7a).includes('--if-ver') && !legalLine(r7a).includes('--note'), r7a.out + r7a.err);
+    const r7b = kom(['batch', 'list', '--bogus'], s);
+    assert('R7 batch list --bogus 只列子命令合法开关',
+      r7b.code === 1 && legalLine(r7b).includes('（无）') && !legalLine(r7b).includes('--doc')
+      && !legalLine(r7b).includes('--verbose'), r7b.out + r7b.err);
+    const r7f = kom(['batch', '--bogus'], s);
+    assert('R7 batch 无子命令 --bogus 列批次子命令并集（不回落全量）',
+      r7f.code === 1 && legalLine(r7f).includes('--doc') && legalLine(r7f).includes('--clear')
+      && !legalLine(r7f).includes('--verbose') && !legalLine(r7f).includes('--note'), r7f.out + r7f.err);
+    const r7c = kom(['--bogus'], s);
+    assert('R7 无命令 --bogus 仍列全量开关',
+      r7c.code === 1 && legalLine(r7c).includes('--if-ver') && legalLine(r7c).includes('--verbose')
+      && legalLine(r7c).includes('--doc'), r7c.out + r7c.err);
+    const r7d = kom(['--bogus', 'recall'], s);
+    assert('R7 未知开关在命令前也按命令收敛',
+      r7d.code === 1 && legalLine(r7d).includes('--verbose') && !legalLine(r7d).includes('--if-ver'),
+      r7d.out + r7d.err);
+    const r7e = kom(['recall', '--if-verse'], s);
+    // 写命令专有开关（--note / --redact）不在 recall 清单里，证明已收敛到本命令（不再是全量）
+    assert('R7 未知开关在命令之后仍按命令收敛（recall --if-verse）',
+      r7e.code === 1 && legalLine(r7e).includes('--verbose')
+      && !legalLine(r7e).includes('--note') && !legalLine(r7e).includes('--redact'),
+      r7e.out + r7e.err);
+    // R7 报错首句与写保护说明不变
+    assert('R7 报错首句与写保护说明逐字不变',
+      (r7a.out + r7a.err).includes('未知开关 --bogus。合法开关：')
+      && (r7a.out + r7a.err).includes('写保护开关拼错会静默失效（如 --if-verse），故一律拒绝而不放行'),
+      r7a.out + r7a.err);
+    // R7 查表走 Object.hasOwn：constructor / toString 等原型链键不是已登记命令，按未登记回落全量清单、不崩
+    const r7g = kom(['constructor', '--bogus'], s);
+    assert('R7 原型链键命令 --bogus 回落全量清单而非 TypeError',
+      r7g.code === 1 && legalLine(r7g).includes('--verbose') && legalLine(r7g).includes('--if-ver')
+      && !(r7g.out + r7g.err).includes('TypeError') && !(r7g.out + r7g.err).includes('not iterable'),
+      r7g.out + r7g.err);
+    const r7h = kom(['batch', 'toString', '--bogus'], s);
+    assert('R7 原型链键子命令 --bogus 回落全量清单而非 TypeError',
+      r7h.code === 1 && legalLine(r7h).includes('--verbose') && legalLine(r7h).includes('--doc')
+      && !(r7h.out + r7h.err).includes('not iterable'), r7h.out + r7h.err);
+    const r7i = kom(['constructor', '--verbose'], s);
+    assert('R7 原型链键命令带开关不崩（未知命令退出 1）',
+      r7i.code === 1 && !(r7i.out + r7i.err).includes('TypeError'), r7i.out + r7i.err);
+    // 值开关后紧跟 `--` 结束符：按缺值报错并指明 `--` 是结束符，不写入
+    const r7j = kom(['log', '--focus', '--', 'MARKER-R7J'], s);
+    assert('R7 值开关后紧跟 -- 报错指明结束符且无写入',
+      r7j.code === 1 && (r7j.out + r7j.err).includes('-- 是结束符')
+      && !(read(path.join(MEM(s), 'log', `${TODAY}.md`)) || '').includes('MARKER-R7J'), r7j.out + r7j.err);
+
+    // R8：`--` 结束符——其后参数一律按文本原样录入，`--` 之前的开关照常解析
+    const logOf = () => read(path.join(MEM(s), 'log', `${TODAY}.md`));
+    const r8a = kom(['log', '--', '--x 开头'], s);
+    assert('R8 kom log -- "--x 开头" 原样录入当日日志',
+      r8a.code === 0 && logOf().includes('--x 开头'), r8a.out + r8a.err);
+    const r8b = kom(['focus', '--', '-[x] 文本'], s);
+    assert('R8 kom focus -- "-[x] 文本" 焦点行原样',
+      r8b.code === 0 && read(path.join(MEM(s), 'open-loops.md')).includes('-[x] 文本'), r8b.out + r8b.err);
+    const r8c = kom(['log', '摘要带脱敏', '--redact', '--', '--note'], s);
+    const lc = logOf();
+    assert('R8 -- 之前的 --redact 仍生效、-- 之后的 --note 当文本',
+      r8c.code === 0 && lc.includes('摘要带脱敏 --note') && !lc.includes('--redact'), r8c.out + r8c.err);
+    const r8d = kom(['log', '--', '--help'], s);
+    assert('R8 -- 之后的 --help 是文本而非帮助',
+      r8d.code === 0 && logOf().includes('--help') && !(r8d.out + r8d.err).includes('kom — keep-one-memory'),
+      r8d.out + r8d.err);
+
+    // R3：KOM_DEBUG 显式判定（非空且不为 0）——无项目层沙箱触发已分级环境错误，0/空/未设置不吐堆栈，1 才吐
+    const dbg0 = kom(['focus', 'x'], sandbox({}), { env: { KOM_DEBUG: '0' } });
+    assert('R3 KOM_DEBUG=0 不吐堆栈（退出 1 中文）',
+      dbg0.code === 1 && !/(?:^|\n)\s+at /.test(dbg0.out + dbg0.err) && !(dbg0.out + dbg0.err).includes('node:internal')
+      && (dbg0.out + dbg0.err).includes('✗'), dbg0.out + dbg0.err);
+    const dbgE = kom(['focus', 'x'], sandbox({}), { env: { KOM_DEBUG: '' } });
+    assert('R3 KOM_DEBUG 空串不吐堆栈',
+      dbgE.code === 1 && !/(?:^|\n)\s+at /.test(dbgE.out + dbgE.err), dbgE.out + dbgE.err);
+    const dbgU = kom(['focus', 'x'], sandbox({}));
+    assert('R3 KOM_DEBUG 未设置不吐堆栈',
+      dbgU.code === 1 && !/(?:^|\n)\s+at /.test(dbgU.out + dbgU.err), dbgU.out + dbgU.err);
+    const dbg1 = kom(['focus', 'x'], sandbox({}), { env: { KOM_DEBUG: '1' } });
+    assert('R3 KOM_DEBUG=1 附堆栈且仍给中文、退出 1',
+      dbg1.code === 1 && /(?:^|\n)\s+at /.test(dbg1.out + dbg1.err) && (dbg1.out + dbg1.err).includes('✗'), dbg1.out + dbg1.err);
   }
 
   {
@@ -343,7 +445,7 @@ function G28() {
     }
     // 锚定源必须是仓库内随技能发布的契约文件；外部「使用手册」不在仓库内，
     // 拿它当锚定源会让断言在 zip / 独立安装布局下整体静默跳过
-    const reference = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md'));
+    const reference = readCommandReference();
     assert('文档锚定：命令参考可读', !!reference);
     for (const sw of whitelist) {
       assert(`文档锚定：command-reference 收录 --${sw}`, (reference || '').includes(`--${sw}`));
@@ -397,6 +499,37 @@ function G28() {
       assert(`A3 ${cmd} 帮助段由声明生成`, helpOut.includes(spec.usage[0]), spec.usage[0]);
       assert(`A3 kom 顶部文档收录 ${cmd}`, new RegExp(`kom\\.mjs ${cmd}\\b`).test(komTop), '');
     }
+  }
+
+  {
+    // R4：门闩接管阈值单列——GATE_STALE_MS（30s）超龄接管、未超龄拒写并给「锁门闩忙」；锁文件 120s 口径不变
+    const s = sandbox();
+    const url = pathToFileURL(path.join(KOM_DIR_FOR_TEST, 'scripts/lib/lock.mjs')).href;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs';
+      import { tryAcquireLock, lockFileFor, GATE_STALE_MS, LOCK_STALE_MS } from ${JSON.stringify(url)};
+      const key = ${JSON.stringify(MEM(s))};
+      const file = lockFileFor(key);
+      const gate = file + '.gate';
+      console.log('GATE_LT_LOCK', GATE_STALE_MS < LOCK_STALE_MS && GATE_STALE_MS === 30000 && LOCK_STALE_MS === 120000);
+      // 未超龄：拒写且 holder.gate 指向门闩
+      fs.mkdirSync(gate);
+      const y = new Date(Date.now() - Math.floor(GATE_STALE_MS / 2));
+      fs.utimesSync(gate, y, y);
+      const young = tryAcquireLock(key, 'young-gate');
+      console.log('YOUNG_BLOCKED', !young.ok && !!(young.holder && young.holder.gate) && String(young.holder.gate).endsWith('.gate'));
+      fs.rmSync(gate, { recursive: true, force: true });
+      // 超龄：接管成功且门闩被移走
+      fs.mkdirSync(gate);
+      const o = new Date(Date.now() - (GATE_STALE_MS + 5000));
+      fs.utimesSync(gate, o, o);
+      const old = tryAcquireLock(key, 'old-gate');
+      console.log('OLD_TAKEN', old.ok && !fs.existsSync(gate));
+      if (old.ok) old.handle.release();
+    `], { encoding: 'utf8', timeout: 20000, env: { ...process.env, KOM_HOME: s.home, KOM_TOOLS_HOME: s.tools } });
+    assert('R4 GATE_STALE_MS=30s 且小于 LOCK_STALE_MS=120s', r.status === 0 && r.stdout.includes('GATE_LT_LOCK true'), r.stderr);
+    assert('R4 门闩未超龄仍拒写并给门闩提示', r.stdout.includes('YOUNG_BLOCKED true'), r.stdout + r.stderr);
+    assert('R4 门闩超龄后自动接管', r.stdout.includes('OLD_TAKEN true'), r.stdout + r.stderr);
   }
 
   // ---------- 审计反馈修复批（2026-09-13）：止血——单行化 / 日志自愈 / days 严格 / 按命令开关 / 指纹回显 / close 状态行 ----------

@@ -50,6 +50,8 @@ function G102() {
   assert('V2 frontmatter 只含规范允许的顶层字段', badKeys.length === 0, `多余字段：${badKeys.join(',') || '无'}`);
   assert('V2 frontmatter 必需字段 name/description 齐全',
     topKeys.includes('name') && topKeys.includes('description'), topKeys.join(','));
+  assert('V2 frontmatter 声明 allowed-tools 放行 node 脚本（空格分隔，模式内无空格）',
+    /^allowed-tools:\s*Bash\(node:\*\)\s*$/m.test(fmText), topKeys.join(','));
   // metadata 块（块映射里的缩进行），版本号在其下
   const metaLines = [];
   {

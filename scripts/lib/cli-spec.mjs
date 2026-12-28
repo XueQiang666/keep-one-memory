@@ -1,7 +1,7 @@
 // cli-spec.mjs — 命令/开关声明源（A3 试点：focus / log；O-05 拍板暂不做全量迁移）
 // 选项名、是否带值、所属命令与帮助文案只在这里声明；args.mjs 的适用性/白名单由本文件派生。
 // usage.mjs 的帮助段只对已接入 specUsage 的命令（当前 focus / log）自动生成，其余命令仍手写；
-// command-reference.md 全量保留手写，由自测守卫逐开关对账。
+// references/command-reference*.md（按命令族拆分）全量保留手写，由自测守卫逐开关对账。
 // 增量规则：
 //   1) 全新命令：在 cli-spec.mjs 声明并接入 usage.mjs 的 specUsage 展示，文档仍手写并过对账守卫；
 //   2) 给旧命令加开关：必须把整条命令迁入 cli-spec.mjs；或维持 args.mjs 的 CMD_SWITCHES 按命令并集

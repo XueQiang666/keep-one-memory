@@ -1,12 +1,12 @@
 // groups-cf.mjs — O-01 / A4-文档：收尾触发文档收口（组 272）
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, read } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, assert, assertIncludes, group, read, readCommandReference } from '../selftest-harness.mjs';
 
 function G272() {
   group('O-01 / A4-文档：收尾与瘦身何时触发（组 272）');
 
-  const ref = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md')) || '';
+  const ref = readCommandReference();
   assertIncludes('272 命令参考有「收尾与瘦身：何时触发」小表', ref, '## 收尾与瘦身：何时触发');
   assertIncludes('272 小表覆盖 log --focus 换防', ref, '`kom log "…" --focus "…"` 换防');
   assertIncludes('272 小表覆盖 kom focus 换防', ref, '`kom focus "…"` 换防');

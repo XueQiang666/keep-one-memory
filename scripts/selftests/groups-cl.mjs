@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, group, kom, read, sandbox, write } from '../selftest-harness.mjs';
+import { KOM_DIR_FOR_TEST, MEM, TODAY, assert, group, kom, read, readCommandReference, sandbox, write } from '../selftest-harness.mjs';
 import { redactSecrets, scanSecrets } from '../lib/defense.mjs';
 import { redactLines as harvestRedactLines } from '../lib/harvest.mjs';
 
@@ -230,7 +230,7 @@ function G278() {
     assert('278 kom log --help 由 cli-spec 生成并含 --redact',
       lh.code === 0 && lh.out.includes('kom log "摘要"') && lh.out.includes('--redact'), lh.out.slice(0, 300));
 
-    const doc = read(path.join(KOM_DIR_FOR_TEST, 'references', 'command-reference.md')) || '';
+    const doc = readCommandReference();
     assert('278 command-reference 收录 --redact 与写侧密钥扫描说明',
       doc.includes('--redact') && doc.includes('写侧密钥扫描'), '');
     const hyg = read(path.join(KOM_DIR_FOR_TEST, 'references', 'memory-hygiene.md')) || '';
