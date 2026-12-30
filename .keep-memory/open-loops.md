@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；旧焦点默认进当日 log「换防」（--keep-old 留下一步，--done 进完成）。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 验证 0.1.14 本机生效：pi 里 /reload 或重启后新开会话核对 kom-boot 注入与散场 capture；kom hook status --target=pi 应指向稳定副本 ~/.agents/skills/keep-one-memory/scripts/kom.mjs（2026-12-30）
+- [ ] D:/software/Git/reload 或重启 pi 新开会话，验证 kom-boot 注入与散场 capture 落证据（0.1.14 生效核对）（2026-12-30）
 
 ## 下一步
 - [ ] PI-Desktop 新开会话核对开场记忆注入
