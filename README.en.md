@@ -24,7 +24,7 @@ One command (recommended, straight from GitHub; pin a tag — latest tags under
 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)):
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.14
+npx -y github:XueQiang666/keep-one-memory#v0.1.15
 ```
 
 It first **bootstraps** the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable
@@ -33,7 +33,7 @@ then runs `install --link --hook` from that copy: global layer, `~/.agents/AGENT
 links for detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run` (preview),
 `--no-hook` (skip hooks), `--no-console` (do not auto-open the console on first install);
 **on a first interactive install it automatically launches `kom console`** when done
-(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.14 doctor`
+(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.15 doctor`
 forwards any kom subcommand to the stable copy. Most hosts snapshot hooks at startup, so restart them.
 
 Requirements: Node.js ≥ 18 (no third-party dependencies, no `npm install` needed) and git
@@ -72,8 +72,8 @@ First time? Follow the [quickstart walkthrough (references/quickstart.md)](refer
 ### Generic Agent Skills installer (`npx skills`, Node ≥ 22.20)
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.15 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.15 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
 ```
 
 It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
@@ -141,9 +141,9 @@ node <skill-dir>/scripts/kom.mjs console --no-open    # default port 4765; --por
 
 | Host | Integration notes |
 |---|---|
-| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy (AI) / Trae CN / Gemini / OpenCode / Qwen etc. | `kom wire` writes each user-level instruction file; `install --link` links the skill; `hook install` adds SessionStart / SessionEnd where supported (Trae / Trae CN / DSH have no SessionEnd: wrap-up evidence unavailable → run `kom capture` manually; `kom doctor --hooks` names them) |
+| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy (AI) / Trae CN / Gemini / OpenCode / Qwen etc. | `kom wire` writes each user-level instruction file; `install --link` links the skill; `hook install` adds SessionStart / SessionEnd where supported (Trae / Trae CN have no SessionEnd: wrap-up evidence unavailable → run `kom capture` manually; `kom doctor --hooks` names them) |
 | Universal `.agents` | `~/.agents/AGENTS.md` + `~/.agents/skills`; Kimi / DSH / Step Code reuse it, no duplicate writes |
-| DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only); no SessionEnd, run `kom capture` manually at wrap-up |
+| DSH | Native cordis plugin `~/.dsh/profiles/<profile>/plugins/keep-one-memory/index.mjs` (zero host-package imports, mounted via the profile's `cordis.patch.yml` relative specifier; no `@deepseek-ai/dsh-hooks-claude-code` dependency): `agent/created` → `kom boot` injection, `agent/disposed` → `kom capture --hook`; no longer read-only |
 | CodeArts (Huawei desktop) | Real directories only: copy install, no global pointer |
 | Step Code | Reads `~/.stepcode/agent/AGENTS.md`, reuses `~/.agents/skills`; no file-based hooks |
 | PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; hooks via the global extension `~/.pi/agent/extensions/keep-one-memory.js` (`session_start` → boot, first-run `kom-boot` injection in `before_agent_start`, `session_shutdown` → capture) |
@@ -185,7 +185,7 @@ Host config roots, bridge-plugin prechecks, account-directory rules, and manual 
 | `wire [--rewrite]` / `unwire [--project]` | (Re)write / remove pointer blocks; memory data is kept; `wire` refuses when the script path points to another copy unless `--rewrite` |
 | `forget [--dir <path>] [--dry-run] [--force]` | Unregister from the global registry; data is never deleted |
 | `boot [--format=plain\|json] [--cwd <dir>] [--entry <host-entry>] [--verbose]` | Hook-only recall: same read-only list as recall, stores the read fingerprint only; folds observation/teaching lines by default, `--verbose` expands |
-| `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (WorkBuddy / Qoder / Trae / MiniMax Code / Codex CLI write JSON, CodeBuddy writes plain, Kimi Code writes config.toml `[[hooks]]`, MiaoShou installs the `chat.hooks` App Extension; Trae / DSH have no SessionEnd); broken command paths are flagged by status |
+| `hook install\|status\|uninstall [--target=…]` | Write SessionStart / SessionEnd hooks (WorkBuddy / Qoder / Trae / MiniMax Code / Codex CLI write JSON, CodeBuddy writes plain, Kimi Code writes config.toml `[[hooks]]`, MiaoShou installs the `chat.hooks` App Extension, PI writes the global extension `~/.pi/agent/extensions/keep-one-memory.js`, DSH writes a native plugin mounted in `cordis.patch.yml`; Trae / Trae CN have no SessionEnd); broken command/embedded paths are flagged by status |
 | `recall [--verbose]` | Read list, git scene, MEMVER fingerprint, pointer self-check; data/action lines by default (including `# 治理：` over-limit hint and `# 待反思：`), observation/teaching lines folded to one count (`--verbose` expands); never tidies or edits shared memory |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | Health of both layers / lightweight fingerprint check / deployment, install consistency and host receipts; `status --cross` adds registry lifecycle; `doctor --team` team hygiene only; `doctor --hooks` names hosts without SessionEnd and points to manual `kom capture`; `--fix` whitelisted deployment repair (dry-run by default) |
 | `merge [--json]` | Memory-layer conflict report (**read-only, never auto-merges**): append / rewrite / overlap / one-side deletion + owners; exits 1 when conflicts remain |

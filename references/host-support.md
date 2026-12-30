@@ -181,7 +181,23 @@ Trae / Trae CN / DSH 等宿主没有 `SessionEnd` 事件（`sessionEnd: false`�
 
 ## DSH
 
-钩子通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件读取当前 profile 的 `kom-hooks.json`。安装或修复前
-会先检查插件是否已安装并在 `cordis.patch.yml` 挂载，且 `configPath` 必须为绝对路径；缺插件时提示先安装，
-未挂载时提示先挂载，两种前置条件不满足都不会写配置。DSH 仅支持 SessionStart，命令以 `KOM_READ_ONLY=1`
-运行；profile 默认 `desktop`，可用 `KOM_DSH_PROFILE` 显式指定。
+DSH 是 cordis 插件树：kom 写自己的原生插件（不依赖 `@deepseek-ai/dsh-hooks-claude-code`）——
+`~/.dsh/profiles/<profile>/plugins/keep-one-memory/index.mjs`（零宿主包 import、带 `kom-hook:dsh` 标记、
+嵌入安装时的 node 与 kom.mjs 绝对路径），并在该 profile 的 `cordis.patch.yml` 里 `- insert:` 一条
+相对 specifier 挂载 `./plugins/keep-one-memory/index.mjs`（cordis-plugin-loader 按配置 URL 解析，不进
+node_modules、不改 package.json、不跑 pnpm）。profile 默认 `desktop`，可用 `KOM_DSH_PROFILE` 显式指定。
+
+事件映射：`agent/created`（`{agent, source, signal}`）用 `ctx.get('workingDirectory')` 的 `ensure(agent, signal)`
+取权威 cwd、`agent.session.header.id` 取 session_id，等 `kom boot --entry=dsh --format=plain`（stdin
+`{cwd, session_id}`，超时 10s，fail-open），把文本用 `agent.inject(message)` 注入（消息形状与
+`dsh-llm` 的 `createUserMessage` 同形：`{ id, role:'user', content:[{type:'text',text}], source:{kind:'plugin:keep-one-memory'} }`）；
+`agent/disposed`（`{agent}`）用 created 时缓存的 cwd + session_id 跑 `kom capture --entry=dsh --hook`
+（detached + unref，不阻塞 dispose）。原生插件在宿主进程里 spawn node 子进程，有完整读写权限，不再用
+`KOM_READ_ONLY=1`：boot 写 lastver / `boots[session_id]` 按场配对，capture 落 pending 散场证据
+（DSH 由此有了 SessionEnd 等价点）。
+
+迁移：`kom hook install --target=dsh` 若发现旧桥接（`@deepseek-ai/dsh-hooks-claude-code` 挂载的
+configPath，如 `~/.dsh/claude-code-hooks/hooks.json`）里还有 kom 条目，只删 kom 条目、保留用户其他
+hooks 与桥接挂载（避免双注入）；卸载同样只删 kom 插件/挂载与旧 kom 条目。无 profile 目录时 block 并
+提示先启动 DSH；无 `kom-hook:dsh` 标记的同名插件文件拒绝覆盖；嵌入路径失效或内容过期由
+`kom hook status --target=dsh` / `kom doctor` 点名。生效条件：重启 DSH 或新开会话。

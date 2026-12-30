@@ -5,7 +5,7 @@ license: MIT
 compatibility: "Node.js >= 18 (zero third-party dependencies); git optional for scene, batch and drift features."
 allowed-tools: Bash(node:*)
 metadata:
-  version: "0.1.14"
+  version: "0.1.15"
   openclaw:
     emoji: "🧠"
     requires:

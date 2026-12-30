@@ -21,7 +21,7 @@
 一条命令（推荐，GitHub 直装；版本用 tag 钉死，最新 tag 见 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)）：
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.14
+npx -y github:XueQiang666/keep-one-memory#v0.1.15
 ```
 
 它先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存随时会被清理，
@@ -29,7 +29,7 @@ npx -y github:XueQiang666/keep-one-memory#v0.1.14
 向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能，并装 SessionStart / SessionEnd 钩子。
 常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、`--no-console`（首装后不自动打开控制台）；
 **首次安装且终端可交互时，装完会自动拉起 `kom console`**（Ctrl+C 停止，不驻留后台）。
-`npx -y github:XueQiang666/keep-one-memory#v0.1.14 doctor` 可把任意 kom 子命令转交给稳定副本。
+`npx -y github:XueQiang666/keep-one-memory#v0.1.15 doctor` 可把任意 kom 子命令转交给稳定副本。
 装完多数宿主需重启（启动时快照 hooks 配置）。
 
 环境要求：Node.js ≥ 18（脚本零第三方依赖，不需要 `npm install`）与 git（可选；用于开场现场、批次变更预填与 drift 对账，没有时相关能力降级）。
@@ -66,8 +66,8 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 ### Agent Skills 通用安装器（`npx skills`，要求 Node ≥ 22.20）
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.15 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.15 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
 ```
 
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
@@ -126,9 +126,9 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 
 | 宿主 | 接入要点 |
 |---|---|
-| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy（AI）/ Trae CN / Gemini / OpenCode / Qwen 等 | `kom wire` 写各自用户级指令文件；`install --link` 建技能链接；`hook install` 依宿主能力装 SessionStart / SessionEnd（Trae / Trae CN / DSH 无 SessionEnd：散场取证不可用 → 收尾手动 `kom capture`，`kom doctor --hooks` 会点名） |
+| Claude Code / Codex CLI / ZCode / Qoder CN / CodeBuddy / WorkBuddy（AI）/ Trae CN / Gemini / OpenCode / Qwen 等 | `kom wire` 写各自用户级指令文件；`install --link` 建技能链接；`hook install` 依宿主能力装 SessionStart / SessionEnd（Trae / Trae CN 无 SessionEnd：散场取证不可用 → 收尾手动 `kom capture`，`kom doctor --hooks` 会点名） |
 | 通用 `.agents` | `~/.agents/AGENTS.md` + `~/.agents/skills`；Kimi / DSH / Step Code 直接复用，不再双写 |
-| DSH | 通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件，仅 SessionStart（只读模式运行）；无 SessionEnd，收尾手动 `kom capture` |
+| DSH | 原生 cordis 插件 `~/.dsh/profiles/<profile>/plugins/keep-one-memory/index.mjs`（零宿主包 import，经 profile 的 `cordis.patch.yml` 相对路径挂载，不依赖 `@deepseek-ai/dsh-hooks-claude-code`）：`agent/created` → `kom boot` 注入，`agent/disposed` → `kom capture --hook`；不再只读 |
 | 华为码道（CodeArts 桌面版） | 只认真实目录：走目录拷贝安装，不写全局指针 |
 | Step Code | 读 `~/.stepcode/agent/AGENTS.md`，复用 `~/.agents/skills`；无文件式 hooks |
 | PI Agent / PI-Desktop | pi CLI 与桌面版共用 `~/.pi/agent/AGENTS.md`（桌面版不读 `~/.agents/AGENTS.md`），复用 `~/.agents/skills`；钩子为全局扩展 `~/.pi/agent/extensions/keep-one-memory.js`（`session_start` → boot、`before_agent_start` 首次注入 `kom-boot` 消息、`session_shutdown` → capture） |
@@ -170,7 +170,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | `wire [--rewrite]` / `unwire [--project]` | （重）写 / 卸载指针块，不删记忆数据；指针块脚本路径指向别的副本时 `wire` 报错不改写，`--rewrite` 才改 |
 | `forget [--dir <路径>] [--dry-run] [--force]` | 从全局登记册退册；`--dry-run` 预览块内/块外行与生命周期状态，不写盘；`--force` 一并移除块外行；只退册不删记忆数据 |
 | `boot [--format=plain\|json] [--cwd <目录>] [--entry <宿主入口>] [--verbose]` | hook 专用开场：与 recall 同一份只读清单、只落读侧指纹；`--entry` 供宿主运行回执归属；默认同样折叠观测/教学类行，`--verbose` 全量展开 |
-| `hook install\|status\|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版 / MiniMax Code / Codex CLI 写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension；Trae / DSH 无 SessionEnd）；命令路径失效在 status 里报红 |
+| `hook install\|status\|uninstall [--target=…]` | 写 SessionStart / SessionEnd 钩子（WorkBuddy / Qoder / Trae 两版 / MiniMax Code / Codex CLI 写 json，CodeBuddy 写 plain，Kimi Code 写 config.toml 的 `[[hooks]]` 块，妙手安装 `chat.hooks` App Extension，PI 写全局扩展 `~/.pi/agent/extensions/keep-one-memory.js`，DSH 写原生插件并在 `cordis.patch.yml` 挂载；Trae / Trae CN 无 SessionEnd）；命令/嵌入路径失效在 status 里报红 |
 | `recall [--verbose]` | 开场清单、git 现场、MEMVER 指纹、指针自检；默认只输出数据层与行动层（含 `# 治理：` 超线提示与 `# 待反思：`），观测/教学类行折叠为一行计数（`--verbose` 全量展开）；不执行瘦身、不改共享记忆 |
 | `status` / `memver` / `doctor [--team\|--fix-credentials\|--hooks\|--fix]` | 两层健康度（含注入量与观测账健康）/ 指纹轻量检查 / 部署、安装一致性与宿主运行回执体检；`status --cross` 另报登记册四态生命周期，跨项目分母只算活跃项目；`doctor --team` 只看团队协作卫生；`doctor --hooks` 点名无 SessionEnd 宿主与手动 `kom capture` 出口；`--fix` 按白名单修复部署（默认只预演）；`--fix-credentials` 脱敏存量 remote 凭据并提示轮换 token（只读模式拒收） |
 | `merge [--json]` | 记忆层冲突报告（**只读，不自动合并**）：逐块判定并列新增 / 同键改写 / 条目重叠 / 一方删除，带 owners 归属；有冲突退出 1 |

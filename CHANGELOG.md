@@ -8,6 +8,16 @@
 
 （暂无）
 
+## 0.1.15 — 2026-12-30
+
+### 新增
+
+- DSH 原生 cordis 插件钩子（不再依赖 `@deepseek-ai/dsh-hooks-claude-code`）：新增 `templates/dsh-plugin/keep-one-memory.mjs` 与 `scripts/lib/hooks-dsh.mjs`；`kom hook install --target=dsh` 写 `~/.dsh/profiles/<profile>/plugins/keep-one-memory/index.mjs`（零宿主包 import，带 `kom-hook:dsh` 标记，嵌入安装时 `process.execPath` 与 `scripts/kom.mjs` 绝对路径）并在该 profile 的 `cordis.patch.yml` 里 `- insert:` 相对 specifier 挂载 `./plugins/keep-one-memory/index.mjs`（cordis-plugin-loader 按配置 URL 解析，不进 node_modules / 不改 package.json / 不跑 pnpm）；事件映射：`agent/created` → `kom boot --entry=dsh --format=plain`（stdin `{cwd, session_id}`，用 `ctx.get('workingDirectory').ensure` 取权威 cwd、`agent.session.header.id` 取 session_id，`agent.inject` 注入冻结 UserMessage），`agent/disposed` → `kom capture --entry=dsh --hook`（detached + unref 不阻塞 dispose）；不再用 `KOM_READ_ONLY=1`——boot 写 lastver/boots 按场配对、capture 落 pending 散场证据（DSH 由此有了 SessionEnd 等价点）。旧桥接（`@deepseek-ai/dsh-hooks-claude-code` 挂载的 hooks.json）里的 kom 条目在安装/卸载时只清 kom 条目、保留用户其他 hooks 与桥接挂载（避免双注入）；`HOOK_TARGETS` dsh 改 `format: 'extension'`（去掉 readOnly / sessionEnd:false），install/status/uninstall/inspect 接入 `hooks-dsh.mjs`。自测组 289（`scripts/selftests/groups-cw.mjs`）覆盖安装 / 挂载 / 旧桥接清理 / 幂等 / 无标记拒绝覆盖 / 路径失效 / 内容过期 / 挂载禁用 / 无 profile blocked / 端到端 `agent/created` 注入与 `agent/disposed` 落证据 / `doctor --hooks`；组 136 探针与组 171 / 141 / 110 / 202 同步改为插件形态
+
+### 变更
+
+- `scripts/lib/hooks.mjs` 去掉旧 DSH 桥接前置检查（`@deepseek-ai/dsh-hooks-claude-code` 已装/挂载门禁）与 DSH 平铺 hooks 兼容分支（dsh 不再写 `kom-hooks.json` / 不再只读）；`scripts/lib/editors.mjs` DSH 注释更新；`references/host-support.md` DSH 段重写（原生插件形态、事件映射、旧桥接迁移）；`README.md` / `README.en.md` 的 DSH 行与 hook 命令说明更新（DSH 不再是无 SessionEnd / 只读宿主）
+
 ## 0.1.14 — 2026-12-30
 
 ### 新增
