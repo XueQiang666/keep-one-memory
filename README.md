@@ -21,7 +21,7 @@
 一条命令（推荐，GitHub 直装；版本用 tag 钉死，最新 tag 见 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)）：
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.13
+npx -y github:XueQiang666/keep-one-memory#v0.1.14
 ```
 
 它先把运行时交付物**自举**到 `~/.agents/skills/keep-one-memory`（稳定落点：`npx` 缓存随时会被清理，
@@ -29,7 +29,7 @@ npx -y github:XueQiang666/keep-one-memory#v0.1.13
 向 `~/.agents/AGENTS.md` 写指针、给已检测到的宿主接入技能，并装 SessionStart / SessionEnd 钩子。
 常用开关：`--dry-run`（只预演）、`--no-hook`（不装钩子）、`--no-console`（首装后不自动打开控制台）；
 **首次安装且终端可交互时，装完会自动拉起 `kom console`**（Ctrl+C 停止，不驻留后台）。
-`npx -y github:XueQiang666/keep-one-memory#v0.1.13 doctor` 可把任意 kom 子命令转交给稳定副本。
+`npx -y github:XueQiang666/keep-one-memory#v0.1.14 doctor` 可把任意 kom 子命令转交给稳定副本。
 装完多数宿主需重启（启动时快照 hooks 配置）。
 
 环境要求：Node.js ≥ 18（脚本零第三方依赖，不需要 `npm install`）与 git（可选；用于开场现场、批次变更预填与 drift 对账，没有时相关能力降级）。
@@ -66,8 +66,8 @@ node <skill目录>/scripts/kom.mjs recall          # 3. 每次开场恢复：清
 ### Agent Skills 通用安装器（`npx skills`，要求 Node ≥ 22.20）
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.13 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.13 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -a codex -y  # 多 Agent：~/.agents/skills + 各宿主链接
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -y          # 单个 Agent：直接复制到 ~/.claude/skills
 ```
 
 它只复制技能文件、**不会执行任何脚本**，所以装完要在技能目录跑一次 `node scripts/kom.mjs setup`：
@@ -131,7 +131,7 @@ node <skill目录>/scripts/kom.mjs console --no-open    # 默认端口 4765；--
 | DSH | 通过 `@deepseek-ai/dsh-hooks-claude-code` 桥接插件，仅 SessionStart（只读模式运行）；无 SessionEnd，收尾手动 `kom capture` |
 | 华为码道（CodeArts 桌面版） | 只认真实目录：走目录拷贝安装，不写全局指针 |
 | Step Code | 读 `~/.stepcode/agent/AGENTS.md`，复用 `~/.agents/skills`；无文件式 hooks |
-| PI Agent / PI-Desktop | pi CLI 与桌面版共用 `~/.pi/agent/AGENTS.md`（桌面版不读 `~/.agents/AGENTS.md`），复用 `~/.agents/skills`；无文件式钩子 |
+| PI Agent / PI-Desktop | pi CLI 与桌面版共用 `~/.pi/agent/AGENTS.md`（桌面版不读 `~/.agents/AGENTS.md`），复用 `~/.agents/skills`；钩子为全局扩展 `~/.pi/agent/extensions/keep-one-memory.js`（`session_start` → boot、`before_agent_start` 首次注入 `kom-boot` 消息、`session_shutdown` → capture） |
 | 美团妙手 | `~/.catpaw/AGENTS.md` + 各登录账号技能链接；App Extension 注入 `chat.before` |
 | Codex CLI | 用户级 `~/.codex/hooks.json`（`SessionStart` `startup|resume` / `SessionEnd`，`timeout` 秒 + `async: false`，需在 Codex 设置 > Hooks 信任后生效）；`kom wire` 写 `~/.codex/AGENTS.md` |
 | MiniMax Code | 数据根默认 `~/.minimax`，可被桌面配置 `localRuntimeDataParentDir` / `MINIMAX_DATA_DIR` 迁走；活跃根下 `skills/`、全局指令 `AGENTS.md`（`kom wire` 写指针）与 `hooks.json`（SessionStart / SessionEnd，顶层 `enabled: true`） |

@@ -79,8 +79,10 @@ export const EDITOR_REGISTRY = [
   // 技能：PI-Desktop 的扫描根是 ~/.claude/skills、<项目>/.claude/skills、~/.agents/skills、
   // <项目>/.agents/skills（安装包 scanExternalSkills），通用根已覆盖，技能只落通用根。
   // 检测：pi CLI 配置根 ~/.pi，桌面版数据根 ~/.pi-desktop（首启才建）——两个都算已安装，
-  // 否则只装桌面版的机器永远不写指针。没有文件式钩子（只有插件生命周期回调），不装 hook。
-  { name: 'PI Agent / PI-Desktop', dir: '.pi', altDirs: ['.pi-desktop'], file: '.pi/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillsViaAgents: true },
+  // 否则只装桌面版的机器永远不写指针。钩子：pi 没有文件式 hook 配置，只有 extension 事件系统；
+  // 由 kom hook install --target=pi 写全局扩展 ~/.pi/agent/extensions/keep-one-memory.js
+  // （CLI / pi-web / 桌面版共用 agent 根，自动发现；session_start → boot，session_shutdown → capture）。
+  { name: 'PI Agent / PI-Desktop', dir: '.pi', altDirs: ['.pi-desktop'], file: '.pi/agent/AGENTS.md', header: '# AGENTS.md', skillSub: 'skills', skillsViaAgents: true, hook: 'pi' },
   // 跨工具通用入口 ~/.agents/AGENTS.md：Kimi 官方文档写明 generic cross-tool instructions 可放这里；
   // 内核 loadAgentsMdForRoots 在品牌入口之后并列加载 realHome/.agents/AGENTS.md，再写
   // ~/.kimi-code/AGENTS.md 就是同一段指令注入两次——Kimi 自己那份改由通用入口承担。

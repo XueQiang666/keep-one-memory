@@ -55,4 +55,7 @@ cmd /c mklink /J "%DAIMON_SKILLS_ROOT%\keep-one-memory" "D:\path\to\keep-one-mem
 被 `AGENTS.override.md` 抢先时 kom 的项目指针会被跳过。技能只落 `~/.agents/skills`（桌面版
 `scanExternalSkills` 扫 `~/.agents/skills` 与 `~/.claude/skills`，`PI_DESKTOP_AGENTS_DIR` 可改通用根）。
 检测目录是 `~/.pi` 与 `~/.pi-desktop` 两条（桌面版数据根首启才建，注册表用 `altDirs` 声明），
-只认主目录会让只装桌面版的机器永远不写指针。两者都没有文件式会话钩子，`hook` 目标清单不含它。
+只认主目录会让只装桌面版的机器永远不写指针。两者没有文件式 hook 配置，但共用 pi 的 extension
+事件系统：`kom hook install --target=pi` 写全局扩展 `~/.pi/agent/extensions/keep-one-memory.js`
+（`session_start` → boot、`before_agent_start` 首次注入 `kom-boot` 消息、`session_shutdown` → capture；
+`/reload` 不重跑），检测目录仍认 `~/.pi` 与 `~/.pi-desktop`。
