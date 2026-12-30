@@ -40,7 +40,7 @@ function G202() {
     assert('202 账本 hit 2 真 2 假', rows.filter(r => r.hit).length === 2, JSON.stringify(rows.map(r => r.hit)));
     assert('202 账本来源可追溯', rows.map(r => r.cwdSource).join(',') === 'process,stdin,env,process', rows.map(r => r.cwdSource).join(','));
 
-    // 只读模式不写账本（DSH 的 hook 跑在写沙箱受限环境里）
+    // 只读模式不写账本（保留给宿主受限环境，如任意外部桥接以 KOM_READ_ONLY=1 调用）
     const beforeRo = read(logPath) || '';
     const ro = kom(['boot', '--format=plain'], s, { cwd: s.dir, input: '{}', env: { KOM_READ_ONLY: '1' } });
     assert('202 只读模式仍能开场', ro.code === 0, ro.out + ro.err);

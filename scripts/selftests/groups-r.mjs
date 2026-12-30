@@ -473,8 +473,8 @@ function G110() {
       JSON.stringify(j2));
   }
 
-  // B24 DSH：hook 跑在写沙箱受限的环境里，只读 boot 是唯一能注入的形态。
-  // 放行条件是不能有写副作用——代价是不写 lastver，写前对账会 fail-open（已记录在案）。
+  // B24 只读模式：宿主受限环境可显式以 KOM_READ_ONLY=1 调用 boot；
+  // 代价是不写 lastver，写前对账会 fail-open（已记录在案）。
   {
     const s = projectSandbox();
     const r = kom(['boot', '--format=json'], s, { env: { KOM_READ_ONLY: '1' } });

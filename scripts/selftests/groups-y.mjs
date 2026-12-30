@@ -232,18 +232,15 @@ function G141() {
   assertIncludes('RT-3 过期给重开或重装出口', staleHost?.runtime?.detail || '', '重开一个会话或重装钩子');
   assert('RT-3 回执投影不含记忆正文', !JSON.stringify(staleHost?.runtime).includes('SECRET_FOCUS_RT3'), JSON.stringify(staleHost?.runtime));
 
-  // ③ DSH 只读宿主明确标注不可写，不伪造时间戳。
+  // ③ DSH 改为原生插件（不再只读）：未装钩子时不伪造时间戳，也不以只读告警。
   fs.mkdirSync(path.join(s.tools, '.dsh'), { recursive: true });
   const dsh = consoleState(s);
   const dshHost = dsh.state?.hosts.find(h => h.id === 'dsh');
-  assert('RT-3 DSH 显示只读运行证据不可写', dshHost?.runtime?.status === 'readonly'
-    && dshHost.runtime.label === '只读，运行证据不可写', JSON.stringify(dshHost?.runtime));
-  assert('RT-3 DSH 只读态不计入完整接入健康', dshHost?.healthy === false && dshHost.attention === true, JSON.stringify(dshHost));
-  assert('RT-3 DSH 只读态使用告警色而非成功色', dshHost?.runtime?.tone === 'warn', JSON.stringify(dshHost?.runtime));
-  assert('RT-3 DSH 不伪造开场或散场时间', dshHost?.runtime?.lastStartAt == null
+  assert('RT-3 DSH 不再是只读宿主', dshHost?.runtime?.readOnly !== true && dshHost?.runtime?.status !== 'readonly', JSON.stringify(dshHost?.runtime));
+  assert('RT-3 DSH 未装钩子时不伪造开场/散场时间', dshHost?.runtime?.lastStartAt == null
     && dshHost?.runtime?.lastEndAt == null && dshHost?.runtime?.lastInjectAt == null, JSON.stringify(dshHost?.runtime));
   const doctorDsh = kom(['doctor'], s);
-  assertIncludes('RT-3 doctor 点名 DSH 只读状态', doctorDsh.out, 'DSH 运行回执：只读，运行证据不可写');
+  assertIncludes('RT-3 doctor 不再把 DSH 当只读宿主', doctorDsh.out, 'DSH 运行回执：未验证');
 }
 
 function G142() {

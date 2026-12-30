@@ -47,40 +47,29 @@ function G171() {
   const q = path.join(s.tools, '.qoder', 'settings.json');
   const t = path.join(s.tools, '.trae', 'hooks.json');
   const k = path.join(s.tools, '.kimi-code', 'config.toml');
-  const d = path.join(s.tools, '.dsh', 'profiles', 'desktop', 'kom-hooks.json');
+  const dshProfile = path.join(s.tools, '.dsh', 'profiles', 'desktop');
+  const dshPlugin = path.join(dshProfile, 'plugins', 'keep-one-memory', 'index.mjs');
+  const dshPatch = path.join(dshProfile, 'cordis.patch.yml');
   write(q, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } }, null, 2));
   write(t, JSON.stringify({ version: 1, hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } }, null, 2));
   write(k, '[[hooks]]\nevent = "SessionStart"\ncommand = "echo mine"\n');
-  // DSH 钩子只在桥接插件就绪时安装：profile 里声明依赖、装有物理包、cordis 挂载指向 profile 内的 configPath。
-  const profile = path.dirname(d);
-  const pluginDir = path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code');
-  fs.mkdirSync(pluginDir, { recursive: true });
-  write(path.join(profile, 'package.json'), JSON.stringify({
-    dependencies: { '@deepseek-ai/dsh-hooks-claude-code': '*' },
-  }, null, 2));
-  write(path.join(pluginDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-hooks-claude-code', version: '1.0.0' }, null, 2));
-  write(path.join(profile, 'cordis.patch.yml'),
-    `plugins:\n  - name: '@deepseek-ai/dsh-hooks-claude-code'\n    configPath: '${d}'\n`);
-  write(d, '{}');
+  // DSH：kom 自己的原生插件写在 profile 下，经 cordis.patch.yml 相对路径挂载（无桥接插件前置）。
+  fs.mkdirSync(dshProfile, { recursive: true });
+  write(path.join(dshProfile, 'package.json'), JSON.stringify({ name: 'dsh-profile-desktop' }, null, 2));
+  write(dshPatch, '# patch\n');
 
   const ins = kom(['hook', 'install'], s);
   assert('四宿主 hook 安装成功', ins.code === 0, ins.err || ins.out);
 
   const qBoot = jsonCommands(read(q)).filter(c => c.includes('boot'));
   const tBoot = jsonCommands(read(t)).filter(c => c.includes('boot'));
-  const dBoot = jsonCommands(read(d)).filter(c => c.includes('boot'));
   assert('qoder 生成精确入口命令', qBoot.length === 1 && qBoot[0].includes('boot --entry=qoder --format=json'), qBoot.join(' | '));
   assert('trae 生成精确入口命令', tBoot.length === 1 && tBoot[0].includes('boot --entry=trae --format=json'), tBoot.join(' | '));
   assert('kimi TOML 生成精确入口命令', read(k).includes('boot --entry=kimi-code --format=json'), read(k));
-  if (process.platform === 'win32') {
-    assert('dsh PowerShell 生成只读入口命令',
-      dBoot.length === 1 && dBoot[0].includes("KOM_READ_ONLY='1'; &")
-        && dBoot[0].includes('boot --entry=dsh --format=json'), dBoot.join(' | '));
-  } else {
-    assert('dsh POSIX 生成只读入口命令',
-      dBoot.length === 1 && dBoot[0].includes('KOM_READ_ONLY=1')
-        && dBoot[0].includes('boot --entry=dsh --format=json'), dBoot.join(' | '));
-  }
+  assert('dsh 写原生插件与 patch 挂载（不再写 kom-hooks.json）',
+    fs.existsSync(dshPlugin) && read(dshPlugin).includes('kom-hook:dsh')
+      && read(dshPatch).includes('plugins/keep-one-memory/index.mjs')
+      && !fs.existsSync(path.join(dshProfile, 'kom-hooks.json')), read(dshPatch));
   assert('用户 JSON 命令安装后保留', read(q).includes('echo mine') && read(t).includes('echo mine'));
   assert('用户 TOML 命令安装后保留', read(k).includes('echo mine'));
   assert('qoder 安装同时写散场 capture 命令',
@@ -103,19 +92,12 @@ function G171() {
   write(q, qCaptureCustom);
   assert('qoder 散场命令可加自定义参数', qCaptureCustom.includes('capture --cwd /custom'));
 
-  const dCustom = read(d).replace(
-    'boot --entry=dsh --format=json',
-    'boot --cwd /custom --entry=dsh --format=json',
-  );
-  write(d, dCustom);
-  assert('dsh 自定义命令改写成功', dCustom.includes('--cwd /custom'));
-
   const un = kom(['hook', 'uninstall'], s);
   assert('hook 卸载成功', un.code === 0, un.err || un.out);
   assert('qoder 带 --cwd 的自定义命令不被误删', read(q).includes('--cwd /custom') && read(q).includes('echo mine'), read(q));
   assert('trae 带 --cwd 的自定义命令不被误删', read(t).includes('--cwd /custom') && read(t).includes('echo mine'), read(t));
   assert('kimi 带 --cwd 的自定义命令不被误删', read(k).includes('--cwd /custom') && read(k).includes('echo mine'), read(k));
-  assert('dsh 带 --cwd 的自定义命令不被误删', read(d).includes('--cwd /custom'), read(d));
+  assert('卸载移除 dsh 插件与挂载', !fs.existsSync(dshPlugin) && !read(dshPatch).includes('keep-one-memory'), read(dshPatch));
 
   // 旧版（0.0.79 之前）无 --entry 的 hook 仍要能被 install 识别并替换，否则迁移会留下两条。
   const legacy = `"${process.execPath}" "${KOM}" boot --format=plain`;

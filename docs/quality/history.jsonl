@@ -115,3 +115,4 @@
 {"version":"0.1.12","date":"2026-12-27","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"踩坑库 01–05 + 两轴复审修复"}
 {"version":"0.1.13","date":"2026-12-28","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"发版 0.1.13：审计修复 R1–R11、复审跟进、SKILL 规范 S1–S7、未审模块审计 A1–A5"}
 {"version":"0.1.14","date":"2026-12-30","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"PI Agent / PI-Desktop 会话钩子（全局 extension）"}
+{"version":"0.1.15","date":"2026-12-30","set":"quality-fixture-v1","taskP":3,"taskT":3,"canaryP":1,"canaryT":1,"negP":1,"negT":1,"note":"DSH 原生插件钩子（去 @deepseek-ai/dsh-hooks-claude-code 依赖）"}

@@ -12,6 +12,8 @@
 //   CodeBuddy（CLI/IDE）           → --format=plain
 //   PI Agent / PI-Desktop         → 全局扩展 ~/.pi/agent/extensions/keep-one-memory.js（session_start → boot；
 //                                    before_agent_start 首次注入 kom-boot 消息；session_shutdown → capture）
+//   DSH                            → 原生 cordis 插件 ~/.dsh/profiles/<profile>/plugins/keep-one-memory/index.mjs
+//                                    （agent/created → boot；agent/disposed → capture；不再依赖 Claude Code 桥接包）
 //   SessionEnd 一律 capture --hook：输出不被依赖（宿主多不展示），证据落 local/pending，下一次开场点名。
 //   Trae 没有 SessionEnd 事件，只装 SessionStart——不拿 Stop 当替身（每次回合结束都跑会刷出噪声证据）。
 //
@@ -25,6 +27,7 @@ import { lockForCommand } from './lock.mjs';
 import { applyHostChanges } from './host-write.mjs';
 import { applyMiaoshouChanges, inspectMiaoshouHook, miaoshouExtensionRoots, planMiaoshouInstall, planMiaoshouUninstall } from './hooks-miaoshou.mjs';
 import { inspectPiHook, piDetectDirs, piHookFile, planPiInstall, planPiUninstall } from './hooks-pi.mjs';
+import { dshPatchFile, dshPluginFile, dshProfileDir, inspectDshHook, planDshInstall, planDshUninstall } from './hooks-dsh.mjs';
 import { tomlAppendBlocks, tomlDropBlocks, tomlHookBlock, tomlHookBlocks } from './hooks-toml.mjs';
 import { minimaxDataRoot, minimaxLegacyDataDir } from './editors.mjs';
 
@@ -51,8 +54,10 @@ export const HOOK_TARGETS = [
   // Codex CLI：用户级 hooks 在 ~/.codex/hooks.json（顶层 hooks）；宿主接受 Claude 风格的 matcher/hooks 结构，
   // 但处理器字段是 timeout（秒）且 schema 要求 async:false；SessionEnd 会被宿主夹到 3 秒。
   { id: 'codex', name: 'Codex CLI', dir: '.codex', format: 'json', hooksFile: 'hooks.json', codex: true, startMatcher: 'startup|resume', startTimeout: 10, endTimeout: 3 },
-  // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
-  { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
+  // DSH：原生 cordis 插件（自研，不依赖 @deepseek-ai/dsh-hooks-claude-code）：写 profile 的
+  // plugins/keep-one-memory/index.mjs，并在该 profile 的 cordis.patch.yml 里 insert 相对路径挂载。
+  // 事件：agent/created → boot（agent.inject 注入）；agent/disposed → capture（有 SessionEnd 等价位）。
+  { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'extension', dsh: true },
   // PI Agent / PI-Desktop：没有文件式 hook 配置，只有 extension 事件系统；写全局扩展
   // ~/.pi/agent/extensions/keep-one-memory.js（CLI / pi-web / 桌面版共用 agent 根，自动发现）。
   // 检测目录认 ~/.pi 或 ~/.pi-desktop（只装桌面版也能装），写入位置固定 ~/.pi/agent。
@@ -82,8 +87,6 @@ export function editorHookLinkProblem(editorRegistry, hookTargets) {
 
 const EDITOR_HOOK_LINK_PROBLEM = editorHookLinkProblem(EDITOR_REGISTRY, HOOK_TARGETS);
 if (EDITOR_HOOK_LINK_PROBLEM) throw invariantError(`宿主注册表错配：${EDITOR_HOOK_LINK_PROBLEM}`);
-
-const DSH_HOOK_PLUGIN = '@deepseek-ai/dsh-hooks-claude-code';
 
 // 命令形态只认安装器当前生成的精确参数集（CR-006）：
 //   boot    [--entry=<已知宿主>] --format=json|plain
@@ -232,146 +235,20 @@ export function suggestHookInstall() {
   info('  不想装就忽略本提示；kom init --no-hook 可静默');
 }
 
-function dshProfileDir() {
-  const root = path.join(TOOLS_HOME, '.dsh', 'profiles');
-  const explicit = String(process.env.KOM_DSH_PROFILE || '').trim();
-  return path.join(root, explicit || 'desktop');
-}
-
-function yamlScalar(raw) {
-  return String(raw || '').trim().replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2');
-}
-
-function dshMountEntries(raw) {
-  const mounts = [];
-  let current = null;
-  for (const line of String(raw || '').split(/\r?\n/)) {
-    if (!line.trim() || line.trimStart().startsWith('#')) continue;
-    const item = line.match(/^(\s*)-\s+(id|name):\s*(.*)$/);
-    if (item) {
-      if (current) mounts.push(current);
-      current = { indent: item[1].length, id: '', name: '', configPath: '', disabled: false };
-      current[item[2]] = yamlScalar(item[3]);
-      continue;
-    }
-    if (!current) continue;
-    if (line.match(/^\s*/)[0].length <= current.indent) {
-      mounts.push(current);
-      current = null;
-      continue;
-    }
-    const prop = line.match(/^\s*(id|name|configPath|disabled):\s*(.*)$/);
-    if (!prop) continue;
-    const value = yamlScalar(prop[2]);
-    if (prop[1] === 'disabled') current.disabled = value === 'true';
-    else current[prop[1]] = value;
-  }
-  if (current) mounts.push(current);
-  return mounts;
-}
-
-function dshAggregateMount(matches) {
-  const enabled = matches.filter(mount => !mount.disabled);
-  if (!enabled.length) return { mounted: true, disabled: true, configPath: '' };
-  if (new Set(enabled.map(mount => mount.configPath)).size > 1) {
-    return { mounted: true, ambiguous: true, configPath: '' };
-  }
-  return { mounted: true, disabled: false, configPath: enabled[0].configPath };
-}
-
-// DSH 安装器既可以把插件挂在 profile 的 cordis.patch.yml，也可以由 bundle 自带
-// cordis.patch.yml；profile 层优先，未命中时按 profile bundles 声明顺序找 bundle 层。
-function dshMountConfig(profile, pkg) {
-  const profileMounts = dshMountEntries(readForRewrite(path.join(profile, 'cordis.patch.yml')))
-    .filter(mount => mount.name === DSH_HOOK_PLUGIN);
-  if (profileMounts.length) return dshAggregateMount(profileMounts);
-  const bundles = Array.isArray(pkg?.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : [];
-  const bundleMounts = [];
-  for (const bundle of bundles) {
-    if (typeof bundle !== 'string' || !bundle.trim()) continue;
-    const patch = readForRewrite(path.join(profile, 'node_modules', ...bundle.split('/'), 'cordis.patch.yml'));
-    if (patch === null) continue;
-    bundleMounts.push(...dshMountEntries(patch).filter(mount => mount.name === DSH_HOOK_PLUGIN));
-  }
-  if (!bundleMounts.length) return { mounted: false, configPath: '' };
-  return dshAggregateMount(bundleMounts);
-}
-
-function dshBundleDeclares(pkg, profile) {
-  const bundles = Array.isArray(pkg?.dsh?.profile?.bundles) ? pkg.dsh.profile.bundles : [];
-  for (const bundle of bundles) {
-    if (typeof bundle !== 'string' || !bundle.trim()) continue;
-    const raw = readForRewrite(path.join(profile, 'node_modules', ...bundle.split('/'), 'package.json'));
-    if (raw === null) continue;
-    try {
-      const manifest = JSON.parse(raw);
-      if (manifest.dependencies?.[DSH_HOOK_PLUGIN] || manifest.devDependencies?.[DSH_HOOK_PLUGIN]) return bundle;
-    } catch { /* 坏 bundle 清单按未声明处理 */ }
-  }
-  return '';
-}
-
-function dshPluginState() {
-  const profile = dshProfileDir();
-  const packagePath = path.join(profile, 'package.json');
-  const rawPackage = readForRewrite(packagePath);
-  let pkg = {};
-  if (rawPackage !== null) {
-    try { pkg = JSON.parse(rawPackage); }
-    catch (e) { throw envError(`${packagePath} 不是合法 JSON（${e.message}）：先修好再安装 DSH 钩子`); }
-  }
-  const direct = pkg.dependencies?.[DSH_HOOK_PLUGIN] || pkg.devDependencies?.[DSH_HOOK_PLUGIN];
-  const bundle = direct ? '' : dshBundleDeclares(pkg, profile);
-  const physical = exists(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code', 'package.json'));
-  if (!physical) {
-    if (!direct && !bundle) return { state: 'missing', profile, problem: `请先安装 ${DSH_HOOK_PLUGIN} 插件，再为 DSH 安装会话钩子` };
-    const where = direct ? 'profile 清单' : `bundle ${bundle}`;
-    return { state: 'missing', profile, problem: `${DSH_HOOK_PLUGIN} 已在 ${where} 声明，但 node_modules 里找不到：请重装该插件` };
-  }
-  if (!direct && !bundle) {
-    return { state: 'missing', profile, problem: `${DSH_HOOK_PLUGIN} 已存在于 node_modules，但未在 profile 或 bundle 依赖中声明：请在 DSH 中正式安装该插件` };
-  }
-  const mount = dshMountConfig(profile, pkg);
-  if (mount.disabled) {
-    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 已挂载但已禁用；请先在 DSH 中启用插件，再安装会话钩子` };
-  }
-  if (mount.ambiguous) {
-    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 有多个启用项且 configPath 不一致；请先整理 DSH 挂载配置` };
-  }
-  if (!mount.mounted || !mount.configPath) {
-    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 已安装但未挂载或未配置 configPath；请先在 DSH 中挂载插件，再安装会话钩子` };
-  }
-  if (!path.isAbsolute(mount.configPath)) {
-    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 必须是绝对路径；请先在 DSH 中修正，再安装会话钩子` };
-  }
-  // configPath 是实际写入落点：profile 内始终允许；profile 外只接受挂载配置显式声明、
-  // 且仍在用户主目录内的绝对路径（不再强制搬进 profile）。
-  const profileRoot = path.resolve(profile);
-  const configAbs = path.resolve(mount.configPath);
-  const inside = (root, target) => target === root || target.startsWith(`${root}${path.sep}`);
-  if (!inside(profileRoot, configAbs) && !inside(path.resolve(TOOLS_HOME), configAbs)) {
-    return { state: 'unmounted', profile, problem: `${DSH_HOOK_PLUGIN} 的 configPath 落在 DSH profile 目录之外（${mount.configPath}）：只允许 profile 内或用户主目录内的绝对路径，请先在 DSH 挂载配置中修正` };
-  }
-  return { state: 'ready', profile, configPath: path.normalize(mount.configPath), problem: '' };
-}
-
+// DSH profile 目录由 hooks-dsh.mjs 解析（KOM_DSH_PROFILE / 默认 desktop），这里只接前置检查。
 function hookInstallProblem(t) {
   if (t?.miaoshou) return miaoshouExtensionRoots().length ? '' : '未发现妙手账号目录，先启动妙手并登录一个账号';
-  return t?.dsh ? dshPluginState().problem : '';
+  if (t?.dsh) return exists(dshProfileDir()) ? '' : `未发现 DSH profile 目录：${dshProfileDir()}（先启动一次 DSH 生成 profile，再装钩子）`;
+  return '';
 }
 
 export function hookConfigPath(t) {
   if (!t) return '无';
   if (t.miaoshou) return miaoshouExtensionRoots()[0] || path.join(TOOLS_HOME, '.meituan-catpaw');
   if (t.pi) return piHookFile();
+  if (t.dsh) return dshPluginFile();
   if (t.minimax) return path.join(hookRootDir(t), t.hooksFile || 'hooks.json');
-  if (!t.dsh) return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
-  try {
-    const plugin = dshPluginState();
-    return plugin.configPath || path.join(plugin.profile, t.hooksFile || 'kom-hooks.json');
-  } catch {
-    return path.join(dshProfileDir(), t.hooksFile || 'kom-hooks.json');
-  }
+  return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
 }
 
 function settingsPath(t) {
@@ -474,26 +351,15 @@ function jsonHookNested(json) {
   return !!(json && json.hooks && typeof json.hooks === 'object' && !Array.isArray(json.hooks));
 }
 
-const DSH_FLAT_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'Notification'];
-
-function jsonHasFlatHooks(json) {
-  return !!json && DSH_FLAT_EVENTS.some(key => Object.prototype.hasOwnProperty.call(json, key));
-}
-
-// DSH 桥接文件既可能是 Claude 式 { hooks: {…} }，也可能是顶层平铺 { SessionStart: […] }；
-// 桥接插件优先读 hooks，平铺文件一旦被补出 hooks 层，原有顶层条目会被静默遮蔽。
-function jsonHookMap(json, t) {
-  if (jsonHookNested(json)) return json.hooks;
-  return t?.dsh ? (json || {}) : {};
+function jsonHookMap(json) {
+  return jsonHookNested(json) ? json.hooks : {};
 }
 
 function jsonInstallText(t, loaded) {
   const json = loaded.json;
   if (t.version && json.version == null) json.version = 1;
   if (t.minimax) json.enabled = true;
-  const nested = jsonHookNested(json);
-  const flat = !!t.dsh && !nested && jsonHasFlatHooks(json);
-  const hooks = nested ? json.hooks : (flat ? json : {});
+  const hooks = jsonHookMap(json);
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
   const kept = list.filter(e => !isKomEntry(e));
   const startHooks = [commandHandler(t, bootCommand(t), t.startTimeout ?? 15)];
@@ -509,19 +375,14 @@ function jsonInstallText(t, loaded) {
   const next = { ...hooks, SessionStart: kept };
   if (endKept.length || t.sessionEnd !== false) next.SessionEnd = endKept;
   else delete next.SessionEnd;
-  if (flat) {
-    json.SessionStart = next.SessionStart;
-    if (next.SessionEnd === undefined) delete json.SessionEnd;
-    else json.SessionEnd = next.SessionEnd;
-  } else {
-    json.hooks = next;
-  }
+  json.hooks = next;
   return settingsText(loaded.p, loaded.raw, json);
 }
 
 export function planHookInstall(t) {
   if (t?.miaoshou) return planMiaoshouInstall();
   if (t?.pi) return planPiInstall();
+  if (t?.dsh) return planDshInstall();
   const loaded = loadSettings(t);
   const tomlNext = t.toml ? tomlInstallText(t, loaded.text || '') : null;
   const after = t.toml ? tomlNext.text : jsonInstallText(t, loaded);
@@ -539,6 +400,7 @@ export function planHookInstall(t) {
 export function planHookUninstall(t) {
   if (t?.miaoshou) return planMiaoshouUninstall();
   if (t?.pi) return planPiUninstall();
+  if (t?.dsh) return planDshUninstall();
   const loaded = loadSettings(t);
   if (t.toml) {
     if (loaded.raw === null) return { file: loaded.p, before: null, after: null, changed: false, removed: 0 };
@@ -547,7 +409,7 @@ export function planHookUninstall(t) {
   }
   const json = loaded.json;
   const nested = jsonHookNested(json);
-  const hooks = jsonHookMap(json, t);
+  const hooks = jsonHookMap(json);
   const list = Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
   const kept = list.filter(e => !isKomEntry(e));
   const endList = Array.isArray(hooks.SessionEnd) ? hooks.SessionEnd : [];
@@ -569,38 +431,16 @@ export function inspectHookTarget(t, installed = true) {
   if (!installed) return { applicable: true, tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: file, start: null, end: null };
   if (t.miaoshou) return inspectMiaoshouHook(true);
   if (t.pi) return inspectPiHook(true);
-  if (t.dsh) {
-    let plugin;
-    try { plugin = dshPluginState(); }
-    catch (e) {
-      return {
-        applicable: true, tone: 'bad', label: '插件状态不可读', detail: e.message,
-        path: file, start: null, end: { state: 'na' }, schema: 'JSON',
-      };
-    }
-    if (plugin.problem) {
-      return {
-        applicable: true,
-        tone: 'bad',
-        label: plugin.state === 'missing' ? '需安装插件' : '需挂载插件',
-        detail: plugin.problem,
-        path: file,
-        start: null,
-        end: { state: 'na' },
-        schema: 'JSON',
-        dsh: { state: plugin.state, profile: plugin.profile },
-      };
-    }
-  }
+  if (t.dsh) return inspectDshHook(true);
   let loaded;
   try { loaded = loadSettings(t); }
   catch (e) { return { applicable: true, tone: 'bad', label: '配置不可读', detail: e.message, path: file, start: null, end: null }; }
   const startEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionStart')
-    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionStart) ? jsonHookMap(loaded.json, t).SessionStart : []).find(isKomEntry);
+    : (Array.isArray(jsonHookMap(loaded.json)?.SessionStart) ? jsonHookMap(loaded.json).SessionStart : []).find(isKomEntry);
   const endEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
-    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionEnd) ? jsonHookMap(loaded.json, t).SessionEnd : []).find(isCaptureEntry);
+    : (Array.isArray(jsonHookMap(loaded.json)?.SessionEnd) ? jsonHookMap(loaded.json).SessionEnd : []).find(isCaptureEntry);
   const start = startEntry ? inspectEntry(startEntry) : { state: 'none' };
   const end = t.sessionEnd === false ? { state: 'na' } : (endEntry ? inspectEntry(endEntry, CAPTURE_CMD_RE) : { state: 'none' });
   const tone = start.state === 'ok' && (end.state === 'ok' || end.state === 'na') ? 'ok' : (start.state === 'none' && end.state === 'none' ? 'warn' : 'bad');
@@ -633,7 +473,6 @@ function installOne(t) {
   // 回读校验作为事务的附加复核：失败由 applyHostChanges 统一回滚，不再由调用方自己回滚。
   const parseHint = `，请检查宿主命令解析：${plan.file}`;
   const readbackFailure = () => {
-    if (t.dsh) return null;
     const check = inspectHookTarget(t, true);
     if (check.start?.state === 'ok') return null;
     return `${t.name}：安装后回读校验未通过（${check.start?.state || 'unknown'}）——配置未按预期生效`;
@@ -665,15 +504,13 @@ function installOne(t) {
   const startDesc = t.startMatcher || (t.hooksFile ? '无 matcher' : 'startup');
   if (t.pi) {
     ok(`${t.name}：已写入全局扩展（session_start → boot；before_agent_start 注入；session_shutdown → capture）→ ${plan.file}`);
+  } else if (t.dsh) {
+    ok(`${t.name}：已写入原生插件并挂载（agent/created → boot；agent/disposed → capture）→ ${plan.file}`);
   } else {
     ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${plan.file}`);
   }
   if (t.toml) noteToml(t);
-  if (t.id === 'dsh') {
-    info(`DSH hook 写在 ${plan.file}，仅安装 SessionStart；命令以 KOM_READ_ONLY=1 运行 kom boot`);
-    info('生效条件：桥接插件须已安装并在 cordis.patch.yml 挂载；配置在 DSH 启动时只读一次，需重启 DSH');
-  }
-  if (plan.removed) info(`同时替换了 ${plan.removed} 条自家旧块（重复安装不堆叠；换 node 路径会被刷新）`);
+  if (plan.removed && !t.dsh) info(`同时替换了 ${plan.removed} 条自家旧块（重复安装不堆叠；换 node 路径会被刷新）`);
   if (t.sessionEnd === false) {
     info(`${t.name} 没有 SessionEnd 事件：散场取证装不了；收尾请手动 kom capture，下一场开场会点名未收尾`);
   }
@@ -690,6 +527,10 @@ function installOne(t) {
     info('实测（2026-11-18）：Qoder CN 新开会话即生效，无需重启；若没注入再重启');
   } else if (t.pi) {
     info('生效条件：/reload 或重启 pi 后新开会话生效；扩展由 pi 自动发现（~/.pi/agent/extensions/），不改 settings.json');
+  } else if (t.dsh) {
+    info(`生效条件：重启 DSH 或新开会话；插件写在 ${dshPluginFile()}，由 ${dshPatchFile()} 挂载（相对 specifier，不进 node_modules）`);
+    info('不再依赖 @deepseek-ai/dsh-hooks-claude-code：agent/created 跑 kom boot 注入，agent/disposed 跑 kom capture 落取证（不再只读）');
+    if (plan.removed) info(`已清理旧桥接 hooks.json 里的 ${plan.removed} 条 kom 条目（保留你的其他 hooks 与桥接挂载）`);
   } else {
     info('生效条件：多数宿主启动时快照 hooks，需重启该编辑器；新开会话不读新配置');
   }
@@ -716,6 +557,11 @@ function uninstallOne(t) {
     else info(`${t.name}：没有 kom 扩展（未安装或已移除）`);
     return;
   }
+  if (t.dsh) {
+    if (plan.removed) ok(`${t.name}：已移除 kom DSH 插件并清理旧桥接 kom 条目（${plan.file}）`);
+    else info(`${t.name}：没有 kom DSH 插件或旧桥接 kom 条目（未安装或已移除）`);
+    return;
+  }
   if (plan.removed) ok(`${t.name}：已移除 ${plan.removed} 条 kom hook（${plan.file} 里其余配置原样保留）`);
   else info(`${t.name}：没有 kom hook（未安装或已移除）`);
 }
@@ -729,11 +575,11 @@ function statusOne(t) {
     return { start: cls(state.start), end: cls(state.end) };
   }
   if (t.dsh) {
-    const problem = hookInstallProblem(t);
-    if (problem) {
-      warn(`— ${t.name}：${problem}`);
-      return { start: 'bad', end: 'na' };
-    }
+    const state = inspectDshHook(true);
+    if (state.tone === 'ok') ok(`${t.name}：插件已装（${state.detail}）`);
+    else warn(`${t.name}：${state.label}（${state.detail}）→ kom hook install --target=dsh`);
+    const cls = (st) => st?.state === 'ok' ? 'ok' : (st?.state === 'stale' ? 'bad' : (st?.state === 'unparsed' ? 'unparsed' : 'none'));
+    return { start: cls(state.start), end: cls(state.end) };
   }
   if (t.pi) {
     const state = inspectPiHook(true);
@@ -750,10 +596,10 @@ function statusOne(t) {
   const loaded = loadSettings(t);
   const startEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionStart')
-    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionStart) ? jsonHookMap(loaded.json, t).SessionStart : []).find(isKomEntry);
+    : (Array.isArray(jsonHookMap(loaded.json)?.SessionStart) ? jsonHookMap(loaded.json).SessionStart : []).find(isKomEntry);
   const endEntry = t.toml
     ? tomlHookBlocks(loaded.text || '').find(b => tomlIsKomBlock(b) && b.event === 'SessionEnd')
-    : (Array.isArray(jsonHookMap(loaded.json, t)?.SessionEnd) ? jsonHookMap(loaded.json, t).SessionEnd : []).find(isCaptureEntry);
+    : (Array.isArray(jsonHookMap(loaded.json)?.SessionEnd) ? jsonHookMap(loaded.json).SessionEnd : []).find(isCaptureEntry);
   // 事件分类四值（汇总行与退出码都从这两个字段来，不另设一份 bad 标志）：
   //   ok = 已装且路径可用；none = 未装；bad = 已装但路径失效（退出码非 0）；
   //   unparsed = 已装但命令里解析不出脚本路径（多为手工改写），判不了死活，只报不计失效。

@@ -510,29 +510,22 @@ function G135() {
   assert('C3 非法端口拒收', badPort.code === 1 && /--port/.test(badPort.out + badPort.err), badPort.out + badPort.err);
 }
 
-// 组 136：DSH 技能目录与 Claude Code 钩子桥接插件门禁
+// 组 136：DSH 原生插件（不再依赖 @deepseek-ai/dsh-hooks-claude-code）
 function G136() {
-  group('DSH 技能目录与钩子桥接插件门禁');
+  group('DSH 原生插件安装与探针');
 
   const s = sandbox({ git: true });
   const profile = path.join(s.tools, '.dsh', 'profiles', 'desktop');
-  const config = path.join(profile, 'kom-hooks.json');
+  const pluginFile = path.join(profile, 'plugins', 'keep-one-memory', 'index.mjs');
   fs.mkdirSync(profile, { recursive: true });
   write(path.join(profile, 'package.json'), '{}\n');
-  write(path.join(profile, 'cordis.patch.yml'), '');
+  write(path.join(profile, 'cordis.patch.yml'), '# patch\n');
 
-  const missing = kom(['hook', 'install', '--target=dsh'], s);
-  assert('D4 未安装桥接插件时拒写并提示先安装',
-    missing.code === 1 && /请先安装/.test(missing.out + missing.err) && !fs.existsSync(config), missing.out + missing.err);
+  const inst = kom(['hook', 'install', '--target=dsh'], s);
+  assert('D4 无桥接插件也能装 DSH 原生插件',
+    inst.code === 0 && fs.existsSync(pluginFile) && (read(pluginFile) || '').includes('kom-hook:dsh'), inst.out + inst.err);
   const status = kom(['hook', 'status', '--target=dsh'], s);
-  assert('D4 status 点名桥接插件缺失',
-    status.code === 1 && /请先安装/.test(status.out + status.err), status.out + status.err);
-
-  fs.mkdirSync(path.join(s.tools, '.qoder'), { recursive: true });
-  const batch = kom(['hook', 'install'], s);
-  assert('D4 批量安装跳过缺插件的 DSH 但不拖垮其他宿主',
-    batch.code === 0 && /请先安装/.test(batch.out + batch.err)
-    && fs.existsSync(path.join(s.tools, '.qoder', 'settings.json')) && !fs.existsSync(config), batch.out + batch.err);
+  assert('D4 status 报插件已装', status.code === 0 && status.out.includes('插件已装'), status.out + status.err);
 
   const linked = kom(['install', '--link'], s);
   const skill = path.join(s.tools, '.agents', 'skills', 'keep-one-memory');
@@ -551,22 +544,6 @@ function G136() {
   assert('D4 DSH 探针返回结构化结果', !!data && typeof data.checks === 'object', r.stdout.slice(0, 500));
   if (data) {
     for (const [name, ok] of Object.entries(data.checks)) assert(`D4 ${name}`, ok === true, String(ok));
-  }
-
-  // R7-09：configPath 落点校验——插件齐全但挂载指向 profile 外时拒装，口径对齐妙手越界检查；
-  // 探针跑完后重设插件状态，不影响上方 D4 各前提
-  {
-    write(path.join(profile, 'package.json'), JSON.stringify({ dependencies: { '@deepseek-ai/dsh-hooks-claude-code': '^1.0.0' } }));
-    fs.mkdirSync(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-    write(path.join(profile, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code', 'package.json'), '{}\n');
-    const outside = path.join(s.dir, 'outside-kom-hooks.json');
-    write(path.join(profile, 'cordis.patch.yml'),
-      `- id: bridge\n  name: ${'@deepseek-ai/dsh-hooks-claude-code'}\n  configPath: ${JSON.stringify(outside)}\n`);
-    const oob = kom(['hook', 'install', '--target=dsh'], s);
-    assert('R7-09 configPath 越出 profile 拒装且不落盘',
-      oob.code === 1 && /落在 DSH profile 目录之外/.test(oob.out + oob.err) && !fs.existsSync(outside), oob.out + oob.err);
-    const oobStatus = kom(['hook', 'status', '--target=dsh'], s);
-    assert('R7-09 status 点名越界 configPath', /profile 目录之外/.test(oobStatus.out + oobStatus.err), oobStatus.out + oobStatus.err);
   }
 }
 
