@@ -24,7 +24,7 @@ One command (recommended, straight from GitHub; pin a tag — latest tags under
 [Releases](https://github.com/XueQiang666/keep-one-memory/tags)):
 
 ```bash
-npx -y github:XueQiang666/keep-one-memory#v0.1.13
+npx -y github:XueQiang666/keep-one-memory#v0.1.14
 ```
 
 It first **bootstraps** the runtime deliverables to `~/.agents/skills/keep-one-memory` (a stable
@@ -33,7 +33,7 @@ then runs `install --link --hook` from that copy: global layer, `~/.agents/AGENT
 links for detected hosts, and SessionStart / SessionEnd hooks. Useful flags: `--dry-run` (preview),
 `--no-hook` (skip hooks), `--no-console` (do not auto-open the console on first install);
 **on a first interactive install it automatically launches `kom console`** when done
-(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.13 doctor`
+(Ctrl+C stops it, nothing stays resident). `npx -y github:XueQiang666/keep-one-memory#v0.1.14 doctor`
 forwards any kom subcommand to the stable copy. Most hosts snapshot hooks at startup, so restart them.
 
 Requirements: Node.js ≥ 18 (no third-party dependencies, no `npm install` needed) and git
@@ -72,8 +72,8 @@ First time? Follow the [quickstart walkthrough (references/quickstart.md)](refer
 ### Generic Agent Skills installer (`npx skills`, Node ≥ 22.20)
 
 ```bash
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.13 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
-npx skills@latest add XueQiang666/keep-one-memory@v0.1.13 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -a codex -y  # multi-agent: ~/.agents/skills + per-host links
+npx skills@latest add XueQiang666/keep-one-memory@v0.1.14 -g -a claude-code -y          # single agent: copied into ~/.claude/skills
 ```
 
 It only copies files and **never runs scripts**, so run `node scripts/kom.mjs setup` once in the
@@ -146,7 +146,7 @@ node <skill-dir>/scripts/kom.mjs console --no-open    # default port 4765; --por
 | DSH | Via the `@deepseek-ai/dsh-hooks-claude-code` bridge plugin, SessionStart only (runs read-only); no SessionEnd, run `kom capture` manually at wrap-up |
 | CodeArts (Huawei desktop) | Real directories only: copy install, no global pointer |
 | Step Code | Reads `~/.stepcode/agent/AGENTS.md`, reuses `~/.agents/skills`; no file-based hooks |
-| PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; no file-based hooks |
+| PI Agent / PI-Desktop | pi CLI and the desktop app share `~/.pi/agent/AGENTS.md` (the desktop app does not read `~/.agents/AGENTS.md`), reuse `~/.agents/skills`; hooks via the global extension `~/.pi/agent/extensions/keep-one-memory.js` (`session_start` → boot, first-run `kom-boot` injection in `before_agent_start`, `session_shutdown` → capture) |
 | Meituan MiaoShou | `~/.catpaw/AGENTS.md` + per-account skill links; App Extension injects `chat.before` |
 | Codex CLI | User-level `~/.codex/hooks.json` (`SessionStart` `startup|resume` / `SessionEnd`, `timeout` seconds + `async: false`; trust them under Codex Settings > Hooks); `kom wire` writes `~/.codex/AGENTS.md` |
 | MiniMax Code | Data root defaults to `~/.minimax` but follows desktop `localRuntimeDataParentDir` / `MINIMAX_DATA_DIR`; under the active root: `skills/`, global instructions `AGENTS.md` (pointer written by `kom wire`), and `hooks.json` (SessionStart / SessionEnd, top-level `enabled: true`) |

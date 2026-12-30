@@ -10,6 +10,8 @@
 //   Trae / Trae CN                 → --format=json（全局 hooks.json；六类事件里没有 SessionEnd）
 //   MiniMax Code                   → --format=json（全局 hooks.json；顶层 enabled=true，SessionStart/SessionEnd）
 //   CodeBuddy（CLI/IDE）           → --format=plain
+//   PI Agent / PI-Desktop         → 全局扩展 ~/.pi/agent/extensions/keep-one-memory.js（session_start → boot；
+//                                    before_agent_start 首次注入 kom-boot 消息；session_shutdown → capture）
 //   SessionEnd 一律 capture --hook：输出不被依赖（宿主多不展示），证据落 local/pending，下一次开场点名。
 //   Trae 没有 SessionEnd 事件，只装 SessionStart——不拿 Stop 当替身（每次回合结束都跑会刷出噪声证据）。
 //
@@ -22,6 +24,7 @@ import { EDITOR_REGISTRY, GLOBAL_HOME, KOM_END, KOM_START, SKILL_DIR, TOOLS_HOME
 import { lockForCommand } from './lock.mjs';
 import { applyHostChanges } from './host-write.mjs';
 import { applyMiaoshouChanges, inspectMiaoshouHook, miaoshouExtensionRoots, planMiaoshouInstall, planMiaoshouUninstall } from './hooks-miaoshou.mjs';
+import { inspectPiHook, piDetectDirs, piHookFile, planPiInstall, planPiUninstall } from './hooks-pi.mjs';
 import { tomlAppendBlocks, tomlDropBlocks, tomlHookBlock, tomlHookBlocks } from './hooks-toml.mjs';
 import { minimaxDataRoot, minimaxLegacyDataDir } from './editors.mjs';
 
@@ -50,6 +53,10 @@ export const HOOK_TARGETS = [
   { id: 'codex', name: 'Codex CLI', dir: '.codex', format: 'json', hooksFile: 'hooks.json', codex: true, startMatcher: 'startup|resume', startTimeout: 10, endTimeout: 3 },
   // DSH 通过 Claude Code 桥接插件读 profile 级 kom-hooks.json；只支持 SessionStart，跑只读 boot。
   { id: 'dsh', name: 'DSH', dir: '.dsh', format: 'json', hooksFile: 'kom-hooks.json', sessionEnd: false, ps: true, readOnly: true, dsh: true },
+  // PI Agent / PI-Desktop：没有文件式 hook 配置，只有 extension 事件系统；写全局扩展
+  // ~/.pi/agent/extensions/keep-one-memory.js（CLI / pi-web / 桌面版共用 agent 根，自动发现）。
+  // 检测目录认 ~/.pi 或 ~/.pi-desktop（只装桌面版也能装），写入位置固定 ~/.pi/agent。
+  { id: 'pi', name: 'PI Agent / PI-Desktop', dir: '.pi', format: 'extension', pi: true },
 ];
 
 // R7-16：HOOK_TARGETS 与 EDITOR_REGISTRY 的关联单点。hook 宿主在编辑器注册表行上声明
@@ -205,9 +212,11 @@ export function minimaxRootResidues(toolsHome = TOOLS_HOME, env = process.env) {
 
 // 「检测到宿主」只要求配置目录在，不要求 settings.json 已存在——首次安装恰恰发生在还没有配置时。
 export function presentTargets() {
-  return HOOK_TARGETS.filter(t => t.miaoshou
-    ? exists(path.join(TOOLS_HOME, t.dir)) || miaoshouProfiles(TOOLS_HOME).length > 0
-    : exists(hookRootDir(t)));
+  return HOOK_TARGETS.filter(t => {
+    if (t.miaoshou) return exists(path.join(TOOLS_HOME, t.dir)) || miaoshouProfiles(TOOLS_HOME).length > 0;
+    if (t.pi) return piDetectDirs().some(dir => exists(dir));
+    return exists(hookRootDir(t));
+  });
 }
 
 // init 结尾的提议：装与不装都要给出代价与出口。
@@ -215,7 +224,7 @@ export function presentTargets() {
 export function suggestHookInstall() {
   const present = presentTargets();
   if (!present.length) {
-    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax / .codex）：先确认宿主，再 kom hook install --target=<id>');
+    info('未检测到已知编辑器配置目录（.workbuddy / .workbuddy-ai / .codebuddy / .qoder / .qoder-cn / .trae / .trae-cn / .kimi-code / .catpaw / .dsh / .minimax / .codex / .pi）：先确认宿主，再 kom hook install --target=<id>');
     return;
   }
   info(`下一步（可选）：装一次 SessionStart + SessionEnd 钩子，开场读记忆、散场落取证都由宿主保证（检测到 ${present.map(t => t.name).join('、')}）`);
@@ -354,6 +363,7 @@ function hookInstallProblem(t) {
 export function hookConfigPath(t) {
   if (!t) return '无';
   if (t.miaoshou) return miaoshouExtensionRoots()[0] || path.join(TOOLS_HOME, '.meituan-catpaw');
+  if (t.pi) return piHookFile();
   if (t.minimax) return path.join(hookRootDir(t), t.hooksFile || 'hooks.json');
   if (!t.dsh) return path.join(TOOLS_HOME, t.dir, t.hooksFile || 'settings.json');
   try {
@@ -511,6 +521,7 @@ function jsonInstallText(t, loaded) {
 
 export function planHookInstall(t) {
   if (t?.miaoshou) return planMiaoshouInstall();
+  if (t?.pi) return planPiInstall();
   const loaded = loadSettings(t);
   const tomlNext = t.toml ? tomlInstallText(t, loaded.text || '') : null;
   const after = t.toml ? tomlNext.text : jsonInstallText(t, loaded);
@@ -527,6 +538,7 @@ export function planHookInstall(t) {
 
 export function planHookUninstall(t) {
   if (t?.miaoshou) return planMiaoshouUninstall();
+  if (t?.pi) return planPiUninstall();
   const loaded = loadSettings(t);
   if (t.toml) {
     if (loaded.raw === null) return { file: loaded.p, before: null, after: null, changed: false, removed: 0 };
@@ -556,6 +568,7 @@ export function inspectHookTarget(t, installed = true) {
   if (!t) return { applicable: false, tone: 'info', label: '不适用', detail: '该宿主没有已知钩子协议', path: '无', start: null, end: null };
   if (!installed) return { applicable: true, tone: '', label: '未安装', detail: '未检测到宿主配置目录', path: file, start: null, end: null };
   if (t.miaoshou) return inspectMiaoshouHook(true);
+  if (t.pi) return inspectPiHook(true);
   if (t.dsh) {
     let plugin;
     try { plugin = dshPluginState(); }
@@ -615,7 +628,7 @@ function installOne(t) {
     return;
   }
   const changes = plan.changed
-    ? [{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }]
+    ? (plan.changes || [{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }])
     : [];
   // 回读校验作为事务的附加复核：失败由 applyHostChanges 统一回滚，不再由调用方自己回滚。
   const parseHint = `，请检查宿主命令解析：${plan.file}`;
@@ -650,7 +663,11 @@ function installOne(t) {
   }
   const endText = t.sessionEnd === false ? '' : ' + SessionEnd（capture --hook）';
   const startDesc = t.startMatcher || (t.hooksFile ? '无 matcher' : 'startup');
-  ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${plan.file}`);
+  if (t.pi) {
+    ok(`${t.name}：已写入全局扩展（session_start → boot；before_agent_start 注入；session_shutdown → capture）→ ${plan.file}`);
+  } else {
+    ok(`${t.name}：已写入 SessionStart（${startDesc}，--format=${t.format}）${endText} → ${plan.file}`);
+  }
   if (t.toml) noteToml(t);
   if (t.id === 'dsh') {
     info(`DSH hook 写在 ${plan.file}，仅安装 SessionStart；命令以 KOM_READ_ONLY=1 运行 kom boot`);
@@ -671,6 +688,8 @@ function installOne(t) {
     info('生效条件：在 Codex 设置 > Hooks 里信任这些 hooks 后才会执行；改动后点 Refreshed hooks 或重启 Codex');
   } else if (t.id === 'qoder-cn') {
     info('实测（2026-11-18）：Qoder CN 新开会话即生效，无需重启；若没注入再重启');
+  } else if (t.pi) {
+    info('生效条件：/reload 或重启 pi 后新开会话生效；扩展由 pi 自动发现（~/.pi/agent/extensions/），不改 settings.json');
   } else {
     info('生效条件：多数宿主启动时快照 hooks，需重启该编辑器；新开会话不读新配置');
   }
@@ -688,9 +707,14 @@ function uninstallOne(t) {
   if (plan.changed) {
     const lock = lockForCommand(GLOBAL_HOME, `hook uninstall ${t.id}`);
     try {
-      applyHostChanges([{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }],
+      applyHostChanges(plan.changes || [{ type: 'file-write', target: plan.file, before: plan.before, after: plan.after }],
         { plans: [t.id], label: 'hook' });
     } finally { lock.release(); }
+  }
+  if (t.pi) {
+    if (plan.removed) ok(`${t.name}：已移除 kom 扩展（${plan.file}）`);
+    else info(`${t.name}：没有 kom 扩展（未安装或已移除）`);
+    return;
   }
   if (plan.removed) ok(`${t.name}：已移除 ${plan.removed} 条 kom hook（${plan.file} 里其余配置原样保留）`);
   else info(`${t.name}：没有 kom hook（未安装或已移除）`);
@@ -710,6 +734,13 @@ function statusOne(t) {
       warn(`— ${t.name}：${problem}`);
       return { start: 'bad', end: 'na' };
     }
+  }
+  if (t.pi) {
+    const state = inspectPiHook(true);
+    if (state.tone === 'ok') ok(`${t.name}：扩展已装（${state.detail}）`);
+    else warn(`${t.name}：${state.label}（${state.detail}）→ kom hook install --target=pi`);
+    const cls = (st) => st?.state === 'ok' ? 'ok' : (st?.state === 'stale' ? 'bad' : (st?.state === 'unparsed' ? 'unparsed' : 'none'));
+    return { start: cls(state.start), end: cls(state.end) };
   }
   const p = settingsPath(t);
   if (!exists(p)) {

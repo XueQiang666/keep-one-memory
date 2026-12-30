@@ -109,9 +109,15 @@ log 命令行即可工作。
 检测：`~/.pi`（pi CLI）或 `~/.pi-desktop`（桌面版数据根，首次启动才建）任一存在都视为已安装；
 只认 `~/.pi` 会让只装桌面版的机器永远不写指针。首次接入时先启动一次宿主，再跑 `kom wire`。
 
-钩子：两者都没有文件式会话钩子。桌面版只有插件生命周期回调（`onLoad` / `onUnload`）与
-`onPanelInvoke` / `onRendererCall` 这类操作回调，不是 `SessionStart` / `SessionEnd` 宿主事件，
-kom 只做指针与技能接入，不伪造 hook；要更早注入只能写一个 PI-Desktop 插件，那是另一件事。
+钩子：两者都没有文件式 hook 配置，但共用 pi 的 extension 事件系统（`pi.on(...)`）。kom 写全局扩展
+`~/.pi/agent/extensions/keep-one-memory.js`（pi 自动发现路径，CLI / pi-web / 桌面版共用 agent 根）：
+`session_start`（startup/new/resume/fork）跑 `kom boot --entry=pi --format=plain`，stdin 传
+`{cwd, session_id}`；`before_agent_start` 首次 run 返回 `kom-boot` 自定义消息（display:false）进上下文；
+`session_shutdown`（quit/new/resume/fork）跑 `kom capture --entry=pi --hook`。`/reload` 不是会话起止，
+不重跑 boot（避免把本场开场时间推后）、不写散场记录；同一会话按 session entries 里的 `kom-boot` 去重，
+reload / resume / fork 不重复注入。扩展文件带 kom 标记、嵌入安装时的 node 与 kom.mjs 绝对路径；
+install 幂等覆盖、无标记同名文件拒绝覆盖、uninstall 只删带标记文件；路径失效或内容过期由
+`kom hook status --target=pi` / `kom doctor` 点名。生效条件：装完 `/reload` 或重启 pi。
 
 ## MiniMax Code（桌面端 Mavis）
 

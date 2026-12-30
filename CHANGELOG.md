@@ -8,6 +8,16 @@
 
 （暂无）
 
+## 0.1.14 — 2026-12-30
+
+### 新增
+
+- PI Agent / PI-Desktop 会话钩子（全局 extension）：新增 `templates/pi-extension/keep-one-memory.js` 与 `scripts/lib/hooks-pi.mjs`，`HOOK_TARGETS` 新增 `pi`（`format: 'extension'`）；`kom hook install --target=pi` 写 `~/.pi/agent/extensions/keep-one-memory.js`（pi CLI / pi-web / PI-Desktop 共用 agent 根、自动发现，不改 settings.json），模板嵌入安装时 `process.execPath` 与 `scripts/kom.mjs` 绝对路径，带 `kom-hook:pi` 标记：install 幂等覆盖、无标记同名文件拒绝覆盖、uninstall 只删带标记文件；`hook status` / `doctor` / `console` / `wire` 指针文案自动接入（`inspectHookTarget` 判 ok / stale / unparsed，嵌入路径失效或内容与当前技能版本不一致当场点名）。事件映射：`session_start`（startup / new / resume / fork）→ `kom boot --entry=pi --format=plain`（stdin 传 `{cwd, session_id}`）；`before_agent_start` 首次 run 返回 `kom-boot` 自定义消息（`display:false`）进上下文，按 session entries 去重；`session_shutdown`（quit / new / resume / fork）→ `kom capture --entry=pi --hook`；`/reload` 不重跑 boot、不写散场记录。检测目录认 `~/.pi` 或 `~/.pi-desktop`（只装桌面版也能装）。自测组 288（`scripts/selftests/groups-cv.mjs`）覆盖安装 / 幂等 / 无标记拒绝覆盖 / 卸载 / 路径失效 / 内容过期 / 仅桌面版 / 端到端扩展行为（boot 注入、同会话与 reload 去重、capture 落本场证据）/ wire 文案 / `doctor --hooks`
+
+### 变更
+
+- 宿主文档与注册表更新 PI 钩子口径：`scripts/lib/editors.mjs` PI 行声明 `hook: 'pi'` 并更新注释；`references/host-support.md` PI 段「钩子」改写（原「两者都没有文件式会话钩子」过时，pi 扩展事件系统已可用）；`references/command-reference-init.md` PI 段同步；`README.md` / `README.en.md` 宿主表格 PI 行改为全局扩展钩子；`scripts/lib/hooks.mjs` 与 `scripts/lib/doctor.mjs` 的「未检测到已知编辑器配置目录」提示列表补 `.pi`
+
 ## 0.1.13 — 2026-12-28
 
 ### 新增
