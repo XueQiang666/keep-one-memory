@@ -11,7 +11,7 @@
 > 只保留一行，由 `kom focus` / `kom log --focus` 机械维护；旧焦点默认进当日 log「换防」（--keep-old 留下一步，--done 进完成）。
 > 推荐带水位的写法——批次 + 最后完成单元 + 版本/commit + 闭环残留 + 下一步 + 权威文档指针：
 > `- [ ] S12 P2-A：W9 ✅(0.0.204，排期回写待补) → 下一步 W10 连接生命周期三收口（详见 <排期文档> §17）`
-- [ ] 本机升级 0.1.15 稳定副本并重跑 hook install 刷新 DSH/PI 嵌入路径到稳定副本；重启 DSH 在项目内会话验证 boot 注入（hit=true）与 agent/disposed capture（2026-12-30）
+- [ ] 重启 DSH 在项目内会话验证 boot 注入（boot.jsonl 出现 entry=dsh hit=true）与 agent/disposed capture 落 pending；PI 侧 /reload 新会话核对 kom-boot 注入（2026-12-30）
 
 ## 下一步
 - [ ] PI-Desktop 新开会话核对开场记忆注入
